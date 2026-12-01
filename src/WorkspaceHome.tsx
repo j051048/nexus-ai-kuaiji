@@ -492,6 +492,25 @@ export function WorkspaceHome({
         true,
       )
     : undefined;
+  /**
+   * 退回件要在首屏自己说话：员工不该先滚过整张清单才知道哪一单要改。
+   * 只取真实返回的 state==='returned'，没有退回件时这一块完全不渲染。
+   */
+  const returnedTasks = employee ? rows.filter((item) => item.state === 'returned') : [];
+  const returnedLead = returnedTasks[0];
+  /**
+   * 财务的首屏只留一条状态：有下一项就能直接办，没有就说清为什么没有，
+   * 绝不把「读不到」写成「已办完」。
+   */
+  const financeStatus = !profile?.can_finance
+    ? '财务权限已更新，当前无法核验或移交'
+    : loading
+      ? '正在读取当前清单…'
+      : error || profileError || openError
+        ? '资料状态暂时无法确认，请处理下方提示'
+        : financeNext
+          ? '下一项已就绪，可直接核验'
+          : '当前清单没有待核验资料';
   const roleGuide = guide && (
     <section className="workspace-role-guide" aria-label="当前职责与授权范围">
       <details>
@@ -524,13 +543,15 @@ export function WorkspaceHome({
         'workspace-home' +
         (experience.simple ? ' workspace-simple' : '') +
         (employee ? ' workspace-employee' : finance ? ' workspace-finance' : '') +
-        (professional ? ' workspace-professional' : '')
+        (professional ? ' workspace-professional' : '') +
+        (finance || employee ? ' workspace-dense' : '')
       }
     >
       <header className="workspace-heading">
         <div>
-          <h1>{copy.name}</h1>
-          {!employee && <p>{copy.subtitle}</p>}
+          {/* 财务每天要越过标题才能读到第一笔金额：标题只留一个词，说明收到岗位说明里。 */}
+          <h1>{finance ? '待核验' : copy.name}</h1>
+          {!employee && !finance && <p>{copy.subtitle}</p>}
         </div>
         <div className="workspace-header-actions">
           {presentationRole(profile) === 'accountant' && profile?.can_accounting && onMonthly && (
@@ -564,11 +585,29 @@ export function WorkspaceHome({
           className="workspace-intake-actions workspace-primary-intake"
           aria-label="提交与进度"
         >
-          <div>
-            <FilePlus2 size={21} />
-            <h2>今天要提交什么？</h2>
-            <p>拍照或上传票据，核对后提交。</p>
-          </div>
+          {returnedLead && (
+            <div className="workspace-returned" role="status" aria-label="被退回的单据">
+              <p>
+                <strong>
+                  {returnedTasks.length === 1
+                    ? '有 1 单被退回'
+                    : `有 ${returnedTasks.length} 单被退回`}
+                </strong>
+                <span>{returnedLead.title}</span>
+              </p>
+              <p className="workspace-returned-next">
+                {taskPresentation(returnedLead, profileError ? null : profile).next}
+              </p>
+              <button
+                className="button secondary small"
+                disabled={locked}
+                onClick={() => void open(returnedLead)}
+              >
+                去补件
+                <ArrowRight size={15} />
+              </button>
+            </div>
+          )}
           <div className="workspace-template-grid">
             {(
               [
@@ -609,54 +648,6 @@ export function WorkspaceHome({
           <LoaderCircle className="spinner" size={16} />
           正在读取我的工作范围…
         </p>
-      )}
-      {finance && (
-        <section className="workspace-primary-finance" aria-label="资料核验与移交">
-          <div>
-            <h2>核验资料并移交会计</h2>
-            <p>核对金额、附件和业务用途；有差异就退回补充，资料完整再移交。</p>
-            {!financeNext && (
-              <p className="workspace-primary-status">
-                {!profile?.can_finance
-                  ? '财务权限已更新，当前无法核验或移交。请重新读取权限，或联系企业管理员。'
-                  : loading
-                    ? '正在读取当前清单…'
-                    : error || profileError || openError
-                      ? '资料状态暂时无法确认，请处理下方提示。'
-                      : '按下方当前清单继续办理，也可查看全部业务事项。'}
-              </p>
-            )}
-          </div>
-          <div className="workspace-primary-actions">
-            {financeNext && (
-              <button
-                className="button primary"
-                disabled={locked || loading}
-                onClick={() => void open(financeNext)}
-              >
-                核验下一项
-                <ArrowRight size={15} />
-              </button>
-            )}
-            {onBusiness && (
-              <button
-                className={financeNext ? 'button secondary' : 'button primary'}
-                disabled={locked || !profile?.can_finance || !!profileError}
-                onClick={() => {
-                  if (profile?.can_finance && !profileError) onBusiness();
-                }}
-              >
-                查看待核验事项
-                <ArrowRight size={15} />
-              </button>
-            )}
-            {onMaterials && (
-              <button className="button secondary" disabled={locked} onClick={onMaterials}>
-                查看资料清单
-              </button>
-            )}
-          </div>
-        </section>
       )}
       {manager && profile && !profileError && (
         <section className="workspace-primary-manager" aria-label="企业经营与交付速览">
@@ -741,7 +732,13 @@ export function WorkspaceHome({
             <strong>{visibleValue.counts.action}</strong>
           ) : (
             <span className="workspace-count-pending">
-              {error ? '暂不可用' : visibleValue ? (employee ? '去补件处理' : '查看清单') : '正在读取'}
+              {error
+                ? '暂不可用'
+                : visibleValue
+                  ? employee
+                    ? '去补件处理'
+                    : '查看清单'
+                  : '正在读取'}
             </span>
           )}
           <small>
@@ -767,7 +764,13 @@ export function WorkspaceHome({
             <strong>{visibleValue.counts.waiting}</strong>
           ) : (
             <span className="workspace-count-pending">
-              {error ? '暂不可用' : visibleValue ? (employee ? '看审批进度' : '查看清单') : '正在读取'}
+              {error
+                ? '暂不可用'
+                : visibleValue
+                  ? employee
+                    ? '看审批进度'
+                    : '查看清单'
+                  : '正在读取'}
             </span>
           )}
           <small>{employee ? '查看已提交单据流转状态' : '保留当前办理进度'}</small>
@@ -781,7 +784,7 @@ export function WorkspaceHome({
           <div>
             {!employee && (
               <p className="workspace-section-eyebrow">
-                {finance ? '当前资料办理清单' : '当前工作清单'}
+                {finance ? financeStatus : '当前工作清单'}
               </p>
             )}
             <h2>
@@ -808,6 +811,39 @@ export function WorkspaceHome({
                 }}
               >
                 快到期 {visibleValue.queue_lanes.due_soon_total}
+              </button>
+            )}
+            {finance && financeNext && (
+              <button
+                type="button"
+                className="button primary small"
+                disabled={locked || loading}
+                onClick={() => void open(financeNext)}
+              >
+                核验下一项
+                <ArrowRight size={15} />
+              </button>
+            )}
+            {finance && onBusiness && (
+              <button
+                type="button"
+                className="button secondary small"
+                disabled={locked || !profile?.can_finance || !!profileError}
+                onClick={() => {
+                  if (profile?.can_finance && !profileError) onBusiness();
+                }}
+              >
+                查看待核验事项
+              </button>
+            )}
+            {finance && onMaterials && (
+              <button
+                type="button"
+                className="button secondary small"
+                disabled={locked}
+                onClick={onMaterials}
+              >
+                资料清单
               </button>
             )}
             {experience.simple && (
@@ -1012,257 +1048,263 @@ export function WorkspaceHome({
             )}
           </div>
         )}
-        {!experience.simple && rows.length > 0 && (() => {
-          const policy = readTriagePolicy();
-          const decisions = rows.map((item) => ({
-            task: item,
-            decision: classifyTaskLane(item, policy),
-          }));
-          const greenCount = decisions.filter((d) => d.decision.lane === 'green_pass').length;
-          const riskCount = decisions.filter((d) => d.decision.lane === 'high_risk').length;
-          const waitCount = decisions.filter((d) => d.decision.lane === 'waiting').length;
-          return (
-            <div className="fsc-mailbox-tabs" role="tablist" aria-label="共享中心待办收件箱分箱">
-              {(
-                [
-                  ['all', `全部待办 (${rows.length})`],
-                  ['green_pass', `绿通合规包 (${greenCount})`],
-                  ['high_risk', `高风险红线拦截 (${riskCount})`],
-                  ['waiting', `待子公司补件 (${waitCount})`],
-                ] as const
-              ).map(([lane, label]) => (
-                <button
-                  key={lane}
-                  type="button"
-                  role="tab"
-                  aria-selected={triageFilter === lane}
-                  className={
-                    'fsc-mailbox-tab ' +
-                    lane +
-                    (triageFilter === lane ? ' active' : '')
-                  }
-                  onClick={() => setTriageFilter(lane)}
-                >
-                  {label}
-                </button>
-              ))}
-              {profile?.can_review && greenCount > 0 && (
-                <button
-                  type="button"
-                  className="fsc-mailbox-batch-btn"
-                  disabled={locked}
-                  onClick={onReview}
-                >
-                  进入批量复核放行绿通包 →
-                </button>
-              )}
-            </div>
-          );
-        })()}
+        {!experience.simple &&
+          rows.length > 0 &&
+          (() => {
+            const policy = readTriagePolicy();
+            const decisions = rows.map((item) => ({
+              task: item,
+              decision: classifyTaskLane(item, policy),
+            }));
+            const greenCount = decisions.filter((d) => d.decision.lane === 'green_pass').length;
+            const riskCount = decisions.filter((d) => d.decision.lane === 'high_risk').length;
+            const waitCount = decisions.filter((d) => d.decision.lane === 'waiting').length;
+            return (
+              <div className="fsc-mailbox-tabs" role="tablist" aria-label="共享中心待办收件箱分箱">
+                {(
+                  [
+                    ['all', `全部待办 (${rows.length})`],
+                    ['green_pass', `绿通合规包 (${greenCount})`],
+                    ['high_risk', `高风险红线拦截 (${riskCount})`],
+                    ['waiting', `待子公司补件 (${waitCount})`],
+                  ] as const
+                ).map(([lane, label]) => (
+                  <button
+                    key={lane}
+                    type="button"
+                    role="tab"
+                    aria-selected={triageFilter === lane}
+                    className={'fsc-mailbox-tab ' + lane + (triageFilter === lane ? ' active' : '')}
+                    onClick={() => setTriageFilter(lane)}
+                  >
+                    {label}
+                  </button>
+                ))}
+                {profile?.can_review && greenCount > 0 && (
+                  <button
+                    type="button"
+                    className="fsc-mailbox-batch-btn"
+                    disabled={locked}
+                    onClick={onReview}
+                  >
+                    进入批量复核放行绿通包 →
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         {loading ? (
           <p className="loading-block">
             <LoaderCircle className="spinner" size={16} />
             正在读取待办…
           </p>
-        ) : rows.length ? (() => {
-          const policy = readTriagePolicy();
-          const filteredShownRows =
-            !experience.simple && triageFilter !== 'all'
-              ? shownRows.filter((item) => classifyTaskLane(item, policy).lane === triageFilter)
-              : shownRows;
-          const selectedTask = !experience.simple
-            ? (filteredShownRows.find((item) => item.key === previewKey) ??
-              filteredShownRows[0] ??
-              null)
-            : null;
-          const selectedDecision = selectedTask ? classifyTaskLane(selectedTask, policy) : null;
-          const selectedOa = selectedTask ? parseOaRef(selectedTask.title) : null;
-          return (
-            <div className={!experience.simple && selectedTask ? 'fsc-mailbox-split' : ''}>
-              <div
-                className={
-                  'workspace-task-list ' + (density === 'table' ? 'workspace-table-view' : '')
-                }
-              >
-                {density === 'table' && (
-                  <div className="workspace-table-labels" aria-hidden="true">
-                    <span>事项 / 子公司</span>
-                    <span>状态 / 期限</span>
-                    <span>金额</span>
-                    <span>下一步</span>
-                  </div>
-                )}
-                {filteredShownRows.map((task) => {
-                  const summary = taskPresentation(task, profileError ? null : profile);
-                  const decision = !experience.simple ? classifyTaskLane(task, policy) : null;
-                  const oaParsed = parseOaRef(task.title);
-                  const steps = employee ? employeeProgressSteps(task.state) : null;
-                  const isPreviewActive = selectedTask?.key === task.key;
-                  return (
-                    <article
-                      className={
-                        'workspace-task ' +
-                        (task.overdue ? 'overdue ' : '') +
-                        (isPreviewActive ? 'fsc-mail-active' : '')
-                      }
-                      key={task.key}
-                      data-task-key={task.key}
-                      data-summary={summary.key}
-                      onClick={() => {
-                        if (!experience.simple) setPreviewKey(task.key);
-                      }}
-                    >
-                      <div className="workspace-task-main">
-                        <div className="workspace-task-meta">
-                          <span className="workspace-task-kind">{summary.kindLabel}</span>
-                          <span>{task.company_name}</span>
-                          {decision && (
-                            <span className={`fsc-triage-pill ${decision.lane}`}>
-                              {decision.badge}
+        ) : rows.length ? (
+          (() => {
+            const policy = readTriagePolicy();
+            const filteredShownRows =
+              !experience.simple && triageFilter !== 'all'
+                ? shownRows.filter((item) => classifyTaskLane(item, policy).lane === triageFilter)
+                : shownRows;
+            const selectedTask = !experience.simple
+              ? (filteredShownRows.find((item) => item.key === previewKey) ??
+                filteredShownRows[0] ??
+                null)
+              : null;
+            const selectedDecision = selectedTask ? classifyTaskLane(selectedTask, policy) : null;
+            const selectedOa = selectedTask ? parseOaRef(selectedTask.title) : null;
+            return (
+              <div className={!experience.simple && selectedTask ? 'fsc-mailbox-split' : ''}>
+                <div
+                  className={
+                    'workspace-task-list ' + (density === 'table' ? 'workspace-table-view' : '')
+                  }
+                >
+                  {density === 'table' && (
+                    <div className="workspace-table-labels" aria-hidden="true">
+                      <span>事项 / 子公司</span>
+                      <span>状态 / 期限</span>
+                      <span>金额</span>
+                      <span>下一步</span>
+                    </div>
+                  )}
+                  {filteredShownRows.map((task) => {
+                    const summary = taskPresentation(task, profileError ? null : profile);
+                    const decision = !experience.simple ? classifyTaskLane(task, policy) : null;
+                    const oaParsed = parseOaRef(task.title);
+                    const steps = employee ? employeeProgressSteps(task.state) : null;
+                    const isPreviewActive = selectedTask?.key === task.key;
+                    return (
+                      <article
+                        className={
+                          'workspace-task ' +
+                          (task.overdue ? 'overdue ' : '') +
+                          (isPreviewActive ? 'fsc-mail-active' : '')
+                        }
+                        key={task.key}
+                        data-task-key={task.key}
+                        data-summary={summary.key}
+                        onClick={() => {
+                          if (!experience.simple) setPreviewKey(task.key);
+                        }}
+                      >
+                        <div className="workspace-task-main">
+                          <div className="workspace-task-meta">
+                            <span className="workspace-task-kind">{summary.kindLabel}</span>
+                            <span>{task.company_name}</span>
+                            {decision && (
+                              <span className={`fsc-triage-pill ${decision.lane}`}>
+                                {decision.badge}
+                              </span>
+                            )}
+                            {oaParsed.oaRef && (
+                              <span className="fsc-oa-badge">原审批 {oaParsed.oaRef}</span>
+                            )}
+                            {task.overdue && <span className="case-overdue">已逾期</span>}
+                            <span className="workspace-task-mobile-amount">
+                              {formatTaskAmount(task.amount)}
                             </span>
+                          </div>
+                          <h3>{taskTitle(task, summary)}</h3>
+                          {(!employee || summary.key !== 'mine') && (
+                            <small>负责人：{summary.responsible}</small>
                           )}
-                          {oaParsed.oaRef && (
-                            <span className="fsc-oa-badge">原审批 {oaParsed.oaRef}</span>
+                          {steps && (
+                            <ol className="fsc-logistics-steps" aria-label="报销与打款进度">
+                              {steps.map((step) => (
+                                <li key={step.label} className={step.status}>
+                                  <span className="fsc-logistics-dot" aria-hidden="true" />
+                                  <span>{step.label}</span>
+                                </li>
+                              ))}
+                            </ol>
                           )}
-                          {task.overdue && <span className="case-overdue">已逾期</span>}
-                          <span className="workspace-task-mobile-amount">
-                            {formatTaskAmount(task.amount)}
-                          </span>
-                        </div>
-                        <h3>{taskTitle(task, summary)}</h3>
-                        {(!employee || summary.key !== 'mine') && (
-                          <small>负责人：{summary.responsible}</small>
-                        )}
-                        {steps && (
-                          <ol className="fsc-logistics-steps" aria-label="报销与打款进度">
-                            {steps.map((step) => (
-                              <li key={step.label} className={step.status}>
-                                <span className="fsc-logistics-dot" aria-hidden="true" />
-                                <span>{step.label}</span>
-                              </li>
-                            ))}
-                          </ol>
-                        )}
-                        {summary.key === 'blocked' ? (
-                          <p className="workspace-task-guidance">
-                            <span>下一步</span>
-                            {summary.next}
-                          </p>
-                        ) : (
-                          <details className="workspace-task-help">
-                            <summary>处理说明</summary>
+                          {summary.key === 'blocked' ? (
                             <p className="workspace-task-guidance">
                               <span>下一步</span>
                               {summary.next}
                             </p>
-                          </details>
-                        )}
-                      </div>
-                      <div className="workspace-task-state">
-                        <span data-summary={summary.key} className="workspace-state-pill">
-                          {summary.label}
+                          ) : (
+                            <details className="workspace-task-help">
+                              <summary>处理说明</summary>
+                              <p className="workspace-task-guidance">
+                                <span>下一步</span>
+                                {summary.next}
+                              </p>
+                            </details>
+                          )}
+                        </div>
+                        <div className="workspace-task-state">
+                          <span data-summary={summary.key} className="workspace-state-pill">
+                            {summary.label}
+                          </span>
+                          <span className="workspace-task-detail" data-state={task.state}>
+                            {summary.detail}
+                          </span>
+                          {(task.due_on || !employee) && (
+                            <small>{task.due_on ? `期限 ${task.due_on}` : '未设置期限'}</small>
+                          )}
+                        </div>
+                        <span className="workspace-task-amount">
+                          {formatTaskAmount(task.amount)}
                         </span>
-                        <span className="workspace-task-detail" data-state={task.state}>
-                          {summary.detail}
-                        </span>
-                        {(task.due_on || !employee) && (
-                          <small>{task.due_on ? `期限 ${task.due_on}` : '未设置期限'}</small>
-                        )}
+                        <button
+                          className="button secondary"
+                          disabled={locked}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void open(task);
+                          }}
+                        >
+                          {opening === task.key ? (
+                            <LoaderCircle className="spinner" size={15} />
+                          ) : null}
+                          {summary.actionLabel}
+                          <ArrowRight size={15} />
+                        </button>
+                      </article>
+                    );
+                  })}
+                  {!filteredShownRows.length && (
+                    <p className="workspace-view-notice">
+                      当前分箱下暂无匹配待办，可切回“全部待办”。
+                    </p>
+                  )}
+                </div>
+                {!experience.simple && selectedTask && selectedDecision && (
+                  <aside className="fsc-mailbox-preview" aria-label="同屏单据速览与审单指引">
+                    <header className="fsc-preview-head">
+                      <span className={`fsc-triage-pill ${selectedDecision.lane}`}>
+                        {selectedDecision.badge}
+                      </span>
+                      <strong>{selectedTask.company_name}</strong>
+                      <small>{selectedTask.period || '当前账期'}</small>
+                    </header>
+                    <h3 className="fsc-preview-title">
+                      {selectedOa?.cleanText || selectedTask.title}
+                    </h3>
+                    <dl className="fsc-preview-facts">
+                      <div>
+                        <dt>涉及金额</dt>
+                        <dd>{formatTaskAmount(selectedTask.amount)}</dd>
                       </div>
-                      <span className="workspace-task-amount">{formatTaskAmount(task.amount)}</span>
-                      <button
-                        className="button secondary"
-                        disabled={locked}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void open(task);
-                        }}
-                      >
-                        {opening === task.key ? (
-                          <LoaderCircle className="spinner" size={15} />
-                        ) : null}
-                        {summary.actionLabel}
-                        <ArrowRight size={15} />
-                      </button>
-                    </article>
-                  );
-                })}
-                {!filteredShownRows.length && (
-                  <p className="workspace-view-notice">当前分箱下暂无匹配待办，可切回“全部待办”。</p>
-                )}
-              </div>
-              {!experience.simple && selectedTask && selectedDecision && (
-                <aside className="fsc-mailbox-preview" aria-label="同屏单据速览与审单指引">
-                  <header className="fsc-preview-head">
-                    <span className={`fsc-triage-pill ${selectedDecision.lane}`}>
-                      {selectedDecision.badge}
-                    </span>
-                    <strong>{selectedTask.company_name}</strong>
-                    <small>{selectedTask.period || '当前账期'}</small>
-                  </header>
-                  <h3 className="fsc-preview-title">{selectedOa?.cleanText || selectedTask.title}</h3>
-                  <dl className="fsc-preview-facts">
-                    <div>
-                      <dt>涉及金额</dt>
-                      <dd>{formatTaskAmount(selectedTask.amount)}</dd>
+                      <div>
+                        <dt>原办公审批单</dt>
+                        <dd>{selectedOa?.oaRef || '打开原件后核对截图/单号'}</dd>
+                      </div>
+                      <div>
+                        <dt>当前经办</dt>
+                        <dd>{selectedTask.responsible || '待分配'}</dd>
+                      </div>
+                      <div>
+                        <dt>目标期限</dt>
+                        <dd>{selectedTask.due_on || '常规办理'}</dd>
+                      </div>
+                    </dl>
+                    <div className={`fsc-preview-box ${selectedDecision.lane}`}>
+                      <strong>
+                        {selectedDecision.lane === 'high_risk'
+                          ? '高风险红线拦截原因（须人工严审）'
+                          : selectedDecision.lane === 'green_pass'
+                            ? '绿通初审结论（建议快速放行）'
+                            : selectedDecision.badge === '金额待核对'
+                              ? '金额待核对（不可绿通放行）'
+                              : '办理指引'}
+                      </strong>
+                      <ul>
+                        {selectedDecision.reasons.map((reason) => (
+                          <li key={reason}>{reason}</li>
+                        ))}
+                      </ul>
                     </div>
-                    <div>
-                      <dt>原办公审批单</dt>
-                      <dd>{selectedOa?.oaRef || '打开原件后核对截图/单号'}</dd>
-                    </div>
-                    <div>
-                      <dt>当前经办</dt>
-                      <dd>{selectedTask.responsible || '待分配'}</dd>
-                    </div>
-                    <div>
-                      <dt>目标期限</dt>
-                      <dd>{selectedTask.due_on || '常规办理'}</dd>
-                    </div>
-                  </dl>
-                  <div className={`fsc-preview-box ${selectedDecision.lane}`}>
-                    <strong>
-                      {selectedDecision.lane === 'high_risk'
-                        ? '高风险红线拦截原因（须人工严审）'
-                        : selectedDecision.lane === 'green_pass'
-                          ? '绿通初审结论（建议快速放行）'
-                          : selectedDecision.badge === '金额待核对'
-                            ? '金额待核对（不可绿通放行）'
-                            : '办理指引'}
-                    </strong>
-                    <ul>
-                      {selectedDecision.reasons.map((reason) => (
-                        <li key={reason}>{reason}</li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div className="fsc-preview-actions">
-                    <button
-                      type="button"
-                      className="button primary"
-                      disabled={locked}
-                      onClick={() => void open(selectedTask)}
-                    >
-                      {selectedDecision.badge === '金额待核对'
-                        ? '打开原件核对'
-                        : '打开原件并同屏办理'}
-                      <ArrowRight size={15} />
-                    </button>
-                    {profile?.can_accounting && (
+                    <div className="fsc-preview-actions">
                       <button
                         type="button"
-                        className="button secondary"
+                        className="button primary"
                         disabled={locked}
-                        onClick={onAccounting}
+                        onClick={() => void open(selectedTask)}
                       >
-                        纯手工改凭证 / 查账套
+                        {selectedDecision.badge === '金额待核对'
+                          ? '打开原件核对'
+                          : '打开原件并同屏办理'}
+                        <ArrowRight size={15} />
                       </button>
-                    )}
-                  </div>
-                </aside>
-              )}
-            </div>
-          );
-        })() : (
+                      {profile?.can_accounting && (
+                        <button
+                          type="button"
+                          className="button secondary"
+                          disabled={locked}
+                          onClick={onAccounting}
+                        >
+                          纯手工改凭证 / 查账套
+                        </button>
+                      )}
+                    </div>
+                  </aside>
+                )}
+              </div>
+            );
+          })()
+        ) : (
           !error &&
           visibleValue && (
             <div className="workspace-clear">

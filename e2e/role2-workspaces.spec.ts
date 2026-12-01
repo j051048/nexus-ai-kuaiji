@@ -32,11 +32,19 @@ test('员工主任务：先提交与看进度，授权说明折叠，复用原�
 test('企业财务主任务：核验移交和资料入口使用现有真实权限页面', async ({ page }) => {
   await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'finance');
-  const primary = page.getByRole('region', { name: '资料核验与移交', exact: true });
-  await expect(primary).toBeVisible({ timeout: 4000 });
+  // 核验入口按首屏密度改造并入待核验队列表头：保留标题与两个入口，但不再占一整块 hero。
+  await expect(page.getByRole('heading', { level: 1, name: '待核验', exact: true })).toBeVisible({
+    timeout: 4000,
+  });
+  const primary = page.locator('.workspace-inbox');
+  // 「核验下一项」只在这一屏真的有待核验单据时出现；固定入口始终可达。
+  await expect(primary.getByRole('button', { name: '查看待核验事项', exact: true })).toBeVisible();
+  await expect(primary.getByRole('button', { name: '资料清单', exact: true })).toBeVisible();
   await page.screenshot({ path: 'tmp_test/role2-finance-desktop.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true,
+  );
   await page.screenshot({ path: 'tmp_test/role2-finance-mobile.png', fullPage: true });
   await page.setViewportSize({ width: 1440, height: 960 });
   await primary.getByRole('button', { name: '查看待核验事项', exact: true }).click();
@@ -44,11 +52,13 @@ test('企业财务主任务：核验移交和资料入口使用现有真实权�
     'aria-selected',
     'true',
   );
+  // 「查看待核验事项」已经直接落到企业财务页签，不再经过客户服务侧栏；回首页再走资料清单。
+  await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
+  await choosePersona(page, 'finance');
   await page
-    .getByRole('navigation', { name: '客户服务' })
-    .getByRole('button', { name: '待核验', exact: true })
+    .locator('.workspace-inbox')
+    .getByRole('button', { name: '资料清单', exact: true })
     .click();
-  await primary.getByRole('button', { name: '查看资料清单', exact: true }).click();
   await expect(page).toHaveURL(/\/workspace\/materials/);
   await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0);
 });
@@ -61,7 +71,9 @@ test('事务所工作台：客户进度、人员管理和开通复用已有模�
   await expect(page.getByRole('region', { name: '全所运营概览' })).toBeVisible();
   await page.screenshot({ path: 'tmp_test/role2-firm-desktop.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true,
+  );
   await page.screenshot({ path: 'tmp_test/role2-firm-mobile.png', fullPage: true });
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.getByRole('button', { name: '人员管理', exact: true }).click();

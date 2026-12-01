@@ -96,11 +96,12 @@ describe('岗位首页围绕主任务收敛', () => {
   });
   it('员工首屏先交资料，三种新建入口在清单之前', () => {
     const html = render('employee');
-    expect(html).toContain('今天要提交什么？');
+    // 手机首屏不再重复一句「今天要提交什么」：主操作本身就是答案。
+    expect(html).not.toContain('今天要提交什么？');
     expect(html).toContain('提交报销');
     expect(html).toContain('采购 / 费用');
     expect(html).toContain('日常收支');
-    expect(html.indexOf('今天要提交什么？')).toBeLessThan(html.indexOf('workspace-inbox'));
+    expect(html.indexOf('提交报销')).toBeLessThan(html.indexOf('workspace-inbox'));
     expect(html).toContain('我的提交与补件');
     expect(html).toContain('审批进度');
     expect(html).not.toContain('class="workspace-accounting-shortcuts"');
@@ -153,16 +154,20 @@ describe('岗位首页围绕主任务收敛', () => {
     expect(html).toContain('查看岗位与操作说明');
     expect(html).not.toMatch(/<details[^>]*\bopen(?:="")?[^>]*>/);
   });
-  it('企业财务先核验并移交，下一项来自真实清单，报告和本人提交降为辅助', () => {
+  it('企业财务只留一个标题，核验入口进队列表头，下一项来自真实清单', () => {
     const html = render('finance', {
       tasks: [financeTask],
       counts: { action: 9, waiting: 4 },
       pagination: { total: 9, limit: 20, offset: 0, has_more: false },
     });
-    expect(html).toContain('核验资料并移交会计');
+    expect(html).toContain('<h1>待核验</h1>');
+    expect(html).not.toContain('核验资料并移交会计');
+    expect(html).not.toContain('workspace-primary-finance');
     expect(html).toContain('核验下一项');
+    expect(html).toContain('下一项已就绪，可直接核验');
     expect(html).not.toContain('workspace-next-task');
-    expect(html.indexOf('核验资料并移交会计')).toBeLessThan(html.indexOf('我的工作概览'));
+    // 核验入口与状态都落在队列表头，标题不再单独占一块首屏。
+    expect(html.indexOf('workspace-inbox')).toBeLessThan(html.indexOf('核验下一项'));
     expect(html.indexOf('本月财税简报入口')).toBeGreaterThan(html.indexOf('workspace-inbox'));
     expect(html.indexOf('记录本人业务')).toBeGreaterThan(html.indexOf('workspace-inbox'));
     expect(html).not.toContain('当前授权工作范围');
@@ -194,7 +199,7 @@ describe('岗位首页围绕主任务收敛', () => {
     expect(html).toContain('财务权限已更新，当前无法核验或移交');
     expect(html).not.toContain('核验下一项');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>查看待核验事项/);
-    expect(html).toContain('查看资料清单');
+    expect(html).toContain('资料清单');
   });
 });
 

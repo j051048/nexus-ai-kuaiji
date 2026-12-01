@@ -83,7 +83,8 @@ describe('V02 employee and finance workspaces', () => {
     for (const role of ['employee', 'finance'] as const) {
       const html = render(role);
       expect(html).toMatch(new RegExp(`<main[^>]*workspace-${role}`));
-      expect(html.match(/<section\b/g)).toHaveLength(role === 'employee' ? 5 : 4);
+      // 财务的「核验资料并移交会计」整块已并入队列表头，首屏不再多一块 section。
+      expect(html.match(/<section\b/g)).toHaveLength(role === 'employee' ? 5 : 3);
       if (role === 'employee') expect(html).toContain('aria-label="补件材料请求"');
       expect(html).not.toContain('全所运营概览');
       expect(html).not.toContain('开始批量复核');
@@ -116,12 +117,14 @@ describe('V02 employee and finance workspaces', () => {
 
   it('uses real overdue facts for the next task and retains one primary finance action', () => {
     const html = render('finance', { action: 1, waiting: 0 }, [item]);
-    const primary =
-      html.match(/<section[^>]*aria-label="资料核验与移交"[\s\S]*?<\/section>/)?.[0] ?? '';
-    expect(primary).not.toContain('workspace-next-task');
+    const inbox =
+      html.match(/<section[^>]*class="panel workspace-inbox"[\s\S]*?<\/section>/)?.[0] ?? '';
+    expect(inbox).not.toContain('workspace-next-task');
     expect(html).toContain('workspace-task overdue');
     expect(html).toContain('已逾期');
-    expect(primary.match(/class="button primary"/g)).toHaveLength(1);
+    // 核验下一项落在队列表头，是这一页唯一的主操作。
+    expect(inbox).toContain('核验下一项');
+    expect(inbox.match(/class="button primary small"/g)).toHaveLength(1);
     expect(html.match(/class="button primary(?: small)?"/g)).toHaveLength(1);
     expect(html.match(/待核验采购资料/g)).toHaveLength(1);
     expect(html).toContain('data-state="department_approved"');

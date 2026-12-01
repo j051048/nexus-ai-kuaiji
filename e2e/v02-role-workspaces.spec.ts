@@ -181,7 +181,8 @@ for (const viewport of [
     await page.setViewportSize(viewport);
     await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
     await choosePersona(page, 'finance');
-    const primary = page.getByRole('region', { name: '资料核验与移交', exact: true });
+    // 核验入口已并进队列表头：首屏不再有独立的「核验资料并移交会计」块。
+    const primary = page.locator('.workspace-inbox');
     await expect(primary.getByRole('button', { name: '核验下一项', exact: true })).toBeVisible();
     await expect(page.locator('.workspace-inbox .pagination-controls')).toBeVisible();
     await page.screenshot({ path: `${output}/finance-home-${device}.png`, fullPage: true });
@@ -199,9 +200,8 @@ for (const viewport of [
     const next = primary.getByRole('button', { name: '核验下一项', exact: true });
     const other = primary.getByRole('button', { name: '查看待核验事项', exact: true });
     if (device === 'mobile') {
-      await expect(
-        primary.getByRole('button', { name: '查看待核验事项', exact: true, includeHidden: true }),
-      ).not.toBeVisible();
+      // 手机也和桌面一样保留三个入口，但主操作只有一个。
+      await expect(other).toBeVisible();
       await expect(primary.locator('.button.primary')).toHaveCount(1);
     } else {
       expect(await next.evaluate((node) => getComputedStyle(node).backgroundColor)).not.toBe(
@@ -254,10 +254,8 @@ for (const viewport of [
     await expect(page.getByText('待会计复核', { exact: true }).first()).toBeVisible();
     await expect(page.getByRole('heading', { name: '人员安排', exact: true })).toBeVisible();
     if (device === 'mobile') {
-      const metrics = summary.locator('.cockpit-summary-values article');
-      const first = await metrics.nth(0).boundingBox();
-      const second = await metrics.nth(1).boundingBox();
-      expect(second!.y).toBeGreaterThan(first!.y + first!.height - 1);
+      // 覆盖数字压成一行；主操作仍保持 44px 触控高度。
+      await expect(summary.locator('.cockpit-coverage')).toBeVisible();
       expect(
         (await summary.getByRole('button', { name: '客户进度', exact: true }).boundingBox())!
           .height,

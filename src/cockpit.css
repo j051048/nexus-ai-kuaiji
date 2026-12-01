@@ -429,3 +429,61 @@
 .cockpit-pages {
   align-items: center;
 }
+
+/*
+ * 首屏密度：负责人先读「本期覆盖」和「哪家卡住、谁负责」。
+ * 三张统计卡改为一行数字；客户行的服务单/主办/期限合并为一行小字。
+ */
+.cockpit-heading {
+  align-items: center;
+  margin-bottom: var(--space-4);
+}
+.cockpit-heading h1 {
+  margin: 2px 0 6px;
+  font-size: 26px;
+}
+.cockpit-heading p {
+  font-size: var(--font-size-sm);
+}
+.cockpit-summary-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  margin-bottom: var(--space-3);
+  box-shadow: none;
+}
+.cockpit-summary-inline h2 {
+  margin: 0;
+  font-size: var(--font-size-base);
+}
+.cockpit-coverage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0 !important;
+  font-size: var(--font-size-sm) !important;
+  color: var(--text-secondary) !important;
+  font-variant-numeric: tabular-nums;
+}
+.cockpit-coverage strong {
+  color: var(--brand);
+  font-size: 18px;
+  margin: 0 2px;
+}
+.cockpit-summary-inline > .text-button,
+.cockpit-summary-inline > .button {
+  margin-left: auto;
+}
+.cockpit-client {
+  padding: 10px 14px;
+}
+.cockpit-client-owners {
+  gap: 4px 12px;
+  font-size: var(--font-size-xs);
+}
+.cockpit-client-reason {
+  margin-top: 4px;
+  font-size: var(--font-size-sm);
+}

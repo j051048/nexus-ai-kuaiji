@@ -178,7 +178,9 @@ describe('事务所管理工作台聚焦实际业务', () => {
     );
     expect(html).toContain('客户进度');
     expect(html).toContain('人员管理');
-    expect(html).toContain('交付结果请在客户进度中确认');
+    // 汇总只报「已完成月结 N 家」；交付是否完成要进客户进度逐家确认，这里不下结论。
+    expect(html).toContain('已完成月结 <strong>1</strong> 家');
     expect(html).not.toContain('全部交付完成');
+    expect(html).not.toContain('交付完成');
   });
 });

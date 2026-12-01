@@ -1625,7 +1625,6 @@
   gap: 12px;
   padding: 4px 0 16px;
 }
-.workspace-primary-finance,
 .workspace-home .workspace-primary-intake {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -1636,18 +1635,7 @@
 .workspace-home .workspace-primary-intake {
   display: block;
 }
-.workspace-home .workspace-primary-intake > div:first-child {
-  display: block;
-  position: relative;
-  padding-left: 35px;
-}
-.workspace-primary-intake > div:first-child > svg {
-  position: absolute;
-  top: 3px;
-  left: 0;
-}
-.workspace-primary-intake h2,
-.workspace-primary-finance h2 {
+.workspace-primary-intake h2 {
   font-family: var(--font-sans);
   font-size: 22px;
   font-weight: var(--weight-strong);
@@ -1655,8 +1643,7 @@
   color: var(--text-primary);
   margin: 0 0 8px;
 }
-.workspace-primary-intake p,
-.workspace-primary-finance p {
+.workspace-primary-intake p {
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-body);
@@ -1720,15 +1707,6 @@
   line-height: 1.55;
   color: var(--text-muted);
 }
-.workspace-primary-finance {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 24px;
-  align-items: center;
-}
-.workspace-primary-finance .workspace-section-eyebrow {
-  margin-bottom: 8px !important;
-}
 .workspace-primary-actions {
   display: grid;
   gap: 10px;
@@ -1764,10 +1742,6 @@
   font-size: var(--font-size-base);
   overflow-wrap: anywhere;
 }
-.workspace-primary-finance .workspace-primary-status {
-  margin-top: 14px;
-  font-size: var(--font-size-xs);
-}
 .workspace-home .workspace-summary {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -1801,7 +1775,6 @@
   outline-offset: 3px;
 }
 @media (max-width: 740px) {
-  .workspace-primary-finance,
   .workspace-home .workspace-primary-intake {
     padding: var(--space-4);
   }
@@ -1827,10 +1800,6 @@
   .workspace-template-button small {
     line-height: 1.45;
   }
-  .workspace-primary-finance {
-    grid-template-columns: 1fr;
-    gap: 16px;
-  }
   .workspace-primary-actions {
     grid-template-columns: 1fr 1fr;
     min-width: 0;
@@ -1845,8 +1814,7 @@
   .workspace-primary-actions > .button.primary {
     grid-column: 1 / -1;
   }
-  .workspace-primary-intake h2,
-  .workspace-primary-finance h2 {
+  .workspace-primary-intake h2 {
     font-size: 21px;
   }
   .workspace-role-guide summary {
@@ -2079,41 +2047,9 @@
 .workspace-primary-intake > div > p {
   margin-bottom: 8px;
 }
-.workspace-primary-finance {
-  padding: 16px;
-}
-.workspace-primary-finance h2 {
-  font-size: var(--font-size-lg);
-}
 @media (max-width: 640px) {
   .workspace-primary-intake .workspace-template-button {
     flex-basis: 100%;
-  }
-}
-
-/* IMP03: keep the finance primary card compact so the first real task stays near the fold. */
-.workspace-primary-finance .workspace-primary-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  min-width: 0;
-}
-.workspace-primary-finance .workspace-primary-actions .button {
-  min-height: 44px;
-  padding: 8px 14px;
-}
-@media (max-width: 640px) {
-  .workspace-primary-finance .workspace-primary-actions .button:not(.primary) {
-    display: none;
-  }
-  .workspace-primary-finance {
-    padding: 12px;
-  }
-}
-@media (max-width: 640px) {
-  .workspace-primary-finance > div:first-child > p:not(.workspace-primary-status) {
-    display: none;
   }
 }
 
@@ -2378,6 +2314,183 @@
     grid-template-columns: 1fr;
   }
   .fsc-mailbox-preview {
+    display: none;
+  }
+}
+
+/*
+ * 首屏密度：员工与财务先回答「我现在能办什么」。
+ * 标题只留一个词；概览压成一条；清单抬头与行距收紧，让 1366×768 首屏放得下三笔业务。
+ */
+.workspace-dense .workspace-heading {
+  align-items: center;
+  margin-bottom: 12px;
+}
+.workspace-dense .workspace-heading h1 {
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+.workspace-dense .workspace-summary {
+  margin-bottom: 12px;
+}
+.workspace-dense .workspace-summary > button {
+  min-height: 56px;
+  padding: 8px 14px;
+  gap: 4px 10px;
+}
+.workspace-dense .workspace-summary > button strong {
+  font-size: 20px;
+}
+.workspace-dense .workspace-summary > button > small {
+  display: none;
+}
+.workspace-dense .workspace-inbox {
+  padding: 14px 16px;
+}
+.workspace-dense .workspace-inbox-heading {
+  margin-bottom: 6px;
+}
+.workspace-dense .workspace-inbox-filters {
+  margin-bottom: 6px;
+}
+.workspace-dense .workspace-task {
+  padding: 10px 12px;
+  gap: 12px;
+}
+.workspace-dense .workspace-task-main h3 {
+  font-size: var(--font-size-base);
+}
+.workspace-dense .workspace-task-main small {
+  margin-top: 2px;
+}
+.workspace-dense .workspace-clear {
+  padding: 12px 0;
+  gap: 4px;
+}
+.workspace-dense .workspace-clear > svg,
+.workspace-dense .workspace-clear > p {
+  display: none;
+}
+/* 退回件先说话：单据、退回指引与「去补件」在同一行可读。 */
+.workspace-returned {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--status-warning-soft);
+  border-left: 3px solid var(--status-warning);
+  border-radius: var(--radius-md);
+  background: var(--status-warning-soft);
+}
+.workspace-returned > p {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0;
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+}
+.workspace-returned > p strong {
+  color: var(--status-warning);
+  flex-shrink: 0;
+}
+.workspace-returned > p span {
+  overflow-wrap: anywhere;
+}
+.workspace-returned-next {
+  flex-basis: 100%;
+  color: var(--text-secondary) !important;
+  font-size: var(--font-size-xs) !important;
+}
+.workspace-returned > .button {
+  margin-left: auto;
+}
+@media (max-width: 720px) {
+  /* 手机首屏不再重复「今天要提交什么」和岗位说明：图标与标题让位给主操作。 */
+  .workspace-dense .workspace-heading {
+    margin-bottom: 8px;
+  }
+  .workspace-dense .workspace-heading h1 {
+    font-size: 21px;
+  }
+  .workspace-dense .workspace-summary > button {
+    min-height: 48px;
+    padding: 6px 10px;
+  }
+  .workspace-dense .workspace-inbox {
+    padding: 12px;
+  }
+  .workspace-returned {
+    padding: 8px 10px;
+  }
+  .workspace-returned > .button {
+    margin-left: 0;
+  }
+}
+
+/* 财务待核验清单按紧凑排布：一行标题与主操作，金额右对齐，详情仍可展开。 */
+.workspace-dense .workspace-task-list {
+  gap: 0;
+}
+.workspace-dense .workspace-task {
+  padding: 8px 12px;
+  min-height: 74px;
+  gap: 10px;
+  align-items: center;
+}
+.workspace-dense .workspace-task-main {
+  gap: 2px;
+}
+.workspace-dense .workspace-task-meta {
+  margin-bottom: 0;
+  font-size: var(--font-size-xs);
+}
+.workspace-dense .workspace-task-main h3 {
+  margin: 0;
+}
+.workspace-dense .workspace-task-main > small {
+  display: none;
+}
+.workspace-dense .workspace-task-help {
+  margin-top: 0;
+}
+.workspace-dense .workspace-task-state {
+  gap: 4px;
+}
+.workspace-dense .workspace-inbox-heading {
+  margin-bottom: 4px;
+}
+.workspace-dense .workspace-inbox-heading h2 {
+  font-size: 18px;
+}
+.workspace-dense .workspace-inbox-filters {
+  margin-bottom: 4px;
+  gap: 6px;
+}
+
+/* 核验清单里“处理说明”折叠行占掉一整行高度：状态列已给出下一步，展开详情再看全文。 */
+.workspace-finance.workspace-dense .workspace-task-help {
+  display: none;
+}
+.workspace-dense .workspace-inbox-heading {
+  padding-bottom: 0;
+}
+
+@media (max-width: 720px) {
+  /* 手机两列模板按钮：文案不折行，图标与箭头仍留 44px 触控高度。 */
+  .workspace-employee .workspace-template-button {
+    padding: 8px 10px;
+    column-gap: 8px;
+  }
+  .workspace-employee .workspace-template-button strong {
+    white-space: nowrap;
+    font-size: var(--font-size-base);
+  }
+  .workspace-employee .workspace-template-button small {
     display: none;
   }
 }

@@ -98,39 +98,35 @@ export function FirmCockpitContent({
   const coordination = data.coordination ?? selectCoordinationClients(data.companies);
   return (
     <>
-      <section className="cockpit-summary" aria-label="全所运营概览">
-        <header>
-          <div>
-            <h2>本月服务进度</h2>
-            <p>先确认每家客户的进度，再协调负责人和阻塞事项。</p>
-          </div>
-          {onMonthly && (
-            <button
-              className={`button ${data.summary.clients ? 'primary' : 'secondary'}`}
-              type="button"
-              onClick={() => onMonthly(data.period)}
-            >
-              客户进度 <ArrowRight size={15} />
-            </button>
-          )}
-        </header>
-        <div className="cockpit-summary-values">
-          <article>
-            <span>服务客户</span>
-            <strong>{data.summary.clients}</strong>
-            <small>{data.summary.opened} 家已开通本月账套</small>
-          </article>
-          <article>
-            <span>待完成月结</span>
-            <strong>{Math.max(0, data.summary.clients - data.summary.closed)}</strong>
-            <small>按当月账套状态统计</small>
-          </article>
-          <article>
-            <span>已完成月结</span>
-            <strong>{data.summary.closed}</strong>
-            <small>交付结果请在客户进度中确认</small>
-          </article>
-        </div>
+      {/**
+       * 负责人先看「本期覆盖几家、还剩几家」，再往下直接读需协调企业。
+       * 三张统计卡并排时会把整列客户推到首屏之外，这里压成一行数字。
+       */}
+      <section className="cockpit-summary cockpit-summary-inline" aria-label="全所运营概览">
+        <h2>本月服务进度</h2>
+        <p className="cockpit-coverage">
+          <span>
+            服务客户 <strong>{data.summary.clients}</strong> 家
+          </span>
+          <span>
+            已开通账套 <strong>{data.summary.opened}</strong> 家
+          </span>
+          <span>
+            待完成月结 <strong>{Math.max(0, data.summary.clients - data.summary.closed)}</strong> 家
+          </span>
+          <span>
+            已完成月结 <strong>{data.summary.closed}</strong> 家
+          </span>
+        </p>
+        {onMonthly && (
+          <button
+            className={`button ${data.summary.clients ? 'primary' : 'secondary'}`}
+            type="button"
+            onClick={() => onMonthly(data.period)}
+          >
+            客户进度 <ArrowRight size={15} />
+          </button>
+        )}
       </section>
 
       {!data.summary.clients ? (

@@ -75,7 +75,9 @@ describe('同一展示身份贯通首页和客户门户', () => {
         revision: 0,
       }),
     );
-    expect(html).toContain(`<h1>${roleHome(role).name}</h1>`);
+    // 财务首页标题只留「待核验」一个词，展示岗位仍完整写在无障碍名称里。
+    const heading = role === 'finance' ? '待核验' : roleHome(role).name;
+    expect(html).toContain(`<h1>${heading}</h1>`);
     expect(html).toContain(`<span class="sr-only">${roleHome(role).name}</span>`);
     expect(html).toContain('岗位与权限');
   });
