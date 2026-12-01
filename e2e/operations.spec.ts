@@ -1,7 +1,7 @@
 import { choosePersona, openManagement } from './ui-navigation';
 import { expect, test } from '@playwright/test';
 
-const companyName = '青屿设计（虚构示例）';
+const companyName = '杭州青屿空间设计有限公司';
 const periodParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
 const period = `${periodParts.find(part => part.type === 'year')?.value}-${periodParts.find(part => part.type === 'month')?.value}`;
 const policyFields = ['quota_enabled', 'monthly_limit', 'ocr_reserve', 'proposal_reserve', 'chat_reserve', 'failure_threshold', 'failure_window_minutes', 'backlog_threshold', 'backlog_age_minutes', 'queue_wait_minutes', 'worker_stale_seconds'];

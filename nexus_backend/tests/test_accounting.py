@@ -493,10 +493,14 @@ def test_production_environment_fails_closed(monkeypatch, tmp_path, key, value):
         create_app(tmp_path / "denied.db")
 
 
-def test_seed_is_repeatable_and_only_fictional(tmp_path):
+def test_seed_is_repeatable_and_only_synthetic(tmp_path):
     service = AccountingService(Database(tmp_path / "seed.db"))
     bootstrap(service)
     bootstrap(service)
     result = service.workbench(LOCAL_ACTOR)
     assert result["stats"] == {"book_count": 3, "pending_count": 7, "exception_count": 2, "approved_count": 0}
-    assert all("虚构示例" in book["name"] for book in result["books"])
+    assert {book["name"] for book in result["books"]} == {
+        "宁波澄光精密科技有限公司",
+        "苏州禾田商贸有限公司",
+        "杭州青屿空间设计有限公司",
+    }

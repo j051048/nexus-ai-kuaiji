@@ -13,25 +13,25 @@ PERSONAS = {
         "id": "employee",
         "label": "企业员工",
         "user_id": "local-business-employee",
-        "name": "示例员工 小陈",
+        "name": "陈晓雨",
     },
     "department": {
         "id": "department",
         "label": "部门审批人",
         "user_id": "local-business-department",
-        "name": "示例部门负责人 小林",
+        "name": "林嘉怡",
     },
     "finance": {
         "id": "finance",
         "label": "企业财务",
         "user_id": "local-business-finance",
-        "name": "示例企业财务 小周",
+        "name": "周敏",
     },
     "reviewer": {
         "id": "reviewer",
         "label": "独立复核",
         "user_id": "local-reviewer",
-        "name": "示例复核会计 小吴",
+        "name": "吴倩",
     },
 }
 
@@ -46,9 +46,9 @@ def bootstrap_business_demo(database, enabled=True):
             "WHERE b.firm_id=? AND c.name IN (?,?,?)",
             (
                 LOCAL_ACTOR.firm_id,
-                "澄光科技（虚构示例）",
-                "禾田商贸（虚构示例）",
-                "青屿设计（虚构示例）",
+                "宁波澄光精密科技有限公司",
+                "苏州禾田商贸有限公司",
+                "杭州青屿空间设计有限公司",
             ),
         ).fetchall()
         if not companies:

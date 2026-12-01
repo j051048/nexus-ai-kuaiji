@@ -19,7 +19,7 @@ async function createOriginal(page: Page, description: string) {
     'aria-pressed',
     'true',
   );
-  await page.getByLabel('事项客户企业').selectOption({ label: '青屿设计（虚构示例）' });
+  await page.getByLabel('事项客户企业').selectOption({ label: '杭州青屿空间设计有限公司' });
   await page.getByLabel('发生日期', { exact: true }).fill('2026-10-12');
   await page.getByLabel('事项金额', { exact: true }).fill('128.50');
   await page.getByLabel('事项摘要', { exact: true }).fill(description);
@@ -102,7 +102,7 @@ test('显式合成队列响应仅验证展示：GET轮询、失败重试确认�
   let fixture = {
     id: 'synthetic-queue-rendering-only',
     company_id: event.company_id,
-    company_name: '青屿设计（虚构示例）',
+    company_name: '杭州青屿空间设计有限公司',
     created_at: created,
     status: 'running',
     progress: {
@@ -198,7 +198,7 @@ test('显式合成队列响应仅验证展示：GET轮询、失败重试确认�
   await choosePersona(page, 'accountant');
   await openManagement(page);
   await page.getByRole('button', { name: '票据处理任务', exact: true }).click();
-  await page.getByRole('button', { name: /^查看识别批次 青屿设计（虚构示例）/ }).click();
+  await page.getByRole('button', { name: /^查看识别批次 杭州青屿空间设计有限公司/ }).click();
   const detail = page.getByRole('complementary', { name: '票据处理任务详情', exact: true });
   await expect(
     detail.getByText('合成测试：模型服务暂时不可用', { exact: true }).first(),
@@ -248,7 +248,7 @@ test('显式合成入队回执：批量选择保留版本，响应丢失后复�
   const fixture = {
     id: 'synthetic-enqueue-receipt-only',
     company_id: event.company_id,
-    company_name: '青屿设计（虚构示例）',
+    company_name: '杭州青屿空间设计有限公司',
     created_at: created,
     status: 'queued',
     progress: {
@@ -342,7 +342,7 @@ test('显式合成入队回执：批量选择保留版本，响应丢失后复�
   await choosePersona(page, 'accountant');
   await openManagement(page);
   await page.getByRole('button', { name: '票据处理任务', exact: true }).click();
-  await page.getByRole('button', { name: /^查看识别批次 青屿设计（虚构示例）/ }).click();
+  await page.getByRole('button', { name: /^查看识别批次 杭州青屿空间设计有限公司/ }).click();
   await expect(
     page
       .getByRole('complementary', { name: '票据处理任务详情', exact: true })

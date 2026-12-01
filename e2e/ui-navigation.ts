@@ -2,7 +2,7 @@ import { expect, type Page, type Response, type Locator } from '@playwright/test
 import { presentationRole, workSurface } from '../src/workspace-presentation';
 
 /** Choose an explicit authorized company, never assume a multi-company default. */
-export async function selectIntakeCompany(dialog: Locator, name = '青屿设计（虚构示例）') {
+export async function selectIntakeCompany(dialog: Locator, name = '杭州青屿空间设计有限公司') {
   const company = dialog.getByLabel('事项客户企业', { exact: true });
   await expect(company).toBeVisible();
   if (await company.evaluate((node) => node.tagName === 'SELECT')) {

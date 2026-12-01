@@ -20,7 +20,7 @@ test.describe('Batch 02 工作台上下文', () => {
       const bar = page.getByRole('region', { name: '当前单位、身份与期间' });
       await expect(bar).toBeVisible();
       // Labels are hidden on the phone layout, so assert the facts themselves.
-      await expect(bar.getByText('示例会计事务所')).toBeVisible();
+      await expect(bar.getByText('宁波正衡联合会计师事务所')).toBeVisible();
       await expect(bar.getByText('事务所负责人')).toBeVisible();
       await expect(bar.getByRole('button', { name: '切换' })).toBeVisible();
       const period = bar.getByLabel('当前会计期间', { exact: true });

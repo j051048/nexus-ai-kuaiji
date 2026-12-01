@@ -90,7 +90,7 @@ test('统一待办直接打开异常凭证，回到账套清空搜索后可以�
   await page.getByRole('button', { name: '筛选待办企业', exact: true }).click();
   const companyPicker = page.getByRole('region', { name: '企业快搜', exact: true });
   await companyPicker.getByLabel('搜索企业名称', { exact: true }).fill('禾田商贸');
-  await companyPicker.getByRole('button').filter({ hasText: '禾田商贸（虚构示例）' }).click();
+  await companyPicker.getByRole('button').filter({ hasText: '苏州禾田商贸有限公司' }).click();
   await page
     .locator('.workspace-task')
     .filter({ hasText: '禾田商贸' })

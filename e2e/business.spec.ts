@@ -26,7 +26,7 @@ async function create(
   await page.locator('.intake-template-picker > summary').click();
   await page.getByRole('button', { name: new RegExp('^' + template.replace('/', '\\/')) }).click();
   // A different book from the default accounting view exercises the draft jump.
-  await page.getByLabel('事项客户企业').selectOption({ label: '青屿设计（虚构示例）' });
+  await page.getByLabel('事项客户企业').selectOption({ label: '杭州青屿空间设计有限公司' });
   await page.getByLabel('发生日期', { exact: true }).fill('2026-10-10');
   await page.getByLabel('事项金额', { exact: true }).fill(amount);
   await page.getByLabel('事项摘要', { exact: true }).fill(description);
@@ -216,7 +216,7 @@ test('员工报销经过独立审批与原件上传后交接指定账套、会�
   await page.getByRole('button', { name: '打开会计复核', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: '原件与凭证，一起核对', exact: true });
   await expect(drawer.getByLabel('同屏凭证摘要', { exact: true })).toHaveValue(description);
-  await expect(drawer.locator('.inline-review-scope')).toContainText('青屿设计（虚构示例）');
+  await expect(drawer.locator('.inline-review-scope')).toContainText('杭州青屿空间设计有限公司');
   // The synthetic image has no OCR result. Follow the real manual exception
   // workflow instead of expecting an unrecognized attachment to pass review.
   await expect(drawer.getByRole('button', { name: '确认审核', exact: true })).toBeDisabled();

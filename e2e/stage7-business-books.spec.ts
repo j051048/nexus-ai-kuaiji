@@ -23,7 +23,7 @@ test('业务移交和会计复核使用独立授权账套列表，可打开工�
   }
   const companyResponse = await request.get('/api/companies', { headers: headers.accountant });
   const company = (await companyResponse.json()).companies.find(
-    (item: { name: string }) => item.name === '青屿设计（虚构示例）',
+    (item: { name: string }) => item.name === '杭州青屿空间设计有限公司',
   );
   expect(company).toBeTruthy();
   const tag = Date.now().toString();

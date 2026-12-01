@@ -20,7 +20,7 @@ async function prepare(request: APIRequestContext) {
       await request.get('/api/business/context', { headers: headers.employee })
     ).json(),
     company = context.companies.find(
-      (item: { name: string }) => item.name === '青屿设计（虚构示例）',
+      (item: { name: string }) => item.name === '杭州青屿空间设计有限公司',
     ),
     suffix = crypto.randomUUID().slice(0, 8),
     partyName = `核销虚构供应商 ${suffix}`,

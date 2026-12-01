@@ -19,7 +19,7 @@ async function setup(request: APIRequestContext) {
     await request.get('/api/business/context', { headers: headers.employee })
   ).json();
   const company = context.companies.find(
-    (item: { name: string }) => item.name === '青屿设计（虚构示例）',
+    (item: { name: string }) => item.name === '杭州青屿空间设计有限公司',
   );
   expect(company).toBeTruthy();
   let response = await request.post('/api/business/events', {

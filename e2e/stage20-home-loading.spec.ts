@@ -260,7 +260,7 @@ test('退出后晚回的bootstrap不能恢复旧身份，重新选择员工只�
     await expect(page.getByTestId('identity')).toHaveText('未登录');
     await expect(page.getByTestId('seed')).toHaveText('没有首页数据');
     await page.getByRole('button', { name: '使用员工身份', exact: true }).click();
-    await expect(page.getByTestId('identity')).toHaveText('示例员工 小陈');
+    await expect(page.getByTestId('identity')).toHaveText('陈晓雨');
     await expect(page.getByTestId('seed')).toHaveText('已有首页数据');
   } finally {
     released.resolve();

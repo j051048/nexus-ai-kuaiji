@@ -13,7 +13,7 @@ async function fixture(request: APIRequestContext, kind: 'stale' | 'running') {
   const headers = { Authorization: `Bearer ${session.token}` };
   const context = await (await request.get('/api/business/context', { headers })).json();
   const company = context.companies.find(
-    (row: { name: string }) => row.name === '青屿设计（虚构示例）',
+    (row: { name: string }) => row.name === '杭州青屿空间设计有限公司',
   );
   expect(company?.department_id).toBeTruthy();
   const nonce = crypto.randomUUID();

@@ -96,7 +96,7 @@ test('风险分档、原因与筛选来自真实可复核队列', async ({ page,
   await page.screenshot({ path: 'tmp_test/opt09-review-risk-1280.png', fullPage: true });
 
   const company = page.getByLabel('复核企业', { exact: true });
-  await company.selectOption({ label: '青屿设计（虚构示例）' });
+  await company.selectOption({ label: '杭州青屿空间设计有限公司' });
   await expect(highRow).toHaveCount(0);
   await company.selectOption('');
   await expect(highRow).toBeVisible();

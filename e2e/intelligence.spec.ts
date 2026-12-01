@@ -9,7 +9,7 @@ const receipt = {
     'base64',
   ),
 };
-const companyName = '青屿设计（虚构示例）';
+const companyName = '杭州青屿空间设计有限公司';
 
 async function persona(page: Page, id: 'employee' | 'finance' | 'accountant') {
   await choosePersona(page, id);

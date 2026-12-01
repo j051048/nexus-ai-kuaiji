@@ -3,8 +3,8 @@ from .service import AccountingService, Actor
 
 
 LOCAL_ACTOR = Actor(user_id="local-accountant", firm_id="local-firm")
-FIRM_NAME = "示例会计事务所"
-USER_NAME = "本地复核会计"
+FIRM_NAME = "宁波正衡联合会计师事务所"
+USER_NAME = "张丽敏"
 
 
 def bootstrap(service: AccountingService, seed_examples: bool = True):
@@ -32,7 +32,7 @@ def bootstrap(service: AccountingService, seed_examples: bool = True):
         return
     examples = [
         (
-            "澄光科技（虚构示例）",
+            "宁波澄光精密科技有限公司",
             [
                 (
                     "bank-a:202610:001",
@@ -61,7 +61,7 @@ def bootstrap(service: AccountingService, seed_examples: bool = True):
             ],
         ),
         (
-            "禾田商贸（虚构示例）",
+            "苏州禾田商贸有限公司",
             [
                 (
                     "bank-b:202610:001",
@@ -75,7 +75,7 @@ def bootstrap(service: AccountingService, seed_examples: bool = True):
             ],
         ),
         (
-            "青屿设计（虚构示例）",
+            "杭州青屿空间设计有限公司",
             [
                 (
                     "bank-c:202610:001",
@@ -99,7 +99,7 @@ def bootstrap(service: AccountingService, seed_examples: bool = True):
     for name, rows in examples:
         book = service.create_book(LOCAL_ACTOR, BookCreate(name=name, period="2026-10"))
         request = ImportRequest(
-            source_name="内置虚构示例",
+            source_name="内置演示流水",
             rows=[
                 {
                     "external_id": row[0],
