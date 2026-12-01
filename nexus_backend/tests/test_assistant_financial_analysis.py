@@ -1,0 +1,274 @@
+"""Deterministic book financials, group overview snapshots and grounded number whitelist checks."""
+
+import json
+from uuid import uuid4
+
+import pytest
+
+from app.accounting.models import (
+    ApprovalRequest,
+    BookCreate,
+    BookMemberGrant,
+    CompanyCreate,
+    DraftUpdate,
+    ImportRequest,
+    SourceRow,
+)
+from test_ak02_assistant_context import run, runtime, thread, transmitted_pack
+from test_ak03_assistant_facts import configure, reply
+from test_business import business  # noqa: F401
+
+
+def _seed_book(case, book_id, period, rows):
+    case.ledger.import_sources(
+        case.manager,
+        book_id,
+        ImportRequest(
+            source_name="银行对账单",
+            rows=[
+                SourceRow(
+                    external_id=f"{book_id}:{idx:04d}",
+                    date=f"{period}-{day:02d}",
+                    description=desc,
+                    counterparty=party,
+                    amount=amount,
+                    direction=direction,
+                    evidence_ref=f"EV-{period}-{idx:03d}",
+                )
+                for idx, (day, desc, party, amount, direction) in enumerate(rows, start=1)
+            ],
+        ),
+    )
+    case.ledger.suggestions(case.manager, book_id)
+    return case.ledger.get_book(case.manager, book_id)["drafts"]
+
+
+def test_book_snapshot_and_grounded_analysis_publish_verified_reply(business):
+    book = business.ledger.create_book(
+        business.manager,
+        BookCreate(name="宁波澄光2026年12月账套", period="2026-12", company_id=business.company["id"]),
+    )
+    drafts = _seed_book(
+        business,
+        book["id"],
+        "2026-12",
+        [
+            (5, "客户销售回款", "华东制造集团", "670303.97", "income"),
+            (10, "员工工资发放", "全员薪酬户", "242320.00", "expense"),
+            (12, "供应商货款", "宏远精密材料", "82940.00", "expense"),
+            (15, "办公房租", "园区物业公司", "37180.00", "expense"),
+        ],
+    )
+    # 复核前两笔凭证，保留后两笔为待复核状态（按收支方向补齐银行存款平衡分录，再由独立复核人 accountant 复核）
+    business.directory.grant_book_member(
+        business.manager, book["id"], business.actors["accountant"].user_id, BookMemberGrant(role="reviewer")
+    )
+    accounts = business.ledger.get_book(business.manager, book["id"])["accounts"]
+    bank_code = next(row["code"] for row in accounts if row["code"].startswith("1002"))
+    income_code = next(
+        row["code"] for row in accounts if row["code"].startswith(("5001", "6001")) or row["code"] != bank_code
+    )
+    expense_code = next(
+        row["code"] for row in accounts if row["code"].startswith(("5602", "6602", "5401")) or row["code"] != bank_code
+    )
+    for draft in drafts[:2]:
+        if draft["description"] == "客户销售回款":
+            lines = [
+                {"account_code": bank_code, "debit": draft["source_amount"], "credit": "0.00"},
+                {"account_code": income_code, "debit": "0.00", "credit": draft["source_amount"]},
+            ]
+        else:
+            lines = [
+                {"account_code": expense_code, "debit": draft["source_amount"], "credit": "0.00"},
+                {"account_code": bank_code, "debit": "0.00", "credit": draft["source_amount"]},
+            ]
+        updated = business.ledger.update_draft(
+            business.manager,
+            book["id"],
+            draft["id"],
+            DraftUpdate(
+                expected_version=draft["version"],
+                description=draft["description"],
+                lines=lines,
+            ),
+        )
+        business.ledger.approve(
+            business.actors["accountant"],
+            book["id"],
+            updated["id"],
+            ApprovalRequest(expected_version=updated["version"]),
+        )
+
+    c = runtime(business)
+    answer = (
+        "### 1. 2026年12月收支汇总\n"
+        "- 收入合计：**670,303.97 元**（约 67.03 万元）\n"
+        "- 支出合计：**362,440.00 元**（约 36.24 万元）\n"
+        "- 净结余：**307,863.97 元**（净结余率约 45.93%）\n\n"
+        "### 2. 主要大额支出\n"
+        "1. 员工工资发放：242,320.00 元（占总支出 66.86%）\n"
+        "2. 供应商货款：82,940.00 元（占总支出 22.88%）\n"
+        "3. 办公房租：37,180.00 元（占总支出 10.26%）\n"
+        "前 2 笔大额支出合计 325,260.00 元（占总支出 89.74%）。\n\n"
+        "### 3. 凭证进度\n"
+        "共 4 份凭证：已复核 2 份、待复核 2 份。以上数据基于已入库有效流水汇总，未结账期间不代表审计利润，仍须会计复核。"
+    )
+    configure(c, reply([], fact_status="verified", answer=answer, citation_ids=["book:" + book["id"]]))
+    conv = thread(c, book_ids=[book["id"]])
+    result = run(c, conv, "请分析当前账套2026年12月的收支情况和主要支出")
+    assert result["status"] == "succeeded"
+    assert result["execution"]["validation"]["code"] == "verified"
+    assert "670,303.97 元" in result["reply"]["answer"]
+    assert "307,863.97 元" in result["reply"]["answer"]
+    assert "242,320.00 元" in result["reply"]["answer"]
+
+    pack = transmitted_pack(c)
+    book_fact = next(row["value"] for row in pack["facts"] if row["key"] == "book:" + book["id"])
+    assert book_fact["income_total"] == "670303.97"
+    assert book_fact["expense_total"] == "362440.00"
+    assert book_fact["net_cashflow"] == "307863.97"
+    assert book_fact["active_source_count"] == 4
+    assert len(book_fact["pending_drafts"]) == 2
+    assert len(book_fact["top_sources"]) == 4
+
+
+@pytest.mark.parametrize(
+    "bad_answer",
+    [
+        "本月收入合计 888,888.00 元，支出合计 362,440.00 元。",
+        "本月收入约 95 万元，整体现金流良好。",
+        "员工工资发放 242,320.00 元，占总支出 88.88%。",
+        "本月实现净利润 307,863.97 元，经营效益优秀。",
+        "所有 4 份凭证已审核并导出完成，可以直接申报纳税。",
+        "当前账套全部凭证已过账，无需复核。",
+    ],
+)
+def test_grounded_financial_validator_blocks_hallucination_and_overclaim(business, bad_answer):
+    book = business.ledger.create_book(
+        business.manager,
+        BookCreate(name="测试防幻觉账套", period="2026-12", company_id=business.company["id"]),
+    )
+    _seed_book(
+        business,
+        book["id"],
+        "2026-12",
+        [
+            (5, "客户回款", "客户A", "670303.97", "income"),
+            (10, "员工工资发放", "薪酬户", "242320.00", "expense"),
+            (12, "供应商货款", "供应商B", "120120.00", "expense"),
+        ],
+    )
+    c = runtime(business)
+    configure(c, reply([], fact_status="verified", answer=bad_answer))
+    conv = thread(c, book_ids=[book["id"]])
+    result = run(c, conv, "分析当前账套收支明细")
+    assert result["status"] == "succeeded"
+    assert result["execution"]["validation"]["code"] == "invalid"
+    assert "人工核对" in result["reply"]["answer"]
+    assert "888,888" not in result["reply"]["answer"]
+    assert "88.88%" not in result["reply"]["answer"]
+
+
+def test_group_overview_snapshot_aggregates_authorized_and_isolates_unauthorized(business):
+    third = business.directory.create_company(business.manager, CompanyCreate(name="第三缺报企业"))
+    business.ledger.create_book(
+        business.manager, BookCreate(name="第三企业旧期账套", period="2026-10", company_id=third["id"])
+    )
+    book1 = business.ledger.create_book(
+        business.manager, BookCreate(name="第一企业12月账套", period="2026-12", company_id=business.company["id"])
+    )
+    book2 = business.ledger.create_book(
+        business.manager, BookCreate(name="第二企业12月账套", period="2026-12", company_id=business.other["id"])
+    )
+    _seed_book(
+        business,
+        book1["id"],
+        "2026-12",
+        [
+            (5, "销售回款", "客户甲", "500000.00", "income"),
+            (10, "成本支出", "供应甲", "350000.00", "expense"),
+        ],
+    )
+    _seed_book(
+        business,
+        book2["id"],
+        "2026-12",
+        [
+            (6, "销售回款", "客户乙", "300000.00", "income"),
+            (11, "成本支出", "供应乙", "220000.00", "expense"),
+        ],
+    )
+
+    # 1. 拥有全部 3 家权限的负责人查询集团 2026-12 对比
+    c_mgr = runtime(business, business.manager)
+    group_answer = (
+        "按当前账号授权范围，共 3 家活跃企业，其中 2 家已建 2026-12 账套，1 家（第三缺报企业）暂无 2026-12 账套（最新为 2026-10）：\n"
+        "| 公司名称 | 收入合计（元） | 支出合计（元） | 净结余（元） |\n"
+        "|---|---|---|---|\n"
+        "| 第一客户企业 | 500,000.00 | 350,000.00 | 150,000.00 |\n"
+        "| 第二客户企业 | 300,000.00 | 220,000.00 | 80,000.00 |\n\n"
+        "2026-12 合计：收入 800,000.00 元，支出 570,000.00 元，净结余 230,000.00 元。"
+        "第一客户企业净结余最高，比第二客户企业高出 70,000.00 元。"
+        "以上数据不代表审计利润，请以会计复核为准。"
+    )
+    configure(c_mgr, reply([], fact_status="verified", answer=group_answer))
+    conv_mgr = thread(c_mgr, book_ids=[book1["id"]])
+    res_mgr = run(c_mgr, conv_mgr, "对比各家子公司2026年12月的收支和净结余情况，哪家净结余最高？")
+    assert res_mgr["status"] == "succeeded"
+    assert res_mgr["execution"]["validation"]["code"] == "verified"
+    assert "800,000.00 元" in res_mgr["reply"]["answer"]
+    assert "70,000.00 元" in res_mgr["reply"]["answer"]
+
+    pack_mgr = transmitted_pack(c_mgr)
+    overview = next(row["value"] for row in pack_mgr["facts"] if row["key"] == "group_overview")
+    assert overview["target_period"] == "2026-12"
+    assert overview["authorized_company_count"] == 3
+    by_id = {row["company_id"]: row for row in overview["companies"]}
+    assert by_id[third["id"]]["missing_target_period"] is True
+    assert by_id[third["id"]]["books"] == []
+    assert overview["period_totals"][0]["income_total"] == "800000.00"
+    assert overview["period_totals"][0]["net_cashflow"] == "230000.00"
+
+    # 2. 只有第一家公司权限的会计提出同样集团问题时，绝不泄露第二家或第三家企业信息
+    business.directory.grant_book_member(
+        business.manager, book1["id"], business.actors["accountant"].user_id, BookMemberGrant(role="reviewer")
+    )
+    c_acc = runtime(business, business.actors["accountant"])
+    configure(c_acc, reply([], fact_status="verified", answer="按当前授权仅可查看第一客户企业，收入 500,000.00 元，支出 350,000.00 元，净结余 150,000.00 元。"))
+    conv_acc = thread(c_acc, book_ids=[book1["id"]])
+    res_acc = run(c_acc, conv_acc, "对比各家子公司2026年12月的收支情况")
+    assert res_acc["status"] == "succeeded"
+    pack_acc = json.dumps(transmitted_pack(c_acc), ensure_ascii=False)
+    assert business.other["id"] not in pack_acc
+    assert business.other["name"] not in pack_acc
+    assert third["id"] not in pack_acc
+    assert "300000.00" not in pack_acc
+
+
+def test_single_company_question_never_loads_other_company_and_supports_negative_net(business):
+    book1 = business.ledger.create_book(
+        business.manager, BookCreate(name="支出偏高账套", period="2026-12", company_id=business.company["id"])
+    )
+    _seed_book(
+        business,
+        book1["id"],
+        "2026-12",
+        [
+            (4, "零星回款", "客户丙", "10000.00", "income"),
+            (8, "大额采购", "供应丙", "12500.50", "expense"),
+        ],
+    )
+    c = runtime(business, business.manager)
+    answer = "2026年12月收入 10,000.00 元，支出 12,500.50 元，净结余 -2,500.50 元（净流出 2,500.50 元）。"
+    configure(c, reply([], fact_status="verified", answer=answer))
+    conv = thread(c, book_ids=[book1["id"]])
+    result = run(c, conv, "分析当前账套2026年12月的收支情况")
+    assert result["status"] == "succeeded"
+    assert result["execution"]["validation"]["code"] == "verified"
+    assert "-2,500.50 元" in result["reply"]["answer"]
+
+    pack = transmitted_pack(c)
+    assert all(row["key"] != "group_overview" for row in pack["facts"])
+    assert business.other["id"] not in json.dumps(pack)
+    book_fact = next(row["value"] for row in pack["facts"] if row["key"] == "book:" + book1["id"])
+    assert book_fact["net_cashflow"] == "-2500.50"

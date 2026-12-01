@@ -89,14 +89,22 @@ class AssistantWorker:
         ]:
             raise AccountingError("企业已关闭模型处理，资料不会继续发送", 403)
         from .delivery_context import is_delivery_question
-        from .service import is_company_directory_question
+        from .service import (
+            extract_question_period,
+            is_company_directory_question,
+            is_group_overview_question,
+        )
 
+        group_requested = is_group_overview_question(turn["question"])
         context = self.service.snapshot_in_transaction(
             conn,
             actor,
             conversation,
             delivery_task=is_delivery_question(turn["question"]),
             company_directory=is_company_directory_question(turn["question"]),
+            financial_details=bool(conversation["book_ids"]),
+            group_overview=group_requested,
+            question_period=extract_question_period(turn["question"]) if group_requested else None,
         )
         if (
             context["input_fingerprint"] != turn["input_fingerprint"]

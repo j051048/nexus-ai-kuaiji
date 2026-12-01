@@ -39,7 +39,7 @@ RULES = (
         "key": "source-gross-is-not-income",
         "version": "1",
         "required": True,
-        "content": "source_gross_total 是资料来源绝对金额合计，可能含隔离与替代记录，不得解释为有效交易额、收入或利润；仅引用 citation_ids 列出的原始证据 ID。",
+        "content": "source_gross_total 是资料来源绝对金额合计，可能含隔离与替代记录，不得解释为有效交易额、收入或利润；income_total、expense_total、net_cashflow、pending_drafts、top_sources 与 group_overview 为程序剔除隔离与替代记录后的已入库有效流水确定性统计，未结账期间不代表审计利润；仅引用 citation_ids 列出的原始证据 ID。",
     },
 )
 
@@ -244,6 +244,54 @@ def build_assistant_context_pack(
                 for row in authorized_rows[:60]
             ]
             add("authorized_companies", cleaned_companies, kind="authorized_directory")
+        if "group_overview" in snapshot:
+            raw_overview = snapshot.get("group_overview")
+            if not isinstance(raw_overview, dict):
+                raise ContextError("context_invalid", "集团汇总格式无效")
+            cleaned_overview = {
+                "target_period": raw_overview.get("target_period"),
+                "period_mode": str(raw_overview.get("period_mode") or "latest_per_company"),
+                "authorized_company_count": int(raw_overview.get("authorized_company_count") or 0),
+                "companies": [
+                    {
+                        "company_id": _id(comp.get("company_id")),
+                        "company_name": _id(comp.get("company_name")),
+                        "latest_available_period": comp.get("latest_available_period"),
+                        "missing_target_period": bool(comp.get("missing_target_period", False)),
+                        "books": [
+                            {
+                                "book_id": _id(bk.get("book_id")),
+                                "book_name": str(bk.get("book_name") or ""),
+                                "period": _id(bk.get("period")),
+                                "period_status": str(bk.get("period_status") or ""),
+                                "source_count": int(bk.get("source_count") or 0),
+                                "active_source_count": int(bk.get("active_source_count") or 0),
+                                "source_gross_total": str(bk.get("source_gross_total") or "0.00"),
+                                "income_total": str(bk.get("income_total") or "0.00"),
+                                "expense_total": str(bk.get("expense_total") or "0.00"),
+                                "net_cashflow": str(bk.get("net_cashflow") or "0.00"),
+                                "draft_counts": dict(bk.get("draft_counts") or {}),
+                            }
+                            for bk in _rows(comp.get("books", []))[:10]
+                        ],
+                    }
+                    for comp in _rows(raw_overview.get("companies", []))[:30]
+                ],
+                "period_totals": [
+                    {
+                        "period": _id(pt.get("period")),
+                        "company_count": int(pt.get("company_count") or 0),
+                        "book_count": int(pt.get("book_count") or 0),
+                        "active_source_count": int(pt.get("active_source_count") or 0),
+                        "income_total": str(pt.get("income_total") or "0.00"),
+                        "expense_total": str(pt.get("expense_total") or "0.00"),
+                        "net_cashflow": str(pt.get("net_cashflow") or "0.00"),
+                        "draft_counts": dict(pt.get("draft_counts") or {}),
+                    }
+                    for pt in _rows(raw_overview.get("period_totals", []))[:12]
+                ],
+            }
+            add("group_overview", cleaned_overview, kind="group_financial_summary")
         facts.append(Fact("current_question", question, 1, "user_text"))
         # Saved history has no fact-version proof. Retain questions for discourse
         # only; never relabel an old answer with the current snapshot version.
