@@ -1,3 +1,4 @@
+import { OperationsAIPortfolio } from './OperationsAIPortfolio';
 import { OperationsPerformance } from './OperationsPerformance';
 import { operatingKindLabel } from './operations-helpers';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -419,6 +420,20 @@ export function OperationsWorkbench({
           <CheckCircle2 size={15} />
           {notice}
         </p>
+      )}
+      {companies.length > 0 && (
+        <OperationsAIPortfolio
+          session={session}
+          period={period}
+          activeCompanyId={companyId}
+          onSelectCompany={(nextCompany) => {
+            if (nextCompany !== companyId) changeScope(nextCompany, period);
+          }}
+          onControlChanged={(changedId, message) => {
+            setNotice(message);
+            if (changedId === companyId) void load(undefined, true);
+          }}
+        />
       )}
       {!companies.length ? (
         <div className="panel empty-state">

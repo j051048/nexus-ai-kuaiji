@@ -15,6 +15,16 @@ def build_operations_router(actor_dependency):
     def companies(current=Depends(actor_dependency), service=Depends(operations)):
         return service.companies(current)
 
+    @router.get("/operations/portfolio")
+    def portfolio(
+        period: str | None = Query(
+            default=None, min_length=7, max_length=7, pattern=r"^20[0-9]{2}-(?:0[1-9]|1[0-2])$"
+        ),
+        current=Depends(actor_dependency),
+        service=Depends(operations),
+    ):
+        return service.portfolio(current, period=period)
+
     @router.get("/operations/companies/{company_id}/overview")
     def overview(
         company_id: str,

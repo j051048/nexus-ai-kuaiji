@@ -158,6 +158,164 @@ class OperationsService:
                 ]
             }
 
+    def portfolio(self, actor, period=None):
+        """Firm-wide AI switch, outbound policy and monthly cost portfolio for firm managers."""
+        if period is not None and not re.fullmatch(r"20[0-9]{2}-(?:0[1-9]|1[0-2])", period):
+            raise AccountingError("费用月份须为2000至2099年的YYYY-MM", 422)
+        with self.db.transaction(actor=actor) as conn:
+            if self.access.firm_role(conn, actor) not in FIRM_MANAGERS:
+                raise AccountingError("费用与运行监控仅向事务所管理层开放", 403)
+            period = period or self.meter.period(conn)
+            companies = conn.execute(
+                "SELECT c.id,c.name,c.version FROM companies c "
+                "JOIN firm_clients f ON f.company_id=c.id "
+                "WHERE f.firm_id=? AND f.status='active' AND c.status='active' "
+                "ORDER BY c.name,c.id",
+                (actor.firm_id,),
+            ).fetchall()
+            if not companies:
+                return {
+                    "period": period,
+                    "currency": "CNY",
+                    "summary": {
+                        "total_companies": 0,
+                        "ai_enabled_count": 0,
+                        "ai_paused_count": 0,
+                        "policy_configured_count": 0,
+                        "quota_enabled_count": 0,
+                        "open_alerts_total": 0,
+                        "total_exposure": micro_decimal(0),
+                    },
+                    "companies": [],
+                }
+            ai_settings = {
+                row["company_id"]: dict(row)
+                for row in conn.execute(
+                    "SELECT company_id,enabled,updated_at FROM ai_company_settings WHERE firm_id=?",
+                    (actor.firm_id,),
+                ).fetchall()
+            }
+            endpoint_policies = {
+                row["company_id"]: dict(row)
+                for row in conn.execute(
+                    "SELECT company_id,version,managed,local_only,allowed_scenarios_json "
+                    "FROM ai_company_policies WHERE firm_id=?",
+                    (actor.firm_id,),
+                ).fetchall()
+            }
+            budget_policies = {
+                row["company_id"]: dict(row)
+                for row in conn.execute(
+                    "SELECT company_id,quota_enabled,monthly_limit_micro,version "
+                    "FROM model_company_policies WHERE firm_id=?",
+                    (actor.firm_id,),
+                ).fetchall()
+            }
+            costs_by_company: dict[str, list[dict]] = {}
+            for row in conn.execute(
+                "SELECT company_id,period,state,reserved_micro,estimated_micro,confirmed_micro,overrun "
+                "FROM model_costs WHERE firm_id=? AND period<=?",
+                (actor.firm_id, period),
+            ).fetchall():
+                costs_by_company.setdefault(row["company_id"], []).append(dict(row))
+            alerts_by_company = {
+                row["company_id"]: int(row["total"])
+                for row in conn.execute(
+                    "SELECT company_id,COUNT(*) AS total FROM ops_alerts "
+                    "WHERE firm_id=? AND state='open' GROUP BY company_id",
+                    (actor.firm_id,),
+                ).fetchall()
+            }
+            items = []
+            enabled_count = 0
+            policy_configured_count = 0
+            quota_enabled_count = 0
+            open_alerts_total = 0
+            total_exposure_micro = 0
+            for company in companies:
+                cid = company["id"]
+                setting = ai_settings.get(cid)
+                ai_enabled = bool(setting and setting["enabled"])
+                ai_updated_at = setting["updated_at"] if setting else None
+                ep = endpoint_policies.get(cid)
+                ep_configured = ep is not None
+                local_only = bool(ep and ep.get("local_only"))
+                bp = budget_policies.get(cid) or DEFAULT_POLICY
+                quota_enabled = bool(bp.get("quota_enabled"))
+                limit_micro = int(bp.get("monthly_limit_micro") or 0)
+                rows_all = costs_by_company.get(cid, [])
+                cur_rows = [r for r in rows_all if r["period"] == period]
+                carried_micro = sum(
+                    int(r["reserved_micro"] or 0)
+                    for r in rows_all
+                    if r["period"] < period and r["state"] in HELD_STATES
+                )
+                exposure_micro = self.meter.exposure(cur_rows) + carried_micro
+                est_micro = _sum_present(cur_rows, "estimated_micro")
+                conf_micro = _sum_present(cur_rows, "confirmed_micro")
+                unknown_count = sum(r["state"] == "uncertain" for r in cur_rows)
+                overrun_count = sum(bool(r["overrun"]) for r in cur_rows)
+                open_alerts = alerts_by_company.get(cid, 0)
+                usage_pct = (
+                    round((exposure_micro * 100.0) / limit_micro, 1)
+                    if quota_enabled and limit_micro > 0
+                    else None
+                )
+                if ai_enabled:
+                    enabled_count += 1
+                if ep_configured:
+                    policy_configured_count += 1
+                if quota_enabled:
+                    quota_enabled_count += 1
+                open_alerts_total += open_alerts
+                total_exposure_micro += exposure_micro
+                items.append(
+                    {
+                        "company_id": cid,
+                        "company_name": company["name"],
+                        "company_version": int(company["version"]),
+                        "ai_enabled": ai_enabled,
+                        "ai_updated_at": ai_updated_at,
+                        "endpoint_policy_configured": ep_configured,
+                        "local_only": local_only,
+                        "quota_enabled": quota_enabled,
+                        "monthly_limit": cents_to_money(limit_micro // 10_000),
+                        "estimated_cost": micro_decimal(int(est_micro))
+                        if est_micro is not None
+                        else micro_decimal(0),
+                        "confirmed_cost": micro_decimal(int(conf_micro))
+                        if conf_micro is not None
+                        else micro_decimal(0),
+                        "exposure": micro_decimal(exposure_micro),
+                        "usage_pct": usage_pct,
+                        "run_count": len(cur_rows),
+                        "unknown_count": unknown_count,
+                        "overrun_count": overrun_count,
+                        "open_alerts": open_alerts,
+                    }
+                )
+            items.sort(
+                key=lambda row: (
+                    0 if row["open_alerts"] > 0 or row["unknown_count"] > 0 else 1,
+                    0 if not row["ai_enabled"] else 1,
+                    row["company_name"],
+                )
+            )
+            return {
+                "period": period,
+                "currency": "CNY",
+                "summary": {
+                    "total_companies": len(items),
+                    "ai_enabled_count": enabled_count,
+                    "ai_paused_count": len(items) - enabled_count,
+                    "policy_configured_count": policy_configured_count,
+                    "quota_enabled_count": quota_enabled_count,
+                    "open_alerts_total": open_alerts_total,
+                    "total_exposure": micro_decimal(total_exposure_micro),
+                },
+                "companies": items,
+            }
+
     @staticmethod
     def _policy_json(raw, manager):
         result = {

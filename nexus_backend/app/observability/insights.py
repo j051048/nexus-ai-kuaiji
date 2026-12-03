@@ -119,7 +119,7 @@ class FirmInsightsService:
                 (actor.firm_id,),
             ).fetchall()
             books = conn.execute(
-                "SELECT b.id,b.company_id,c.name AS company_name,b.period,"
+                "SELECT b.id,b.company_id,b.name AS book_name,c.name AS company_name,b.period,"
                 "COALESCE(p.status,'open') AS period_status FROM books b "
                 "JOIN companies c ON c.id=b.company_id "
                 "LEFT JOIN periods p ON p.book_id=b.id AND p.period=? "
@@ -143,11 +143,28 @@ class FirmInsightsService:
                 "AND a.state='accepted') GROUP BY r.book_id",
                 (actor.firm_id, period),
             )
-            drafts = grouped(
-                "SELECT d.book_id,COUNT(*) AS count FROM drafts d JOIN books b ON b.id=d.book_id "
-                "WHERE b.firm_id=? AND b.period=? AND d.status='draft' GROUP BY d.book_id",
+            sources_by_book = grouped(
+                "SELECT s.book_id,COUNT(*) AS count FROM sources s JOIN books b ON b.id=s.book_id "
+                "WHERE b.firm_id=? AND b.period=? GROUP BY s.book_id",
                 (actor.firm_id, period),
             )
+            draft_stats = {
+                row["book_id"]: {
+                    "pending": _int(row["pending_count"]),
+                    "total": _int(row["total_count"]),
+                    "exported": _int(row["exported_count"]),
+                }
+                for row in conn.execute(
+                    "SELECT d.book_id,"
+                    "SUM(CASE WHEN d.status='draft' THEN 1 ELSE 0 END) AS pending_count,"
+                    "COUNT(*) AS total_count,"
+                    "SUM(CASE WHEN d.status='exported' THEN 1 ELSE 0 END) AS exported_count "
+                    "FROM drafts d JOIN books b ON b.id=d.book_id "
+                    "WHERE b.firm_id=? AND b.period=? GROUP BY d.book_id",
+                    (actor.firm_id, period),
+                ).fetchall()
+            }
+            drafts = {bid: stat["pending"] for bid, stat in draft_stats.items() if stat["pending"]}
             basis = grouped(
                 "SELECT book_id,COUNT(*) AS count FROM tax_basis_reviews "
                 "WHERE book_id IN (SELECT id FROM books WHERE firm_id=? AND period=?) "
@@ -277,6 +294,7 @@ class FirmInsightsService:
             items.append(
                 {
                     "book_id": book["id"],
+                    "book_name": book["book_name"],
                     "company_id": book["company_id"],
                     "company_name": book["company_name"],
                     "period": book["period"],
@@ -542,6 +560,136 @@ class FirmInsightsService:
         staff_rows = sorted(
             staff.values(), key=lambda row: (-row["blocked"], -row["books"], row["name"])
         )[:12]
+        close_matrix = []
+        for item in items:
+            bid = item["book_id"]
+            src_cnt = sources_by_book.get(bid, 0)
+            mat_cnt = material.get(bid, 0)
+            d_stat = draft_stats.get(bid, {"pending": 0, "total": 0, "exported": 0})
+            rep_status = item["report_status"]
+            rep_mode = item["report_mode"]
+            is_closed = item["period_status"] == "closed"
+
+            step_book = {"status": "done", "label": "已建账"}
+            step_sources = (
+                {"status": "done", "label": f"已导 {src_cnt} 条", "count": src_cnt}
+                if src_cnt > 0
+                else {"status": "missing", "label": "未导入", "count": 0}
+            )
+            step_materials = (
+                {"status": "blocked", "label": f"待补 {mat_cnt} 项", "count": mat_cnt}
+                if mat_cnt > 0
+                else {"status": "done", "label": "齐套", "count": 0}
+            )
+            if d_stat["total"] == 0:
+                step_review = {"status": "missing", "label": "暂无凭证", "count": 0}
+            elif d_stat["pending"] > 0:
+                step_review = {
+                    "status": "pending",
+                    "label": f"待复核 {d_stat['pending']} 笔",
+                    "count": d_stat["pending"],
+                }
+            else:
+                step_review = {
+                    "status": "done",
+                    "label": f"已齐 {d_stat['total']} 笔",
+                    "count": d_stat["total"],
+                }
+            if rep_status in {"reviewed", "published"}:
+                step_report = {
+                    "status": "done",
+                    "label": "已发布" if rep_status == "published" else "已复核",
+                }
+            elif rep_mode == "trial":
+                step_report = {"status": "pending", "label": "草稿待核"}
+            elif d_stat["exported"] > 0:
+                step_report = {
+                    "status": "pending",
+                    "label": f"已导 {d_stat['exported']} 笔",
+                    "count": d_stat["exported"],
+                }
+            else:
+                step_report = {"status": "missing", "label": "未出表"}
+            step_close = (
+                {"status": "done", "label": "已关账"}
+                if is_closed
+                else {"status": "pending", "label": "未关账"}
+            )
+            has_blocker = bool(
+                item["blockers"]
+                or item["overdue"]
+                or src_cnt == 0
+                or not is_closed
+                or rep_status not in {"reviewed", "published"}
+            )
+            top_blocker = item["top_blocker"]
+            if not top_blocker:
+                if src_cnt == 0:
+                    top_blocker = "尚未导入流水"
+                elif rep_status not in {"reviewed", "published"}:
+                    top_blocker = "报表尚未复核"
+                elif not is_closed:
+                    top_blocker = "待完成关账锁定"
+            close_matrix.append(
+                {
+                    "row_key": f"book:{bid}",
+                    "company_id": item["company_id"],
+                    "company_name": item["company_name"],
+                    "book_id": bid,
+                    "book_name": item["book_name"],
+                    "period": item["period"],
+                    "owner_name": item["owner_name"],
+                    "due_on": item["due_on"],
+                    "overdue": item["overdue"],
+                    "stage_label": item["stage_label"],
+                    "has_blocker": has_blocker,
+                    "top_blocker": top_blocker,
+                    "steps": {
+                        "book": step_book,
+                        "sources": step_sources,
+                        "materials": step_materials,
+                        "review": step_review,
+                        "report": step_report,
+                        "close": step_close,
+                    },
+                }
+            )
+        for company_id, company_name in company_names.items():
+            if company_id in opened_ids:
+                continue
+            close_matrix.append(
+                {
+                    "row_key": f"company:{company_id}",
+                    "company_id": company_id,
+                    "company_name": company_name,
+                    "book_id": None,
+                    "book_name": None,
+                    "period": period,
+                    "owner_name": "待安排",
+                    "due_on": None,
+                    "overdue": False,
+                    "stage_label": "本期未建账",
+                    "has_blocker": True,
+                    "top_blocker": "本期尚未建立账套",
+                    "steps": {
+                        "book": {"status": "missing", "label": "未建账"},
+                        "sources": {"status": "missing", "label": "未导入"},
+                        "materials": {"status": "missing", "label": "待建账"},
+                        "review": {"status": "missing", "label": "待建账"},
+                        "report": {"status": "missing", "label": "未出表"},
+                        "close": {"status": "missing", "label": "未关账"},
+                    },
+                }
+            )
+        close_matrix.sort(
+            key=lambda row: (
+                0 if row["overdue"] else 1,
+                0 if row["book_id"] is None else 1,
+                0 if row["has_blocker"] else 1,
+                row["company_name"],
+                row["row_key"],
+            )
+        )
         return {
             "period": period,
             "generated_on": today,
@@ -600,6 +748,7 @@ class FirmInsightsService:
             "trends": trends,
             "risk": risk,
             "staff": staff_rows,
+            "close_matrix": close_matrix,
         }
 
     @staticmethod
@@ -726,4 +875,29 @@ class FirmInsightsService:
             "trends": [],
             "risk": [],
             "staff": [],
+            "close_matrix": [
+                {
+                    "row_key": f"company:{company_id}",
+                    "company_id": company_id,
+                    "company_name": company_name,
+                    "book_id": None,
+                    "book_name": None,
+                    "period": period,
+                    "owner_name": "待安排",
+                    "due_on": None,
+                    "overdue": False,
+                    "stage_label": "本期未建账",
+                    "has_blocker": True,
+                    "top_blocker": "本期尚未建立账套",
+                    "steps": {
+                        "book": {"status": "missing", "label": "未建账"},
+                        "sources": {"status": "missing", "label": "未导入"},
+                        "materials": {"status": "missing", "label": "待建账"},
+                        "review": {"status": "missing", "label": "待建账"},
+                        "report": {"status": "missing", "label": "未出表"},
+                        "close": {"status": "missing", "label": "未关账"},
+                    },
+                }
+                for company_id, company_name in names.items()
+            ],
         }

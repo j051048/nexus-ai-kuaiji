@@ -37,10 +37,8 @@ import {
   MissingCompanies,
   StandardBreakdown,
 } from './firm-insights-coverage';
-import {
-  buildSubsidiaryCards,
-  type SubsidiaryComparisonRow,
-} from './firm-insights-subsidiaries';
+import { buildSubsidiaryCards, type SubsidiaryComparisonRow } from './firm-insights-subsidiaries';
+import { FirmCloseMatrix, type CloseMatrixRow } from './FirmCloseMatrix';
 import './firm-insights.css';
 import './firm-insights-executive.css';
 
@@ -182,6 +180,7 @@ type Insights = {
   trends: Trend[];
   risk: Risk[];
   staff: Staff[];
+  close_matrix?: CloseMatrixRow[];
 };
 
 type DrilldownTarget = {
@@ -214,7 +213,9 @@ export function FirmInsights({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
-  const [view, setView] = useState<'overview' | 'company' | 'compare' | 'timeline'>('overview');
+  const [view, setView] = useState<'overview' | 'matrix' | 'company' | 'compare' | 'timeline'>(
+    'overview',
+  );
   const [books, setBooks] = useState<{ id: string; period: string; company_name: string }[]>([]);
   const [bookId, setBookId] = useState('');
 
@@ -349,11 +350,7 @@ export function FirmInsights({
   // 合并已开账账套与未开账法人，严格按 book_id / company_id 唯一标识归集，杜绝同名覆盖
   const subsidiaryCards = useMemo(
     () =>
-      buildSubsidiaryCards(
-        companyRows,
-        data?.financial.missing_companies ?? [],
-        data?.risk ?? [],
-      ),
+      buildSubsidiaryCards(companyRows, data?.financial.missing_companies ?? [], data?.risk ?? []),
     [companyRows, data],
   );
 
@@ -722,7 +719,9 @@ export function FirmInsights({
           centerLabel={donutConfig.centerLabel}
           centerValue={donutConfig.centerValue}
           ariaLabel="各子公司结构占比环形饼图"
-          emptyText={companiesError ? '子公司列表暂时读取失败，请点击下方重试' : donutConfig.emptyText}
+          emptyText={
+            companiesError ? '子公司列表暂时读取失败，请点击下方重试' : donutConfig.emptyText
+          }
           onSelect={pieDimension === 'exceptions' ? undefined : openDrilldownById}
         />
       </div>
@@ -852,7 +851,7 @@ export function FirmInsights({
   );
 
   const wallFocusedSubsidiary =
-    wallMode && wallSlide >= 2 ? knownSubsidiaries[wallSlide - 2] ?? null : null;
+    wallMode && wallSlide >= 2 ? (knownSubsidiaries[wallSlide - 2] ?? null) : null;
 
   const wallSlideTitle =
     wallSlide === 0
@@ -883,9 +882,7 @@ export function FirmInsights({
               type="button"
               className="wall-ctrl-btn"
               aria-label="上一屏"
-              onClick={() =>
-                setWallSlide((prev) => (prev - 1 + wallTotalSlides) % wallTotalSlides)
-              }
+              onClick={() => setWallSlide((prev) => (prev - 1 + wallTotalSlides) % wallTotalSlides)}
             >
               <ChevronLeft size={16} />
               上一屏
@@ -959,6 +956,7 @@ export function FirmInsights({
             {(
               [
                 ['overview', '集团总览'],
+                ['matrix', '月结行动矩阵'],
                 ['company', '子公司画像'],
                 ['compare', '横向对比表'],
                 ['timeline', '月结时间线'],
@@ -1145,9 +1143,16 @@ export function FirmInsights({
             {data.financial.mixed_standards && data.financial.standards_breakdown?.length ? (
               <StandardBreakdown financial={data.financial} />
             ) : (
-              <details className="firm-insights-table-fallback" open={data.financial.known_books > 0}>
+              <details
+                className="firm-insights-table-fallback"
+                open={data.financial.known_books > 0}
+              >
                 <summary>
-                  资产负债与现金汇总（{data.financial.known_books ? `${data.financial.known_books} 套已出表` : '暂无已出表数据'}）
+                  资产负债与现金汇总（
+                  {data.financial.known_books
+                    ? `${data.financial.known_books} 套已出表`
+                    : '暂无已出表数据'}
+                  ）
                 </summary>
                 <dl>
                   <div>
@@ -1159,7 +1164,9 @@ export function FirmInsights({
                   <div>
                     <dt>总负债</dt>
                     <dd>
-                      {data.financial.known_books ? cny(data.financial.liabilities_cents) : '未覆盖'}
+                      {data.financial.known_books
+                        ? cny(data.financial.liabilities_cents)
+                        : '未覆盖'}
                     </dd>
                   </div>
                   <div>
@@ -1189,7 +1196,9 @@ export function FirmInsights({
                   <div>
                     <dt>期末资金</dt>
                     <dd>
-                      {data.financial.known_books ? cny(data.financial.cash_closing_cents) : '未覆盖'}
+                      {data.financial.known_books
+                        ? cny(data.financial.cash_closing_cents)
+                        : '未覆盖'}
                     </dd>
                   </div>
                   <div>
@@ -1216,7 +1225,14 @@ export function FirmInsights({
             <div className="firm-insights-card">
               <div className="firm-insights-card-head">
                 <h2>月结阶段</h2>
-                <span>{stageTotal} 套</span>
+                <button
+                  type="button"
+                  className="firm-insights-matrix-jump"
+                  onClick={() => setView('matrix')}
+                >
+                  查看行动矩阵 · {stageTotal} 套
+                  <ArrowUpRight size={13} aria-hidden="true" />
+                </button>
               </div>
               {stageTotal ? (
                 <>
@@ -1369,6 +1385,11 @@ export function FirmInsights({
         </>
       ) : null}
 
+      {!wallMode && view === 'matrix' && data ? (
+        <div className="firm-insights-view">
+          <FirmCloseMatrix rows={data.close_matrix ?? []} period={period} onOpenBook={onOpenBook} />
+        </div>
+      ) : null}
       {!wallMode && view === 'company' ? (
         <div className="firm-insights-view">
           <CompanyProfile session={session} bookId={bookId} />
