@@ -2,12 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowUpRight, Building2, ShieldAlert, X } from 'lucide-react';
 import { api, errorMessage } from './api';
 import { Spinner } from './AppPrimitives';
-import {
-  CHART_PALETTE,
-  DonutPieChart,
-  TrendAreaChart,
-  formatCompactCny,
-} from './ExecutiveCharts';
+import { CHART_PALETTE, DonutPieChart, TrendAreaChart, formatCompactCny } from './ExecutiveCharts';
 import type { Session } from './types';
 import { cny } from './value-baseline';
 import './company-drilldown.css';
@@ -180,12 +175,7 @@ export function CompanyDrilldownDrawer({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="关闭明细抽屉"
-            onClick={onClose}
-          >
+          <button type="button" className="icon-button" aria-label="关闭明细抽屉" onClick={onClose}>
             <X size={18} />
           </button>
         </header>

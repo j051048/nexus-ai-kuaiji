@@ -2166,6 +2166,11 @@
   background: var(--brand-soft);
   border-left: 3px solid var(--brand);
 }
+.fsc-mailbox-split .workspace-task.fsc-mail-active .workspace-task-meta,
+.fsc-mailbox-split .workspace-task.fsc-mail-active .workspace-task-main > small,
+.fsc-mailbox-split .workspace-task.fsc-mail-active .workspace-task-state > small {
+  color: var(--text-secondary);
+}
 .fsc-mailbox-preview {
   position: sticky;
   top: 12px;

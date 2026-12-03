@@ -119,7 +119,9 @@ export function Reviewer({
         <div className="fsc-voucher-plain-head">
           <strong>业务大白话速览</strong>
           <span>
-            {balanced ? `借贷已平衡 · ¥${formatCents(debit)}` : '待配平（金额格按 = 键自动补齐差额）'}
+            {balanced
+              ? `借贷已平衡 · ¥${formatCents(debit)}`
+              : '待配平（金额格按 = 键自动补齐差额）'}
           </span>
         </div>
         <p className="fsc-voucher-plain-desc">

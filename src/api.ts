@@ -22,7 +22,10 @@ function readCacheTtlMs(path: string): number {
   if (pathname === '/workbench') return 15_000;
   if (pathname === '/b04-close') return 20_000;
   if (pathname === '/catalog' || pathname.startsWith('/catalog/')) return 60_000;
-  if (pathname === '/firm/observability/insights' || pathname.startsWith('/firm/observability/insights/')) {
+  if (
+    pathname === '/firm/observability/insights' ||
+    pathname.startsWith('/firm/observability/insights/')
+  ) {
     return 20_000;
   }
   return 0;
@@ -214,7 +217,11 @@ export async function api<T>(
     const existing = inFlightReads.get(cacheKey);
     if (existing && existing.revision === revision) {
       const value = (await existing.promise) as T;
-      if (options.signal?.aborted || session.scope_key !== activeScope || revision !== scopeRevision) {
+      if (
+        options.signal?.aborted ||
+        session.scope_key !== activeScope ||
+        revision !== scopeRevision
+      ) {
         throw new DOMException('授权范围已切换', 'AbortError');
       }
       return clonePayload(value);
@@ -244,7 +251,11 @@ export async function api<T>(
 
     inFlightReads.set(cacheKey, { revision, promise: fetchPromise });
     const value = (await fetchPromise) as T;
-    if (options.signal?.aborted || session.scope_key !== activeScope || revision !== scopeRevision) {
+    if (
+      options.signal?.aborted ||
+      session.scope_key !== activeScope ||
+      revision !== scopeRevision
+    ) {
       throw new DOMException('授权范围已切换', 'AbortError');
     }
     return clonePayload(value);
@@ -261,12 +272,7 @@ export async function api<T>(
   if (method !== 'GET') {
     clearApiReadCache();
   }
-  if (
-    path === '/auth/config' &&
-    method === 'GET' &&
-    data &&
-    typeof data === 'object'
-  ) {
+  if (path === '/auth/config' && method === 'GET' && data && typeof data === 'object') {
     setTransportLimits((data as { transport_limits?: unknown }).transport_limits);
   }
   return data as T;

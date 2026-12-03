@@ -335,7 +335,7 @@ class AIEndpointPolicyService:
                     allow_http,
                     allow_http,
                 )
-            if not base_url or not model:
+            if production and (not base_url or not model):
                 raise AccountingError("服务器尚未配置该场景的模型端点或模型标识", 403)
             return {
                 "managed": False,

@@ -25,11 +25,7 @@ describe('roleHomeGuide', () => {
     );
     expect(guide.label).toBe('子公司报销门户');
     expect(guide.actions).toEqual(
-      expect.arrayContaining([
-        '提交本人报销与补件',
-        '凭证复核与绿通放行',
-        '办理所分管子公司账套',
-      ]),
+      expect.arrayContaining(['提交本人报销与补件', '凭证复核与绿通放行', '办理所分管子公司账套']),
     );
   });
 

@@ -1,10 +1,5 @@
 export type FscIndustryKind =
-  | 'taxi'
-  | 'advertising'
-  | 'hospital'
-  | 'logistics'
-  | 'property'
-  | 'general';
+  'taxi' | 'advertising' | 'hospital' | 'logistics' | 'property' | 'general';
 
 export interface IndustryProfile {
   kind: FscIndustryKind;

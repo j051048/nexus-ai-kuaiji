@@ -77,7 +77,7 @@ def read_page(service, actor, conversation_id, turn_id, *, kind="bank", after=No
     with service.db.transaction(actor=actor) as conn:
         conversation = service._conversation(conn, actor, conversation_id)
         row = conn.execute(
-            "SELECT status,reply_json,snapshot_json FROM assistant_turns WHERE id=? AND conversation_id=?",
+            "SELECT status,reply_json,snapshot_json,question FROM assistant_turns WHERE id=? AND conversation_id=?",
             (turn_id, conversation_id),
         ).fetchone()
         if not row:
@@ -101,7 +101,30 @@ def read_page(service, actor, conversation_id, turn_id, *, kind="bank", after=No
             or not (book["permissions"]["edit"] or book["permissions"]["review"])
         ):
             raise AccountingError("本次明细范围已失去授权", 404)
-        current = service.snapshot_in_transaction(conn, actor, conversation, delivery_task=True)
+        from .service import (
+            _last_user_question,
+            extract_question_period,
+            is_company_directory_question,
+            should_include_group_overview,
+        )
+
+        history = service._history(conn, conversation_id, turn_id)
+        prior_q = _last_user_question(history)
+        group_requested = should_include_group_overview(row["question"], prior_q)
+        period_hint = extract_question_period(row["question"]) or (
+            extract_question_period(prior_q) if group_requested else None
+        )
+        current = service.snapshot_in_transaction(
+            conn,
+            actor,
+            conversation,
+            delivery_task=True,
+            company_directory=is_company_directory_question(row["question"]),
+            financial_details=bool(conversation["book_ids"]),
+            group_overview=group_requested,
+            question_period=period_hint if group_requested else None,
+            question_text=row["question"],
+        )
         snapshot_fingerprint = fingerprint(frozen)
         if fingerprint(current) != snapshot_fingerprint:
             raise AccountingError("本次诊断依据已变化，请重新发起诊断；旧页不会合并到新资料", 409)

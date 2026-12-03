@@ -227,7 +227,7 @@ for (const width of [1280, 390]) {
     await page.getByLabel('客户进度月份').fill('2026-11');
     await page.getByLabel('搜索月度客户').fill(`R4合成企业${tag}`);
     await page.getByRole('button', { name: '查找', exact: true }).click();
-    await expect(page.getByText(`R4合成企业${tag}`).first()).toBeVisible();
+    await expect(page.locator('main').getByText(`R4合成企业${tag}`).first()).toBeVisible();
     await page.getByRole('button', { name: '批量办理', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '批量办理', exact: true })).toBeVisible();
     const dialog = page.getByRole('dialog', { name: '批量办理', exact: true });
@@ -352,7 +352,7 @@ test('DCP R4 实际服务预检阻断与岗位入口', async ({ page, request })
   await page.getByLabel('客户进度月份').fill('2026-11');
   await page.getByLabel('搜索月度客户').fill(name);
   await page.getByRole('button', { name: '查找', exact: true }).click();
-  await expect(page.getByText(name).first()).toBeVisible();
+  await expect(page.locator('main').getByText(name).first()).toBeVisible();
   await page.getByRole('button', { name: '批量办理', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '批量办理', exact: true });
   await dialog.getByLabel(name).check();

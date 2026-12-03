@@ -68,9 +68,7 @@ export function AuthScreen({
           <span className="auth-symbol">
             <LockKeyhole size={25} />
           </span>
-          <p className="eyebrow">
-            {admin ? '集团组织与权限管理' : '集团共享财务工作空间'}
-          </p>
+          <p className="eyebrow">{admin ? '集团组织与权限管理' : '集团共享财务工作空间'}</p>
           <h2>
             {admin
               ? '登录共享中心管理后台'
