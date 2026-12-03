@@ -59,7 +59,7 @@ async function openDrawer(page: Page, company: string) {
 
 async function openHistory(page: Page, title: string) {
   const drawer = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
-  await drawer.getByRole('button', { name: '查看我的会话', exact: true }).click();
+  await drawer.getByRole('button', { name: '查看历史对话', exact: true }).click();
   await drawer.locator('.ga-history-row').filter({ hasText: title }).click();
 }
 
@@ -312,9 +312,9 @@ test('旧任务第二页创建预览回第一页，确认后不会被写前快�
   const drawer = await openDrawer(page, value.book.company_id);
   await page.clock.install();
   await openHistory(page, value.conversation.title);
-  await drawer.getByRole('button', { name: '更早任务', exact: true }).click();
+  await drawer.getByRole('button', { name: '下一页', exact: true }).click();
   await expect(drawer.locator('.ga-pagination')).toContainText('21–21');
-  await drawer.getByText('直接准备后台任务', { exact: false }).click();
+  await drawer.getByRole('button', { name: '后台任务', exact: true }).click();
   await drawer.getByRole('button', { name: '生成流水草稿', exact: true }).click();
   await expect(drawer.locator('.ga-action-plan')).toContainText('合成新预览');
   await expect(drawer.locator('.ga-pagination')).toContainText('1–20');

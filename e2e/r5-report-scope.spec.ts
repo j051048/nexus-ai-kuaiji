@@ -213,7 +213,7 @@ test('U02 看A报告、返回待办、选B后不会沿用A账套', async ({ page
   await expect(page.getByRole('heading', { name: '合成企业A · 2026-10 财税简报' })).toBeVisible();
   await page
     .getByRole('navigation', { name: '子公司财税服务' })
-    .getByRole('button', { name: '企业首页', exact: true })
+    .getByRole('button', { name: '公司首页', exact: true })
     .click();
   await pick(page, '合成企业B');
   await briefing(page);
@@ -233,7 +233,7 @@ test('A迟到报告不能覆盖B报告', async ({ page }) => {
     await pending;
     await page
       .getByRole('navigation', { name: '子公司财税服务' })
-      .getByRole('button', { name: '企业首页', exact: true })
+      .getByRole('button', { name: '公司首页', exact: true })
       .click();
     await pick(page, '合成企业B');
     await briefing(page);
@@ -264,7 +264,7 @@ for (const width of [1280, 375])
       reports: available,
     });
     await briefing(page);
-    const chooser = page.getByRole('dialog', { name: '选择财税简报' });
+    const chooser = page.getByRole('dialog', { name: '选择经营财税简报' });
     await expect(chooser).toBeVisible();
     expect(requests.filter((url) => url.endsWith('/briefing'))).toEqual([]);
     await chooser.getByRole('button', { name: /合成企业B.*2026-09/ }).click();
@@ -279,8 +279,8 @@ test('选中企业无报告时保留范围，不偷偷回退到其他企业', as
   const { requests } = await portal(page, { reports: [reports[0]] });
   await pick(page, '合成企业B');
   await briefing(page);
-  await expect(page.getByRole('dialog', { name: '选择财税简报' })).toBeVisible();
-  await expect(page.getByText('当前企业范围没有可打开的报告。', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '选择经营财税简报' })).toBeVisible();
+  await expect(page.getByText('当前子公司范围没有可打开的简报。', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/company=r5-company-b/);
   expect(requests.filter((url) => url.endsWith('/briefing'))).toEqual([]);
 });

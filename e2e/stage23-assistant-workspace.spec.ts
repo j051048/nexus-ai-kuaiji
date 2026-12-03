@@ -58,7 +58,7 @@ async function openDrawer(page: Page, company: string) {
 
 async function openHistory(page: Page, title: string) {
   const drawer = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
-  await drawer.getByRole('button', { name: '查看我的会话', exact: true }).click();
+  await drawer.getByRole('button', { name: '查看历史对话', exact: true }).click();
   await drawer.locator('.ga-history-row').filter({ hasText: title }).click();
 }
 
@@ -99,6 +99,7 @@ test('真实聚合接口一次读取会话，隐藏历史不预取，打开历�
     if ([value.path, `${value.path}/messages`, `${value.path}/actions`].includes(path)) legacy++;
   });
   const drawer = await openDrawer(page, value.book.company_id);
+  await drawer.getByRole('button', { name: '限定专项核对资料', exact: true }).click();
   await expect(drawer.getByRole('button', { name: /创建会话 ·/ })).toBeVisible();
   expect(history).toBe(0);
   await openHistory(page, value.conversation.title);

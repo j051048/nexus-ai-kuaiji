@@ -1276,6 +1276,8 @@ export default function App() {
         return;
       }
       openCommandBook(value.book, true);
+      if (value.book.company_id) setWorkCompany(value.book.company_id);
+      if (value.book.period) setWorkPeriod(value.book.period);
       if (
         deliveryTarget &&
         !busy &&
@@ -1313,9 +1315,6 @@ export default function App() {
         setNotice({ kind: 'error', text: '诊断目标不完整，请重新发起本月交付核对。' });
         return;
       }
-      if (target.company_id && target.company_id !== workCompany) {
-        setWorkCompany(target.company_id);
-      }
       void openAssistantBook(target.book_id, target);
       return;
     }
@@ -1335,9 +1334,6 @@ export default function App() {
       return;
     }
     if (evidence.book_id) {
-      if (evidence.company_id && evidence.company_id !== workCompany) {
-        setWorkCompany(evidence.company_id);
-      }
       void openAssistantBook(evidence.book_id);
       return;
     }

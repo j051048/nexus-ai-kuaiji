@@ -126,6 +126,8 @@
     display: none;
   }
   .workspace-context-firm {
+    grid-row: 1;
+    grid-column: 1;
     min-width: 0;
     overflow: hidden;
   }
@@ -133,6 +135,8 @@
     max-width: 100%;
   }
   .workspace-context-role {
+    grid-row: 1;
+    grid-column: 2;
     justify-self: end;
     max-width: 100%;
   }
@@ -140,17 +144,23 @@
     max-width: 12ch;
   }
   .workspace-context-company {
+    grid-row: 2;
+    grid-column: 1;
     min-width: 0;
     width: 100%;
+    overflow: hidden;
   }
   .workspace-context-company select {
-    flex: 1;
+    flex: 1 1 0;
+    width: 0;
     min-width: 0;
-    max-width: none;
+    max-width: 100%;
     min-height: 32px;
     font-size: var(--font-size-sm);
   }
   .workspace-context-period {
+    grid-row: 2;
+    grid-column: 2;
     justify-self: end;
   }
   .workspace-context-period input {
@@ -159,6 +169,7 @@
     font-size: var(--font-size-sm);
   }
   .workspace-context-status-group {
+    grid-row: 3;
     grid-column: 1 / -1;
     margin-left: 0;
     display: flex;

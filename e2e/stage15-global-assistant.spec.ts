@@ -38,15 +38,11 @@ test('全局助手保存范围、任务预览确认、历史恢复与手机显�
   await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
   const assistant = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
   await expect(assistant).toBeVisible({ timeout: 15_000 });
-  const assistantTabs = assistant.getByRole('tablist', { name: '智能财税副驾模式' });
-  await expect(assistantTabs.getByRole('tab', { name: '直接提问' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
-  await expect(assistantTabs.getByRole('tab', { name: '当前凭证' })).toBeDisabled();
+  await expect(assistant.getByRole('tablist', { name: '智能财税副驾模式' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '查找企业与任务', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
   await assistant.getByLabel('当前查询子公司', { exact: true }).selectOption(book.company_id);
+  await assistant.getByRole('button', { name: '限定专项核对资料', exact: true }).click();
   await assistant
     .locator('label')
     .filter({ hasText: `合成对话企业 ${tag}` })
@@ -57,7 +53,7 @@ test('全局助手保存范围、任务预览确认、历史恢复与手机显�
   await expect(assistant.locator('.ga-context')).toContainText('2026-10');
   await expect(assistant.getByRole('button', { name: '发送问题', exact: true })).toBeDisabled();
   await expect(assistant.locator('.ga-config-note')).toContainText('尚未配置');
-  await assistant.getByText('直接准备后台任务', { exact: false }).click();
+  await assistant.getByRole('button', { name: '后台任务', exact: true }).click();
   await assistant.getByRole('button', { name: '生成流水草稿', exact: true }).click();
   const plan = assistant.locator('.ga-action-plan');
   await expect(plan).toContainText(`合成办公耗材 ${tag}`);
@@ -73,7 +69,7 @@ test('全局助手保存范围、任务预览确认、历史恢复与手机显�
   await page.reload();
   await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
   await assistant.getByLabel('当前查询子公司', { exact: true }).selectOption(book.company_id);
-  await assistant.getByRole('button', { name: '查看我的会话', exact: true }).click();
+  await assistant.getByRole('button', { name: '查看历史对话', exact: true }).click();
   await assistant.getByRole('button', { name: new RegExp(`合成会话 ${tag}`) }).click();
   await expect(assistant.locator('.ga-receipt')).toContainText('1 份草稿已生成');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -92,12 +88,9 @@ test('全局助手保存范围、任务预览确认、历史恢复与手机显�
   ).toEqual([]);
   await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
   await assistant.getByLabel('当前查询子公司', { exact: true }).selectOption(book.company_id);
-  await assistant.getByRole('button', { name: '查看我的会话', exact: true }).click();
+  await assistant.getByRole('button', { name: '查看历史对话', exact: true }).click();
   await assistant.getByRole('button', { name: new RegExp(`合成会话 ${tag}`) }).click();
-  await assistant
-    .locator('.ga-receipt')
-    .getByRole('button', { name: '查看结果', exact: false })
-    .click();
+  await assistant.locator('.ga-receipt').getByRole('button', { name: '查看', exact: true }).click();
   const review = page.getByRole('dialog', { name: '原件与凭证，一起核对', exact: true });
   await expect(review).toBeVisible();
   await expect(review).toContainText(`合成办公耗材 ${tag}`);

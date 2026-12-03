@@ -43,7 +43,7 @@ async function open(page: Page, value: Awaited<ReturnType<typeof fixture>>) {
   await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
   await drawer.getByLabel('当前查询子公司', { exact: true }).selectOption(value.book.company_id);
-  await drawer.getByRole('button', { name: '查看我的会话', exact: true }).click();
+  await drawer.getByRole('button', { name: '查看历史对话', exact: true }).click();
   await drawer.locator('.ga-history-row').filter({ hasText: value.conversation.title }).click();
   await expect(drawer.locator('.ga-context')).toContainText(value.conversation.title);
   return drawer;
@@ -208,7 +208,7 @@ test('切换企业后拒绝迟到的旧执行记录，重新打开会话可从�
   await expect.poll(() => pending).toBe(true);
   await drawer.getByLabel('当前查询子公司', { exact: true }).selectOption(b.book.company_id);
   release();
-  await drawer.getByRole('button', { name: '查看我的会话', exact: true }).click();
+  await drawer.getByRole('button', { name: '查看历史对话', exact: true }).click();
   await drawer.locator('.ga-history-row').filter({ hasText: b.conversation.title }).click();
   await expect(drawer.getByRole('status', { name: '助手执行进度' })).toContainText('B企业当前记录');
   await expect(drawer.getByText('A企业专属旧记录')).toHaveCount(0);
@@ -217,7 +217,7 @@ test('切换企业后拒绝迟到的旧执行记录，重新打开会话可从�
   // Session persists, but private progress is fetched afresh rather than cached.
   await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
   await drawer.getByLabel('当前查询子公司', { exact: true }).selectOption(b.book.company_id);
-  await drawer.getByRole('button', { name: '查看我的会话', exact: true }).click();
+  await drawer.getByRole('button', { name: '查看历史对话', exact: true }).click();
   await drawer.locator('.ga-history-row').filter({ hasText: b.conversation.title }).click();
   await expect(drawer.getByRole('status', { name: '助手执行进度' })).toContainText('B企业当前记录');
   expect(bCursors.filter((cursor) => cursor === null).length).toBeGreaterThanOrEqual(2);

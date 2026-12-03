@@ -2574,12 +2574,19 @@
   }
   .workspace-employee .workspace-primary-intake .workspace-template-button {
     min-height: 44px;
-    padding: 6px 6px;
+    padding: 6px 4px;
     justify-content: center;
-    gap: 4px;
+    gap: 3px;
+    overflow: hidden;
+  }
+  .workspace-employee .workspace-primary-intake .workspace-template-icon {
+    display: none;
   }
   .workspace-employee .workspace-primary-intake .workspace-template-button > svg:last-child {
     display: none;
+  }
+  .workspace-employee .workspace-primary-intake .workspace-template-copy {
+    min-width: 0;
   }
   .workspace-employee .workspace-primary-intake .workspace-template-copy strong {
     font-size: var(--font-size-xs);

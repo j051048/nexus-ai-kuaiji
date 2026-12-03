@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError, errorMessage } from './api';
 import { ExecutionRecordPanel } from './ExecutionRecordPanel';
+import { AssistantTurnProgress } from './AssistantTurnProgress';
 import { AssistantDeliveryDetails } from './AssistantDeliveryDetails';
 import { AssistantMarkdown } from './AssistantMarkdown';
 import { assistantDeliveryTarget } from './assistant-delivery-target';
@@ -657,17 +658,21 @@ export function GlobalAccountingAssistant({
   });
   const readTurnEventsRef = useRef(turnEvents.read);
   readTurnEventsRef.current = turnEvents.read;
+  const prevConversationId = useRef('');
   useEffect(() => {
     if (!conversationId) {
+      prevConversationId.current = '';
       setDetail(null);
       setMessages(null);
       setPlans([]);
       progressRevision.current = null;
       return;
     }
+    const switched = prevConversationId.current !== conversationId;
+    prevConversationId.current = conversationId;
     const isOptimistic = optimisticConversationId.current === conversationId;
-    if (isOptimistic) {
-      optimisticConversationId.current = null;
+    if (isOptimistic || !switched) {
+      if (isOptimistic) optimisticConversationId.current = null;
       progressRevision.current = null;
       void loadConversationRef.current(false, true);
       return;
@@ -679,7 +684,7 @@ export function GlobalAccountingAssistant({
     setError('');
     progressRevision.current = null;
     void loadConversationRef.current(true, true);
-  }, [conversationId, messageOffset]);
+  }, [conversationId, messageOffset, planOffset]);
   useEffect(() => {
     if (!conversationId || revoked) return;
     const captured = detailKey,
@@ -1418,38 +1423,38 @@ export function GlobalAccountingAssistant({
         </section>
       ) : companyId && !revoked ? (
         <>
-          {current &&
-            (current.context.books.length > 0 ||
-              current.context.events.length > 0 ||
-              current.context.draft) && (
-              <div className="ga-scope-line">
-                <div className="ga-scope-line-tags">
-                  {current.context.books.slice(0, 2).map((book) => (
-                    <span key={book.id}>
-                      {book.period} · {book.name}
-                    </span>
-                  ))}
-                  {current.context.books.length > 2 && (
-                    <span>等 {current.context.books.length} 套账</span>
-                  )}
-                  {current.context.events.length > 0 && (
-                    <span>{current.context.events.length} 项事项</span>
-                  )}
-                  {current.context.draft && <span>当前凭证</span>}
-                </div>
-                {onNavigateContext && (
-                  <button
-                    type="button"
-                    className="text-button"
-                    disabled={busy}
-                    onClick={() => onNavigateContext(current.context)}
-                  >
-                    查看资料
-                    <ChevronRight size={12} />
-                  </button>
+          {current && (
+            <div className="ga-scope-line ga-context">
+              <div className="ga-scope-line-tags">
+                <strong className="ga-context-title">
+                  {current.conversation.title || '会计资料核对'}
+                </strong>
+                {current.context.books.slice(0, 2).map((book) => (
+                  <span key={book.id}>
+                    {book.period} · {book.name}
+                  </span>
+                ))}
+                {current.context.books.length > 2 && (
+                  <span>等 {current.context.books.length} 套账</span>
                 )}
+                {current.context.events.length > 0 && (
+                  <span>{current.context.events.length} 项事项</span>
+                )}
+                {current.context.draft && <span>当前凭证</span>}
               </div>
-            )}
+              {onNavigateContext && (
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() => onNavigateContext(current.context)}
+                >
+                  查看资料
+                  <ChevronRight size={12} />
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="ga-transcript ga-scroll" ref={transcript} aria-label="智能财税副驾对话">
             {loading && !current && !pendingQuestion ? (
@@ -1487,7 +1492,7 @@ export function GlobalAccountingAssistant({
                     disabled={busy}
                     onClick={() => setMessageOffset(messageOffset + 100)}
                   >
-                    查看更早记录
+                    查看更早的 100 条记录
                   </button>
                 )}
                 {messageOffset > 0 && (
@@ -1670,6 +1675,10 @@ export function GlobalAccountingAssistant({
                   );
                 })}
 
+                {messageOffset === 0 && (
+                  <AssistantTurnProgress feed={turnEvents.feed} notice={turnEvents.notice} />
+                )}
+
                 {visibleTurns
                   .filter((turn) => !referencedTurns.has(turn.id) && messageOffset === 0)
                   .slice()
@@ -1687,10 +1696,14 @@ export function GlobalAccountingAssistant({
                 )}
 
                 {(pendingQuestion || activeTurn) && messageOffset === 0 && (
-                  <article className="ga-message assistant ga-thinking-bubble" role="status">
+                  <article
+                    className="ga-message assistant ga-thinking-bubble ga-turn-state active"
+                    role="status"
+                  >
                     <div className="ga-thinking-row">
                       <LoaderCircle className="spinner" size={14} aria-hidden="true" />
                       <span>
+                        {activeTurn ? `${assistantTurnLabels[activeTurn.status]} · ` : ''}
                         {activeTurn?.sent_at ||
                         turnEvents.feed?.events.some((event) => event.kind === 'send_marked')
                           ? '第 2/3 步 · 正在生成财务分析并执行防幻觉数字核验…'
@@ -1706,7 +1719,7 @@ export function GlobalAccountingAssistant({
                           onClick={() => cancelTurn(activeTurn)}
                         >
                           <Square size={10} />
-                          停止
+                          取消
                         </button>
                       )}
                     </div>
@@ -1736,7 +1749,7 @@ export function GlobalAccountingAssistant({
                     .slice(0, 1)
                     .map((turn) => (
                       <article
-                        className="ga-message assistant ga-error-bubble"
+                        className="ga-message assistant ga-error-bubble ga-turn-state attention"
                         role="status"
                         key={`status:${turn.id}`}
                       >
