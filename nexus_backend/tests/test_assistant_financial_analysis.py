@@ -272,3 +272,183 @@ def test_single_company_question_never_loads_other_company_and_supports_negative
     assert business.other["id"] not in json.dumps(pack)
     book_fact = next(row["value"] for row in pack["facts"] if row["key"] == "book:" + book1["id"])
     assert book_fact["net_cashflow"] == "-2500.50"
+
+
+def test_book_analytics_mom_counterparties_accounts_unmatched_and_quick_links(business):
+    prev_book = business.ledger.create_book(
+        business.manager,
+        BookCreate(name="宁波澄光2026年11月账套", period="2026-11", company_id=business.company["id"]),
+    )
+    _seed_book(
+        business,
+        prev_book["id"],
+        "2026-11",
+        [
+            (5, "上月客户回款", "华东制造集团", "500000.00", "income"),
+            (10, "上月工资", "全员薪酬户", "200000.00", "expense"),
+        ],
+    )
+    cur_book = business.ledger.create_book(
+        business.manager,
+        BookCreate(name="宁波澄光2026年12月账套", period="2026-12", company_id=business.company["id"]),
+    )
+    drafts = _seed_book(
+        business,
+        cur_book["id"],
+        "2026-12",
+        [
+            (5, "客户销售回款", "华东制造集团", "600000.00", "income"),
+            (10, "员工工资发放", "全员薪酬户", "240000.00", "expense"),
+            (15, "办公房租", "园区物业公司", "30000.00", "expense"),
+        ],
+    )
+    business.directory.grant_book_member(
+        business.manager, cur_book["id"], business.actors["accountant"].user_id, BookMemberGrant(role="reviewer")
+    )
+    accounts = business.ledger.get_book(business.manager, cur_book["id"])["accounts"]
+    bank_code = next(row["code"] for row in accounts if row["code"].startswith("1002"))
+    income_code = next(
+        row["code"] for row in accounts if row["code"].startswith(("5001", "6001")) or row["code"] != bank_code
+    )
+    expense_code = next(
+        row["code"] for row in accounts if row["code"].startswith(("5602", "6602", "5401")) or row["code"] != bank_code
+    )
+    # 仅复核前 2 笔，留第 3 笔办公房租为待复核
+    for draft in drafts[:2]:
+        lines = (
+            [
+                {"account_code": bank_code, "debit": draft["source_amount"], "credit": "0.00"},
+                {"account_code": income_code, "debit": "0.00", "credit": draft["source_amount"]},
+            ]
+            if draft["description"] == "客户销售回款"
+            else [
+                {"account_code": expense_code, "debit": draft["source_amount"], "credit": "0.00"},
+                {"account_code": bank_code, "debit": "0.00", "credit": draft["source_amount"]},
+            ]
+        )
+        updated = business.ledger.update_draft(
+            business.manager,
+            cur_book["id"],
+            draft["id"],
+            DraftUpdate(expected_version=draft["version"], description=draft["description"], lines=lines),
+        )
+        business.ledger.approve(
+            business.actors["accountant"],
+            cur_book["id"],
+            updated["id"],
+            ApprovalRequest(expected_version=updated["version"]),
+        )
+
+    c = runtime(business, business.manager)
+    answer = (
+        "### 1. 环比上期变化\n"
+        "- 本期 2026-12 收入 600,000.00 元，较上期 2026-11（500,000.00 元）增加 100,000.00 元（+20.00%）。\n"
+        "- 本期支出 270,000.00 元，较上期 200,000.00 元增加 70,000.00 元（+35.00%），净结余 330,000.00 元（较上期 300,000.00 元增加 30,000.00 元，+10.00%）。\n\n"
+        "### 2. 对方单位与已复核科目（仅含已复核/已导出凭证）\n"
+        f"- 主要付款对方：全员薪酬户 240,000.00 元（1 笔）、园区物业公司 30,000.00 元（1 笔）。\n"
+        f"- 已复核科目 {expense_code} 借方发生额 240,000.00 元，{income_code} 贷方发生额 600,000.00 元。\n\n"
+        "### 3. 银企未匹配挂账与待复核\n"
+        "- 当前未匹配银行流水共 3 笔，总额 870,000.00 元；待复核凭证 1 份（办公房租 30,000.00 元），请会计核对原件。"
+    )
+    configure(c, reply([], fact_status="verified", answer=answer, citation_ids=["book:" + cur_book["id"]]))
+    conv = thread(c, book_ids=[cur_book["id"]])
+    result = run(c, conv, "分析本月较上月环比、对方单位、已复核科目与未匹配银行流水")
+    assert result["status"] == "succeeded"
+    assert result["execution"]["validation"]["code"] == "verified"
+    assert "上期环比" in result["scope_tags"]
+    assert "对方单位" in result["scope_tags"]
+    assert "已复核科目" in result["scope_tags"]
+    assert "银企未匹配" in result["scope_tags"]
+
+    pack = transmitted_pack(c)
+    bk_fact = next(row["value"] for row in pack["facts"] if row["key"] == "book:" + cur_book["id"])
+    assert bk_fact["previous_period"]["period"] == "2026-11"
+    assert bk_fact["previous_period"]["income_change"] == "100000.00"
+    assert bk_fact["previous_period"]["income_change_pct"] == "+20.00%"
+    assert bk_fact["account_summary"]["scope"] == "approved_and_exported_only"
+    assert len(bk_fact["account_summary"]["accounts"]) >= 2
+    assert bk_fact["unmatched_bank_summary"]["unmatched_count"] == 3
+    assert bk_fact["unmatched_bank_summary"]["unmatched_total"] == "870000.00"
+
+    msgs = c.service.messages(c.actor, conv["id"])["messages"]
+    assistant_msg = next(m for m in msgs if m["role"] == "assistant")
+    assert assistant_msg["quick_links"]
+    review_link = next(item for item in assistant_msg["quick_links"] if item["kind"] == "pending_draft")
+    assert review_link["book_id"] == cur_book["id"]
+    assert review_link["draft_id"] == drafts[2]["id"]
+    assert review_link["company_id"] == business.company["id"]
+
+
+def test_followup_group_ranking_and_named_company_focus_with_isolation(business):
+    book1 = business.ledger.create_book(
+        business.manager, BookCreate(name="第一企业12月", period="2026-12", company_id=business.company["id"])
+    )
+    book2 = business.ledger.create_book(
+        business.manager, BookCreate(name="第二企业12月", period="2026-12", company_id=business.other["id"])
+    )
+    _seed_book(
+        business,
+        book1["id"],
+        "2026-12",
+        [(5, "回款", "客户A", "200000.00", "income"), (8, "房租", "物业A", "150000.00", "expense")],
+    )
+    drafts2 = _seed_book(
+        business,
+        book2["id"],
+        "2026-12",
+        [(6, "大额回款", "客户B", "800000.00", "income"), (9, "关键设备采购", "设备供应商B", "420000.00", "expense")],
+    )
+
+    # 负责人先问集团对比，再追问“排名第一的那家公司最大支出是什么”，不传旧回答但精准聚焦第二客户企业
+    c_mgr = runtime(business, business.manager)
+    configure(
+        c_mgr,
+        reply(
+            [],
+            fact_status="verified",
+            answer="2026-12 净结余排名第一为第二客户企业（380,000.00 元），第二为第一客户企业（50,000.00 元）。",
+        ),
+    )
+    conv = thread(c_mgr, book_ids=[book1["id"]])
+    first = run(c_mgr, conv, "对比各家子公司2026年12月的收支和净结余排名")
+    assert first["status"] == "succeeded"
+
+    configure(
+        c_mgr,
+        reply(
+            [],
+            fact_status="verified",
+            answer="排名第一的第二客户企业最大支出为关键设备采购 420,000.00 元，当前共有 2 份待复核凭证，请会计复核。",
+        ),
+    )
+    second = run(c_mgr, conv, "排名第一的那家公司最大支出是什么？还有待复核凭证吗？")
+    assert second["status"] == "succeeded"
+    assert second["execution"]["validation"]["code"] == "verified"
+
+    pack = transmitted_pack(c_mgr)
+    assert pack["history"] and all(row["answer"] == "" for row in pack["history"])
+    focused = next(row["value"] for row in pack["facts"] if row["key"] == "focused_company")
+    assert focused["company_id"] == business.other["id"]
+    assert focused["books"][0]["expense_total"] == "420000.00"
+    assert any(item["draft_id"] == drafts2[0]["id"] for item in focused["books"][0]["pending_drafts"])
+
+    msgs = c_mgr.service.messages(c_mgr.actor, conv["id"])["messages"]
+    last_assistant = [m for m in msgs if m["role"] == "assistant"][-1]
+    assert any(
+        link["kind"] == "pending_draft" and link["company_id"] == business.other["id"]
+        for link in last_assistant["quick_links"]
+    )
+
+    # 无权访问第二客户企业的会计，即便直接点名也绝不会泄露第二客户企业任何数据
+    business.directory.grant_book_member(
+        business.manager, book1["id"], business.actors["accountant"].user_id, BookMemberGrant(role="reviewer")
+    )
+    c_acc = runtime(business, business.actors["accountant"])
+    configure(c_acc, reply([], fact_status="missing_facts"))
+    conv_acc = thread(c_acc, book_ids=[book1["id"]])
+    run(c_acc, conv_acc, "请帮我查一下第二客户企业2026年12月的支出明细")
+    acc_pack_obj = transmitted_pack(c_acc)
+    acc_pack = json.dumps(acc_pack_obj, ensure_ascii=False)
+    assert business.other["id"] not in acc_pack
+    assert "420000.00" not in acc_pack
+    assert all(row["key"] != "focused_company" for row in acc_pack_obj["facts"])

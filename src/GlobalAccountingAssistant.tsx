@@ -26,6 +26,7 @@ import {
 import { api, ApiError, errorMessage } from './api';
 import { ExecutionRecordPanel } from './ExecutionRecordPanel';
 import { AssistantDeliveryDetails } from './AssistantDeliveryDetails';
+import { AssistantMarkdown } from './AssistantMarkdown';
 import { assistantDeliveryTarget } from './assistant-delivery-target';
 import { useAssistantTurnEvents } from './useAssistantTurnEvents';
 import {
@@ -1532,6 +1533,23 @@ export function GlobalAccountingAssistant({
                       ? message.content
                       : null;
                   const citedEvidence = message.citations ?? current?.context.evidence ?? [];
+                  const quickLinks = message.quick_links ?? [];
+                  const scopeTags = message.scope_tags ?? [];
+                  const quickBookIds = new Set(
+                    quickLinks
+                      .filter((item) => item.book_id && !item.draft_id)
+                      .map((item) => item.book_id),
+                  );
+                  const quickDraftIds = new Set(
+                    quickLinks.filter((item) => item.draft_id).map((item) => item.draft_id),
+                  );
+                  const visibleCitations = reply
+                    ? assistantCitations(reply, citedEvidence).filter(
+                        (item) =>
+                          !(item.draft_id && quickDraftIds.has(item.draft_id)) &&
+                          !(item.book_id && !item.draft_id && quickBookIds.has(item.book_id)),
+                      )
+                    : [];
                   const detailTargets =
                     reply && message.turn_id
                       ? assistantCitations(reply, citedEvidence)
@@ -1544,12 +1562,24 @@ export function GlobalAccountingAssistant({
                     message.input_fingerprint !== current.context.input_fingerprint;
                   return (
                     <article key={message.id} className={`ga-message ${message.role}`}>
-                      <p className="ga-message-text">
-                        {reply?.answer ||
-                          ('question' in message.content ? message.content.question : '')}
-                      </p>
+                      {reply ? (
+                        <AssistantMarkdown content={reply.answer} />
+                      ) : (
+                        <p className="ga-message-text">
+                          {'question' in message.content ? message.content.question : ''}
+                        </p>
+                      )}
                       {reply && (
                         <>
+                          {scopeTags.length > 0 && (
+                            <div className="ga-scope-tags" aria-label="本轮已纳入的核验数据范围">
+                              {scopeTags.map((tag) => (
+                                <span className="ga-scope-tag" key={tag}>
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                           {(historical ||
                             new Set(reply.citation_ids).size >
                               assistantCitations(reply, citedEvidence).length) && (
@@ -1557,9 +1587,35 @@ export function GlobalAccountingAssistant({
                               该回复基于历史资料，当前数据已有更新。
                             </p>
                           )}
-                          {assistantCitations(reply, citedEvidence).length > 0 && (
+                          {quickLinks.length > 0 && (
+                            <div className="ga-quick-links" role="group" aria-label="业务直达操作">
+                              {quickLinks.map((item) => (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  className={`ga-quick-link ${
+                                    item.action_group === 'review_draft'
+                                      ? 'is-review'
+                                      : 'is-company'
+                                  }`}
+                                  disabled={!onNavigateEvidence}
+                                  title={item.detail}
+                                  onClick={() => onNavigateEvidence?.(item)}
+                                >
+                                  {item.action_group === 'review_draft' ? (
+                                    <FileSearch size={13} aria-hidden="true" />
+                                  ) : (
+                                    <Building2 size={13} aria-hidden="true" />
+                                  )}
+                                  <span>{item.label}</span>
+                                  <ChevronRight size={12} aria-hidden="true" />
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {visibleCitations.length > 0 && (
                             <div className="ga-citations">
-                              {assistantCitations(reply, citedEvidence).map((item) => (
+                              {visibleCitations.map((item) => (
                                 <button
                                   key={item.id}
                                   type="button"
@@ -1635,8 +1691,12 @@ export function GlobalAccountingAssistant({
                     <div className="ga-thinking-row">
                       <LoaderCircle className="spinner" size={14} aria-hidden="true" />
                       <span>
-                        {turnEvents.feed?.events.at(-1)?.message ||
-                          (activeTurn ? assistantTurnLabels[activeTurn.status] : '正在思考…')}
+                        {activeTurn?.sent_at ||
+                        turnEvents.feed?.events.some((event) => event.kind === 'send_marked')
+                          ? '第 2/3 步 · 正在生成财务分析并执行防幻觉数字核验…'
+                          : activeTurn
+                            ? '第 1/3 步 · 正在校验授权范围并汇集确定性账务事实…'
+                            : '第 1/3 步 · 正在提交提问并锁定当前账套快照…'}
                       </span>
                       {activeTurn && (
                         <button
@@ -1650,6 +1710,18 @@ export function GlobalAccountingAssistant({
                         </button>
                       )}
                     </div>
+                    {activeTurn?.scope_tags && activeTurn.scope_tags.length > 0 && (
+                      <div
+                        className="ga-scope-tags ga-thinking-tags"
+                        aria-label="当前正在读取的账务维度"
+                      >
+                        {activeTurn.scope_tags.map((tag) => (
+                          <span className="ga-scope-tag" key={tag}>
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </article>
                 )}
 
@@ -1876,9 +1948,7 @@ export function GlobalAccountingAssistant({
                   aria-label="发送问题"
                   type="submit"
                   className="ga-send-btn"
-                  disabled={
-                    busy || !!activeTurn || !modelAvailable || !assistantQuestion(question)
-                  }
+                  disabled={busy || !!activeTurn || !modelAvailable || !assistantQuestion(question)}
                 >
                   {busy || !!activeTurn ? (
                     <LoaderCircle className="spinner" size={16} />

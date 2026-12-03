@@ -1340,6 +1340,131 @@
   font-size: 13.5px;
   line-height: 1.65;
 }
+.ga-md-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  word-break: break-word;
+}
+.ga-md-heading {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #183728;
+}
+.ga-md-paragraph {
+  margin: 0;
+}
+.ga-md-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ga-md-code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #edf3ec;
+  color: #1d4332;
+  font-size: 12px;
+}
+.ga-md-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid #d5e0d4;
+  border-radius: 8px;
+  background: #ffffff;
+}
+.ga-md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.ga-md-table th,
+.ga-md-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #e7eee6;
+  text-align: left;
+  white-space: nowrap;
+}
+.ga-md-table th {
+  background: #f2f6ef;
+  color: #274434;
+  font-weight: 600;
+}
+.ga-md-table tr:last-child td {
+  border-bottom: 0;
+}
+.ga-md-table td.is-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ga-scope-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+.ga-scope-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #d6e1d5;
+  background: #f3f7f1;
+  color: #486353;
+  font-size: 11px;
+  line-height: 1.35;
+}
+.ga-thinking-tags {
+  margin-top: 7px;
+}
+.ga-quick-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+.ga-quick-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid #c2d4c2;
+  background: #f4f9f3;
+  color: #1c4432;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease;
+}
+.ga-quick-link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ga-quick-link.is-review {
+  border-color: #2b6752;
+  background: #e9f4ee;
+  color: #164030;
+}
+.ga-quick-link:hover:not(:disabled) {
+  background: #dfeee5;
+  border-color: #1f5542;
+}
+.ga-quick-link:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
 .ga-thinking-bubble {
   background: #f4f7f5;
   border-color: #e2eae5;

@@ -1298,27 +1298,52 @@ export default function App() {
     }
   }
   function openAssistantEvidence(evidence: AssistantEvidence) {
-    closeAssistantDrawer();
+    const keepDocked =
+      !clientPortal &&
+      assistantDocked &&
+      (typeof window === 'undefined' || window.innerWidth >= 1024);
+    if (!keepDocked) closeAssistantDrawer();
     if ('delivery_target' in evidence) {
       const target = assistantDeliveryTarget(evidence);
       if (!target) {
         setNotice({ kind: 'error', text: '诊断目标不完整，请重新发起本月交付核对。' });
         return;
       }
+      if (target.company_id && target.company_id !== workCompany) {
+        setWorkCompany(target.company_id);
+      }
       void openAssistantBook(target.book_id, target);
       return;
     }
     if (evidence.book_id && evidence.draft_id) {
+      if (evidence.company_id && evidence.company_id !== workCompany) {
+        setWorkCompany(evidence.company_id);
+      }
       setInlineTarget({ bookId: evidence.book_id, draftId: evidence.draft_id });
       return;
     }
     if (evidence.event_id) {
+      if (evidence.company_id && evidence.company_id !== workCompany) {
+        setWorkCompany(evidence.company_id);
+      }
       navigate('business', true);
       setBusinessTarget(evidence.event_id);
       return;
     }
     if (evidence.book_id) {
+      if (evidence.company_id && evidence.company_id !== workCompany) {
+        setWorkCompany(evidence.company_id);
+      }
       void openAssistantBook(evidence.book_id);
+      return;
+    }
+    if (evidence.company_id) {
+      handleGlobalCompanyChange(evidence.company_id);
+      navigate('accounting', true);
+      setNotice({
+        kind: 'success',
+        text: '已切换到对应企业工作台，可继续核对账套或补建目标账期。',
+      });
     }
   }
   function openAssistantTask(receipt: AssistantActionReceipt) {

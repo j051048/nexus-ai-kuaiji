@@ -39,7 +39,7 @@ RULES = (
         "key": "source-gross-is-not-income",
         "version": "1",
         "required": True,
-        "content": "source_gross_total 是资料来源绝对金额合计，可能含隔离与替代记录，不得解释为有效交易额、收入或利润；income_total、expense_total、net_cashflow、pending_drafts、top_sources 与 group_overview 为程序剔除隔离与替代记录后的已入库有效流水确定性统计，未结账期间不代表审计利润；仅引用 citation_ids 列出的原始证据 ID。",
+        "content": "source_gross_total 是资料来源绝对金额合计，可能含隔离与替代记录，不得解释为有效交易额、收入或利润；income_total、expense_total、net_cashflow、pending_drafts、top_sources、previous_period、top_counterparties、account_summary（仅含已复核/已导出分录）、unmatched_bank_summary、group_overview 与 focused_company 为后台程序剔除隔离与替代记录后的确定性统计，未结账期间不代表审计利润；仅引用 citation_ids 列出的原始证据 ID。",
     },
 )
 
@@ -292,6 +292,19 @@ def build_assistant_context_pack(
                 ],
             }
             add("group_overview", cleaned_overview, kind="group_financial_summary")
+        if "focused_company" in snapshot:
+            raw_focus = snapshot.get("focused_company")
+            if not isinstance(raw_focus, dict):
+                raise ContextError("context_invalid", "聚焦企业明细格式无效")
+            cleaned_focus = {
+                "company_id": _id(raw_focus.get("company_id")),
+                "company_name": _id(raw_focus.get("company_name")),
+                "target_period": raw_focus.get("target_period"),
+                "latest_available_period": raw_focus.get("latest_available_period"),
+                "missing_target_period": bool(raw_focus.get("missing_target_period", False)),
+                "books": _rows(raw_focus.get("books", []))[:2],
+            }
+            add("focused_company", cleaned_focus, kind="focused_company_financials")
         facts.append(Fact("current_question", question, 1, "user_text"))
         # Saved history has no fact-version proof. Retain questions for discourse
         # only; never relabel an old answer with the current snapshot version.

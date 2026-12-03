@@ -1,5 +1,6 @@
 """Private, immutable scope conversations; deterministic evidence snapshots."""
 
+from decimal import Decimal, ROUND_HALF_UP
 import json
 import re
 from uuid import uuid4
@@ -84,6 +85,268 @@ def extract_question_period(question: str) -> str | None:
     if not match:
         return None
     return f"{match.group(1)}-{int(match.group(2)):02d}"
+
+
+_FOLLOWUP_GROUP_HINTS = (
+    "那家",
+    "这家",
+    "第一名",
+    "排第一",
+    "排名第一",
+    "最高的",
+    "最低的",
+    "表现最好",
+    "表现最差",
+    "缺报",
+    "另外几家",
+    "其余",
+    "剩下",
+    "其他几家",
+    "刚才说的",
+    "上面那家",
+    "再看看",
+    "再对比",
+    "环比",
+)
+_COMPANY_SUFFIX_PATTERN = re.compile(
+    r"(?:股份)?(?:有限(?:责任)?公司|集团(?:有限公司)?|事务所|有限公司)$"
+)
+
+
+def _last_user_question(history) -> str:
+    if not isinstance(history, list):
+        return ""
+    for row in reversed(history):
+        if isinstance(row, dict) and row.get("role") == "user":
+            content = row.get("content")
+            if isinstance(content, dict) and isinstance(content.get("question"), str):
+                return content["question"].strip()
+    return ""
+
+
+def _company_mention_keys(name: str) -> tuple[str, ...]:
+    cleaned = (name or "").strip()
+    if len(cleaned) < 2:
+        return ()
+    keys = [cleaned]
+    short = _COMPANY_SUFFIX_PATTERN.sub("", cleaned).strip()
+    if len(short) >= 4 and short not in keys:
+        keys.append(short)
+    # 针对“宁波澄光精密科技有限公司”这类 4 字地名+商号前缀提取核心简称
+    if len(short) >= 6:
+        prefix4 = short[:4]
+        if prefix4 not in keys:
+            keys.append(prefix4)
+    return tuple(keys)
+
+
+def _question_mentions_company(question: str, company_name: str) -> bool:
+    q = (question or "").strip().lower()
+    if not q:
+        return False
+    return any(key.lower() in q for key in _company_mention_keys(company_name))
+
+
+def _format_pct_change(delta_cents: int, base_cents: int) -> str | None:
+    if not base_cents:
+        return None
+    pct = (Decimal(delta_cents) * Decimal("100")) / Decimal(abs(base_cents))
+    rounded = pct.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    sign = "+" if rounded > 0 else ""
+    return f"{sign}{rounded}%"
+
+
+def should_include_group_overview(question: str, prior_user_question: str = "") -> bool:
+    if is_group_overview_question(question):
+        return True
+    if prior_user_question and is_group_overview_question(prior_user_question):
+        text = (question or "").strip()
+        return any(hint in text for hint in _FOLLOWUP_GROUP_HINTS)
+    return False
+
+
+def _build_scope_tags(snapshot: dict | None) -> list[str]:
+    if not isinstance(snapshot, dict):
+        return []
+    tags: list[str] = []
+    books = snapshot.get("books") if isinstance(snapshot.get("books"), list) else []
+    if books:
+        first_period = str(books[0].get("period") or "").strip()
+        if len(books) == 1 and first_period:
+            tags.append(f"{first_period} 有效流水")
+        elif len(books) > 1:
+            tags.append(f"{len(books)} 个账套流水")
+        if any(isinstance(bk.get("previous_period"), dict) for bk in books):
+            tags.append("上期环比")
+        if any(bk.get("top_counterparties") for bk in books):
+            tags.append("对方单位")
+        if any((bk.get("account_summary") or {}).get("accounts") for bk in books):
+            tags.append("已复核科目")
+        if any(int((bk.get("unmatched_bank_summary") or {}).get("unmatched_count") or 0) > 0 for bk in books):
+            tags.append("银企未匹配")
+    overview = snapshot.get("group_overview")
+    if isinstance(overview, dict) and overview.get("companies"):
+        cnt = int(overview.get("authorized_company_count") or len(overview["companies"]))
+        period = overview.get("target_period")
+        tags.append(f"集团 {cnt} 家对比（{period}）" if period else f"集团 {cnt} 家对比")
+    focused = snapshot.get("focused_company")
+    if isinstance(focused, dict) and focused.get("company_name"):
+        tags.append(f"聚焦：{str(focused['company_name'])[:12]}")
+    return tags[:6]
+
+
+def _build_quick_links(snapshot: dict | None, reply: dict | None) -> list[dict]:
+    if not isinstance(snapshot, dict) or not isinstance(reply, dict):
+        return []
+    answer = str(reply.get("answer") or "")
+    if not answer:
+        return []
+    links: list[dict] = []
+    seen_ids: set[str] = set()
+
+    def push(item: dict):
+        key = item["id"]
+        if key in seen_ids or len(links) >= 6:
+            return
+        seen_ids.add(key)
+        links.append(item)
+
+    def add_pending_from_books(comp_id: str, comp_name: str, book_list: list[dict], max_items: int):
+        candidates = []
+        for bk in book_list:
+            bid = bk.get("id") or bk.get("book_id")
+            period = str(bk.get("period") or "")
+            if not bid:
+                continue
+            for draft in bk.get("pending_drafts") or []:
+                did = draft.get("draft_id")
+                if not did:
+                    continue
+                desc = str(draft.get("description") or "待复核凭证").strip()
+                amt = str(draft.get("amount") or "")
+                mentioned = (desc and desc[:8] in answer) or (amt and amt in answer)
+                candidates.append(
+                    (
+                        0 if mentioned else 1,
+                        {
+                            "id": f"quick:draft:{did}",
+                            "kind": "pending_draft",
+                            "action_group": "review_draft",
+                            "label": f"去复核：{desc[:14]} · ¥{amt}" if amt else f"去复核：{desc[:18]}",
+                            "detail": f"{comp_name} · {period} · {draft.get('date') or ''} · {draft.get('counterparty') or '待核对对方'}",
+                            "company_id": comp_id,
+                            "book_id": bid,
+                            "draft_id": did,
+                        },
+                    )
+                )
+        candidates.sort(key=lambda pair: pair[0])
+        for _, item in candidates[:max_items]:
+            push(item)
+
+    focused = snapshot.get("focused_company")
+    if isinstance(focused, dict) and focused.get("company_id"):
+        f_id = str(focused["company_id"])
+        f_name = str(focused.get("company_name") or "")
+        f_books = focused.get("books") if isinstance(focused.get("books"), list) else []
+        add_pending_from_books(f_id, f_name, f_books, 3)
+        if f_books:
+            bk = f_books[0]
+            push(
+                {
+                    "id": f"quick:book:{bk['id']}",
+                    "kind": "company_book",
+                    "action_group": "open_company",
+                    "label": f"打开：{f_name[:12]} · {bk.get('period') or ''}",
+                    "detail": f"切换到 {f_name} 的 {bk.get('name') or bk.get('period') or ''} 账套核对明细",
+                    "company_id": f_id,
+                    "book_id": bk["id"],
+                }
+            )
+        elif focused.get("missing_target_period"):
+            push(
+                {
+                    "id": f"quick:company:{f_id}",
+                    "kind": "company_missing",
+                    "action_group": "open_company",
+                    "label": f"去处理：{f_name[:12]}（缺 {focused.get('target_period')} 账套）",
+                    "detail": f"切换到 {f_name} 核对建账与报数进度",
+                    "company_id": f_id,
+                }
+            )
+
+    current_books = snapshot.get("books") if isinstance(snapshot.get("books"), list) else []
+    comp_id = str(snapshot.get("company_id") or "")
+    comp_name = str(snapshot.get("company_name") or "")
+    if current_books and comp_id:
+        add_pending_from_books(comp_id, comp_name, current_books, 3)
+        if any(k in answer for k in ("未匹配", "挂账", "未关联", "银企")):
+            added_um = 0
+            for bk in current_books:
+                um = bk.get("unmatched_bank_summary")
+                if not isinstance(um, dict):
+                    continue
+                for entry in um.get("top_items") or []:
+                    did = entry.get("draft_id")
+                    if not did or added_um >= 2:
+                        continue
+                    desc = str(entry.get("description") or "未匹配银行流水").strip()
+                    amt = str(entry.get("amount") or "")
+                    push(
+                        {
+                            "id": f"quick:draft:{did}",
+                            "kind": "unmatched_bank",
+                            "action_group": "review_draft",
+                            "label": f"核对挂账：{desc[:12]} · ¥{amt}" if amt else f"核对挂账：{desc[:16]}",
+                            "detail": f"{comp_name} · {bk.get('period') or ''} · 未关联业务单据的银行流水",
+                            "company_id": comp_id,
+                            "book_id": bk["id"],
+                            "draft_id": did,
+                        }
+                    )
+                    added_um += 1
+
+    overview = snapshot.get("group_overview")
+    if isinstance(overview, dict) and isinstance(overview.get("companies"), list):
+        target_p = overview.get("target_period") or ""
+        ranked = []
+        for comp in overview["companies"]:
+            cid = comp.get("company_id")
+            cname = str(comp.get("company_name") or "")
+            if not cid or not cname:
+                continue
+            cbooks = comp.get("books") if isinstance(comp.get("books"), list) else []
+            missing = bool(comp.get("missing_target_period"))
+            mentioned = cname in answer or any(k in answer for k in _company_mention_keys(cname))
+            priority = (0 if missing else 1, 0 if mentioned else 1, cname)
+            if cbooks:
+                bk = cbooks[0]
+                item = {
+                    "id": f"quick:book:{bk['book_id']}",
+                    "kind": "company_book",
+                    "action_group": "open_company",
+                    "label": f"打开：{cname[:12]} · {bk.get('period') or ''}",
+                    "detail": f"收入 {bk.get('income_total')} 元 · 支出 {bk.get('expense_total')} 元 · 净结余 {bk.get('net_cashflow')} 元",
+                    "company_id": cid,
+                    "book_id": bk["book_id"],
+                }
+            else:
+                suffix = f"（缺 {target_p}）" if missing and target_p else "（暂无账套）"
+                item = {
+                    "id": f"quick:company:{cid}",
+                    "kind": "company_missing",
+                    "action_group": "open_company",
+                    "label": f"去建账：{cname[:10]}{suffix}",
+                    "detail": (
+                        f"最新账期：{comp.get('latest_available_period') or '无'}；点击切入该公司处理"
+                    ),
+                    "company_id": cid,
+                }
+            ranked.append((priority, item))
+        ranked.sort(key=lambda pair: pair[0])
+        for _, item in ranked:
+            push(item)
+    return links
 
 
 TURN_PUBLIC = "id,conversation_id,firm_id,company_id,created_by,question,status,provider,model,expected_scope_version,input_fingerprint,model_fingerprint,snapshot_json,attempt_count,available_at,sent_at,error_code,error_detail,reply_json,created_at,updated_at,finished_at"
@@ -498,6 +761,415 @@ class AssistantService:
             "period_totals": period_totals,
         }
 
+    def _book_analytics_in_transaction(self, conn, actor, books_map, source_totals, inactive):
+        """Load deterministic MoM, counterparty, reviewed-account and unmatched-bank summaries."""
+        if not books_map:
+            return {}
+        book_ids = list(books_map)
+        book_count = len(book_ids)
+        placeholders = ",".join("?" for _ in book_ids)
+        max_exp_cp = max(2, min(5, 10 // book_count))
+        max_inc_cp = max(1, min(3, 6 // book_count))
+        max_accounts = max(4, min(10, 20 // book_count))
+        max_unmatched = max(2, min(5, 10 // book_count))
+
+        # 1. 上期环比对比（仅查同企业已授权历史账套）
+        company_ids = sorted({books_map[bid]["company_id"] for bid in book_ids})
+        b_scope, b_params = book_read_scope(actor, "b")
+        c_marks = ",".join("?" for _ in company_ids)
+        history_by_company = {}
+        for row in conn.execute(
+            "SELECT b.id,b.company_id,b.name,b.period FROM books b "
+            f"WHERE b.company_id IN ({c_marks}) AND {b_scope} "
+            "ORDER BY b.company_id,b.period DESC,b.id",
+            [*company_ids, *b_params],
+        ):
+            history_by_company.setdefault(row["company_id"], []).append(dict(row))
+
+        prev_book_for = {}
+        prev_ids = set()
+        for bid in book_ids:
+            current = books_map[bid]
+            candidates = history_by_company.get(current["company_id"], [])
+            prev_row = next(
+                (item for item in candidates if item["period"] < current["period"]), None
+            )
+            if prev_row:
+                prev_book_for[bid] = prev_row
+                prev_ids.add(prev_row["id"])
+
+        prev_totals = {}
+        if prev_ids:
+            p_list = sorted(prev_ids)
+            p_marks = ",".join("?" for _ in p_list)
+            prev_totals = {
+                row["book_id"]: row
+                for row in conn.execute(
+                    "SELECT s.book_id,"
+                    f"COALESCE(SUM(CASE WHEN NOT ({inactive}) THEN 1 ELSE 0 END),0) AS active_count,"
+                    f"COALESCE(SUM(CASE WHEN NOT ({inactive}) AND s.direction='income' THEN s.amount_cents ELSE 0 END),0) AS income_cents,"
+                    f"COALESCE(SUM(CASE WHEN NOT ({inactive}) AND s.direction='expense' THEN s.amount_cents ELSE 0 END),0) AS expense_cents "
+                    f"FROM sources s WHERE s.book_id IN ({p_marks}) GROUP BY s.book_id",
+                    p_list,
+                )
+            }
+
+        # 2. 对方单位维度聚合（按收支方向取前 N 大）
+        cp_exp, cp_inc = {}, {}
+        for row in conn.execute(
+            "SELECT s.book_id,s.direction,s.counterparty,COUNT(*) AS tx_count,"
+            "COALESCE(SUM(s.amount_cents),0) AS total_cents "
+            f"FROM sources s WHERE s.book_id IN ({placeholders}) AND NOT ({inactive}) "
+            "AND trim(COALESCE(s.counterparty,''))<>'' "
+            "GROUP BY s.book_id,s.direction,s.counterparty "
+            "ORDER BY s.book_id,total_cents DESC,tx_count DESC,s.counterparty",
+            book_ids,
+        ):
+            is_income = row["direction"] == "income"
+            target = cp_inc if is_income else cp_exp
+            limit = max_inc_cp if is_income else max_exp_cp
+            bucket = target.setdefault(row["book_id"], [])
+            if len(bucket) >= limit:
+                continue
+            bucket.append(
+                {
+                    "counterparty": (row["counterparty"] or "")[:40],
+                    "direction": row["direction"],
+                    "tx_count": int(row["tx_count"] or 0),
+                    "total_amount": cents_to_money(int(row["total_cents"] or 0)),
+                }
+            )
+
+        # 3. 已复核及已导出凭证的一级科目汇总
+        accounts_by_book = {}
+        for row in conn.execute(
+            "SELECT dl.book_id,dl.account_code,COALESCE(a.name,dl.account_code) AS account_name,"
+            "COUNT(DISTINCT dl.draft_id) AS draft_count,"
+            "COALESCE(SUM(dl.debit_cents),0) AS debit_cents,"
+            "COALESCE(SUM(dl.credit_cents),0) AS credit_cents "
+            "FROM draft_lines dl "
+            "JOIN drafts d ON d.id=dl.draft_id AND d.book_id=dl.book_id "
+            "JOIN sources s ON s.id=d.source_id AND s.book_id=d.book_id "
+            "LEFT JOIN accounts a ON a.book_id=dl.book_id AND a.code=dl.account_code "
+            f"WHERE dl.book_id IN ({placeholders}) AND d.status IN ('approved','exported') "
+            f"AND NOT ({inactive}) "
+            "GROUP BY dl.book_id,dl.account_code,a.name "
+            "ORDER BY dl.book_id,(COALESCE(SUM(dl.debit_cents),0)+COALESCE(SUM(dl.credit_cents),0)) DESC,dl.account_code",
+            book_ids,
+        ):
+            bucket = accounts_by_book.setdefault(row["book_id"], [])
+            if len(bucket) >= max_accounts:
+                continue
+            debit_cents = int(row["debit_cents"] or 0)
+            credit_cents = int(row["credit_cents"] or 0)
+            bucket.append(
+                {
+                    "account_code": row["account_code"],
+                    "account_name": (row["account_name"] or row["account_code"])[:40],
+                    "draft_count": int(row["draft_count"] or 0),
+                    "debit_total": cents_to_money(debit_cents),
+                    "credit_total": cents_to_money(credit_cents),
+                    "net_amount": signed_cents_to_money(debit_cents - credit_cents),
+                }
+            )
+
+        # 4. 银企未匹配挂账摘要（复用月结官方口径：有效银行流水、未关联 ai_bank_links、凭证未导出）
+        unmatched_by_book = {}
+        for row in conn.execute(
+            "SELECT s.book_id,s.id,s.date,s.direction,s.amount_cents,s.description,s.counterparty,"
+            "s.evidence_ref,COALESCE(d.status,'none') AS draft_status,d.id AS draft_id "
+            "FROM sources s LEFT JOIN drafts d ON d.source_id=s.id AND d.book_id=s.book_id "
+            f"WHERE s.book_id IN ({placeholders}) AND s.source_kind='bank' AND NOT ({inactive}) "
+            "AND NOT EXISTS(SELECT 1 FROM ai_bank_links l WHERE l.bank_source_id=s.id AND l.book_id=s.book_id) "
+            "AND COALESCE(d.status,'none')<>'exported' "
+            "ORDER BY s.book_id,s.amount_cents DESC,s.date DESC,s.id",
+            book_ids,
+        ):
+            acc = unmatched_by_book.setdefault(
+                row["book_id"],
+                {"count": 0, "income_cents": 0, "expense_cents": 0, "items": []},
+            )
+            amt = int(row["amount_cents"] or 0)
+            acc["count"] += 1
+            if row["direction"] == "income":
+                acc["income_cents"] += amt
+            else:
+                acc["expense_cents"] += amt
+            if len(acc["items"]) < max_unmatched:
+                acc["items"].append(
+                    {
+                        "date": row["date"],
+                        "direction": row["direction"],
+                        "amount": cents_to_money(amt),
+                        "description": (row["description"] or "")[:60],
+                        "counterparty": (row["counterparty"] or "")[:40],
+                        "draft_status": row["draft_status"],
+                        "draft_id": row["draft_id"],
+                    }
+                )
+
+        result = {}
+        for bid in book_ids:
+            cur_src = source_totals.get(bid, {"income_cents": 0, "expense_cents": 0})
+            cur_inc = int(cur_src["income_cents"] or 0)
+            cur_exp = int(cur_src["expense_cents"] or 0)
+            cur_net = cur_inc - cur_exp
+            prev_payload = None
+            if bid in prev_book_for:
+                prev_meta = prev_book_for[bid]
+                p_src = prev_totals.get(prev_meta["id"])
+                p_active = int(p_src["active_count"] or 0) if p_src else 0
+                p_inc = int(p_src["income_cents"] or 0) if p_src else 0
+                p_exp = int(p_src["expense_cents"] or 0) if p_src else 0
+                p_net = p_inc - p_exp
+                prev_payload = {
+                    "book_id": prev_meta["id"],
+                    "book_name": prev_meta["name"],
+                    "period": prev_meta["period"],
+                    "active_source_count": p_active,
+                    "income_total": cents_to_money(p_inc),
+                    "expense_total": cents_to_money(p_exp),
+                    "net_cashflow": signed_cents_to_money(p_net),
+                    "income_change": signed_cents_to_money(cur_inc - p_inc),
+                    "expense_change": signed_cents_to_money(cur_exp - p_exp),
+                    "net_cashflow_change": signed_cents_to_money(cur_net - p_net),
+                    "income_change_pct": _format_pct_change(cur_inc - p_inc, p_inc),
+                    "expense_change_pct": _format_pct_change(cur_exp - p_exp, p_exp),
+                    "net_cashflow_change_pct": _format_pct_change(cur_net - p_net, p_net),
+                }
+            um = unmatched_by_book.get(bid)
+            unmatched_payload = {
+                "unmatched_count": um["count"] if um else 0,
+                "unmatched_income_total": cents_to_money(um["income_cents"] if um else 0),
+                "unmatched_expense_total": cents_to_money(um["expense_cents"] if um else 0),
+                "unmatched_total": cents_to_money(
+                    (um["income_cents"] + um["expense_cents"]) if um else 0
+                ),
+                "top_items": um["items"] if um else [],
+            }
+            result[bid] = {
+                "previous_period": prev_payload,
+                "top_counterparties": cp_exp.get(bid, []) + cp_inc.get(bid, []),
+                "account_summary": {
+                    "scope": "approved_and_exported_only",
+                    "accounts": accounts_by_book.get(bid, []),
+                },
+                "unmatched_bank_summary": unmatched_payload,
+            }
+        return result
+
+    def _focused_company_snapshot(
+        self,
+        conn,
+        actor,
+        current_company_id,
+        question_text,
+        *,
+        target_period=None,
+        group_overview_data=None,
+    ):
+        """Resolve an explicitly mentioned or group-followup authorized company safely."""
+        text = (question_text or "").strip()
+        if not text:
+            return None
+        rows = conn.execute(
+            "SELECT DISTINCT c.id,c.name FROM companies c "
+            "JOIN firm_clients fc ON fc.company_id=c.id "
+            "WHERE fc.firm_id=? AND fc.status='active' ORDER BY c.name,c.id LIMIT 30",
+            (actor.firm_id,),
+        ).fetchall()
+        matched_company = None
+        best_len = 0
+        for row in rows:
+            if row["id"] == current_company_id:
+                continue
+            keys = _company_mention_keys(row["name"])
+            hit = max((len(k) for k in keys if k.lower() in text.lower()), default=0)
+            if hit <= best_len:
+                continue
+            try:
+                self.access.company(conn, actor, row["id"])
+            except AccountingError as denied:
+                if denied.status in {403, 404}:
+                    continue
+                raise
+            matched_company = {"id": row["id"], "name": row["name"]}
+            best_len = hit
+
+        # 若未直接点名具体公司名，但在集团追问语境下指向“排名第一/最高/最低的那家”，从当前已授权集团概览中确定性锁定目标企业
+        if matched_company is None and isinstance(group_overview_data, dict):
+            want_high = any(
+                k in text for k in ("第一名", "排第一", "排名第一", "最高的", "最高的那家", "表现最好", "首位")
+            )
+            want_low = any(
+                k in text for k in ("最后一名", "排最后", "最低的", "最低的那家", "表现最差", "垫底")
+            )
+            if want_high or want_low:
+                metric_key = (
+                    "income_total"
+                    if "收入" in text
+                    else "expense_total"
+                    if "支出" in text
+                    else "net_cashflow"
+                )
+                scored = []
+                for comp in group_overview_data.get("companies") or []:
+                    comp_books = comp.get("books") or []
+                    if not comp_books:
+                        continue
+                    total_val = sum(
+                        (Decimal(str(bk.get(metric_key) or "0")) for bk in comp_books), Decimal("0")
+                    )
+                    scored.append((total_val, comp["company_id"], comp["company_name"]))
+                if scored:
+                    scored.sort(key=lambda item: (item[0], item[1]), reverse=want_high)
+                    chosen_id, chosen_name = scored[0][1], scored[0][2]
+                    if chosen_id != current_company_id:
+                        try:
+                            self.access.company(conn, actor, chosen_id)
+                            matched_company = {"id": chosen_id, "name": chosen_name}
+                        except AccountingError as denied:
+                            if denied.status not in {403, 404}:
+                                raise
+
+        if not matched_company:
+            return None
+
+        b_scope, b_params = book_read_scope(actor, "b")
+        book_rows = conn.execute(
+            "SELECT b.*,p.status AS period_status FROM books b "
+            "JOIN periods p ON p.book_id=b.id AND p.period=b.period "
+            f"WHERE b.company_id=? AND {b_scope} ORDER BY b.period DESC,b.id",
+            [matched_company["id"], *b_params],
+        ).fetchall()
+        latest = book_rows[0]["period"] if book_rows else None
+        if target_period:
+            chosen_rows = [row for row in book_rows if row["period"] == target_period][:2]
+        elif latest:
+            chosen_rows = [row for row in book_rows if row["period"] == latest][:2]
+        else:
+            chosen_rows = []
+        if not chosen_rows:
+            return {
+                "company_id": matched_company["id"],
+                "company_name": matched_company["name"],
+                "target_period": target_period,
+                "latest_available_period": latest,
+                "missing_target_period": bool(target_period),
+                "books": [],
+            }
+
+        chosen_map = {row["id"]: row for row in chosen_rows}
+        chosen_ids = list(chosen_map)
+        marks = ",".join("?" for _ in chosen_ids)
+        inactive = inactive_source_sql(self.db.dialect, "s")
+        draft_counts = {}
+        for row in conn.execute(
+            f"SELECT book_id,status,COUNT(*) AS total FROM drafts WHERE book_id IN ({marks}) "
+            "GROUP BY book_id,status ORDER BY book_id,status",
+            chosen_ids,
+        ):
+            draft_counts.setdefault(row["book_id"], {})[row["status"]] = int(row["total"])
+        source_totals = {
+            row["book_id"]: row
+            for row in conn.execute(
+                "SELECT s.book_id,COUNT(*) AS total,COALESCE(SUM(s.amount_cents),0) AS amount,"
+                f"COALESCE(SUM(CASE WHEN NOT ({inactive}) THEN 1 ELSE 0 END),0) AS active_count,"
+                f"COALESCE(SUM(CASE WHEN NOT ({inactive}) AND s.direction='income' THEN s.amount_cents ELSE 0 END),0) AS income_cents,"
+                f"COALESCE(SUM(CASE WHEN NOT ({inactive}) AND s.direction='expense' THEN s.amount_cents ELSE 0 END),0) AS expense_cents "
+                f"FROM sources s WHERE s.book_id IN ({marks}) GROUP BY s.book_id",
+                chosen_ids,
+            )
+        }
+        pending_by_book, top_income_by_book, top_expense_by_book = {}, {}, {}
+        for row in conn.execute(
+            "SELECT d.book_id,d.id AS draft_id,d.description AS draft_description,d.explanation,"
+            "s.date,s.direction,s.amount_cents,s.description AS source_description,s.counterparty,s.evidence_ref "
+            "FROM drafts d JOIN sources s ON s.id=d.source_id AND s.book_id=d.book_id "
+            f"WHERE d.book_id IN ({marks}) AND d.status='draft' AND NOT ({inactive}) "
+            "ORDER BY d.book_id,s.amount_cents DESC,s.date DESC,d.id",
+            chosen_ids,
+        ):
+            bucket = pending_by_book.setdefault(row["book_id"], [])
+            if len(bucket) >= 8:
+                continue
+            bucket.append(
+                {
+                    "draft_id": row["draft_id"],
+                    "date": row["date"],
+                    "direction": row["direction"],
+                    "amount": cents_to_money(int(row["amount_cents"])),
+                    "description": (row["draft_description"] or row["source_description"] or "")[:60],
+                    "counterparty": (row["counterparty"] or "")[:40],
+                    "evidence_ref": (row["evidence_ref"] or "")[:40],
+                    "explanation": (row["explanation"] or "")[:80],
+                }
+            )
+        for row in conn.execute(
+            "SELECT s.book_id,s.id,s.date,s.direction,s.amount_cents,s.description,s.counterparty,s.evidence_ref,"
+            "COALESCE(d.status,'none') AS draft_status "
+            "FROM sources s LEFT JOIN drafts d ON d.source_id=s.id AND d.book_id=s.book_id "
+            f"WHERE s.book_id IN ({marks}) AND NOT ({inactive}) "
+            "ORDER BY s.book_id,s.amount_cents DESC,s.date DESC,s.id",
+            chosen_ids,
+        ):
+            is_income = row["direction"] == "income"
+            target = top_income_by_book if is_income else top_expense_by_book
+            limit = 4 if is_income else 6
+            bucket = target.setdefault(row["book_id"], [])
+            if len(bucket) >= limit:
+                continue
+            bucket.append(
+                {
+                    "date": row["date"],
+                    "direction": row["direction"],
+                    "amount": cents_to_money(int(row["amount_cents"])),
+                    "description": (row["description"] or "")[:60],
+                    "counterparty": (row["counterparty"] or "")[:40],
+                    "draft_status": row["draft_status"],
+                    "evidence_ref": (row["evidence_ref"] or "")[:40],
+                }
+            )
+        analytics_by_book = self._book_analytics_in_transaction(
+            conn, actor, chosen_map, source_totals, inactive
+        )
+        books_out = []
+        for bid in chosen_ids:
+            bk = chosen_map[bid]
+            src = source_totals.get(
+                bid,
+                {"total": 0, "amount": 0, "active_count": 0, "income_cents": 0, "expense_cents": 0},
+            )
+            inc = int(src["income_cents"] or 0)
+            exp = int(src["expense_cents"] or 0)
+            books_out.append(
+                {
+                    "id": bid,
+                    "name": bk["name"],
+                    "period": bk["period"],
+                    "period_status": bk["period_status"],
+                    "draft_counts": draft_counts.get(bid, {}),
+                    "source_count": int(src["total"]),
+                    "active_source_count": int(src["active_count"] or 0),
+                    "source_gross_total": cents_to_money(int(src["amount"])),
+                    "income_total": cents_to_money(inc),
+                    "expense_total": cents_to_money(exp),
+                    "net_cashflow": signed_cents_to_money(inc - exp),
+                    "pending_drafts": pending_by_book.get(bid, []),
+                    "top_sources": top_expense_by_book.get(bid, [])
+                    + top_income_by_book.get(bid, []),
+                    **analytics_by_book.get(bid, {}),
+                }
+            )
+        return {
+            "company_id": matched_company["id"],
+            "company_name": matched_company["name"],
+            "target_period": target_period,
+            "latest_available_period": latest,
+            "missing_target_period": False,
+            "books": books_out,
+        }
+
     def snapshot_in_transaction(
         self,
         conn,
@@ -509,6 +1181,7 @@ class AssistantService:
         financial_details=False,
         group_overview=False,
         question_period=None,
+        question_text="",
     ):
         company, books, events, draft_row = self._check_refs(conn, actor, conversation)
         context = {
@@ -525,6 +1198,7 @@ class AssistantService:
         draft_counts, source_totals = {}, {}
         pending_by_book, pending_truncated = {}, set()
         top_income_by_book, top_expense_by_book, top_truncated = {}, {}, set()
+        analytics_by_book = {}
         attachments_by_event, runs_by_event = {}, {}
         if events:
             marks = ",".join("?" for _ in events)
@@ -624,6 +1298,9 @@ class AssistantService:
                             "evidence_ref": (row["evidence_ref"] or "")[:40],
                         }
                     )
+                analytics_by_book = self._book_analytics_in_transaction(
+                    conn, actor, books, source_totals, inactive
+                )
         for book_id in conversation["book_ids"]:
             book = books[book_id]
             sources = source_totals.get(
@@ -653,6 +1330,7 @@ class AssistantService:
                     book_id, []
                 )
                 item["top_sources_truncated"] = book_id in top_truncated
+                item.update(analytics_by_book.get(book_id, {}))
             context["books"].append(item)
             basis["books"].append(item)
             context["evidence"].append(
@@ -860,6 +1538,18 @@ class AssistantService:
             overview = self._group_overview_snapshot(conn, actor, target_period=question_period)
             context["group_overview"] = overview
             basis["group_overview"] = overview
+        if question_text:
+            focused = self._focused_company_snapshot(
+                conn,
+                actor,
+                company["id"],
+                question_text,
+                target_period=question_period or extract_question_period(question_text),
+                group_overview_data=context.get("group_overview"),
+            )
+            if focused is not None:
+                context["focused_company"] = focused
+                basis["focused_company"] = focused
         context["input_fingerprint"] = (
             conn.execute(
                 "SELECT accounting.assistant_input_basis(?)", (conversation["id"],)
@@ -926,6 +1616,14 @@ class AssistantService:
         data["error_detail"] = failure["message"] if failure else ""
         data["execution"] = execution
         data["events_available"] = True
+        snapshot_raw = row["snapshot_json"] if "snapshot_json" in row.keys() else None
+        if snapshot_raw:
+            try:
+                data["scope_tags"] = _build_scope_tags(json.loads(snapshot_raw))
+            except (TypeError, ValueError):
+                data["scope_tags"] = []
+        else:
+            data["scope_tags"] = []
         return data
 
     def _history(self, conn, conversation_id, exclude_turn_id=None):
@@ -963,18 +1661,23 @@ class AssistantService:
         messages = []
         for r in reversed(rows):
             content = json.loads(r["content_json"])
+            snapshot = json.loads(r["snapshot_json"]) if r["snapshot_json"] else {}
             references = set(content.get("citation_ids", []))
             citations = [
                 item
-                for item in json.loads(r["snapshot_json"])["evidence"]
+                for item in snapshot.get("evidence", [])
                 if item["id"] in references
             ]
+            extra = {"content": content, "citations": citations}
+            if r["role"] == "assistant":
+                extra["quick_links"] = _build_quick_links(snapshot, content)
+                extra["scope_tags"] = _build_scope_tags(snapshot)
             messages.append(
                 {
                     key: r[key]
                     for key in ("id", "turn_id", "role", "created_at", "input_fingerprint")
                 }
-                | {"content": content, "citations": citations}
+                | extra
             )
         return {
             "messages": messages,
@@ -1165,7 +1868,12 @@ class AssistantService:
                 raise AccountingError("当前对话仍在处理上一条消息", 409)
             from .delivery_context import is_delivery_question
 
-            group_requested = is_group_overview_question(body.question)
+            history = self._history(conn, conversation_id)
+            prior_q = _last_user_question(history)
+            group_requested = should_include_group_overview(body.question, prior_q)
+            period_hint = extract_question_period(body.question) or (
+                extract_question_period(prior_q) if group_requested else None
+            )
             context = self.snapshot_in_transaction(
                 conn,
                 actor,
@@ -1174,9 +1882,9 @@ class AssistantService:
                 company_directory=is_company_directory_question(body.question),
                 financial_details=bool(conversation["book_ids"]),
                 group_overview=group_requested,
-                question_period=extract_question_period(body.question) if group_requested else None,
+                question_period=period_hint if group_requested else None,
+                question_text=body.question,
             )
-            history = self._history(conn, conversation_id)
             info = self._availability(conn, actor, conversation["company_id"])
             if not info["model_available"]:
                 raise AccountingError(info["notice"], 409)

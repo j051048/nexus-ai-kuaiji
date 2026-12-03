@@ -52,6 +52,7 @@ _DISCLAIMER_SCRUB = re.compile(
     r"(?:不代表|不等同于?|并非|不是|不构成|尚不代表|不能作为|不作为|非)[^。；，\n]{0,14}"
     r"(?:审计利润|会计利润|净利润|利润|已审核|审核通过|复核通过|已过账)"
     r"|(?:未|待|尚待|需|须|应由|请由?会计|需经|须经)[^。；，\n]{0,8}(?:审核|复核|过账|审批|确认)"
+    r"|(?:仅含|仅统计|基于)已复核[/、与和]已导出(?:凭证|分录)?"
 )
 _PROFIT_CLAIM_PATTERN = re.compile(
     r"(?:实现|达成|录得|产生|取得|净|营业|税前|税后|总|实际)利润"
@@ -118,6 +119,8 @@ def _has_financial_analysis_facts(pack) -> bool:
     for row in pack.facts:
         key, val = row.get("key", ""), row.get("value")
         if key == "group_overview" and isinstance(val, dict) and val.get("companies"):
+            return True
+        if key == "focused_company" and isinstance(val, dict) and val.get("company_id"):
             return True
         if key.startswith("book:") and isinstance(val, dict) and "income_total" in val:
             return True
@@ -204,6 +207,136 @@ def _collect_financial_whitelist(pack) -> dict:
                     ref_val = str(entry.get(ref_key) or "").strip()
                     if ref_val:
                         refs.add(ref_val)
+        prev = book.get("previous_period")
+        if isinstance(prev, dict):
+            if prev.get("active_source_count") is not None:
+                counts.add(int(prev["active_source_count"]))
+            for key in (
+                "income_total",
+                "expense_total",
+                "net_cashflow",
+                "income_change",
+                "expense_change",
+                "net_cashflow_change",
+            ):
+                add_money(prev.get(key))
+            for pct_key in ("income_change_pct", "expense_change_pct", "net_cashflow_change_pct"):
+                raw_pct = prev.get(pct_key)
+                if isinstance(raw_pct, str):
+                    parsed_pct = _parse_decimal(raw_pct.replace("%", "").replace("+", ""))
+                    if parsed_pct is not None:
+                        ratios.add(abs(parsed_pct))
+                        ratios.add(abs(parsed_pct).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+                        ratios.add(abs(parsed_pct).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+            p_inc = _parse_decimal(prev.get("income_total"))
+            p_exp = _parse_decimal(prev.get("expense_total"))
+            p_net = _parse_decimal(prev.get("net_cashflow"))
+            if p_inc and p_net is not None:
+                _add_ratio(ratios, p_net, p_inc)
+            if p_inc and p_exp:
+                _add_ratio(ratios, p_exp, p_inc)
+        cps = book.get("top_counterparties")
+        if isinstance(cps, list):
+            counts.add(len(cps))
+            cp_exp_sum, cp_inc_sum = Decimal("0"), Decimal("0")
+            cp_exp_n, cp_inc_n = 0, 0
+            for cp in cps:
+                if not isinstance(cp, dict):
+                    continue
+                if cp.get("tx_count") is not None:
+                    counts.add(int(cp["tx_count"]))
+                amt = _parse_decimal(cp.get("total_amount"))
+                if amt is not None:
+                    add_money(amt)
+                    if cp.get("direction") == "expense":
+                        cp_exp_n += 1
+                        counts.add(cp_exp_n)
+                        cp_exp_sum += amt
+                        add_money(cp_exp_sum)
+                        if exp:
+                            _add_ratio(ratios, amt, exp)
+                            _add_ratio(ratios, cp_exp_sum, exp)
+                    elif cp.get("direction") == "income":
+                        cp_inc_n += 1
+                        counts.add(cp_inc_n)
+                        cp_inc_sum += amt
+                        add_money(cp_inc_sum)
+                        if inc:
+                            _add_ratio(ratios, amt, inc)
+                            _add_ratio(ratios, cp_inc_sum, inc)
+        acc_summary = book.get("account_summary")
+        if isinstance(acc_summary, dict):
+            acc_rows = acc_summary.get("accounts") or []
+            counts.add(len(acc_rows))
+            total_debit, total_credit = Decimal("0"), Decimal("0")
+            for acc_row in acc_rows:
+                if not isinstance(acc_row, dict):
+                    continue
+                code = str(acc_row.get("account_code") or "").strip()
+                if code:
+                    refs.add(code)
+                if acc_row.get("draft_count") is not None:
+                    counts.add(int(acc_row["draft_count"]))
+                d_val = _parse_decimal(acc_row.get("debit_total"))
+                c_val = _parse_decimal(acc_row.get("credit_total"))
+                n_val = _parse_decimal(acc_row.get("net_amount"))
+                for v in (d_val, c_val, n_val):
+                    if v is not None:
+                        add_money(v)
+                if d_val is not None:
+                    total_debit += d_val
+                if c_val is not None:
+                    total_credit += c_val
+            if total_debit > 0:
+                add_money(total_debit)
+            if total_credit > 0:
+                add_money(total_credit)
+            for acc_row in acc_rows:
+                if not isinstance(acc_row, dict):
+                    continue
+                d_val = _parse_decimal(acc_row.get("debit_total"))
+                c_val = _parse_decimal(acc_row.get("credit_total"))
+                if d_val is not None:
+                    if total_debit > 0:
+                        _add_ratio(ratios, d_val, total_debit)
+                    if exp:
+                        _add_ratio(ratios, d_val, exp)
+                if c_val is not None:
+                    if total_credit > 0:
+                        _add_ratio(ratios, c_val, total_credit)
+                    if inc:
+                        _add_ratio(ratios, c_val, inc)
+        um = book.get("unmatched_bank_summary")
+        if isinstance(um, dict):
+            if um.get("unmatched_count") is not None:
+                um_cnt = int(um["unmatched_count"])
+                counts.add(um_cnt)
+                active_cnt = int(book.get("active_source_count") or 0)
+                if active_cnt > 0:
+                    _add_ratio(ratios, Decimal(um_cnt), Decimal(active_cnt))
+            for key in ("unmatched_income_total", "unmatched_expense_total", "unmatched_total"):
+                add_money(um.get(key))
+            um_total = _parse_decimal(um.get("unmatched_total"))
+            if um_total is not None and inc is not None and exp is not None and (inc + exp) > 0:
+                _add_ratio(ratios, um_total, inc + exp)
+            um_items = um.get("top_items") or []
+            counts.add(len(um_items))
+            um_prefix = Decimal("0")
+            for idx, entry in enumerate(um_items, start=1):
+                if not isinstance(entry, dict):
+                    continue
+                counts.add(idx)
+                amt = _parse_decimal(entry.get("amount"))
+                if amt is not None:
+                    add_money(amt)
+                    um_prefix += amt
+                    add_money(um_prefix)
+                    if um_total:
+                        _add_ratio(ratios, amt, um_total)
+                        _add_ratio(ratios, um_prefix, um_total)
+                did = str(entry.get("draft_id") or "").strip()
+                if did:
+                    refs.add(did)
 
     for row in pack.facts:
         key, val = row.get("key", ""), row.get("value")
@@ -225,6 +358,11 @@ def _collect_financial_whitelist(pack) -> dict:
             for comp in val:
                 if isinstance(comp, dict) and comp.get("tax_id"):
                     refs.add(str(comp["tax_id"]))
+        elif key == "focused_company" and isinstance(val, dict):
+            f_books = val.get("books") or []
+            counts.add(len(f_books))
+            for bk in f_books:
+                add_book_summary(bk)
         elif key == "group_overview" and isinstance(val, dict):
             companies = val.get("companies") or []
             counts.add(int(val.get("authorized_company_count") or len(companies)))

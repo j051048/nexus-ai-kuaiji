@@ -90,12 +90,20 @@ class AssistantWorker:
             raise AccountingError("企业已关闭模型处理，资料不会继续发送", 403)
         from .delivery_context import is_delivery_question
         from .service import (
+            _last_user_question,
             extract_question_period,
             is_company_directory_question,
-            is_group_overview_question,
+            should_include_group_overview,
         )
 
-        group_requested = is_group_overview_question(turn["question"])
+        history = self.service._history(conn, turn["conversation_id"], turn["id"])
+        if encode(history) != turn["history_json"]:
+            raise AccountingError("已保存对话历史不匹配，不会发送伪造上下文", 409)
+        prior_q = _last_user_question(history)
+        group_requested = should_include_group_overview(turn["question"], prior_q)
+        period_hint = extract_question_period(turn["question"]) or (
+            extract_question_period(prior_q) if group_requested else None
+        )
         context = self.service.snapshot_in_transaction(
             conn,
             actor,
@@ -104,7 +112,8 @@ class AssistantWorker:
             company_directory=is_company_directory_question(turn["question"]),
             financial_details=bool(conversation["book_ids"]),
             group_overview=group_requested,
-            question_period=extract_question_period(turn["question"]) if group_requested else None,
+            question_period=period_hint if group_requested else None,
+            question_text=turn["question"],
         )
         if (
             context["input_fingerprint"] != turn["input_fingerprint"]
@@ -113,11 +122,6 @@ class AssistantWorker:
             raise AccountingError("会计助手引用资料已变化，请重新提交当前问题", 409)
         if self.provider.configuration_fingerprint() != turn["model_fingerprint"]:
             raise AccountingError("模型配置已变化，请明确提交新问题", 409)
-        if (
-            encode(self.service._history(conn, turn["conversation_id"], turn["id"]))
-            != turn["history_json"]
-        ):
-            raise AccountingError("已保存对话历史不匹配，不会发送伪造上下文", 409)
         return context
 
     def _check(self, conn, turn):

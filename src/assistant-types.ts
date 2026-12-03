@@ -65,18 +65,22 @@ export interface AssistantTurn {
   reply: AssistantReply | null;
   created_at?: string;
   updated_at?: string;
+  sent_at?: string | null;
   input_fingerprint?: string;
+  scope_tags?: string[];
 }
 export interface AssistantEvidence {
   id: string;
   kind: string;
   label: string;
   detail: string;
+  company_id?: string;
   book_id?: string;
   draft_id?: string;
   event_id?: string;
   attachment_id?: string;
   source_id?: string;
+  action_group?: 'review_draft' | 'open_company' | string;
   [key: string]: unknown;
 }
 export interface AssistantContext {
@@ -109,6 +113,8 @@ export interface AssistantMessage {
   created_at: string;
   input_fingerprint?: string;
   citations?: AssistantEvidence[];
+  quick_links?: AssistantEvidence[];
+  scope_tags?: string[];
 }
 export interface AssistantMessages {
   messages: AssistantMessage[];
