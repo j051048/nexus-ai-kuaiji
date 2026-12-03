@@ -32,3 +32,28 @@ export function assistantDeliveryTarget(
     return null;
   return value as unknown as AssistantDeliveryTarget;
 }
+
+export interface AssistantCompanyNavigationTarget {
+  view: 'onboarding' | 'accounting';
+  companyId: string;
+  period?: string;
+  matchPeriodOnly: boolean;
+}
+
+/** 副驾企业级快捷入口统一携带独立 company_id 与合法目标月份，避免误落旧月账套。 */
+export function assistantCompanyTarget(
+  evidence: AssistantEvidence,
+  canManageOnboarding: boolean,
+): AssistantCompanyNavigationTarget | null {
+  const companyId = typeof evidence.company_id === 'string' ? evidence.company_id.trim() : '';
+  if (!companyId) return null;
+  const rawPeriod = typeof evidence.period === 'string' ? evidence.period.trim() : '';
+  const period = /^\d{4}-(0[1-9]|1[0-2])$/.test(rawPeriod) ? rawPeriod : undefined;
+  if (evidence.kind === 'company_missing') {
+    if (canManageOnboarding) {
+      return { view: 'onboarding', companyId, period, matchPeriodOnly: true };
+    }
+    return { view: 'accounting', companyId, period, matchPeriodOnly: true };
+  }
+  return { view: 'accounting', companyId, period, matchPeriodOnly: false };
+}

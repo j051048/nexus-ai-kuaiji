@@ -2322,20 +2322,23 @@
  * 首屏密度：员工与财务先回答「我现在能办什么」。
  * 标题只留一个词；概览压成一条；清单抬头与行距收紧，让 1366×768 首屏放得下三笔业务。
  */
+.workspace-home.workspace-dense {
+  padding: 16px 28px 28px;
+}
 .workspace-dense .workspace-heading {
   align-items: center;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 .workspace-dense .workspace-heading h1 {
   font-size: 24px;
   letter-spacing: -0.02em;
 }
 .workspace-dense .workspace-summary {
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 .workspace-dense .workspace-summary > button {
-  min-height: 56px;
-  padding: 8px 14px;
+  min-height: 46px;
+  padding: 6px 14px;
   gap: 4px 10px;
 }
 .workspace-dense .workspace-summary > button strong {
@@ -2345,7 +2348,17 @@
   display: none;
 }
 .workspace-dense .workspace-inbox {
-  padding: 14px 16px;
+  padding: 10px 14px;
+}
+.workspace-finance-backlog {
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
 }
 .workspace-dense .workspace-inbox-heading {
   margin-bottom: 6px;
@@ -2371,43 +2384,82 @@
 .workspace-dense .workspace-clear > p {
   display: none;
 }
-/* 退回件先说话：单据、退回指引与「去补件」在同一行可读。 */
+/* 退回件先说话：明确哪张单、为什么退、点哪里补；显式覆盖旧 .workspace-intake-actions > div 的 28px 网格。 */
+.workspace-intake-actions > .workspace-returned,
 .workspace-returned {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 10px;
-  padding: 10px 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 8px;
+  padding: 12px 14px;
   border: 1px solid var(--status-warning-soft);
   border-left: 3px solid var(--status-warning);
   border-radius: var(--radius-md);
   background: var(--status-warning-soft);
 }
-.workspace-returned > p {
+.workspace-returned-head {
   display: flex;
   align-items: baseline;
   gap: 8px;
   flex-wrap: wrap;
-  margin: 0;
   min-width: 0;
   font-size: var(--font-size-sm);
   color: var(--text-primary);
 }
-.workspace-returned > p strong {
+.workspace-returned-head > strong {
   color: var(--status-warning);
+  font-size: var(--font-size-sm);
   flex-shrink: 0;
+  white-space: nowrap;
 }
-.workspace-returned > p span {
+.workspace-returned-title {
+  flex: 1 1 180px;
+  min-width: 0;
+  font-weight: var(--weight-strong);
+  color: var(--text-primary);
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
-.workspace-returned-next {
-  flex-basis: 100%;
-  color: var(--text-secondary) !important;
-  font-size: var(--font-size-xs) !important;
+.workspace-returned-reason {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
-.workspace-returned > .button {
-  margin-left: auto;
+.workspace-returned-reason > strong {
+  color: var(--status-warning);
+  font-size: var(--font-size-sm);
+}
+.workspace-returned-next {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+.workspace-returned-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.workspace-returned-actions > .button {
+  min-height: var(--control-height-touch);
+  min-width: 96px;
+  padding-inline: 14px;
+  white-space: nowrap;
+}
+.workspace-task-return-reason {
+  margin: 4px 0 0;
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
+  color: var(--status-warning);
+  overflow-wrap: anywhere;
 }
 @media (max-width: 720px) {
   /* 手机首屏不再重复「今天要提交什么」和岗位说明：图标与标题让位给主操作。 */
@@ -2424,11 +2476,18 @@
   .workspace-dense .workspace-inbox {
     padding: 12px;
   }
+  .workspace-intake-actions > .workspace-returned,
   .workspace-returned {
-    padding: 8px 10px;
+    padding: 10px 12px;
+    gap: 8px;
   }
-  .workspace-returned > .button {
-    margin-left: 0;
+  .workspace-returned-actions {
+    justify-content: flex-start;
+  }
+  .workspace-returned-actions > .button {
+    width: auto;
+    min-width: 108px;
+    min-height: var(--control-height-touch);
   }
 }
 
@@ -2437,8 +2496,8 @@
   gap: 0;
 }
 .workspace-dense .workspace-task {
-  padding: 8px 12px;
-  min-height: 74px;
+  padding: 6px 12px;
+  min-height: 60px;
   gap: 10px;
   align-items: center;
 }

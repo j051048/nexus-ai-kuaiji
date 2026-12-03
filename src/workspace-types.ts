@@ -73,6 +73,7 @@ export type WorkspaceTask = {
   responsible: string;
   overdue: boolean;
   amount?: string | null;
+  return_reason?: string | null;
   /** Server-derived envelope; never grants access by itself. */
   period?: string | null;
   object_type?: TaskKind;

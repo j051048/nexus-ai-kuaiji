@@ -40,6 +40,57 @@ const statusLabels: Record<Draft['status'], string> = {
   exported: '已导出',
 };
 
+const focusedViewHeadings: Partial<Record<WorkspaceView, { title: string; subtitle: string }>> = {
+  delivery: {
+    title: '月度交付与回执',
+    subtitle: '先确认本月交付版本，再分别记录客户签收与财务软件导入结果。',
+  },
+  reconciliation: {
+    title: '银企流水对账',
+    subtitle: '先核对当前账户与未匹配流水，再逐笔勾对或转凭证。',
+  },
+  closing: {
+    title: '月末关账预检',
+    subtitle: '先清零阻断项与未审核凭证，确认无误后再执行锁期。',
+  },
+  settlement: {
+    title: '收付款核销',
+    subtitle: '核对收付款流水与往来单据，完成核销并复核余额。',
+  },
+  balances: {
+    title: '月度余额核对',
+    subtitle: '比对账面余额与外部参考余额，定位并核清差异项。',
+  },
+  recurring: {
+    title: '固定事项草稿',
+    subtitle: '核对月度重复发生的固定凭证模板并按期生成草稿。',
+  },
+  briefing: {
+    title: '月度经营简报',
+    subtitle: '复核本期财务摘要与经营提示，确认后向子公司发布。',
+  },
+  integration: {
+    title: '财务软件外部导出',
+    subtitle: '按目标财务软件模板导出凭证包并跟踪导入回执。',
+  },
+  catalog: {
+    title: '科目与核算模板',
+    subtitle: '维护本账套会计科目表与常用分录模板。',
+  },
+  learning: {
+    title: '审核样例与规则',
+    subtitle: '沉淀复核修正样例与记账规则，提升制单一致性。',
+  },
+  ledger: {
+    title: '账套主数据档案',
+    subtitle: '维护当前账套往来单位、账户与基础主数据。',
+  },
+  migration: {
+    title: '旧账迁移向导',
+    subtitle: '核对历史账套余额与科目映射，平稳衔接新账期。',
+  },
+};
+
 type Filter = 'all' | 'pending' | 'exception' | 'approved';
 type Notice = ReviewFeedbackNotice;
 
@@ -179,7 +230,9 @@ export function BookWorkspaceShell({
 }: BookWorkspaceShellProps) {
   const embeddedBusy = !!bookView && bookViewBusy;
   const embeddedDirty = !!bookView && bookViewDirty;
-  const focused = !!bookView && (routeView === 'formal-books' || routeView === 'delivery');
+  const focused = !!bookView && routeView !== 'accounting';
+  const focusedHeading = focused ? focusedViewHeadings[routeView] : undefined;
+  const activeBookMeta = detail?.book ?? workbench?.books.find((book) => book.id === bookId);
   const bookSelector = (
     <AccountingBookList
       books={filteredBooks}
@@ -232,10 +285,10 @@ export function BookWorkspaceShell({
           </button>
         </section>
       )}
-      {focused && routeView === 'delivery' && (
+      {focused && focusedHeading && (
         <header className="book-focused-title">
-          <h1>月度交付与回执</h1>
-          <p>先确认本月交付版本，再分别记录客户签收与财务软件导入结果。</p>
+          <h1>{focusedHeading.title}</h1>
+          <p>{focusedHeading.subtitle}</p>
         </header>
       )}
       {bootLoading ? (
@@ -309,7 +362,7 @@ export function BookWorkspaceShell({
               </section>
             </>
           )}
-          {detail?.book && (
+          {!focused && detail?.book && (
             <IndustryPanel
               companyId={detail.book.company_id}
               companyName={detail.book.company_name || detail.book.name}
@@ -320,7 +373,15 @@ export function BookWorkspaceShell({
             <div className="work-column">
               {focused ? (
                 <details className="book-focus-selector">
-                  <summary>切换账套</summary>
+                  <summary>
+                    <span>切换账套</span>
+                    {activeBookMeta && (
+                      <small className="book-focus-current">
+                        {activeBookMeta.company_name || activeBookMeta.name}
+                        {activeBookMeta.period ? ` · ${activeBookMeta.period}` : ''}
+                      </small>
+                    )}
+                  </summary>
                   {bookSelector}
                 </details>
               ) : (
@@ -826,6 +887,13 @@ export function BookWorkspaceShell({
               </aside>
             )}
           </div>
+          {focused && detail?.book && (
+            <IndustryPanel
+              companyId={detail.book.company_id}
+              companyName={detail.book.company_name || detail.book.name}
+              period={detail.book.period}
+            />
+          )}
           <footer className="workspace-footer">
             <span>衡账 · AI 辅助记账工作台</span>
             <span>中国大陆企业 / 人民币 / 会计审核后导出</span>

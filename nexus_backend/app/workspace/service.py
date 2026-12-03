@@ -1432,6 +1432,31 @@ class WorkspaceService:
                 period = payload.get("period") if isinstance(payload, dict) else None
                 if period:
                     periods[row["id"]] = period
+        returned_event_ids = sorted(
+            {
+                item["event_id"]
+                for item in tasks
+                if item.get("kind") == "business"
+                and item.get("state") == "returned"
+                and item.get("event_id")
+            }
+        )
+        return_reasons = {}
+        if returned_event_ids:
+            places = ",".join("?" for _ in returned_event_ids)
+            for row in conn.execute(
+                "SELECT ba.event_id,ba.reason "
+                "FROM business_actions ba "
+                "JOIN business_events be ON be.id=ba.event_id "
+                f"WHERE ba.event_id IN ({places}) "
+                "AND ba.decision='return' "
+                "AND ba.submitted_version=be.submitted_version "
+                "AND COALESCE(TRIM(ba.reason),'')<>'' "
+                "ORDER BY ba.created_at DESC,ba.id DESC",
+                returned_event_ids,
+            ).fetchall():
+                if row["event_id"] not in return_reasons:
+                    return_reasons[row["event_id"]] = str(row["reason"]).strip()
         variance_ids = sorted({item["ref"] for item in tasks if item.get("kind") == "fee_variance"})
         variance_facts = {}
         if variance_ids:
@@ -1472,6 +1497,8 @@ class WorkspaceService:
             item["current_handler"] = item["responsible"]
             item["alternate_actions"] = []
             item["amount_impact"] = item.get("amount")
+            if item["kind"] == "business" and item.get("state") == "returned":
+                item["return_reason"] = return_reasons.get(item.get("event_id"))
             if item["kind"] == "fee_variance":
                 fact = variance_facts.get(item["ref"], {})
                 item["period"] = fact.get("period") or item["period"]

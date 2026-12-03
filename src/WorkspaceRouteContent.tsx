@@ -1,4 +1,4 @@
-import { lazy, Suspense, type Dispatch, type SetStateAction } from 'react';
+import { lazy, Suspense, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   ClipboardCheck,
   FileCheck2,
@@ -268,6 +268,12 @@ export function WorkspaceRouteContent({
     stats,
     workbench,
   } = book;
+  const [cockpitFocus, setCockpitFocus] = useState<{
+    companyId: string;
+    companyName?: string;
+    period: string;
+    fromCockpit: boolean;
+  } | null>(null);
   const {
     session,
     me,
@@ -439,7 +445,21 @@ export function WorkspaceRouteContent({
           key={`${session.scope_key}:${workPeriod}`}
           session={session}
           initialPeriod={workPeriod}
+          focusedCompanyId={cockpitFocus?.companyId}
+          onSelectCompany={(companyId) =>
+            setCockpitFocus((current) => ({
+              companyId,
+              companyName: current?.companyId === companyId ? current.companyName : undefined,
+              period: workPeriod,
+              fromCockpit: true,
+            }))
+          }
           onOpenBook={(target) => {
+            setCockpitFocus({
+              companyId: target.companyId,
+              period: target.period,
+              fromCockpit: true,
+            });
             navigate('accounting');
             setWorkCompany(target.companyId);
             setWorkPeriod(target.period);
@@ -448,14 +468,36 @@ export function WorkspaceRouteContent({
             void initialize(undefined, target.bookId);
           }}
           onOpenInbox={() => navigate('inbox')}
-          onMonthly={(period) => {
-            navigate('monthly');
+          onMonthly={(period, company) => {
+            setCockpitFocus(
+              company?.companyId
+                ? {
+                    companyId: company.companyId,
+                    companyName: company.companyName,
+                    period,
+                    fromCockpit: true,
+                  }
+                : null,
+            );
+            if (company?.companyId) setWorkCompany(company.companyId);
             setWorkPeriod(period);
+            navigate('monthly');
           }}
           onTeam={onManageTeam}
-          onOnboarding={(period) => {
-            navigate('onboarding');
+          onOnboarding={(period, company) => {
+            setCockpitFocus(
+              company?.companyId
+                ? {
+                    companyId: company.companyId,
+                    companyName: company.companyName,
+                    period,
+                    fromCockpit: true,
+                  }
+                : null,
+            );
+            if (company?.companyId) setWorkCompany(company.companyId);
             setWorkPeriod(period);
+            navigate('onboarding');
           }}
         />
       ) : routeView === 'firm' ? (
@@ -464,9 +506,18 @@ export function WorkspaceRouteContent({
         </EmptyState>
       ) : routeView === 'onboarding' ? (
         <FirmOnboarding
-          key={`${session.scope_key}:${workPeriod}`}
+          key={`${session.scope_key}:${workPeriod}:${cockpitFocus?.companyId || workCompany || ''}`}
           session={session}
           initialPeriod={workPeriod}
+          initialCompanyId={cockpitFocus?.companyId || workCompany || undefined}
+          onBack={
+            cockpitFocus?.fromCockpit
+              ? () => {
+                  setWorkPeriod(cockpitFocus.period);
+                  navigate('firm');
+                }
+              : undefined
+          }
           onOpenBook={(target) => {
             navigate('accounting');
             setWorkCompany(target.companyId);
@@ -509,9 +560,22 @@ export function WorkspaceRouteContent({
         <ClientMessages session={session} onOpen={openWorkspaceTask} />
       ) : routeView === 'monthly' ? (
         <MonthlyClientWorkbench
-          key={session.scope_key}
+          key={`${session.scope_key}:${workPeriod}:${cockpitFocus?.companyName || ''}`}
           session={session}
           period={workPeriod}
+          initialCompanyName={
+            cockpitFocus?.fromCockpit && cockpitFocus.period === workPeriod
+              ? cockpitFocus.companyName
+              : undefined
+          }
+          onBack={
+            cockpitFocus?.fromCockpit
+              ? () => {
+                  setWorkPeriod(cockpitFocus.period);
+                  navigate('firm');
+                }
+              : undefined
+          }
           onPeriodChange={setWorkPeriod}
           onOpen={openMonthlyTarget}
           progress={progress.memory.getMonthly(workPeriod)}

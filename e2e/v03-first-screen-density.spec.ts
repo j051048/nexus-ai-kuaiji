@@ -23,6 +23,7 @@ type Row = {
   due_on: string | null;
   amount?: string;
   overdue?: boolean;
+  return_reason?: string | null;
 };
 
 function row(index: number, overrides: Partial<Row> = {}): Row {
@@ -45,7 +46,18 @@ function row(index: number, overrides: Partial<Row> = {}): Row {
 /**
  * 只替换首页清单的展示数据，身份、权限和接口仍走真实服务端。
  */
-async function stubTasks(page: Page, role: 'employee' | 'finance', rows: Row[]) {
+async function stubTasks(
+  page: Page,
+  role: 'employee' | 'finance',
+  rows: Row[],
+  backlogSummary: {
+    code: string;
+    label: string;
+    count: number;
+    eta_minutes: number | null;
+    eta_label: string;
+  }[] = [],
+) {
   let companyId = '';
   const payload = (search: URLSearchParams) => {
     const bucket = search.get('bucket') ?? 'action';
@@ -62,7 +74,11 @@ async function stubTasks(page: Page, role: 'employee' | 'finance', rows: Row[]) 
         priority: 60,
         updated_at: '2026-10-01T00:00:00Z',
       })),
-      counts: { waiting: rows.filter((item) => item.bucket === 'waiting').length },
+      counts: {
+        action: rows.filter((item) => item.bucket === 'action').length,
+        waiting: rows.filter((item) => item.bucket === 'waiting').length,
+      },
+      backlog_summary: backlogSummary,
       pagination: { limit: 20, offset: 0, total: picked.length, has_more: false },
     };
   };
@@ -100,7 +116,8 @@ test('375×812 员工：提交入口与退回件都在首屏，退回原因可�
   await stubTasks(page, 'employee', [
     row(1, {
       state: 'returned',
-      title: '虚构报销单：发票抬头与税号不符',
+      title: '十一月车辆维修费用报销',
+      return_reason: '请补充本次差旅用途和行程原件',
       action_label: '去补件',
       overdue: true,
     }),
@@ -119,9 +136,14 @@ test('375×812 员工：提交入口与退回件都在首屏，退回原因可�
   const returned = page.locator('.workspace-returned');
   await expect(returned).toBeVisible();
   await expect(returned).toContainText('有 1 单被退回');
-  await expect(returned).toContainText('发票抬头与税号不符');
+  await expect(returned).toContainText('十一月车辆维修费用报销');
+  await expect(returned).toContainText('请补充本次差旅用途和行程原件');
+  const titleBox = (await returned.locator('.workspace-returned-title').boundingBox())!;
+  expect(titleBox.width).toBeGreaterThanOrEqual(120);
   const go = returned.getByRole('button', { name: /去补件/ });
   const goBox = (await go.boundingBox())!;
+  expect(goBox.width).toBeGreaterThanOrEqual(80);
+  expect(goBox.height).toBeGreaterThanOrEqual(44);
   expect(goBox.y + goBox.height).toBeLessThanOrEqual(812);
   await noOverflow(page);
   await page.screenshot({ path: `${output}/employee-first-screen-375.png`, fullPage: false });
@@ -129,18 +151,35 @@ test('375×812 员工：提交入口与退回件都在首屏，退回原因可�
 
 test('1366×768 企业财务：首屏完整露出三条待核验单，金额与入口同屏', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  // 第一行是财务可办的单据：只有 finance/handoff/case/material 才会成为「核验下一项」。
-  await stubTasks(page, 'finance', [
-    row(1, { kind: 'finance', state: 'department_approved', action_label: '核验资料' }),
-    row(2),
-    row(3),
-    row(4),
-  ]);
+  // 真实带非空卡点汇总的待核验队列：四条全部是财务本人待核验记录。
+  await stubTasks(
+    page,
+    'finance',
+    [1, 2, 3, 4].map((index) =>
+      row(index, {
+        kind: 'finance',
+        title: `出租车维修报销-${index}`,
+        state: 'department_approved',
+        action_label: '核验资料',
+      }),
+    ),
+    [
+      {
+        code: 'shared_center',
+        label: '共享中心（待处理）',
+        count: 4,
+        eta_minutes: 20,
+        eta_label: '约 20 分钟',
+      },
+    ],
+  );
   await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'finance');
 
   await expect(page.locator('.workspace-heading h1')).toHaveText('待核验');
   await expect(page.locator('.workspace-primary-finance')).toHaveCount(0);
+  await expect(page.getByText('需要我处理')).toHaveCount(1);
+  await expect(page.locator('.workspace-finance-backlog')).toContainText('当前页卡点：共享中心 4');
   const next = page.locator('.workspace-inbox').getByRole('button', { name: '核验下一项' });
   await expect(next).toBeVisible();
 

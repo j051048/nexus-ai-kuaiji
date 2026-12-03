@@ -647,11 +647,13 @@ h1 {
 }
 .process-strip {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 8px 14px;
   margin: 20px 1px 21px;
   color: #adb6a8;
-  font-size: 10px;
+  font-size: var(--font-size-xs);
+  max-width: 100%;
 }
 .process-strip > span {
   display: inline-flex;
@@ -2265,23 +2267,27 @@ dd,
     margin-top: 9px;
   }
   .process-strip {
-    gap: 8px;
-    margin: 16px 0;
-    font-size: 9px;
-    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    margin: 12px 0;
+    font-size: var(--font-size-xs);
+    justify-content: flex-start;
+    max-width: 100%;
   }
   .process-strip > span {
     gap: 4px;
-    font-size: 9px;
+    font-size: var(--font-size-xs);
+    white-space: normal;
   }
   .process-strip > svg {
     width: 11px;
+    flex-shrink: 0;
   }
   .process-strip p {
     display: none;
   }
   .step-number {
-    font-size: 7px;
+    font-size: var(--font-size-xs);
   }
   .panel-heading {
     padding: 17px 14px;

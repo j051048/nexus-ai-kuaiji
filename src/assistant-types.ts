@@ -76,6 +76,7 @@ export interface AssistantEvidence {
   detail: string;
   company_id?: string;
   book_id?: string;
+  period?: string;
   draft_id?: string;
   event_id?: string;
   attachment_id?: string;

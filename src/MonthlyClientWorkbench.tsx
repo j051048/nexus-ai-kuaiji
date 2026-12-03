@@ -77,6 +77,8 @@ function ProgressCell({
 export function MonthlyClientWorkbench({
   session,
   period,
+  initialCompanyName,
+  onBack,
   onPeriodChange,
   onOpen,
   revision = 0,
@@ -87,6 +89,8 @@ export function MonthlyClientWorkbench({
 }: {
   session: Session;
   period: string;
+  initialCompanyName?: string;
+  onBack?: () => void;
   onPeriodChange: (period: string) => void;
   onOpen: (target: MonthlyDestination) => void;
   revision?: number;
@@ -101,9 +105,10 @@ export function MonthlyClientWorkbench({
   onProgressChange?: (value: MonthlyProgress) => void;
 }) {
   const initial = useRef(progress?.period === period ? progress : undefined);
-  const [query, setQuery] = useState(initial.current?.query ?? ''),
-    [search, setSearch] = useState(initial.current?.search ?? ''),
-    [offset, setOffset] = useState(initial.current?.offset ?? 0);
+  const seededSearch = initialCompanyName?.trim() || initial.current?.search || '';
+  const [query, setQuery] = useState(initialCompanyName?.trim() || initial.current?.query || ''),
+    [search, setSearch] = useState(seededSearch),
+    [offset, setOffset] = useState(initialCompanyName?.trim() ? 0 : (initial.current?.offset ?? 0));
   const restoredScroll = useRef(false);
   const [focus, setFocus] = useState<MonthlyFocus>(initial.current?.focus ?? 'all');
   const [expandedRows, setExpandedRows] = useState<string[]>(initial.current?.expandedRows ?? []);
@@ -181,6 +186,11 @@ export function MonthlyClientWorkbench({
     <main className="monthly-workbench">
       <section className="page-heading">
         <div>
+          {onBack && (
+            <button type="button" className="text-button" onClick={onBack}>
+              ← 返回集团总览
+            </button>
+          )}
           <h1>客户月度工作</h1>
           <p className="page-description">选出要办理的客户，处理后回到当前清单继续。</p>
         </div>

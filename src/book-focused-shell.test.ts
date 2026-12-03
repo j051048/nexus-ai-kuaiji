@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { BookWorkspaceShell, type BookWorkspaceShellProps } from './BookWorkspaceShell';
 
-function render(view: 'accounting' | 'formal-books' | 'delivery') {
+import type { WorkspaceView } from './workspace-route';
+
+function render(view: WorkspaceView) {
   const book = {
     id: 'b1',
     name: '虚构账套',
@@ -47,12 +49,28 @@ function render(view: 'accounting' | 'formal-books' | 'delivery') {
   } as unknown as BookWorkspaceShellProps;
   return renderToStaticMarkup(createElement(BookWorkspaceShell, props));
 }
-describe('账簿与交付办理页面优先显示当前任务', () => {
-  it.each(['formal-books', 'delivery'] as const)('%s 折叠选账，不重复铺全所统计', (view) => {
+describe('账簿与专业办理页面优先显示当前任务', () => {
+  it.each([
+    'formal-books',
+    'delivery',
+    'reconciliation',
+    'closing',
+    'settlement',
+    'balances',
+    'briefing',
+    'ledger',
+    'integration',
+    'learning',
+    'migration',
+    'catalog',
+    'recurring',
+  ] as const)('%s 折叠选账，不重复铺全所统计', (view) => {
     const html = render(view);
     expect(html).not.toContain('aria-label="事务所账务概览"');
     expect(html).not.toContain('每一笔，都有据可循');
+    expect(html).not.toContain('aria-label="记账流程"');
     expect(html).toContain('切换账套');
+    expect(html).toContain('虚构账套 · 2026-10');
     expect(html).toContain('aria-label="当前办理内容"');
   });
   it('普通会计工作台继续保留全所统计', () => {

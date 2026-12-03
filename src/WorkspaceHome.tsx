@@ -587,25 +587,37 @@ export function WorkspaceHome({
         >
           {returnedLead && (
             <div className="workspace-returned" role="status" aria-label="被退回的单据">
-              <p>
+              <div className="workspace-returned-head">
                 <strong>
-                  {returnedTasks.length === 1
-                    ? '有 1 单被退回'
-                    : `有 ${returnedTasks.length} 单被退回`}
+                  {visibleValue?.pagination.has_more
+                    ? `当前页有 ${returnedTasks.length} 单被退回`
+                    : returnedTasks.length === 1
+                      ? '有 1 单被退回'
+                      : `有 ${returnedTasks.length} 单被退回`}
                 </strong>
-                <span>{returnedLead.title}</span>
-              </p>
-              <p className="workspace-returned-next">
-                {taskPresentation(returnedLead, profileError ? null : profile).next}
-              </p>
-              <button
-                className="button secondary small"
-                disabled={locked}
-                onClick={() => void open(returnedLead)}
-              >
-                去补件
-                <ArrowRight size={15} />
-              </button>
+                <span className="workspace-returned-title">{returnedLead.title}</span>
+              </div>
+              {returnedLead.return_reason?.trim() ? (
+                <p className="workspace-returned-reason">
+                  <strong>退回原因：</strong>
+                  <span>{returnedLead.return_reason.trim()}</span>
+                </p>
+              ) : (
+                <p className="workspace-returned-next">
+                  {taskPresentation(returnedLead, profileError ? null : profile).next}
+                </p>
+              )}
+              <div className="workspace-returned-actions">
+                <button
+                  type="button"
+                  className="button secondary small"
+                  disabled={locked}
+                  onClick={() => void open(returnedLead)}
+                >
+                  去补件
+                  <ArrowRight size={15} />
+                </button>
+              </div>
             </div>
           )}
           <div className="workspace-template-grid">
@@ -778,239 +790,265 @@ export function WorkspaceHome({
       </section>
       <section
         className="panel workspace-inbox"
-        aria-label={employee ? '我的提交与补件' : undefined}
+        aria-label={employee ? '我的提交与补件' : finance ? '待核验任务清单' : undefined}
       >
-        <div className="workspace-inbox-heading">
-          <div>
-            {!employee && (
-              <p className="workspace-section-eyebrow">
-                {finance ? financeStatus : '当前工作清单'}
-              </p>
-            )}
-            <h2>
-              {employee
-                ? '继续办理'
-                : bucket === 'action'
-                  ? '需要我处理'
-                  : bucket === 'due_soon'
-                    ? '即将到期'
-                    : '办理进度'}
-              {!employee && visibleValue && <span>{visibleValue.pagination.total}</span>}
-            </h2>
-          </div>
-          <div className="workspace-view-tools">
-            {!employee && visibleValue?.queue_lanes && (
-              <button
-                type="button"
-                className={`button ${bucket === 'due_soon' ? 'primary' : 'secondary'} small`}
-                aria-pressed={bucket === 'due_soon'}
-                disabled={locked}
-                onClick={() => {
-                  setBucket(bucket === 'due_soon' ? 'action' : 'due_soon');
-                  setOffset(0);
-                }}
-              >
-                快到期 {visibleValue.queue_lanes.due_soon_total}
-              </button>
-            )}
-            {finance && financeNext && (
-              <button
-                type="button"
-                className="button primary small"
-                disabled={locked || loading}
-                onClick={() => void open(financeNext)}
-              >
-                核验下一项
-                <ArrowRight size={15} />
-              </button>
-            )}
-            {finance && onBusiness && (
-              <button
-                type="button"
-                className="button secondary small"
-                disabled={locked || !profile?.can_finance || !!profileError}
-                onClick={() => {
-                  if (profile?.can_finance && !profileError) onBusiness();
-                }}
-              >
-                查看待核验事项
-              </button>
-            )}
-            {finance && onMaterials && (
-              <button
-                type="button"
-                className="button secondary small"
-                disabled={locked}
-                onClick={onMaterials}
-              >
-                资料清单
-              </button>
-            )}
-            {experience.simple && (
-              <button
-                type="button"
-                className="button secondary small"
-                aria-expanded={listOptionsOpen}
-                disabled={locked}
-                onClick={() => setListOptionsOpen((value) => !value)}
-              >
-                {listOptionsOpen ? '收起列表选项' : '显示列表选项'}
-              </button>
-            )}
-            {showListOptions && (
-              <>
-                <div className="workspace-density" role="group" aria-label="待办显示密度">
-                  <button
-                    className={density === 'list' ? 'active' : ''}
-                    aria-label="清单视图"
-                    aria-pressed={density === 'list'}
-                    disabled={locked}
-                    onClick={() => setDensity('list')}
-                  >
-                    <List size={16} />
-                  </button>
-                  <button
-                    className={density === 'table' ? 'active' : ''}
-                    aria-label="紧凑表格视图"
-                    aria-pressed={density === 'table'}
-                    disabled={locked}
-                    onClick={() => setDensity('table')}
-                  >
-                    <Table2 size={16} />
-                  </button>
+        {(() => {
+          const backlogItems = !employee
+            ? (visibleValue?.backlog_summary ?? []).filter((item) => item.count > 0)
+            : [];
+          const backlogSummaryText = backlogItems.length
+            ? `当前页卡点：${backlogItems.map((item) => `${item.label.split('（')[0]} ${item.count}`).join(' · ')}`
+            : '';
+          return (
+            <>
+              <div className="workspace-inbox-heading">
+                <div>
+                  {!employee && !finance && (
+                    <p className="workspace-section-eyebrow">当前工作清单</p>
+                  )}
+                  {finance ? (
+                    bucket === 'due_soon' ? (
+                      <h2>
+                        即将到期
+                        {visibleValue && <span>{visibleValue.pagination.total}</span>}
+                      </h2>
+                    ) : backlogSummaryText ? (
+                      <p className="workspace-finance-backlog" aria-label="积压归因汇总">
+                        {backlogSummaryText}
+                      </p>
+                    ) : (
+                      <p className="workspace-finance-backlog">{financeStatus}</p>
+                    )
+                  ) : (
+                    <h2>
+                      {employee
+                        ? '继续办理'
+                        : bucket === 'action'
+                          ? '需要我处理'
+                          : bucket === 'due_soon'
+                            ? '即将到期'
+                            : '办理进度'}
+                      {!employee && visibleValue && <span>{visibleValue.pagination.total}</span>}
+                    </h2>
+                  )}
                 </div>
-                <button className="button secondary small" disabled={locked} onClick={saveView}>
-                  <Save size={14} />
-                  保存视图
-                </button>
-              </>
-            )}
-            {first && !employee && !finance && (
-              <button
-                className="button primary small"
-                disabled={locked || loading}
-                onClick={() => void open(first)}
-              >
-                <Play size={14} />
-                处理下一项
-              </button>
-            )}
-          </div>
-        </div>
-        {(!employee || showListOptions || !!query || !!kind || !!company) && (
-          <div className="workspace-inbox-filters">
-            <label className="agent-search workspace-task-search">
-              <Search size={16} />
-              <input
-                aria-label="搜索工作事项"
-                placeholder="搜索事项或企业"
-                maxLength={200}
-                value={query}
-                disabled={locked}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              {query && (
-                <button type="button" aria-label="清空事项搜索" onClick={() => setQuery('')}>
-                  <X size={14} />
-                </button>
-              )}
-            </label>
-            <label className="workspace-select">
-              <span className="sr-only">事项类型</span>
-              <select
-                aria-label="筛选待办类型"
-                value={kind}
-                disabled={locked}
-                onChange={(event) => {
-                  setKind(event.target.value as TaskKind | '');
-                  setOffset(0);
-                }}
-              >
-                <option value="">全部事项类型</option>
-                {Object.entries(taskLabels)
-                  .filter(
-                    ([key]) => !experience.kinds || experience.kinds.includes(key as TaskKind),
-                  )
-                  .map(([key]) => (
-                    <option key={key} value={key}>
-                      {taskKindLabel(key as TaskKind, profileError ? null : profile)}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            {profile?.companies.length === 1 && experience.simple && !company ? (
-              <span className="workspace-company-identity">{profile.companies[0].name}</span>
-            ) : (
-              <AgentCompanyPicker
-                session={session}
-                value={company}
-                disabled={locked}
-                revision={revision + privacyRevision}
-                onChange={(id) => {
-                  setCompany(id);
-                  setOffset(0);
-                  onCompanyChange?.(id);
-                }}
-              />
-            )}
-            {showListOptions && (
-              <label className="workspace-select">
-                <span className="sr-only">排序</span>
-                <select
-                  aria-label="待办排序"
-                  value={sort}
-                  disabled={locked}
-                  onChange={(event) => {
-                    setSort(event.target.value as WorkspaceSort);
-                    setOffset(0);
-                  }}
-                >
-                  {Object.entries(workspaceSortLabels).map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-        )}
-        {showListOptions && !!views.length && (
-          <div className="workspace-saved-views" aria-label="常用工作视图">
-            <span>常用视图</span>
-            {views.map((view, index) => (
-              <div key={index}>
-                <button disabled={locked} onClick={() => restoreView(view)}>
-                  {index + 1} ·{' '}
-                  {view.kind
-                    ? taskKindLabel(view.kind, profileError ? null : profile)
-                    : view.bucket === 'action'
-                      ? '待处理'
-                      : view.bucket === 'due_soon'
-                        ? '即将到期'
-                        : '办理进度'}
-                  {view.company_id ? ' · 指定企业' : ''}
-                </button>
-                <button
-                  aria-label={`删除常用视图 ${index + 1}`}
-                  disabled={locked}
-                  onClick={() => removeView(index)}
-                >
-                  <X size={12} />
-                </button>
+                <div className="workspace-view-tools">
+                  {!employee && visibleValue?.queue_lanes && (
+                    <button
+                      type="button"
+                      className={`button ${bucket === 'due_soon' ? 'primary' : 'secondary'} small`}
+                      aria-pressed={bucket === 'due_soon'}
+                      disabled={locked}
+                      onClick={() => {
+                        setBucket(bucket === 'due_soon' ? 'action' : 'due_soon');
+                        setOffset(0);
+                      }}
+                    >
+                      快到期 {visibleValue.queue_lanes.due_soon_total}
+                    </button>
+                  )}
+                  {finance && financeNext && (
+                    <button
+                      type="button"
+                      className="button primary small"
+                      disabled={locked || loading}
+                      onClick={() => void open(financeNext)}
+                    >
+                      核验下一项
+                      <ArrowRight size={15} />
+                    </button>
+                  )}
+                  {finance && onBusiness && (
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      disabled={locked || !profile?.can_finance || !!profileError}
+                      onClick={() => {
+                        if (profile?.can_finance && !profileError) onBusiness();
+                      }}
+                    >
+                      查看待核验事项
+                    </button>
+                  )}
+                  {finance && onMaterials && (
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      disabled={locked}
+                      onClick={onMaterials}
+                    >
+                      资料清单
+                    </button>
+                  )}
+                  {experience.simple && (
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      aria-expanded={listOptionsOpen}
+                      disabled={locked}
+                      onClick={() => setListOptionsOpen((value) => !value)}
+                    >
+                      {listOptionsOpen ? '收起列表选项' : '显示列表选项'}
+                    </button>
+                  )}
+                  {showListOptions && (
+                    <>
+                      <div className="workspace-density" role="group" aria-label="待办显示密度">
+                        <button
+                          className={density === 'list' ? 'active' : ''}
+                          aria-label="清单视图"
+                          aria-pressed={density === 'list'}
+                          disabled={locked}
+                          onClick={() => setDensity('list')}
+                        >
+                          <List size={16} />
+                        </button>
+                        <button
+                          className={density === 'table' ? 'active' : ''}
+                          aria-label="紧凑表格视图"
+                          aria-pressed={density === 'table'}
+                          disabled={locked}
+                          onClick={() => setDensity('table')}
+                        >
+                          <Table2 size={16} />
+                        </button>
+                      </div>
+                      <button
+                        className="button secondary small"
+                        disabled={locked}
+                        onClick={saveView}
+                      >
+                        <Save size={14} />
+                        保存视图
+                      </button>
+                    </>
+                  )}
+                  {first && !employee && !finance && (
+                    <button
+                      className="button primary small"
+                      disabled={locked || loading}
+                      onClick={() => void open(first)}
+                    >
+                      <Play size={14} />
+                      处理下一项
+                    </button>
+                  )}
+                </div>
               </div>
-            ))}
-          </div>
-        )}
-        {!employee && !!visibleValue?.backlog_summary?.some((item) => item.count > 0) && (
-          <p className="workspace-view-notice" aria-label="积压归因汇总">
-            当前页卡点：
-            {visibleValue.backlog_summary
-              .filter((item) => item.count > 0)
-              .map((item) => `${item.label.split('（')[0]} ${item.count}`)
-              .join(' · ')}
-          </p>
-        )}
+              {(!employee || showListOptions || !!query || !!kind || !!company) && (
+                <div className="workspace-inbox-filters">
+                  <label className="agent-search workspace-task-search">
+                    <Search size={16} />
+                    <input
+                      aria-label="搜索工作事项"
+                      placeholder="搜索事项或企业"
+                      maxLength={200}
+                      value={query}
+                      disabled={locked}
+                      onChange={(event) => setQuery(event.target.value)}
+                    />
+                    {query && (
+                      <button type="button" aria-label="清空事项搜索" onClick={() => setQuery('')}>
+                        <X size={14} />
+                      </button>
+                    )}
+                  </label>
+                  <label className="workspace-select">
+                    <span className="sr-only">事项类型</span>
+                    <select
+                      aria-label="筛选待办类型"
+                      value={kind}
+                      disabled={locked}
+                      onChange={(event) => {
+                        setKind(event.target.value as TaskKind | '');
+                        setOffset(0);
+                      }}
+                    >
+                      <option value="">全部事项类型</option>
+                      {Object.entries(taskLabels)
+                        .filter(
+                          ([key]) =>
+                            !experience.kinds || experience.kinds.includes(key as TaskKind),
+                        )
+                        .map(([key]) => (
+                          <option key={key} value={key}>
+                            {taskKindLabel(key as TaskKind, profileError ? null : profile)}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  {profile?.companies.length === 1 && experience.simple && !company ? (
+                    <span className="workspace-company-identity">{profile.companies[0].name}</span>
+                  ) : (
+                    <AgentCompanyPicker
+                      session={session}
+                      value={company}
+                      disabled={locked}
+                      revision={revision + privacyRevision}
+                      onChange={(id) => {
+                        setCompany(id);
+                        setOffset(0);
+                        onCompanyChange?.(id);
+                      }}
+                    />
+                  )}
+                  {showListOptions && (
+                    <label className="workspace-select">
+                      <span className="sr-only">排序</span>
+                      <select
+                        aria-label="待办排序"
+                        value={sort}
+                        disabled={locked}
+                        onChange={(event) => {
+                          setSort(event.target.value as WorkspaceSort);
+                          setOffset(0);
+                        }}
+                      >
+                        {Object.entries(workspaceSortLabels).map(([key, label]) => (
+                          <option key={key} value={key}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              )}
+              {showListOptions && !!views.length && (
+                <div className="workspace-saved-views" aria-label="常用工作视图">
+                  <span>常用视图</span>
+                  {views.map((view, index) => (
+                    <div key={index}>
+                      <button disabled={locked} onClick={() => restoreView(view)}>
+                        {index + 1} ·{' '}
+                        {view.kind
+                          ? taskKindLabel(view.kind, profileError ? null : profile)
+                          : view.bucket === 'action'
+                            ? '待处理'
+                            : view.bucket === 'due_soon'
+                              ? '即将到期'
+                              : '办理进度'}
+                        {view.company_id ? ' · 指定企业' : ''}
+                      </button>
+                      <button
+                        aria-label={`删除常用视图 ${index + 1}`}
+                        disabled={locked}
+                        onClick={() => removeView(index)}
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {!employee && !finance && !!backlogSummaryText && (
+                <p className="workspace-view-notice" aria-label="积压归因汇总">
+                  {backlogSummaryText}
+                </p>
+              )}
+            </>
+          );
+        })()}
         {viewNotice && (
           <p className="workspace-view-notice" role="status">
             {viewNotice}
@@ -1165,6 +1203,12 @@ export function WorkspaceHome({
                             </span>
                           </div>
                           <h3>{taskTitle(task, summary)}</h3>
+                          {task.state === 'returned' && task.return_reason?.trim() && (
+                            <p className="workspace-task-return-reason">
+                              <strong>退回原因：</strong>
+                              {task.return_reason.trim()}
+                            </p>
+                          )}
                           {(!employee || summary.key !== 'mine') && (
                             <small>负责人：{summary.responsible}</small>
                           )}

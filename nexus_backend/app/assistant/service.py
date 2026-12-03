@@ -261,17 +261,20 @@ def _build_quick_links(snapshot: dict | None, reply: dict | None) -> list[dict]:
                     "detail": f"切换到 {f_name} 的 {bk.get('name') or bk.get('period') or ''} 账套核对明细",
                     "company_id": f_id,
                     "book_id": bk["id"],
+                    "period": str(bk.get("period") or ""),
                 }
             )
         elif focused.get("missing_target_period"):
+            target_period = str(focused.get("target_period") or "")
             push(
                 {
-                    "id": f"quick:company:{f_id}",
+                    "id": f"quick:company:{f_id}:{target_period}" if target_period else f"quick:company:{f_id}",
                     "kind": "company_missing",
                     "action_group": "open_company",
-                    "label": f"去处理：{f_name[:12]}（缺 {focused.get('target_period')} 账套）",
+                    "label": f"去处理：{f_name[:12]}（缺 {target_period} 账套）",
                     "detail": f"切换到 {f_name} 核对建账与报数进度",
                     "company_id": f_id,
+                    "period": target_period,
                 }
             )
 
@@ -329,11 +332,12 @@ def _build_quick_links(snapshot: dict | None, reply: dict | None) -> list[dict]:
                     "detail": f"收入 {bk.get('income_total')} 元 · 支出 {bk.get('expense_total')} 元 · 净结余 {bk.get('net_cashflow')} 元",
                     "company_id": cid,
                     "book_id": bk["book_id"],
+                    "period": str(bk.get("period") or ""),
                 }
             else:
                 suffix = f"（缺 {target_p}）" if missing and target_p else "（暂无账套）"
                 item = {
-                    "id": f"quick:company:{cid}",
+                    "id": f"quick:company:{cid}:{target_p}" if missing and target_p else f"quick:company:{cid}",
                     "kind": "company_missing",
                     "action_group": "open_company",
                     "label": f"去建账：{cname[:10]}{suffix}",
@@ -341,6 +345,7 @@ def _build_quick_links(snapshot: dict | None, reply: dict | None) -> list[dict]:
                         f"最新账期：{comp.get('latest_available_period') or '无'}；点击切入该公司处理"
                     ),
                     "company_id": cid,
+                    "period": str(target_p) if missing and target_p else "",
                 }
             ranked.append((priority, item))
         ranked.sort(key=lambda pair: pair[0])

@@ -999,3 +999,73 @@
   color: #77857d;
   font-size: 12px;
 }
+.firm-insights-risk-lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border: 1px solid #f0cfc7;
+  border-left: 3px solid #b93c28;
+  border-radius: 10px;
+  background: #fff7f5;
+}
+.firm-insights-risk-lead-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  font-size: 13px;
+  color: #24352c;
+}
+.firm-insights-risk-lead-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fde7e2;
+  color: #9f2d1b;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.firm-insights-risk-lead-meta {
+  color: #55665d;
+  font-size: 12.5px;
+}
+.firm-insights-risk-lead-reason {
+  color: #9f2d1b;
+  font-weight: 500;
+}
+.firm-insights-risk-lead-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.firm-insights-risk-lead-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid #d5c2bd;
+  background: #fff;
+  color: #5b2e26;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.firm-insights-risk-lead-btn.primary {
+  border-color: #b93c28;
+  background: #b93c28;
+  color: #fff;
+}
+.firm-insights-risk-lead-btn:hover {
+  opacity: 0.92;
+}

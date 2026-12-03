@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   ArrowUpRight,
   ChevronLeft,
   ChevronRight,
@@ -1131,6 +1132,60 @@ export function FirmInsights({
       ) : view === 'overview' && data ? (
         <>
           {heroKpis}
+          {data.risk.length > 0 &&
+            (() => {
+              const lead = data.risk[0];
+              const leadReason = lead.blockers.length
+                ? lead.blockers.map((item) => `${item.label} ${item.count}`).join('、')
+                : lead.overdue
+                  ? '已逾期，请及时跟进'
+                  : '月结推进中';
+              return (
+                <section className="firm-insights-risk-lead" aria-label="首要风险与卡点">
+                  <div className="firm-insights-risk-lead-main">
+                    <span className="firm-insights-risk-lead-badge">
+                      <AlertTriangle size={14} aria-hidden="true" />
+                      风险与卡点 · {data.risk.length} 项
+                    </span>
+                    <strong>{lead.company_name}</strong>
+                    <span className="firm-insights-risk-lead-meta">
+                      {lead.period} · {lead.stage_label} · 分管 {lead.owner_name}
+                    </span>
+                    <span className="firm-insights-risk-lead-reason">{leadReason}</span>
+                  </div>
+                  <div className="firm-insights-risk-lead-actions">
+                    <button
+                      type="button"
+                      className="firm-insights-risk-lead-btn primary"
+                      onClick={() =>
+                        setDrilldown({
+                          companyName: lead.company_name,
+                          bookId: lead.book_id,
+                          ownerName: lead.owner_name,
+                          pendingReason: leadReason,
+                        })
+                      }
+                    >
+                      查看首要风险
+                      <ArrowUpRight size={13} aria-hidden="true" />
+                    </button>
+                    {data.risk.length > 1 && (
+                      <button
+                        type="button"
+                        className="firm-insights-risk-lead-btn"
+                        onClick={() =>
+                          document
+                            .getElementById('firm-insights-risk-section')
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        }
+                      >
+                        全部 {data.risk.length} 项
+                      </button>
+                    )}
+                  </div>
+                </section>
+              );
+            })()}
           {chartsBlock}
           {subsidiariesWall}
 
@@ -1292,7 +1347,7 @@ export function FirmInsights({
               )}
             </div>
 
-            <div className="firm-insights-card firm-insights-wide">
+            <div id="firm-insights-risk-section" className="firm-insights-card firm-insights-wide">
               <div className="firm-insights-card-head">
                 <h2>风险与卡点</h2>
                 <span>{data.risk.length} 项</span>

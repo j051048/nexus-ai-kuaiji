@@ -5,9 +5,23 @@
   margin-bottom: var(--space-4);
 }
 .book-focus-selector > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
   cursor: pointer;
   padding: var(--space-3) var(--space-4);
   font-weight: var(--weight-medium);
+}
+.book-focus-current {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .book-focus-selector[open] > summary {
   border-bottom: 1px solid var(--line);
@@ -17,18 +31,43 @@
   outline-offset: 2px;
 }
 .book-focused-title {
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-3);
 }
 .book-focused-title h1 {
   font-size: var(--font-size-title);
-  margin: 0 0 var(--space-2);
+  margin: 0 0 var(--space-1);
 }
 .book-focused-title p {
+  margin: 0;
   color: var(--text-secondary);
+  font-size: var(--font-size-sm);
   line-height: var(--line-height-body);
+}
+.workspace-grid.book-focus,
+.workspace-grid.book-focus > .work-column,
+.workspace-grid.book-focus .transaction-panel,
+.workspace-grid.book-focus .book-embedded-view {
+  min-width: 0;
+  max-width: 100%;
+}
+.workspace-grid.book-focus .book-embedded-view {
+  overflow-x: auto;
 }
 @media (max-width: 640px) {
   .book-focus-selector > summary {
     min-height: var(--control-height-touch);
+    padding: var(--space-2) var(--space-3);
+  }
+  .book-focused-title h1 {
+    font-size: 20px;
+  }
+  .workspace-grid.book-focus .settlement-workbench.embedded,
+  .workspace-grid.book-focus .briefing.embedded,
+  .workspace-grid.book-focus .integration-workbench.embedded,
+  .workspace-grid.book-focus .catalog-workbench.embedded,
+  .workspace-grid.book-focus .learning-workbench.embedded,
+  .workspace-grid.book-focus .ledger-workspace.embedded,
+  .workspace-grid.book-focus .legacy-migration-workspace.embedded {
+    padding: 0 12px 14px;
   }
 }

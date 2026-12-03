@@ -15,23 +15,35 @@ import {
 import './cockpit.css';
 import './workbench-focus.css';
 
+type CompanyTarget = { companyId: string; companyName?: string };
+
 type Actions = {
   onOpenBook: (target: { bookId: string; companyId: string; period: string }) => void;
   onOpenInbox: () => void;
-  onMonthly?: (period: string) => void;
+  onMonthly?: (period: string, company?: CompanyTarget) => void;
   onTeam?: () => void;
-  onOnboarding?: (period: string) => void;
+  onOnboarding?: (period: string, company?: CompanyTarget) => void;
 };
 
 function ClientProgress({
   row,
+  focusedCompanyId,
+  onSelectCompany,
   onOpenBook,
   onOnboarding,
   onMonthly,
-}: { row: FirmClient } & Pick<Actions, 'onOpenBook' | 'onOnboarding' | 'onMonthly'>) {
+}: {
+  row: FirmClient;
+  focusedCompanyId?: string;
+  onSelectCompany?: (companyId: string) => void;
+} & Pick<Actions, 'onOpenBook' | 'onOnboarding' | 'onMonthly'>) {
   const reasons = coordinationReasons(row);
+  const isFocused = !!focusedCompanyId && focusedCompanyId === row.company_id;
   return (
-    <article className={`cockpit-client${reasons.length ? ' needs-coordination' : ''}`}>
+    <article
+      data-company-id={row.company_id}
+      className={`cockpit-client${reasons.length ? ' needs-coordination' : ''}${isFocused ? ' is-focused' : ''}`}
+    >
       <div className="cockpit-client-main">
         <strong>{row.company_name}</strong>
         <span className={'cockpit-stage ' + row.stage}>{firmStageLabels[row.stage]}</span>
@@ -51,23 +63,40 @@ function ClientProgress({
         <button
           className="text-button"
           type="button"
-          onClick={() =>
-            onOpenBook({ bookId: row.book_id!, companyId: row.company_id, period: row.period })
-          }
+          onClick={() => {
+            onSelectCompany?.(row.company_id);
+            onOpenBook({ bookId: row.book_id!, companyId: row.company_id, period: row.period });
+          }}
           aria-label={`查看${row.company_name}本月工作`}
         >
           查看本月工作 <ArrowRight size={14} />
         </button>
       ) : (row.book_count ?? 0) > 1 ? (
         onMonthly ? (
-          <button className="text-button" type="button" onClick={() => onMonthly(row.period)}>
+          <button
+            className="text-button"
+            type="button"
+            onClick={() => {
+              onSelectCompany?.(row.company_id);
+              onMonthly(row.period, { companyId: row.company_id, companyName: row.company_name });
+            }}
+            aria-label={`选择${row.company_name}本月账套`}
+          >
             选择本月账套
           </button>
         ) : (
           <span className="field-help">请在客户进度中选择账套</span>
         )
       ) : onOnboarding ? (
-        <button className="text-button" type="button" onClick={() => onOnboarding(row.period)}>
+        <button
+          className="text-button"
+          type="button"
+          onClick={() => {
+            onSelectCompany?.(row.company_id);
+            onOnboarding(row.period, { companyId: row.company_id, companyName: row.company_name });
+          }}
+          aria-label={`安排${row.company_name}本月开通`}
+        >
           安排客户开通 <ArrowRight size={14} />
         </button>
       ) : (
@@ -79,6 +108,8 @@ function ClientProgress({
 
 export function FirmCockpitContent({
   data,
+  focusedCompanyId,
+  onSelectCompany,
   onOpenBook,
   onOpenInbox,
   onMonthly,
@@ -90,6 +121,8 @@ export function FirmCockpitContent({
   onDetailsChange,
 }: {
   data: FirmSnapshot;
+  focusedCompanyId?: string;
+  onSelectCompany?: (companyId: string) => void;
   pageControls?: ReactNode;
   searchControls?: ReactNode;
   detailsOpen?: boolean;
@@ -162,6 +195,8 @@ export function FirmCockpitContent({
                   <ClientProgress
                     key={row.company_id}
                     row={row}
+                    focusedCompanyId={focusedCompanyId}
+                    onSelectCompany={onSelectCompany}
                     onOpenBook={onOpenBook}
                     onOnboarding={onOnboarding}
                     onMonthly={onMonthly}
@@ -174,6 +209,8 @@ export function FirmCockpitContent({
                       <ClientProgress
                         key={row.company_id}
                         row={row}
+                        focusedCompanyId={focusedCompanyId}
+                        onSelectCompany={onSelectCompany}
                         onOpenBook={onOpenBook}
                         onOnboarding={onOnboarding}
                         onMonthly={onMonthly}
@@ -278,6 +315,8 @@ export function FirmCockpitContent({
               <ClientProgress
                 key={row.company_id}
                 row={row}
+                focusedCompanyId={focusedCompanyId}
+                onSelectCompany={onSelectCompany}
                 onOpenBook={onOpenBook}
                 onOnboarding={onOnboarding}
                 onMonthly={onMonthly}
@@ -310,17 +349,25 @@ export function FirmCockpitContent({
 export function FirmCockpit({
   session,
   initialPeriod,
+  focusedCompanyId,
+  onSelectCompany,
   onOpenBook,
   onOpenInbox,
   onMonthly,
   onTeam,
   onOnboarding,
-}: { session: Session; initialPeriod?: string } & Actions) {
+}: {
+  session: Session;
+  initialPeriod?: string;
+  focusedCompanyId?: string;
+  onSelectCompany?: (companyId: string) => void;
+} & Actions) {
   const [period, setPeriod] = useState(initialPeriod || new Date().toISOString().slice(0, 7));
   const [revision, setRevision] = useState(0);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const root = useRef<HTMLElement>(null);
   const pendingSearch = useRef(false);
+  const restoredFocus = useRef('');
   const [search, setSearch] = useState(''),
     [query, setQuery] = useState(''),
     [offset, setOffset] = useState(0);
@@ -360,6 +407,28 @@ export function FirmCockpit({
     });
     return () => cancelAnimationFrame(frame);
   }, [data, loading, error]);
+
+  useEffect(() => {
+    if (!focusedCompanyId || loading || !data || error) return;
+    if (restoredFocus.current === `${period}:${focusedCompanyId}`) return;
+    const coordination = data.coordination ?? selectCoordinationClients(data.companies);
+    const inTopCoordination = coordination
+      .slice(0, 3)
+      .some((row) => row.company_id === focusedCompanyId);
+    const inCompanies = data.companies.some((row) => row.company_id === focusedCompanyId);
+    if (!inTopCoordination && inCompanies && !detailsOpen) {
+      setDetailsOpen(true);
+      return;
+    }
+    restoredFocus.current = `${period}:${focusedCompanyId}`;
+    const frame = requestAnimationFrame(() => {
+      const target = root.current?.querySelector<HTMLElement>(
+        `[data-company-id="${focusedCompanyId}"]`,
+      );
+      target?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusedCompanyId, data, loading, error, period, detailsOpen]);
 
   const searchControls = (
     <form
@@ -448,6 +517,8 @@ export function FirmCockpit({
       ) : (
         <FirmCockpitContent
           data={data}
+          focusedCompanyId={focusedCompanyId}
+          onSelectCompany={onSelectCompany}
           searchControls={searchControls}
           detailsOpen={detailsOpen}
           onDetailsChange={setDetailsOpen}

@@ -1351,7 +1351,8 @@ export function BusinessWorkspace({
                     {busy === 'submit' ? <Spinner /> : <Send size={14} />}提交审批
                   </button>
                 )}
-                {(selected.permissions.department_approve || selected.permissions.finance_approve) &&
+                {(selected.permissions.department_approve ||
+                  selected.permissions.finance_approve) &&
                   (() => {
                     const oa = parseOaRef(selected.payload.description);
                     return (
@@ -1359,7 +1360,8 @@ export function BusinessWorkspace({
                         <ShieldCheck size={15} aria-hidden="true" />
                         <div>
                           <strong>
-                            原办公审批单核对：{oa.oaRef ? oa.oaRef : '未填写单号（请核对下方审批截图）'}
+                            原办公审批单核对：
+                            {oa.oaRef ? oa.oaRef : '未填写单号（请核对下方审批截图）'}
                           </strong>
                           <small>
                             集团采用极简衔接模式：确认原办公系统已签批且票据真实后，下方一键放行即可。
@@ -1380,15 +1382,18 @@ export function BusinessWorkspace({
                   </button>
                 )}
                 {selected.permissions.finance_approve && (
-                  <button
-                    type="button"
-                    className="button primary"
-                    disabled={!!busy}
-                    onClick={() => void transition('finance-approve')}
-                  >
-                    {busy === 'finance-approve' ? <Spinner /> : <CheckCircle2 size={14} />}
-                    财务核验通过 · 移交共享中心
-                  </button>
+                  <div className="business-finance-approve">
+                    <button
+                      type="button"
+                      className="button primary"
+                      disabled={!!busy}
+                      onClick={() => void transition('finance-approve')}
+                    >
+                      {busy === 'finance-approve' ? <Spinner /> : <CheckCircle2 size={14} />}
+                      财务核验通过
+                    </button>
+                    <small className="field-help">通过后可在下一步选择账套并移交共享中心</small>
+                  </div>
                 )}
                 {selected.permissions.return && (
                   <details

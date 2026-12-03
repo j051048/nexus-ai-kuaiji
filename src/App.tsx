@@ -1,6 +1,10 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { assistantDeliveryTarget, type AssistantDeliveryTarget } from './assistant-delivery-target';
+import {
+  assistantCompanyTarget,
+  assistantDeliveryTarget,
+  type AssistantDeliveryTarget,
+} from './assistant-delivery-target';
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -1338,7 +1342,42 @@ export default function App() {
       return;
     }
     if (evidence.company_id) {
-      handleGlobalCompanyChange(evidence.company_id);
+      const target = assistantCompanyTarget(evidence, canFirmOperations || !!profile?.can_manage);
+      if (!target) return;
+      if (target.period) setWorkPeriod(target.period);
+      if (target.view === 'onboarding') {
+        setWorkCompany(target.companyId);
+        setWorkspaceRevision((n) => n + 1);
+        navigate('onboarding', true);
+        setNotice({
+          kind: 'success',
+          text: target.period
+            ? `已直达对应企业 ${target.period} 账期开账准备，请按权限核对并完成开通。`
+            : '已直达对应企业开账准备，请按权限核对并完成开通。',
+        });
+        return;
+      }
+      if (target.matchPeriodOnly && target.period) {
+        setWorkCompany(target.companyId);
+        setWorkspaceRevision((n) => n + 1);
+        const exactBook = workbench?.books.find(
+          (item) => item.company_id === target.companyId && item.period === target.period,
+        );
+        if (exactBook && exactBook.id !== bookId) {
+          setBookId(exactBook.id);
+          focusBookRef.current = exactBook.id;
+          void initialize(undefined, exactBook.id);
+        }
+        navigate('accounting', true);
+        setNotice({
+          kind: 'success',
+          text: exactBook
+            ? `已切换到对应企业 ${target.period} 账套。`
+            : `已定位到对应企业与 ${target.period} 目标月份；该月暂无账套，请联系管理员开账。`,
+        });
+        return;
+      }
+      handleGlobalCompanyChange(target.companyId);
       navigate('accounting', true);
       setNotice({
         kind: 'success',

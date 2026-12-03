@@ -41,17 +41,30 @@ type Run = {
 type OnboardingProps = {
   session: Session;
   initialPeriod?: string;
+  initialCompanyId?: string;
+  onBack?: () => void;
   onOpenBook: (target: { bookId: string; companyId: string; period: string }) => void;
 };
 
 export function FirmOnboarding(props: OnboardingProps) {
-  return <OnboardingWorkspace key={props.session.scope_key} {...props} />;
+  return (
+    <OnboardingWorkspace
+      key={`${props.session.scope_key}:${props.initialPeriod ?? ''}:${props.initialCompanyId ?? ''}`}
+      {...props}
+    />
+  );
 }
 
-function OnboardingWorkspace({ session, initialPeriod, onOpenBook }: OnboardingProps) {
+function OnboardingWorkspace({
+  session,
+  initialPeriod,
+  initialCompanyId,
+  onBack,
+  onOpenBook,
+}: OnboardingProps) {
   const [period, setPeriod] = useState(initialPeriod || new Date().toISOString().slice(0, 7));
   const [companies, setCompanies] = useState<Company[]>([]);
-  const [target, setTarget] = useState('');
+  const [target, setTarget] = useState(initialCompanyId || '');
   const [source, setSource] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [run, setRun] = useState<Run | null>(null);
@@ -284,6 +297,11 @@ function OnboardingWorkspace({ session, initialPeriod, onOpenBook }: OnboardingP
     <main className="firm-onboarding">
       <header className="onboarding-hero">
         <div>
+          {onBack && (
+            <button type="button" className="text-button" onClick={onBack}>
+              ← 返回上一页
+            </button>
+          )}
           <p className="eyebrow">新客户标准化开通</p>
           <h1>客户标准化开通</h1>
           <p>从企业资料到账套、权限、模板与首月流程，一次确认清楚。</p>
