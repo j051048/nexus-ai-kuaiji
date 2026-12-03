@@ -230,7 +230,7 @@ test('三角色真实界面办理大额报销：退回改金额重提、双人�
     await request.get('/api/business/context', { headers: auth(marks.employee) })
   ).json();
   const targetCompany = (context.companies as { id: string; name: string }[]).find((item) =>
-    item.name.includes('青屿设计'),
+    item.name.includes('青屿'),
   );
   expect(targetCompany, '本地演示数据里应包含青屿设计').toBeTruthy();
   const companyId = targetCompany!.id;

@@ -4,7 +4,7 @@ import { choosePersona } from './ui-navigation';
 test('IMP08 analysis panel runs against the real local API and never writes', async ({ page }) => {
   await page.goto('/');
   await choosePersona(page, 'accountant');
-  await page.getByRole('button', { name: '客户企业' }).click();
+  await page.getByRole('button', { name: '子公司账套' }).click();
   await page.getByText('宁波澄光精密科技有限公司').last().click();
   const writes: string[] = [];
   page.on('request', (request) => {

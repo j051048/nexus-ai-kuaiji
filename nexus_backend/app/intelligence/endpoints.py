@@ -316,10 +316,8 @@ class AIEndpointPolicyService:
                 os.getenv(key, "").strip().lower() in {"prod", "production"}
                 for key in ("APP_ENV", "ENV", "ENVIRONMENT")
             )
-            require_managed = (
-                os.getenv("ACCOUNTING_AI_REQUIRE_MANAGED_POLICY", "0").strip() == "1"
-            )
-            if production and require_managed:
+            require_managed = os.getenv("ACCOUNTING_AI_REQUIRE_MANAGED_POLICY", "0").strip() == "1"
+            if production and (require_managed or scenario != "chat"):
                 raise AccountingError(
                     "生产环境未配置企业 AI 外发政策，已阻断该调用；请由管理员完成端点与数据授权后再启用",
                     403,

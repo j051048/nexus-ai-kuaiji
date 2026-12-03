@@ -218,7 +218,7 @@ test('外部余额独立确认后比较，人工核对保留差异且新版本�
       page.getByRole('heading', { name: '参考余额与月度差异', exact: true }),
     ).toBeVisible();
     const pipeline = page.getByRole('navigation', { name: '做账五步流水线' });
-    const closingStep = pipeline.getByRole('button', { name: '④ 对账与月结', exact: true });
+    const closingStep = pipeline.getByRole('button', { name: '④ 总账余额与月结', exact: true });
     await expect(closingStep).toHaveAttribute('aria-current', 'step');
     await page.getByRole('button', { name: '录入外部余额', exact: true }).click();
     await page.getByLabel('外部余额来源').fill(`T+ 合成余额导出 ${tag}`);
@@ -511,7 +511,7 @@ test('企业财务兼账套编辑身份保留客户门户，月度资料范围�
     expect(matrixRow.materials.business_pending).toBeGreaterThanOrEqual(1);
     await page.goto('/');
     await choosePersona(page, 'finance');
-    await expect(page.getByRole('navigation', { name: '客户服务', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: '子公司财税服务', exact: true })).toBeVisible();
     await expect(page.getByRole('navigation', { name: '主导航', exact: true })).toHaveCount(0);
     // An extra editor grant must not replace the finance user's primary
     // surface. Follow its real navigation and select the same company instead
@@ -531,7 +531,7 @@ test('企业财务兼账套编辑身份保留客户门户，月度资料范围�
     await expect(
       page.getByRole('button').filter({ has: page.getByText(description, { exact: true }) }),
     ).toBeVisible();
-    await expect(page.getByRole('navigation', { name: '客户服务', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: '子公司财税服务', exact: true })).toBeVisible();
     await expect(page.getByRole('navigation', { name: '主导航', exact: true })).toHaveCount(0);
   } finally {
     expect(

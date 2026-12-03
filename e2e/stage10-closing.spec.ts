@@ -18,7 +18,7 @@ test('月结预检快照必须明确确认资料并经复核后才锁定期间',
   await expect(page.getByRole('heading', { name: '月结预检与锁期', exact: true })).toBeVisible();
   const pipeline = page.getByRole('navigation', { name: '做账五步流水线' });
   await expect(pipeline).toBeVisible();
-  await expect(pipeline.getByRole('button', { name: '④ 对账与月结', exact: true })).toHaveAttribute(
+  await expect(pipeline.getByRole('button', { name: '④ 总账余额与月结', exact: true })).toHaveAttribute(
     'aria-current',
     'step',
   );

@@ -40,8 +40,8 @@ test('工作交接向导：把离职会计的未结束账套职责受审计转�
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await openManagement(page);
-    await page.getByRole('button', { name: '企业与人员管理', exact: true }).click();
-    await page.getByRole('button', { name: '事务所人员', exact: true }).click();
+    await page.getByRole('button', { name: '子公司与人员', exact: true }).click();
+    await page.getByRole('button', { name: '共享中心人员', exact: true }).click();
     await expect(page.getByText('employee@demo.example.invalid')).toBeVisible();
 
     await page

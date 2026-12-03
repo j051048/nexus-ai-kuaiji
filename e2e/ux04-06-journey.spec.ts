@@ -73,8 +73,8 @@ for (const width of [1280, 390]) {
     await page.goto('/');
     await choosePersona(page, 'employee');
     await page
-      .getByRole('navigation', { name: '客户服务', exact: true })
-      .getByRole('button', { name: '消息', exact: true })
+      .getByRole('navigation', { name: '子公司财税服务', exact: true })
+      .getByRole('button', { name: '消息通知', exact: true })
       .click();
     // Read and source actions stay separate: opening never submits or signs.
     const targetResponse = page.waitForResponse(

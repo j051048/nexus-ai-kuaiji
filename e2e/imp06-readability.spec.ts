@@ -56,7 +56,7 @@ async function finance(page: Page) {
   await page.goto('/');
   await page.waitForTimeout(1200);
   await page.locator('select[aria-label="切换验证身份"]').selectOption('finance');
-  await page.getByRole('heading', { name: '财务核验', exact: true }).waitFor({ timeout: 15000 });
+  await page.getByRole('heading', { name: '待核验', exact: true }).waitFor({ timeout: 15000 });
   await expect(page.locator('article.workspace-task')).toHaveCount(2);
 }
 
@@ -68,7 +68,7 @@ test('IMP06 key list text uses at least 12px for actionable labels', async ({ pa
   await page.goto('/');
   await page.waitForTimeout(1200);
   await page.locator('select[aria-label="切换验证身份"]').selectOption('employee');
-  await page.getByRole('button', { name: '我的事项', exact: true }).click();
+  await page.getByRole('button', { name: '我要报销', exact: true }).click();
   await page.waitForTimeout(1200);
   const sizes = await page.evaluate(() => {
     const find = (sel: string) => {

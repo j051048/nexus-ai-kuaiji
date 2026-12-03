@@ -13,7 +13,7 @@ test('手机财务门户的品牌、设置和导航文字不被挤成逐字竖�
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'finance');
-  await expect(page.getByRole('region', { name: '资料核验与移交' })).toBeVisible();
+  await expect(page.locator('.workspace-inbox')).toBeVisible();
   expect(await textLines(page.locator('.client-portal-mark'))).toBe(1);
   expect(await textLines(page.locator('.client-portal-settings > summary'))).toBe(1);
   for (const label of await page.locator('.client-portal-tabs button > span').all()) {

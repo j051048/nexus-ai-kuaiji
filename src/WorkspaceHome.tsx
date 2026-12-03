@@ -580,46 +580,46 @@ export function WorkspaceHome({
           )}
         </div>
       </header>
+      {employee && profile?.can_submit && !profileError && returnedLead && (
+        <div className="workspace-returned" role="status" aria-label="被退回的单据">
+          <div className="workspace-returned-head">
+            <strong>
+              {visibleValue?.pagination.has_more
+                ? `当前页有 ${returnedTasks.length} 单被退回`
+                : returnedTasks.length === 1
+                  ? '有 1 单被退回'
+                  : `有 ${returnedTasks.length} 单被退回`}
+            </strong>
+            <span className="workspace-returned-title">{returnedLead.title}</span>
+            <div className="workspace-returned-actions">
+              <button
+                type="button"
+                className="button secondary small"
+                disabled={locked}
+                onClick={() => void open(returnedLead)}
+              >
+                去补件
+                <ArrowRight size={15} />
+              </button>
+            </div>
+          </div>
+          {returnedLead.return_reason?.trim() ? (
+            <p className="workspace-returned-reason">
+              <strong>退回原因：</strong>
+              <span>{returnedLead.return_reason.trim()}</span>
+            </p>
+          ) : (
+            <p className="workspace-returned-next">
+              {taskPresentation(returnedLead, profileError ? null : profile).next}
+            </p>
+          )}
+        </div>
+      )}
       {employee && profile?.can_submit && !profileError && (
         <section
           className="workspace-intake-actions workspace-primary-intake"
           aria-label="提交与进度"
         >
-          {returnedLead && (
-            <div className="workspace-returned" role="status" aria-label="被退回的单据">
-              <div className="workspace-returned-head">
-                <strong>
-                  {visibleValue?.pagination.has_more
-                    ? `当前页有 ${returnedTasks.length} 单被退回`
-                    : returnedTasks.length === 1
-                      ? '有 1 单被退回'
-                      : `有 ${returnedTasks.length} 单被退回`}
-                </strong>
-                <span className="workspace-returned-title">{returnedLead.title}</span>
-              </div>
-              {returnedLead.return_reason?.trim() ? (
-                <p className="workspace-returned-reason">
-                  <strong>退回原因：</strong>
-                  <span>{returnedLead.return_reason.trim()}</span>
-                </p>
-              ) : (
-                <p className="workspace-returned-next">
-                  {taskPresentation(returnedLead, profileError ? null : profile).next}
-                </p>
-              )}
-              <div className="workspace-returned-actions">
-                <button
-                  type="button"
-                  className="button secondary small"
-                  disabled={locked}
-                  onClick={() => void open(returnedLead)}
-                >
-                  去补件
-                  <ArrowRight size={15} />
-                </button>
-              </div>
-            </div>
-          )}
           <div className="workspace-template-grid">
             {(
               [
@@ -1098,26 +1098,34 @@ export function WorkspaceHome({
             const riskCount = decisions.filter((d) => d.decision.lane === 'high_risk').length;
             const waitCount = decisions.filter((d) => d.decision.lane === 'waiting').length;
             return (
-              <div className="fsc-mailbox-tabs" role="tablist" aria-label="共享中心待办收件箱分箱">
-                {(
-                  [
-                    ['all', `全部待办 (${rows.length})`],
-                    ['green_pass', `绿通合规包 (${greenCount})`],
-                    ['high_risk', `高风险红线拦截 (${riskCount})`],
-                    ['waiting', `待子公司补件 (${waitCount})`],
-                  ] as const
-                ).map(([lane, label]) => (
-                  <button
-                    key={lane}
-                    type="button"
-                    role="tab"
-                    aria-selected={triageFilter === lane}
-                    className={'fsc-mailbox-tab ' + lane + (triageFilter === lane ? ' active' : '')}
-                    onClick={() => setTriageFilter(lane)}
-                  >
-                    {label}
-                  </button>
-                ))}
+              <div className="fsc-mailbox-tabs">
+                <div
+                  className="fsc-mailbox-tab-group"
+                  role="tablist"
+                  aria-label="共享中心待办收件箱分箱"
+                >
+                  {(
+                    [
+                      ['all', `全部待办 (${rows.length})`],
+                      ['green_pass', `绿通合规包 (${greenCount})`],
+                      ['high_risk', `高风险红线拦截 (${riskCount})`],
+                      ['waiting', `待子公司补件 (${waitCount})`],
+                    ] as const
+                  ).map(([lane, label]) => (
+                    <button
+                      key={lane}
+                      type="button"
+                      role="tab"
+                      aria-selected={triageFilter === lane}
+                      className={
+                        'fsc-mailbox-tab ' + lane + (triageFilter === lane ? ' active' : '')
+                      }
+                      onClick={() => setTriageFilter(lane)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 {profile?.can_review && greenCount > 0 && (
                   <button
                     type="button"

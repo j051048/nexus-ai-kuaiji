@@ -150,17 +150,17 @@ for (const viewport of [
     await page.setViewportSize(viewport);
     await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
     await choosePersona(page, 'finance');
-    const primary = page.getByRole('region', { name: '资料核验与移交', exact: true });
+    const primary = page.locator('.workspace-inbox');
     await expect(primary).toBeVisible();
     await expect(page.locator('.workspace-inbox .pagination-controls')).toBeVisible();
     await page.screenshot({ path: `${output}/finance-home-${device}.png`, fullPage: true });
     await noPageOverflow(page);
-    await fontAtLeast(primary.locator('.button.primary'), 13);
+    await fontAtLeast(primary.locator('.button.primary').first(), 13);
     await fontAtLeast(page.locator('.workspace-task-search input'), device === 'mobile' ? 16 : 14);
     await fontAtLeast(
       page
-        .getByRole('navigation', { name: '客户服务' })
-        .getByRole('button', { name: '待核验', exact: true }),
+        .getByRole('navigation', { name: '子公司财税服务' })
+        .getByRole('button', { name: '待核验移交', exact: true }),
       13,
     );
     await titleUsesSans(page);
@@ -202,17 +202,17 @@ for (const viewport of [
     await fontAtLeast(
       page
         .getByRole('navigation', { name: '主导航' })
-        .getByRole('button', { name: '全所概览', exact: true }),
+        .getByRole('button', { name: '集团总览', exact: true }),
       13,
     );
     const work = page
       .getByRole('navigation', { name: '主导航' })
       .locator('details')
-      .filter({ has: page.locator('summary').filter({ hasText: /^会计工作区$/ }) });
+      .filter({ has: page.locator('summary').filter({ hasText: /^总账与凭证快捷入口$/ }) });
     if ((await work.getAttribute('open')) === null) await work.locator('summary').click();
     // Use real SPA navigation: a document reload would discard the preceding
     // stylesheet order and could not demonstrate lazy CSS coexistence.
-    await work.getByRole('button', { name: '跨企业批量复核', exact: true }).click();
+    await work.getByRole('button', { name: '批量复核', exact: true }).click();
     await expect(page.locator('.review-workbench')).toBeVisible();
     expect(await globalTokens(page)).toEqual(tokensBeforeLazyPage);
     await page.getByRole('link', { name: '衡账，返回工作台', exact: true }).click();

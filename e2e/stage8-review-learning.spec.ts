@@ -140,7 +140,7 @@ test('真实 API 与 UI 跨企业复核：明确预览、人工确认、账套�
   await expect(
     page
       .getByRole('navigation', { name: '主导航', exact: true })
-      .getByRole('button', { name: '跨企业批量复核', exact: true }),
+      .getByRole('button', { name: '批量复核', exact: true }),
   ).toHaveCount(0);
   const employee = await (await request.get('/api/session?persona=employee')).json();
   const hidden = await request.get(`/api/books/${first.id}/learning`, {

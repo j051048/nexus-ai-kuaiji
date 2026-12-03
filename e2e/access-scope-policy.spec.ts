@@ -26,7 +26,7 @@ for (const width of [1440, 390]) {
       .getByRole('navigation', { name: '主导航', exact: true })
       .locator('details[aria-label="设置"]');
     await settings.locator('summary').click();
-    await settings.getByRole('button', { name: '成员与账套授权', exact: true }).click();
+    await settings.getByRole('button', { name: '分管权限矩阵', exact: true }).click();
     const panel = page.getByRole('region', { name: '岗位范围与期限' });
     await expect(panel).toBeVisible();
     const member = panel.getByLabel('岗位成员');

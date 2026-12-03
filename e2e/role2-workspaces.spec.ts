@@ -78,7 +78,9 @@ test('事务所工作台：客户进度、人员管理和开通复用已有模�
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.getByRole('button', { name: '人员管理', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/members/);
-  await expect(page.getByRole('heading', { name: '事务所人员', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: '共享中心人员与分管矩阵', exact: true }),
+  ).toBeVisible();
   await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '客户进度', exact: true }).click();
   await expect(page).toHaveURL(/\/workspace\/monthly/);
@@ -93,11 +95,11 @@ test('技术入口集中设置，深链接保留唯一高亮，手机能打开�
   await openNavigation(page);
   const settings = page
     .locator('details')
-    .filter({ has: page.locator('summary').filter({ hasText: /^设置$/ }) });
+    .filter({ has: page.locator('summary').filter({ hasText: /^中心配置与运维$/ }) });
   await expect(settings).toHaveCount(1, { timeout: 4000 });
   await expect(settings).not.toHaveAttribute('open', '');
   await settings.locator('summary').click();
-  await settings.getByRole('button', { name: '运行可观测性', exact: true }).click();
+  await settings.getByRole('button', { name: '系统运行诊断', exact: true }).click();
   await expect(page).toHaveURL(/\/workspace\/observability/);
   await expect(page.getByRole('heading', { name: '运行可观测性', exact: true })).toBeVisible();
   await openNavigation(page);
@@ -112,8 +114,8 @@ test('客户财务专业入口按需展开，不展示事务所技术设置', as
   await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'finance');
   await expect(page.getByRole('navigation', { name: '设置入口' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '运行可观测性', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '费用与运行监控', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '系统运行诊断', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '智能用量监控', exact: true })).toHaveCount(0);
 });
 
 test('企业财务的直接全所链接不查询全所数据，真实服务端同样拒绝', async ({ page, request }) => {
@@ -153,7 +155,9 @@ test('企业财务的直接全所链接不查询全所数据，真实服务端�
       if (new URL(req.url()).pathname === '/api/firm/cockpit') reads.push(req.url());
     });
     await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('全所工作台由事务所负责人管理', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('集团总览由共享中心负责人管理', { exact: true }),
+    ).toBeVisible();
     expect(reads).toEqual([]);
     expect(
       (await request.get('/api/firm/cockpit?period=2026-10', { headers: financeHeaders })).status(),
@@ -177,6 +181,6 @@ test('管理员展示身份有全所能力时默认落到管理工作台，管�
   await expect(page.getByRole('heading', { name: '全所工作台', exact: true })).toBeVisible();
   const settings = page.locator('details[aria-label="设置"]');
   await settings.locator('summary').click();
-  await settings.getByRole('button', { name: '企业与人员管理', exact: true }).click();
+  await settings.getByRole('button', { name: '子公司与人员', exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
 });

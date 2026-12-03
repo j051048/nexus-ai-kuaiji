@@ -17,7 +17,7 @@ for (const persona of personas) {
       await expect(heading).toBeVisible();
       await expect(page.locator('h1:visible')).toHaveCount(1);
       await expect(page.getByRole('region', { name: /当前职责与授权范围|当前身份/ }).first()).toBeVisible();
-      const identity = page.getByText(/当前身份|所属企业|所属事务所/).first();
+      const identity = page.getByText(/当前身份|所属子公司|所属共享中心|所属单位/).first();
       await expect(identity).toBeVisible();
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),

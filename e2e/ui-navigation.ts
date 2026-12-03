@@ -89,11 +89,12 @@ export async function choosePersona(page: Page, persona: string) {
 
 export async function openBusiness(page: Page) {
   await openNavigation(page);
-  const portal = page.getByRole('navigation', { name: '客户服务', exact: true });
+  const portal = page.getByRole('navigation', { name: '子公司财税服务', exact: true });
   const nav = page.getByRole('navigation', { name: '主导航', exact: true });
-  const labels = /^(业务事项|我的事项|部门事项|客户事项)$/;
+  const labels =
+    /^(我要报销|部门单据|收支核验|待审与单据|报销与收支|子公司单据|业务事项|我的事项|部门事项|客户事项)$/;
   const action = nav.getByRole('button', { name: labels });
-  const more = nav.locator('summary').filter({ hasText: /^日常业务$/ });
+  const more = nav.locator('summary').filter({ hasText: /^更多日常单据与台账$/ });
   await expect
     .poll(async () => (await portal.count()) + (await action.count()) + (await more.count()))
     .toBeGreaterThan(0);
@@ -103,6 +104,7 @@ export async function openBusiness(page: Page) {
   }
   if (
     !(await action.first().isVisible()) &&
+    (await more.count()) > 0 &&
     (await more.locator('..').getAttribute('open')) === null
   ) {
     await more.click();
@@ -114,9 +116,11 @@ export async function openAccounting(page: Page) {
   await openNavigation(page);
   const nav = page.getByRole('navigation', { name: '主导航', exact: true });
   // 身份尚未返回时导航壳可能是空的：先等真实菜单项出现，再决定主入口。
-  const primary = nav.getByRole('button', { name: /^(客户账套|客户企业)$/ });
+  const primary = nav.getByRole('button', {
+    name: /^(子公司账套|总账与凭证|总账与账簿|客户账套|客户企业)$/,
+  });
   const professional = nav.getByRole('button', { name: '会计工作台', exact: true });
-  const summary = nav.locator('summary').filter({ hasText: /^会计工作区$/ });
+  const summary = nav.locator('summary').filter({ hasText: /^总账与凭证快捷入口$/ });
   await expect
     .poll(
       async () => (await primary.count()) + (await professional.count()) + (await summary.count()),
@@ -125,11 +129,14 @@ export async function openAccounting(page: Page) {
       },
     )
     .toBeGreaterThan(0);
-  if (await primary.count()) {
-    await primary.click();
+  if (await primary.first().isVisible()) {
+    await primary.first().click();
   } else {
-    if ((await summary.locator('..').getAttribute('open')) === null) await summary.click();
-    await nav.getByRole('button', { name: '会计工作台', exact: true }).click();
+    if ((await summary.count()) > 0 && (await summary.locator('..').getAttribute('open')) === null) {
+      await summary.click();
+    }
+    const target = (await primary.count()) ? primary.first() : professional.first();
+    await target.click();
   }
   await expect(page.getByLabel('搜索企业名称').first()).toBeVisible({ timeout: 30_000 });
 }
@@ -140,44 +147,66 @@ export async function returnWorkspaceHome(page: Page) {
   await expect(page).toHaveURL(/\/workspace\/home(?:[?#]|$)/);
 }
 
+const navLabelAliases: Record<string, string> = {
+  事务所驾驶舱: '集团总览',
+  全所概览: '集团总览',
+  经营洞察: '经营驾驶舱',
+  数据接入中心: '外部数据接入',
+  数据接入: '外部数据接入',
+  客户月度进度: '报税与月结',
+  月度交付: '报税与月结',
+  客户开通: '子公司开通',
+  异常协调: '异常分派箱',
+  待处理与人员分工: '异常分派箱',
+  运行可观测性: '系统运行诊断',
+  费用与运行监控: '智能用量监控',
+  后台运行: '后台处理记录',
+  票据处理任务: '票据识别队列',
+  试点评测: '规则效果评测',
+  成员与账套授权: '分管权限矩阵',
+  事务所管理: '子公司与人员',
+  权限分工: '分管权限矩阵',
+  效率与工作量: '人员效率负荷',
+  异常与补件: '高风险与补件',
+  冲销重做: '冲销与调整',
+  消息: '消息通知',
+  业务事项: '报销与收支',
+};
+
 /** Business shortcuts and technical settings keep their real authorized routes. */
 export async function openFirmTool(page: Page, name: string) {
   await openNavigation(page);
   const nav = page.getByRole('navigation', { name: '主导航', exact: true });
-  const label =
-    (
-      { 事务所驾驶舱: '全所概览', 数据接入中心: '数据接入', 客户月度进度: '月度交付' } as Record<
-        string,
-        string
-      >
-    )[name] ?? name;
-  const visible = nav.getByRole('button', { name: label, exact: true });
-  if (await visible.count()) {
-    await visible.click();
+  const label = navLabelAliases[name] ?? name;
+  const target = nav.getByRole('button', { name: label, exact: true }).first();
+  if (await target.isVisible()) {
+    await target.click();
     return;
   }
-  const technical = [
-    '数据接入',
-    '运行可观测性',
-    '费用与运行监控',
-    '后台运行',
-    '票据处理任务',
-    '票据核对异常',
-    '试点评测',
-  ].includes(label);
   const group = nav.locator('details').filter({
-    has: page.locator('summary').filter({ hasText: technical ? /^设置$/ : /^日常业务$/ }),
+    has: page.getByRole('button', { name: label, exact: true }),
   });
-  await expect(group).toHaveCount(1);
-  if ((await group.getAttribute('open')) === null) await group.locator('summary').click();
-  const target = group.getByRole('button', { name: label, exact: true });
+  await expect(group.first()).toBeVisible({ timeout: 15_000 });
+  if ((await group.first().getAttribute('open')) === null) {
+    await group.first().locator('summary').click();
+  }
   await expect(target).toBeVisible();
   await target.click();
 }
 
 async function expand(page: Page, label: string) {
-  if (label === '会计工作区' || label === '设置') await openNavigation(page);
-  const summary = page.locator('summary').filter({ hasText: new RegExp(`^${label}$`) });
+  const mapped =
+    (
+      {
+        设置: '中心配置与运维',
+        会计工作区: '总账与凭证快捷入口',
+        日常业务: '更多日常单据与台账',
+      } as Record<string, string>
+    )[label] ?? label;
+  if (['中心配置与运维', '总账与凭证快捷入口', '更多日常单据与台账'].includes(mapped)) {
+    await openNavigation(page);
+  }
+  const summary = page.locator('summary').filter({ hasText: new RegExp(`^${mapped}$`) });
   // 本机 vite 首次编译可达数十秒；给首个导航断言充足时间，避免冷启动假失败。
   await expect(summary).toBeVisible({ timeout: 30_000 });
   if ((await summary.locator('..').getAttribute('open')) === null) await summary.click();
@@ -191,8 +220,8 @@ export async function openBookSettings(page: Page) {
 }
 export async function openManagement(page: Page) {
   // Client portal deliberately has no firm-management navigation.
-  if (await page.getByRole('navigation', { name: '客户服务', exact: true }).count()) return;
-  await expand(page, '设置');
+  if (await page.getByRole('navigation', { name: '子公司财税服务', exact: true }).count()) return;
+  await expand(page, '中心配置与运维');
 }
 
 export async function previewPastedStatement(

@@ -144,7 +144,7 @@ for (const viewport of [
     await openNavigation(page);
     const nav = page.getByRole('navigation', { name: '主导航', exact: true });
     await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
-    await expect(nav.getByRole('button', { name: '事实修订与调整', exact: true })).toHaveAttribute(
+    await expect(nav.getByRole('button', { name: '冲销与调整', exact: true })).toHaveAttribute(
       'aria-current',
       'page',
     );
@@ -160,7 +160,7 @@ for (const viewport of [
     const nav = page.getByRole('navigation', { name: '主导航', exact: true });
     const primary = nav.locator(':scope > button.agent-primary-item');
     await expect(primary).toHaveCount(5);
-    for (const name of ['全所概览', '经营看板', '客户企业', '月度交付', '异常与补件']) {
+    for (const name of ['经营驾驶舱', '集团总览', '子公司账套', '报税与月结', '高风险与补件']) {
       await expect(primary.filter({ hasText: name })).toHaveCount(1);
       await expect(nav.getByRole('button', { name, exact: true })).toHaveClass(
         /agent-primary-item/,
@@ -170,18 +170,18 @@ for (const viewport of [
     await expect(settings).not.toHaveAttribute('open', '');
     await page.screenshot({ path: `${output}/firm-primary-${device}.png`, fullPage: false });
     await settings.locator(':scope > summary').click();
-    for (const name of ['人员与授权', '费用与人工投入', '技术诊断']) {
+    for (const name of ['子公司与分管授权', '人效与智能用量', '高级运维工具']) {
       await expect(settings.getByText(name, { exact: true })).toBeVisible();
     }
     await expect(
-      settings.getByRole('button', { name: '企业与人员管理', exact: true }),
+      settings.getByRole('button', { name: '子公司与人员', exact: true }),
     ).toBeVisible();
     await expect(
-      settings.getByRole('button', { name: '费用与运行监控', exact: true }),
+      settings.getByRole('button', { name: '智能用量监控', exact: true }),
     ).toBeVisible();
     await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
     await page.screenshot({ path: `${output}/firm-navigation-${device}.png`, fullPage: true });
-    const diagnostics = settings.getByText('技术诊断', { exact: true });
+    const diagnostics = settings.getByText('高级运维工具', { exact: true });
     await diagnostics.scrollIntoViewIfNeeded();
     const diagnosticBounds = await diagnostics.boundingBox();
     expect(diagnosticBounds!.y).toBeGreaterThanOrEqual(0);
@@ -202,7 +202,7 @@ for (const viewport of [
     await page.setViewportSize(viewport);
     await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
     await choosePersona(page, 'employee');
-    const nav = page.getByRole('navigation', { name: '客户服务', exact: true });
+    const nav = page.getByRole('navigation', { name: '子公司财税服务', exact: true });
     expect(await nav.getByRole('button').count()).toBeGreaterThanOrEqual(3);
     expect(await nav.getByRole('button').count()).toBeLessThanOrEqual(5);
     await expect(page.locator('.agent-sidebar')).toHaveCount(0);
@@ -220,7 +220,7 @@ for (const viewport of [
     await page.screenshot({ path: `${output}/employee-task-${device}.png`, fullPage: true });
     await noOverflow(page);
     await choosePersona(page, 'finance');
-    await expect(page.getByRole('heading', { name: '财务核验', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '待核验', exact: true })).toBeVisible();
     await expect(page.locator('.agent-sidebar')).toHaveCount(0);
     await expect(row).toHaveAttribute('data-summary', 'mine');
     await expect(row).toContainText('待我处理');
@@ -240,7 +240,7 @@ for (const viewport of [
     const audit = await projectedTasks(page, 'accounting');
     await page.setViewportSize(viewport);
     await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: '事务所管理', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '集团共享中心总览', exact: true })).toBeVisible();
     const unknown = page.locator('[data-task-key="delivery:v05-unknown-receipt"]');
     await expect(unknown).toHaveAttribute('data-summary', 'blocked');
     await expect(unknown).toContainText('需要关注');

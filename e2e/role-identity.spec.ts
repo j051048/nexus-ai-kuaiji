@@ -47,12 +47,17 @@ async function selectIdentity(page: Page, persona: string) {
   await expect(change).toHaveValue(persona);
 }
 
-async function expectIdentity(page: Page, title: string, surface: 'client' | 'accounting') {
+async function expectIdentity(
+  page: Page,
+  title: string,
+  surface: 'client' | 'accounting',
+  guideTitle = title,
+) {
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await expect(page.getByRole('region', { name: '当前职责与授权范围', exact: true })).toContainText(
-    title,
+    guideTitle,
   );
   await expect(
     page.locator(surface === 'client' ? '.client-portal' : '.agent-sidebar'),
@@ -92,14 +97,14 @@ test('岗位身份：真实员工、部门审批人与企业财务的标题、�
   await expect(page.getByRole('region', { name: '当前职责与授权范围', exact: true })).toBeVisible({
     timeout: 30_000,
   });
-  for (const [persona, title, home, business] of [
-    ['employee', '我的工作台', '首页', '我的事项'],
-    ['department', '部门审批', '待审批', '部门事项'],
-    ['finance', '财务核验', '待核验', '业务事项'],
+  for (const [persona, title, guideTitle, home, business] of [
+    ['employee', '子公司报销门户', '子公司报销门户', '我的进度', '我要报销'],
+    ['department', '部门极简放行', '部门极简放行', '待我放行', '部门单据'],
+    ['finance', '待核验', '子公司财务核验', '待核验移交', '收支核验'],
   ]) {
     await selectIdentity(page, persona);
-    await expectIdentity(page, title, 'client');
-    const nav = page.getByRole('navigation', { name: '客户服务', exact: true });
+    await expectIdentity(page, title, 'client', guideTitle);
+    const nav = page.getByRole('navigation', { name: '子公司财税服务', exact: true });
     await expect(nav.getByRole('button', { name: home, exact: true })).toHaveAttribute(
       'aria-current',
       'page',
@@ -108,7 +113,7 @@ test('岗位身份：真实员工、部门审批人与企业财务的标题、�
     await expect(page.getByRole('navigation', { name: '主导航', exact: true })).toHaveCount(0);
     await bindReloadIdentity(page, persona);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await expectIdentity(page, title, 'client');
+    await expectIdentity(page, title, 'client', guideTitle);
   }
 });
 
@@ -154,14 +159,14 @@ test('岗位身份：真实财务兼有账套编辑权保持客户门户，显�
     expect(profile.can_accounting).toBe(true);
     expect(profile.can_review).toBe(false);
     expect(profile.display_role).toBe('finance');
-    await expectIdentity(page, '财务核验', 'client');
+    await expectIdentity(page, '待核验', 'client', '子公司财务核验');
     await page.locator('.client-portal-settings > summary').click();
-    await page.getByRole('button', { name: '会计工作区', exact: true }).click();
+    await page.getByRole('button', { name: '共享财务中台', exact: true }).click();
     await expect(page).toHaveURL(/\/workspace\/accounting$/);
     await expect(page.locator('.agent-sidebar')).toBeVisible();
     await expect(page.getByLabel('搜索企业名称').first()).toBeVisible({ timeout: 30_000 });
     await page.getByRole('link', { name: '衡账，返回工作台', exact: true }).click();
-    await expectIdentity(page, '财务核验', 'client');
+    await expectIdentity(page, '待核验', 'client', '子公司财务核验');
     await expect(page.getByLabel('搜索企业名称')).toHaveCount(0);
     expect(
       (
@@ -170,7 +175,7 @@ test('岗位身份：真实财务兼有账套编辑权保持客户门户，显�
     ).toBe(200);
     await bindReloadIdentity(page, 'finance');
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await expectIdentity(page, '财务核验', 'client');
+    await expectIdentity(page, '待核验', 'client', '子公司财务核验');
     expect((await request.get(`/api/books/${book.id}`, { headers: financeHeaders })).status()).toBe(
       404,
     );
@@ -180,11 +185,11 @@ test('岗位身份：真实财务兼有账套编辑权保持客户门户，显�
 });
 
 for (const [displayRole, title, surface] of [
-  ['manager', '企业工作台', 'client'],
-  ['accountant', '会计作业', 'accounting'],
-  ['reviewer', '会计复核', 'accounting'],
-  ['firm_owner', '事务所管理', 'accounting'],
-  ['admin', '系统管理', 'accounting'],
+  ['manager', '子公司管理门户', 'client'],
+  ['accountant', '分管核算会计台', 'accounting'],
+  ['reviewer', '总账复核主管台', 'accounting'],
+  ['firm_owner', '集团共享中心总览', 'accounting'],
+  ['admin', '共享中心配置台', 'accounting'],
 ] as const) {
   test(`岗位呈现投影：${displayRole} 显式首页和刷新保留一致身份`, async ({ page }) => {
     await projectIdentity(page, {
@@ -209,13 +214,13 @@ for (const [displayRole, title, surface] of [
     await expectIdentity(page, title, surface);
     await expect(page).toHaveURL(/\/workspace\/home$/);
     if (displayRole === 'manager') {
-      const nav = page.getByRole('navigation', { name: '客户服务', exact: true });
-      await expect(nav.getByRole('button', { name: '企业首页', exact: true })).toHaveAttribute(
+      const nav = page.getByRole('navigation', { name: '子公司财税服务', exact: true });
+      await expect(nav.getByRole('button', { name: '公司首页', exact: true })).toHaveAttribute(
         'aria-current',
         'page',
       );
-      await expect(nav.getByRole('button', { name: '报告', exact: true })).toBeVisible();
-      await expect(nav.getByRole('button', { name: '我的事项', exact: true })).toHaveCount(0);
+      await expect(nav.getByRole('button', { name: '经营简报', exact: true })).toBeVisible();
+      await expect(nav.getByRole('button', { name: '我要报销', exact: true })).toHaveCount(0);
     }
   });
 }
@@ -279,7 +284,7 @@ test('岗位分离：财务不能复核，独立复核岗可打开并返回，�
       { timeout: 30_000 },
     );
     await selectIdentity(page, 'finance');
-    await expectIdentity(page, '财务核验', 'client');
+    await expectIdentity(page, '待核验', 'client', '子公司财务核验');
     expect(
       (
         await request.post(`/api/books/${book.id}/drafts/invalid/approve`, {
@@ -302,7 +307,7 @@ test('岗位分离：财务不能复核，独立复核岗可打开并返回，�
     await expect(drawer.getByRole('button', { name: '确认审核', exact: true })).toBeDisabled();
     await drawer.getByRole('button', { name: '返回列表', exact: true }).click();
     await expect(drawer).toHaveCount(0);
-    await expectIdentity(page, '会计复核', 'accounting');
+    await expectIdentity(page, '总账复核主管台', 'accounting');
     await expect(page).toHaveURL(/\/workspace\/home$/);
     await expect(task.getByRole('button', { name: '同屏复核', exact: true })).toBeEnabled();
     const exports = await (await request.get(`/api/books/${book.id}/exports`, { headers })).json();
@@ -316,13 +321,13 @@ test('岗位身份切换：离开专业账套后不保留旧企业详情和专�
   await page.goto('/workspace/accounting', { waitUntil: 'domcontentloaded' });
   await expect(page.getByLabel('搜索企业名称').first()).toBeVisible({ timeout: 30_000 });
   await selectIdentity(page, 'employee');
-  await expectIdentity(page, '我的工作台', 'client');
+  await expectIdentity(page, '子公司报销门户', 'client');
   await expect(page).toHaveURL(/\/workspace\/home$/);
   await expect(page.getByLabel('搜索企业名称')).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: '主导航', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('navigation', { name: '客户服务', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: '子公司财税服务', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '导入流水', exact: true })).toHaveCount(0);
   await bindReloadIdentity(page, 'employee');
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expectIdentity(page, '我的工作台', 'client');
+  await expectIdentity(page, '子公司报销门户', 'client');
 });

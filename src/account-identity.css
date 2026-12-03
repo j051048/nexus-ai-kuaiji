@@ -122,9 +122,16 @@
     padding: 2px 0;
     gap: 6px;
   }
-  /* 移动端单行清爽展示：省略“所属共享中心”前缀，避免折成两整行吃屏 */
-  .account-identity-prefix,
-  .account-identity-unit {
+  /* 移动端单行清爽展示：省略“所属共享中心/子公司”前缀，保留单位名与姓名单行省略 */
+  .account-identity-prefix {
     display: none;
+  }
+  .account-identity-unit {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .account-identity-name {
+    flex: 0 1 auto;
+    max-width: 38%;
   }
 }

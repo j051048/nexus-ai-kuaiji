@@ -288,7 +288,7 @@ for (const viewport of [
     const reads = await taskPages(page, f.event, f.tag, f.company.name);
     await page.setViewportSize(viewport);
     await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: '我的工作台', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '显示列表选项', exact: true }).click();
     await page.getByLabel('筛选待办类型').selectOption('business');
     await page.getByLabel('搜索工作事项').fill(f.tag);
@@ -320,7 +320,7 @@ for (const viewport of [
     await expect(page).toHaveURL(new RegExp(`event=${f.event.id}`));
     await page.screenshot({ path: `${output}/task-detail-${device}.png`, fullPage: false });
     await page.goBack();
-    await expect(page.getByRole('heading', { name: '我的工作台', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
     await expect(page.getByLabel('搜索工作事项')).toHaveValue(f.tag);
     await expect(page.getByLabel('筛选待办类型')).toHaveValue('business');
     await expect(page.getByLabel('待办排序')).toHaveValue('updated');

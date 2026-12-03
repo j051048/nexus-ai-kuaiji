@@ -240,7 +240,7 @@ test('TAX05 firm-level revocation blocks approval and keeps rows read-only', asy
     await expect(
       page
         .getByRole('heading', { name: '尚未获得企业或事务所授权' })
-        .or(page.getByRole('heading', { name: '企业工作台' })),
+        .or(page.getByRole('heading', { name: '子公司管理门户' })),
     ).toBeVisible();
     const drawer = page.getByRole('dialog', { name: '原件与凭证，一起核对', exact: true });
     if ((await drawer.count()) > 0) {

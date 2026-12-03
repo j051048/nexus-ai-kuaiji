@@ -40,12 +40,12 @@ for (const width of [1280, 390]) {
     await expect(page.locator('.cockpit-client-details')).toHaveAttribute('open', '');
     const detail = page.locator('.cockpit-client-details');
     await expect(detail.locator('.cockpit-client')).toHaveCount(20);
-    const summary = await page.locator('.cockpit-summary-values').innerText();
+    const summary = await page.locator('.cockpit-coverage').innerText();
     await page.getByRole('button', { name: '下一页', exact: true }).click();
     await expect(detail.locator('.cockpit-client')).toHaveCount(2);
     await expect(detail).toHaveAttribute('open', '');
     await expect(detail).toContainText(`${tag}-21`);
-    expect(await page.locator('.cockpit-summary-values').innerText()).toBe(summary);
+    expect(await page.locator('.cockpit-coverage').innerText()).toBe(summary);
     await page.screenshot({
       path: `tmp_test/ux10-12-20261104/clients-${width}.png`,
       fullPage: true,

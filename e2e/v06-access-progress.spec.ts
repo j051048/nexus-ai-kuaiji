@@ -71,7 +71,7 @@ test('手机 V06 身份切换清空前账号办理进度，不继承搜索、任
   await bindEmployee(page);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: '我的工作台', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '显示列表选项', exact: true }).click();
   await page.getByLabel('筛选待办类型').selectOption('business');
   await page.getByLabel('搜索工作事项').fill(f.tag);
@@ -86,7 +86,7 @@ test('手机 V06 身份切换清空前账号办理进度，不继承搜索、任
   await expect(previous).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`company=${f.company.id}`));
   await choosePersona(page, 'finance');
-  await expect(page.getByRole('heading', { name: '财务核验', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '待核验', exact: true })).toBeVisible();
   await expect(page.getByLabel('搜索工作事项')).toHaveValue('');
   await expect(page.getByLabel('筛选待办类型')).toHaveValue('');
   await expect(previous).toHaveCount(0);
@@ -224,7 +224,7 @@ test('手机 V06 员工从补件待办直达本人请求，不因客户门户而
   await bindEmployee(page);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: '我的工作台', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '显示列表选项', exact: true }).click();
   await page.getByLabel('筛选待办类型').selectOption('case');
   await page.getByLabel('待办排序').selectOption('updated');
@@ -238,8 +238,8 @@ test('手机 V06 员工从补件待办直达本人请求，不因客户门户而
   await expect(page.getByRole('navigation', { name: '主导航', exact: true })).toHaveCount(0);
   await expect(
     page
-      .getByRole('navigation', { name: '客户服务', exact: true })
-      .getByRole('button', { name: '异常与补件', exact: true }),
+      .getByRole('navigation', { name: '子公司财税服务', exact: true })
+      .getByRole('button', { name: '高风险与补件', exact: true }),
   ).toHaveCount(0);
   await expect.poll(() => new URL(page.url()).searchParams.get('case')).toBe(task.id);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
@@ -247,7 +247,7 @@ test('手机 V06 员工从补件待办直达本人请求，不因客户门户而
   );
   await page.screenshot({ path: `${output}/employee-supplement-task-mobile.png`, fullPage: false });
   await page.getByRole('button', { name: '返回待办', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '我的工作台', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
   await expect(page.getByLabel('筛选待办类型')).toHaveValue('case');
   await expect(row).toBeVisible();
   expect(writes).toEqual([]);

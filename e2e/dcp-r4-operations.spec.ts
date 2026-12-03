@@ -366,7 +366,7 @@ test('DCP R4 实际服务预检阻断与岗位入口', async ({ page, request })
   await dialog.getByRole('button', { name: '关闭弹窗' }).click();
   await choosePersona(page, 'reviewer');
   const nav = page.getByRole('navigation', { name: '主导航', exact: true });
-  const monthly = nav.getByRole('button', { name: '月度交付', exact: true });
+  const monthly = nav.getByRole('button', { name: '报税与月结', exact: true });
   if (!(await monthly.isVisible()))
     await nav
       .locator('summary')

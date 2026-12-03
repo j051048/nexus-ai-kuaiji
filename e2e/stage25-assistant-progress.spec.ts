@@ -115,8 +115,8 @@ test('全所效率按月显示实际样本，暂无计时保持未知，账套�
 async function open(page: Page, value: Awaited<ReturnType<typeof fixture>>) {
   await page.goto('/');
   await choosePersona(page, 'accountant');
-  await page.getByRole('button', { name: '问会计助手', exact: true }).click();
-  const drawer = page.getByRole('dialog', { name: '会计助手', exact: true });
+  await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
   await drawer.getByLabel('助手所属企业', { exact: true }).selectOption(value.book.company_id);
   await drawer.getByRole('button', { name: '查看我的会话', exact: true }).click();
   await drawer.locator('.ga-history-row').filter({ hasText: value.conversation.title }).click();

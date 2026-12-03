@@ -108,6 +108,7 @@ function ClientProgress({
 
 export function FirmCockpitContent({
   data,
+  selectedPeriod,
   focusedCompanyId,
   onSelectCompany,
   onOpenBook,
@@ -121,6 +122,7 @@ export function FirmCockpitContent({
   onDetailsChange,
 }: {
   data: FirmSnapshot;
+  selectedPeriod?: string;
   focusedCompanyId?: string;
   onSelectCompany?: (companyId: string) => void;
   pageControls?: ReactNode;
@@ -128,6 +130,7 @@ export function FirmCockpitContent({
   detailsOpen?: boolean;
   onDetailsChange?: (value: boolean) => void;
 } & Actions) {
+  const activePeriod = selectedPeriod || data.period;
   const coordination = data.coordination ?? selectCoordinationClients(data.companies);
   return (
     <>
@@ -155,7 +158,7 @@ export function FirmCockpitContent({
           <button
             className={`button ${data.summary.clients ? 'primary' : 'secondary'}`}
             type="button"
-            onClick={() => onMonthly(data.period)}
+            onClick={() => onMonthly(activePeriod)}
           >
             客户进度 <ArrowRight size={15} />
           </button>
@@ -171,7 +174,7 @@ export function FirmCockpitContent({
             <button
               className="button primary"
               type="button"
-              onClick={() => onOnboarding(data.period)}
+              onClick={() => onOnboarding(activePeriod)}
             >
               新增客户 <ArrowRight size={15} />
             </button>
@@ -517,6 +520,7 @@ export function FirmCockpit({
       ) : (
         <FirmCockpitContent
           data={data}
+          selectedPeriod={period}
           focusedCompanyId={focusedCompanyId}
           onSelectCompany={onSelectCompany}
           searchControls={searchControls}

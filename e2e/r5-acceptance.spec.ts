@@ -54,7 +54,7 @@ test('R5 手机409保留输入、关联错误，关闭弹窗返回原操作焦�
   await openNavigation(page);
   await page
     .getByRole('navigation', { name: '主导航', exact: true })
-    .getByRole('button', { name: '月度交付', exact: true })
+    .getByRole('button', { name: '报税与月结', exact: true })
     .click();
   const opener = page.getByRole('button', { name: '批量开期', exact: true });
   await opener.click();
@@ -154,7 +154,7 @@ test('R5 真实本地批量复核部分成功，补件后仅重试失败凭证�
   expect(beforeReview.status()).toBe(409);
   await pinReviewer(page);
   await page.goto('/workspace/review');
-  await expect(page.getByRole('region', { name: '当前登录身份' })).toContainText('复核会计');
+  await expect(page.getByRole('region', { name: '当前登录身份' })).toContainText('总账复核主管');
   const requests: Array<{ items: Array<{ draft_id: string }> }> = [];
   page.on('request', (requestValue) => {
     if (

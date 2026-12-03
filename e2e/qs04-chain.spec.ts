@@ -86,10 +86,10 @@ test('财务制单、会计复核、导出与账簿查询的本地全链路', as
   await page.goto('/');
   await page.getByLabel('切换验证身份').selectOption('accountant');
   const nav = page.getByRole('navigation', { name: '主导航', exact: true });
-  if (!(await nav.getByRole('button', { name: '跨企业批量复核', exact: true }).isVisible())) {
-    await nav.locator('summary', { hasText: '会计工作区' }).click();
+  if (!(await nav.getByRole('button', { name: '批量复核', exact: true }).isVisible())) {
+    await nav.locator('summary', { hasText: '总账与凭证快捷入口' }).click();
   }
-  await nav.getByRole('button', { name: '跨企业批量复核', exact: true }).click();
+  await nav.getByRole('button', { name: '批量复核', exact: true }).click();
   await page.getByLabel('复核企业', { exact: true }).selectOption(company.id);
   await page.getByLabel('选择本页凭证', { exact: true }).check();
   await page.getByRole('button', { name: '准备同类复核包', exact: true }).click();

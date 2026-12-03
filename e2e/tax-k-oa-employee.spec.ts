@@ -31,7 +31,7 @@ test('K05 employee sees OA material request without manager actions', async ({ p
   const sessionLoaded = page.waitForResponse((response) => response.url().includes('/api/session?persona=employee'));
   await page.getByLabel('切换验证身份').selectOption('employee');
   await sessionLoaded;
-  await expect(page.getByRole('heading', { name: '我的工作台' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '子公司报销门户' })).toBeVisible();
   const panel = page.locator('section[aria-label="补件材料请求"]');
   await expect(panel).toBeVisible();
   await expect(panel).toContainText('员工差旅补件');

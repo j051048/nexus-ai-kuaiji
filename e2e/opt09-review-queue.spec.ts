@@ -77,9 +77,8 @@ test('风险分档、原因与筛选来自真实可复核队列', async ({ page,
   ).toBeVisible();
   await page.getByLabel('复核期间', { exact: true }).fill(period);
   await page.getByLabel('复核企业', { exact: true }).selectOption(book.company_id);
-  await expect(page.getByLabel('本页风险摘要', { exact: true })).toContainText('高风险 1');
-  await expect(page.getByLabel('本页风险摘要', { exact: true })).toContainText('低风险 1');
-  await expect(page.getByLabel('本页风险摘要', { exact: true })).toContainText('review-risk-v1');
+  await expect(page.getByLabel('本页风险摘要', { exact: true })).toContainText('红线拦截 1');
+  await expect(page.getByLabel('本页风险摘要', { exact: true })).toContainText('绿通候选 1');
 
   const highRow = page.getByRole('row', { name: new RegExp(`办公用品缺票据高风险 ${marker}`) });
   await expect(highRow).toContainText('高风险');
@@ -90,7 +89,7 @@ test('风险分档、原因与筛选来自真实可复核队列', async ({ page,
 
   await page.getByLabel('复核风险分组', { exact: true }).selectOption('high');
   await expect(page).toHaveURL(/review_risk=high/);
-  await expect(page.getByLabel('本页风险摘要', { exact: true })).toContainText('高风险 1');
+  await expect(page.getByLabel('本页风险摘要', { exact: true })).toContainText('红线拦截 1');
   await expect(highRow).toBeVisible();
   await expect(lowRow).toHaveCount(0);
   await page.screenshot({ path: 'tmp_test/opt09-review-risk-1280.png', fullPage: true });

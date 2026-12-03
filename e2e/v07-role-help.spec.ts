@@ -12,7 +12,7 @@ for (const [device, viewport] of [
       page.getByRole('region', { name: '当前职责与授权范围', exact: true }),
     ).toBeVisible();
     await choosePersona(page, 'employee');
-    await expect(page.getByRole('heading', { name: '我的工作台', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
     const region = page.getByRole('region', { name: '当前职责与授权范围', exact: true });
     const instructions = region.locator('[aria-label="当前岗位入门说明"]');
     await expect(instructions).not.toBeVisible();
@@ -26,8 +26,8 @@ for (const [device, viewport] of [
     });
     await region.locator('summary').focus();
     await page.keyboard.press('Enter');
-    await expect(instructions).toContainText('上传原件');
-    await expect(instructions).toContainText('提交不等于已经记账');
+    await expect(instructions).toContainText('上传发票');
+    await expect(instructions).toContainText('被退回时在原单直接补交资料');
     await expect(instructions).not.toContainText('分录草稿');
     const firstDefinition = instructions.locator('dd').first();
     expect(await firstDefinition.evaluate((node) => getComputedStyle(node).textAlign)).toBe('left');
@@ -36,12 +36,12 @@ for (const [device, viewport] of [
     expect(definitionBox!.y).toBeGreaterThanOrEqual(titleBox!.y + titleBox!.height);
     await instructions.screenshot({ path: `tmp_test/v07/green/employee-help-${device}.png` });
     await choosePersona(page, 'finance');
-    await expect(page.getByRole('heading', { name: '财务核验', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '待核验', exact: true })).toBeVisible();
     await expect(instructions).not.toBeVisible();
     await region.locator('summary').click();
-    await expect(instructions).toContainText('核对原件');
-    await expect(instructions).toContainText('会计仍须独立复核');
-    await expect(instructions).not.toContainText('员工垫付款项');
+    await expect(instructions).toContainText('核对原办公审批截图');
+    await expect(instructions).toContainText('复核主管把关');
+    await expect(instructions).not.toContainText('车队垫付维保费');
     expect(writes).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
       true,
@@ -63,8 +63,8 @@ test('V07 事务所负责人复用原使用说明，先安排客户责任与期�
   await help.click();
   const dialog = page.getByRole('dialog', { name: '从可靠的第一笔账开始', exact: true });
   const instructions = dialog.locator('[aria-label="当前岗位入门说明"]');
-  await expect(instructions).toContainText('客户月度进度');
-  await expect(instructions).toContainText('资料负责人');
+  await expect(instructions).toContainText('集团经营驾驶舱与集团总览');
+  await expect(instructions).toContainText('催办责任人');
   await expect(instructions).not.toContainText('选择报销');
   await dialog.screenshot({ path: 'tmp_test/v07/green/firm-help-desktop.png' });
   await dialog.getByRole('button', { name: '开始处理', exact: true }).click();

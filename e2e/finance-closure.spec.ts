@@ -19,7 +19,7 @@ for (const width of [1365, 390]) {
     const book = await response.json();
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/workspace/home');
-    const opener = page.getByRole('button', { name: '查找企业与工作入口', exact: true });
+    const opener = page.getByRole('button', { name: '查找子公司与工作入口', exact: true });
     await expect(opener).toBeVisible();
     expect(scripts.some((url) => url.includes('AgentCommandPalette'))).toBe(false);
     await opener.click();

@@ -479,9 +479,9 @@ export function WorkspaceRouteContent({
                   }
                 : null,
             );
+            navigate('monthly');
             if (company?.companyId) setWorkCompany(company.companyId);
             setWorkPeriod(period);
-            navigate('monthly');
           }}
           onTeam={onManageTeam}
           onOnboarding={(period, company) => {
@@ -495,9 +495,9 @@ export function WorkspaceRouteContent({
                   }
                 : null,
             );
+            navigate('onboarding');
             if (company?.companyId) setWorkCompany(company.companyId);
             setWorkPeriod(period);
-            navigate('onboarding');
           }}
         />
       ) : routeView === 'firm' ? (

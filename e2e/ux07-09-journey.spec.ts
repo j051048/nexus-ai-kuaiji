@@ -236,7 +236,7 @@ for (const width of [1280, 390]) {
       fullPage: true,
     });
     await choosePersona(page, 'finance');
-    await expect(page.getByRole('region', { name: '资料核验与移交', exact: true })).toBeVisible();
+    await expect(page.locator('.workspace-inbox')).toBeVisible();
     await page.screenshot({
       path: `tmp_test/ux07-09-20261104/finance-${width}.png`,
       fullPage: true,

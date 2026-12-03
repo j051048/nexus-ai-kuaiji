@@ -256,7 +256,7 @@ for (const name of ['desktop', 'mobile'] as const) {
 
     await maker.page
       .getByRole('navigation', { name: '做账五步流水线', exact: true })
-      .getByRole('button', { name: '⑤ 交付与导出', exact: true })
+      .getByRole('button', { name: '⑤ 报表发布与导出', exact: true })
       .click();
     await expect(maker.page).toHaveURL(/\/workspace\/delivery\?/);
     const delivery = maker.page.getByRole('region', { name: '月度交付包', exact: true });

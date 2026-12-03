@@ -45,7 +45,7 @@ test('会计Agent工作区支持精确金额分诊、保存视图、企业快搜
   expect((await request.post(`/api/books/${book.id}/suggestions`, { headers })).status()).toBe(200);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/workspace/home');
-  await expect(page.getByRole('heading', { name: '事务所管理', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '集团共享中心总览', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '紧凑表格视图', exact: true }).click();
   await page.getByLabel('待办排序', { exact: true }).selectOption('amount');
   await page.getByRole('button', { name: '筛选待办企业', exact: true }).click();
@@ -64,7 +64,7 @@ test('会计Agent工作区支持精确金额分诊、保存视图、企业快搜
   await page.getByRole('button', { name: '保存视图', exact: true }).click();
   await expect(page.locator('.workspace-saved-views')).toContainText('视图');
   await page.reload();
-  await expect(page.getByRole('heading', { name: '事务所管理', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '集团共享中心总览', exact: true })).toBeVisible();
   await page
     .getByLabel('常用工作视图', { exact: true })
     .getByRole('button', { name: /1 · 待处理 · 指定企业/ })
@@ -91,7 +91,7 @@ test('手机Agent导航保持紧凑首屏、焦点与背景滚动，后台页仅
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/workspace/home');
-  await expect(page.getByRole('heading', { name: '事务所管理', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '集团共享中心总览', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: '工作空间导航', exact: true })).toHaveCount(0);
   expect((await page.locator('.agent-sidebar').boundingBox())!.height).toBeLessThan(100);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(

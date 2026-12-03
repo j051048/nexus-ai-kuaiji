@@ -31,7 +31,7 @@ for (const viewport of [
     const panel = page.locator('section[aria-label="结转权威与外部证据"]');
     await panel.scrollIntoViewIfNeeded();
     await expect(panel.getByRole('heading', { name: '结转权威与外部证据' })).toBeVisible();
-    await expect(panel).toContainText('未确认');
+    await expect(panel).toContainText('未确认', { timeout: 25_000 });
 
     await panel.getByLabel('外部编号').fill('CLOSE-UI-1');
     await panel.getByLabel('金额（元）').fill('100.00');

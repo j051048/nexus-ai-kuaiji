@@ -96,13 +96,13 @@ for (const width of [1440, 390]) {
     await page.screenshot({ path: `${output}/firm-${width}.png`, fullPage: false });
     const directory = page.getByRole('region', { name: '客户查找与进度', exact: true });
     await expect(directory.getByLabel('搜索服务客户')).toBeVisible();
-    const before = await page.locator('.cockpit-summary-values').innerText();
+    const before = await page.locator('.cockpit-coverage').innerText();
     await directory.getByLabel('搜索服务客户').fill(tag);
     await directory.getByRole('button', { name: '查找', exact: true }).click();
     await expect(page.locator('.cockpit-client-details')).toHaveAttribute('open', '');
     await expect(page.locator('.cockpit-client-details .cockpit-client')).toHaveCount(1);
     await expect(page.locator('.cockpit-client-details .cockpit-client')).toBeVisible();
-    expect(await page.locator('.cockpit-summary-values').innerText()).toBe(before);
+    expect(await page.locator('.cockpit-coverage').innerText()).toBe(before);
     await page.screenshot({ path: `${output}/firm-search-${width}.png`, fullPage: false });
     await page.goto('/workspace/monthly?period=2026-10');
     await page.getByLabel('搜索月度客户').fill(tag);

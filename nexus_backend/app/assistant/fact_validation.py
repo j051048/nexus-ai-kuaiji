@@ -710,7 +710,8 @@ def render_assistant_reply(reply, context_pack, *, with_validation=False):
         if _safe_general_answer(reply.answer):
             return result(
                 AssistantReply(
-                    answer=reply.answer.strip() + "\n以上为智能辅助说明，具体账务处理请以会计复核为准。",
+                    answer=reply.answer.strip()
+                    + "\n以上为智能辅助说明，具体账务处理请以会计复核为准。",
                     citation_ids=list(reply.citation_ids),
                     proposals=[],
                 ),

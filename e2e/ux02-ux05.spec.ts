@@ -11,13 +11,13 @@ test('UX02/UX05 角色入口、助手范围与桌面手机截图', async ({ page
   const primary = nav.locator(':scope > button');
   await expect(primary.first()).toBeVisible();
   expect(await primary.count()).toBeLessThanOrEqual(6);
-  await expect(nav.getByRole('button', { name: '跨企业批量复核', exact: true })).toBeHidden();
+  await expect(nav.getByRole('button', { name: '批量复核', exact: true })).toBeHidden();
   await nav
     .locator('summary')
-    .filter({ hasText: /^会计工作区$/ })
+    .filter({ hasText: /^总账与凭证快捷入口$/ })
     .click();
-  await expect(nav.getByRole('button', { name: '跨企业批量复核', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '问会计助手', exact: true })).toBeVisible();
+  await expect(nav.getByRole('button', { name: '批量复核', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '打开智能财税副驾', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('accounting-desktop.png'), fullPage: true });
 
   await page.setViewportSize({ width: 375, height: 812 });
@@ -28,7 +28,7 @@ test('UX02/UX05 角色入口、助手范围与桌面手机截图', async ({ page
   expect(body).toBe(true);
 
   await choosePersona(page, 'employee');
-  await expect(page.getByRole('navigation', { name: '客户服务' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '我的事项', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: '子公司财税服务' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '我要报销', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('client-mobile.png'), fullPage: true });
 });

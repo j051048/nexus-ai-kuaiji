@@ -58,10 +58,10 @@ test('同类复核包保留金额差异、明确选择和人工确认，审核�
   await page.getByLabel('切换验证身份').selectOption('accountant');
   const nav = page.getByRole('navigation', { name: '主导航', exact: true });
   // 会计入口默认收在“会计工作区”折叠组里：先展开再点，测试不应依赖“恰好落在该分组”。
-  if (!(await nav.getByRole('button', { name: '跨企业批量复核', exact: true }).isVisible())) {
-    await nav.locator('summary', { hasText: '会计工作区' }).click();
+  if (!(await nav.getByRole('button', { name: '批量复核', exact: true }).isVisible())) {
+    await nav.locator('summary', { hasText: '总账与凭证快捷入口' }).click();
   }
-  await nav.getByRole('button', { name: '跨企业批量复核', exact: true }).click();
+  await nav.getByRole('button', { name: '批量复核', exact: true }).click();
   await page.getByLabel('复核企业', { exact: true }).selectOption(book.company_id);
   await page.getByLabel('选择本页凭证', { exact: true }).check();
   await page.getByRole('button', { name: '准备同类复核包', exact: true }).click();

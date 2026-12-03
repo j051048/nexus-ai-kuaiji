@@ -51,7 +51,7 @@ async function finance(page: Page) {
   await page.goto('/');
   await page.waitForTimeout(1200);
   await page.locator('select[aria-label="切换验证身份"]').selectOption('finance');
-  await page.getByRole('heading', { name: '财务核验', exact: true }).waitFor({ timeout: 15000 });
+  await page.getByRole('heading', { name: '待核验', exact: true }).waitFor({ timeout: 15000 });
   await expect(page.locator('article.workspace-task')).toHaveCount(2);
 }
 

@@ -107,7 +107,7 @@ test('人工客户回执与逐行差异：原审核版本留存，差异说明�
   // action instead of selecting a retired fallback from an initial count().
   const clients = page
     .getByRole('navigation', { name: '主导航', exact: true })
-    .getByRole('button', { name: '客户企业', exact: true });
+    .getByRole('button', { name: '子公司账套', exact: true });
   await expect(clients).toBeVisible();
   await clients.click();
   await page.getByLabel('搜索企业名称').fill('第九阶段交付回执验证');
@@ -116,7 +116,7 @@ test('人工客户回执与逐行差异：原审核版本留存，差异说明�
   await expect(page.getByRole('heading', { name: '交付与回执核验', exact: true })).toBeVisible();
   const pipeline = page.getByRole('navigation', { name: '做账五步流水线' });
   await expect(pipeline).toBeVisible();
-  await expect(pipeline.getByRole('button', { name: '⑤ 交付与导出', exact: true })).toHaveAttribute(
+  await expect(pipeline.getByRole('button', { name: '⑤ 报表发布与导出', exact: true })).toHaveAttribute(
     'aria-current',
     'step',
   );

@@ -35,10 +35,10 @@ test('全局助手保存范围、任务预览确认、历史恢复与手机显�
   ).toBe(200);
   await page.goto('/');
   await choosePersona(page, 'accountant');
-  await page.getByRole('button', { name: '问会计助手', exact: true }).click();
-  const assistant = page.getByRole('dialog', { name: '会计助手', exact: true });
+  await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
+  const assistant = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
   await expect(assistant).toBeVisible({ timeout: 15_000 });
-  const assistantTabs = assistant.getByRole('tablist', { name: '会计助手模式' });
+  const assistantTabs = assistant.getByRole('tablist', { name: '智能财税副驾模式' });
   await expect(assistantTabs.getByRole('tab', { name: '全账套对话' })).toHaveAttribute(
     'aria-selected',
     'true',
@@ -56,7 +56,7 @@ test('全局助手保存范围、任务预览确认、历史恢复与手机显�
   await assistant.getByRole('button', { name: /创建会话/ }).click();
   await expect(assistant.locator('.ga-context')).toContainText('2026-10');
   await expect(
-    assistant.getByRole('button', { name: '发送会计助手问题', exact: true }),
+    assistant.getByRole('button', { name: '发送问题', exact: true }),
   ).toBeDisabled();
   await expect(assistant.locator('.ga-config-note')).toContainText('尚未配置');
   await assistant.getByText('直接准备后台任务', { exact: false }).click();
@@ -71,9 +71,9 @@ test('全局助手保存范围、任务预览确认、历史恢复与手机显�
     path: 'artifacts/stage15-global-assistant-desktop.png',
     fullPage: false,
   });
-  await assistant.getByRole('button', { name: '关闭会计助手', exact: true }).click();
+  await assistant.getByRole('button', { name: '收起智能财税副驾', exact: true }).click();
   await page.reload();
-  await page.getByRole('button', { name: '问会计助手', exact: true }).click();
+  await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
   await assistant.getByLabel('助手所属企业', { exact: true }).selectOption(book.company_id);
   await assistant.getByRole('button', { name: '查看我的会话', exact: true }).click();
   await assistant.getByRole('button', { name: new RegExp(`合成会话 ${tag}`) }).click();
@@ -92,7 +92,7 @@ test('全局助手保存范围、任务预览确认、历史恢复与手机显�
   expect(
     (await (await request.get(`/api/books/${book.id}/exports`, { headers })).json()).exports,
   ).toEqual([]);
-  await page.getByRole('button', { name: '问会计助手', exact: true }).click();
+  await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
   await assistant.getByLabel('助手所属企业', { exact: true }).selectOption(book.company_id);
   await assistant.getByRole('button', { name: '查看我的会话', exact: true }).click();
   await assistant.getByRole('button', { name: new RegExp(`合成会话 ${tag}`) }).click();
@@ -139,8 +139,8 @@ test('统一右侧抽屉可在当前凭证与全账套对话之间切换', async
   await page.goto(`/workspace/accounting?book=${book.id}`);
   await page.locator('.draft-title').first().click();
   await page.getByRole('button', { name: '会计助手 · 解释当前资料', exact: true }).click();
-  const assistant = page.getByRole('dialog', { name: '会计助手', exact: true });
-  const tabs = assistant.getByRole('tablist', { name: '会计助手模式' });
+  const assistant = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
+  const tabs = assistant.getByRole('tablist', { name: '智能财税副驾模式' });
   await expect(tabs.getByRole('tab', { name: '当前凭证' })).toHaveAttribute(
     'aria-selected',
     'true',
@@ -154,7 +154,7 @@ test('统一右侧抽屉可在当前凭证与全账套对话之间切换', async
   await expect(assistant.getByRole('region', { name: '会计助手' })).toBeVisible();
   await tabs.getByRole('tab', { name: '当前凭证', exact: true }).click();
   await expect(assistant.locator('.context-scope-card')).toContainText('凭证 v1');
-  await assistant.getByRole('button', { name: '关闭会计助手', exact: true }).click();
+  await assistant.getByRole('button', { name: '收起智能财税副驾', exact: true }).click();
   await expect(assistant).toHaveCount(0);
   expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
 });
@@ -168,7 +168,7 @@ test('员工只选择本企业授权事项，空范围后台识别有明确阻�
   await choosePersona(page, 'employee');
   // The client shell intentionally exposes business tasks rather than firm tools.
   // Retain this employee's server-side scope/empty-action negative coverage.
-  await expect(page.getByRole('button', { name: '问会计助手', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '打开智能财税副驾', exact: true })).toHaveCount(0);
   const scope = await request.get(`/api/assistant/scope?company_id=${companies[0].id}`, {
     headers,
   });

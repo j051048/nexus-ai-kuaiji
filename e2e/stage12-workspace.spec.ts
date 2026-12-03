@@ -36,10 +36,10 @@ test('四种真实验证身份按主业务角色进入待办首页，兼有编�
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/workspace/home');
   for (const [persona, role, title] of [
-    ['employee', 'employee', '我的工作台'],
-    ['department', 'approver', '部门审批'],
-    ['finance', 'finance', '财务核验'],
-    ['accountant', 'accountant', '事务所管理'],
+    ['employee', 'employee', '子公司报销门户'],
+    ['department', 'approver', '部门极简放行'],
+    ['finance', 'finance', '待核验'],
+    ['accountant', 'accountant', '集团共享中心总览'],
   ]) {
     const session = await (await request.get(`/api/session?persona=${persona}`)).json();
     const profileResponse = await request.get('/api/workspace/profile', {
@@ -55,7 +55,7 @@ test('四种真实验证身份按主业务角色进入待办首页，兼有编�
     });
     await openNavigation(page);
     const client = workSurface(presentationRole(profile)) === 'client';
-    const nav = page.getByRole('navigation', { name: client ? '客户服务' : '主导航', exact: true });
+    const nav = page.getByRole('navigation', { name: client ? '子公司财税服务' : '主导航', exact: true });
     await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
     await expect(page.getByLabel('我的工作概览')).toBeVisible();
     if (persona === 'employee') {
@@ -69,11 +69,11 @@ test('四种真实验证身份按主业务角色进入待办首页，兼有编�
     await expect(page.getByLabel('筛选待办类型')).toBeVisible();
     await openNavigation(page);
     if (!client) {
-      await expect(page.locator('summary').filter({ hasText: /^设置$/ })).toBeVisible();
+      await expect(page.locator('summary').filter({ hasText: /^中心配置与运维$/ })).toBeVisible();
       await expect(
         page
           .locator('summary')
-          .filter({ hasText: /^设置$/ })
+          .filter({ hasText: /^中心配置与运维$/ })
           .locator('..'),
       ).not.toHaveAttribute('open', '');
     } else {
@@ -92,14 +92,14 @@ test('四种真实验证身份按主业务角色进入待办首页，兼有编�
       await expect(
         page
           .getByRole('navigation', { name: '主导航', exact: true })
-          .getByRole('button', { name: '跨企业批量复核', exact: true }),
+          .getByRole('button', { name: '批量复核', exact: true }),
       ).toHaveCount(0);
       if (persona === 'employee') {
         await expect(page.getByRole('region', { name: '提交与进度', exact: true })).toBeVisible();
         await expect(page.getByRole('button', { name: /提交报销/ })).toBeVisible();
       } else {
         await expect(page.getByRole('region', { name: '提交与进度', exact: true })).toHaveCount(0);
-        await expect(page.getByRole('button', { name: '部门事项', exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: '部门单据', exact: true })).toBeVisible();
       }
     }
     const close = page.getByRole('button', { name: '关闭导航', exact: true });
@@ -300,7 +300,7 @@ test('审核后导出待办精确打开账套，读取前撤权后不回退到�
   ).toEqual([]);
 
   await page.getByLabel('切换验证身份').selectOption('reviewer');
-  await expect(page.getByRole('heading', { name: '会计复核', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '总账复核主管台', exact: true })).toBeVisible();
   await page.getByLabel('筛选待办类型').selectOption('export');
   await expect(task).toBeVisible();
   let revoked = false;

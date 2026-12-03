@@ -32,7 +32,7 @@ test('企业AI页签按需读取，默认开启与供应商未配置分开，暂
     else writes.push({ path, body: value.postDataJSON() });
   });
   await page.goto('/workspace/home');
-  await expect(page.getByRole('heading', { name: '事务所管理', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '集团共享中心总览', exact: true })).toBeVisible();
   expect(reads).toBe(0);
   await page.goto(`/admin/organizations/${company.id}?tab=unknown`);
   await expect(page.getByRole('heading', { name: '企业人员', exact: true })).toBeVisible();
@@ -136,7 +136,7 @@ test('客户企业管理员在智能识别页签只看到开关与外发说明�
   try {
     await page.goto('/');
     await page.getByLabel('切换验证身份').selectOption('finance');
-    await expect(page.getByRole('heading', { name: '企业工作台', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '子公司管理门户', exact: true })).toBeVisible();
     await page.evaluate((companyId) => {
       window.history.pushState({}, '', `/admin/organizations/${companyId}?tab=ai`);
       window.dispatchEvent(new PopStateEvent('popstate'));
@@ -388,19 +388,19 @@ for (const paused of [true, false]) {
       }),
     );
     await page.goto('/workspace/home');
-    await page.getByRole('button', { name: '问会计助手', exact: true }).click();
-    const drawer = page.getByRole('dialog', { name: '会计助手', exact: true });
+    await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
+    const drawer = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
     await drawer.getByLabel('助手所属企业', { exact: true }).selectOption(company.id);
     await drawer.getByRole('button', { name: '查看我的会话', exact: true }).click();
     await drawer.locator('.ga-history-row').filter({ hasText: conversation.title }).click();
-    const input = drawer.getByLabel('向会计助手提问', { exact: true });
+    const input = drawer.getByLabel('向智能财税副驾提问', { exact: true });
     await expect(input).toBeDisabled();
     await expect(input).toHaveAttribute(
       'placeholder',
       paused ? '该企业AI已暂停，请联系管理员恢复' : '会计对话服务尚未配置，请联系系统管理员',
     );
     await expect(
-      drawer.getByRole('button', { name: '发送会计助手问题', exact: true }),
+      drawer.getByRole('button', { name: '发送问题', exact: true }),
     ).toBeDisabled();
     await expect(drawer).toContainText(
       paused ? '历史会话和人工复核流程继续可用' : '会计对话服务尚未配置',

@@ -130,8 +130,8 @@ test('跨企业复核待办切换目标范围并在返回后保留筛选', async
   await expect(drawer).toContainText(companyB.name);
   await expect(drawer).toContainText('2026-10');
   await expect(
-    page.getByRole('button', { name: '问会计助手', exact: true }).locator('small'),
-  ).toContainText(`${companyB.name} · 2026-10`);
+    page.getByRole('button', { name: '打开智能财税副驾', exact: true }).locator('small'),
+  ).toContainText(companyB.name);
   await drawer.getByRole('button', { name: '返回列表', exact: true }).click();
   await expect(drawer).toHaveCount(0);
   await expect(page.getByLabel('筛选待办类型')).toHaveValue('review');

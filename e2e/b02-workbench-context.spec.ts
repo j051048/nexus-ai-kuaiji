@@ -17,11 +17,11 @@ test.describe('Batch 02 工作台上下文', () => {
       await page.goto('/');
       await openNavigation(page);
 
-      const bar = page.getByRole('region', { name: '当前单位、身份与期间' });
+      const bar = page.getByRole('region', { name: '当前子公司、岗位与会计期间' });
       await expect(bar).toBeVisible();
       // Labels are hidden on the phone layout, so assert the facts themselves.
       await expect(bar.getByText('宁波正衡联合会计师事务所')).toBeVisible();
-      await expect(bar.getByText('事务所负责人')).toBeVisible();
+      await expect(bar.getByText('共享中心负责人')).toBeVisible();
       await expect(bar.getByRole('button', { name: '切换' })).toBeVisible();
       const period = bar.getByLabel('当前会计期间', { exact: true });
       await expect(period).toBeVisible();
@@ -49,7 +49,7 @@ test.describe('Batch 02 工作台上下文', () => {
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto('/');
     await openNavigation(page);
-    await page.getByRole('button', { name: '月度交付', exact: true }).click();
+    await page.getByRole('button', { name: '报税与月结', exact: true }).click();
 
     const matrix = page.getByRole('button', { name: '矩阵总览', exact: true });
     await expect(matrix).toBeVisible();

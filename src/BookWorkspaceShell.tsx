@@ -1,4 +1,4 @@
-import { lazy, Suspense, type MutableRefObject, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type MutableRefObject, type ReactNode } from 'react';
 import {
   ArrowDownLeft,
   ArrowRight,
@@ -231,6 +231,9 @@ export function BookWorkspaceShell({
   const embeddedBusy = !!bookView && bookViewBusy;
   const embeddedDirty = !!bookView && bookViewDirty;
   const focused = !!bookView && routeView !== 'accounting';
+  const [selectorOpen, setSelectorOpen] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth > 960,
+  );
   const focusedHeading = focused ? focusedViewHeadings[routeView] : undefined;
   const activeBookMeta = detail?.book ?? workbench?.books.find((book) => book.id === bookId);
   const bookSelector = (
@@ -372,7 +375,11 @@ export function BookWorkspaceShell({
           <div className={'workspace-grid' + (bookView ? ' book-focus' : '')}>
             <div className="work-column">
               {focused ? (
-                <details className="book-focus-selector">
+                <details
+                  className="book-focus-selector"
+                  open={selectorOpen}
+                  onToggle={(event) => setSelectorOpen(event.currentTarget.open)}
+                >
                   <summary>
                     <span>切换账套</span>
                     {activeBookMeta && (

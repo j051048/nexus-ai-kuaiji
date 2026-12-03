@@ -51,14 +51,14 @@ async function fixture(request: APIRequestContext, label: string) {
 async function openDrawer(page: Page, company: string) {
   await page.goto('/');
   await choosePersona(page, 'accountant');
-  await page.getByRole('button', { name: '问会计助手', exact: true }).click();
-  const drawer = page.getByRole('dialog', { name: '会计助手', exact: true });
+  await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
   await drawer.getByLabel('助手所属企业', { exact: true }).selectOption(company);
   return drawer;
 }
 
 async function openHistory(page: Page, title: string) {
-  const drawer = page.getByRole('dialog', { name: '会计助手', exact: true });
+  const drawer = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
   await drawer.getByRole('button', { name: '查看我的会话', exact: true }).click();
   await drawer.locator('.ga-history-row').filter({ hasText: title }).click();
 }
@@ -213,7 +213,7 @@ test('发送和取消成功后强制刷新，写前慢响应不能覆盖新任�
   await old.arrived;
   const before = reads.count();
   await drawer.locator('textarea').fill(turn.question);
-  await drawer.getByRole('button', { name: '发送会计助手问题', exact: true }).click();
+  await drawer.getByRole('button', { name: '发送问题', exact: true }).click();
   await expect.poll(reads.count).toBe(before + 1);
   await expect(drawer.locator('.ga-turn-state')).toContainText('等待模型处理');
   old.release();
@@ -339,7 +339,7 @@ test('关闭助手取消慢读取且停止后台轮询', async ({ page, request 
   await page.clock.install();
   await openHistory(page, value.conversation.title);
   await held.arrived;
-  await drawer.getByRole('button', { name: '关闭会计助手', exact: true }).click();
+  await drawer.getByRole('button', { name: '收起智能财税副驾', exact: true }).click();
   held.release();
   await page.clock.runFor(45_000);
   await expect(drawer).toHaveCount(0);

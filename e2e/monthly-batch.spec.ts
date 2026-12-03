@@ -24,7 +24,7 @@ test('批量开期为既有客户创建当月账套、逐户报告并保持幂�
   await openNavigation(page);
   await page
     .getByRole('navigation', { name: '主导航' })
-    .getByRole('button', { name: '月度交付', exact: true })
+    .getByRole('button', { name: '报税与月结', exact: true })
     .click();
   await page.getByLabel('客户进度月份').fill('2026-11');
   await page.getByLabel('搜索月度客户').fill(`批量开期`);

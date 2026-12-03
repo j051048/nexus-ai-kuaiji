@@ -128,7 +128,7 @@ test('真实后台分笔流水核对：金额精确相加、保存关联回执�
   ).toBeVisible({ timeout: 30_000 });
   const pipeline = page.getByRole('navigation', { name: '做账五步流水线' });
   await expect(pipeline).toBeVisible();
-  await expect(pipeline.getByRole('button', { name: '② 匹配与核销', exact: true })).toHaveAttribute(
+  await expect(pipeline.getByRole('button', { name: '② 银企对账与出纳', exact: true })).toHaveAttribute(
     'aria-current',
     'step',
   );

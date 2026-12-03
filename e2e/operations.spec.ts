@@ -8,7 +8,7 @@ const policyFields = ['quota_enabled', 'monthly_limit', 'ocr_reserve', 'proposal
 
 test('真实本地费用监控：管理员设置预算，客户侧无入口且深链不渲染，员工与部门人员无入口', async ({ page, request }) => {
   await page.goto('/');
-  await openManagement(page); await page.getByRole('button', { name: '费用与运行监控', exact: true }).click();
+  await openManagement(page); await page.getByRole('button', { name: '智能用量监控', exact: true }).click();
   const sessionResponse = await request.get('/api/session?persona=accountant');
   expect(sessionResponse.status()).toBe(200); const owner = await sessionResponse.json();
   const companiesResponse = await request.get('/api/operations/companies', { headers: { Authorization: `Bearer ${owner.token}` } });
@@ -41,14 +41,14 @@ test('真实本地费用监控：管理员设置预算，客户侧无入口且�
     await page.setViewportSize({ width: 1440, height: 1100 });
     await page.screenshot({ path: 'artifacts/operations-local-no-provider.png', fullPage: true });
     await choosePersona(page, 'finance');
-    await expect(page.getByRole('heading', { name: '财务核验', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '待核验', exact: true })).toBeVisible();
     let financeTelemetryRequests = 0;
     page.on('request', requestValue => {
       if (new URL(requestValue.url()).pathname.endsWith('/telemetry')) financeTelemetryRequests++;
     });
     // 代账包干制：费用与运行监控是事务所内部工作区，客户侧导航不再提供入口。
     await openManagement(page);
-    await expect(page.getByRole('button', { name: '费用与运行监控', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '智能用量监控', exact: true })).toHaveCount(0);
     await page.evaluate(() => {
       window.history.pushState({}, '', '/workspace/operations');
       window.dispatchEvent(new PopStateEvent('popstate'));
@@ -58,11 +58,11 @@ test('真实本地费用监控：管理员设置预算，客户侧无入口且�
     await expect(page.getByText('额度控制已开启', { exact: true })).toHaveCount(0);
     expect(financeTelemetryRequests).toBe(0);
     await choosePersona(page, 'employee');
-    await expect(page.getByRole('heading', { name: '我的工作台', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: '费用与运行监控', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '智能用量监控', exact: true })).toHaveCount(0);
     await choosePersona(page, 'department');
     await expect(page.getByRole('heading', { name: '部门审批', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: '费用与运行监控', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '智能用量监控', exact: true })).toHaveCount(0);
   } finally {
     const currentResponse = await request.get(`/api/operations/companies/${company.id}/overview?period=${period}`, { headers: { Authorization: `Bearer ${owner.token}` } });
     expect(currentResponse.status()).toBe(200); const current = await currentResponse.json();
@@ -104,7 +104,7 @@ test('显式合成监控响应：未知费用不置零，提醒处置和账单�
     await route.fulfill({ status: 409, json: { detail: '合成测试：预算版本已改变，请读取最新策略' } });
   });
   await page.goto('/');
-  await openManagement(page); await page.getByRole('button', { name: '费用与运行监控', exact: true }).click();
+  await openManagement(page); await page.getByRole('button', { name: '智能用量监控', exact: true }).click();
   await page.getByLabel('监控客户企业').selectOption({ label: companyName });
   const summary = page.getByRole('region', { name: '企业模型费用与额度', exact: true });
   await expect(summary.getByText('¥ 0.000001', { exact: true })).toBeVisible();
@@ -139,11 +139,11 @@ test('显式合成监控响应：未知费用不置零，提醒处置和账单�
   await page.screenshot({ path: 'artifacts/operations-synthetic-monitor-ui.png', fullPage: true });
   await choosePersona(page, 'finance');
   await openManagement(page);
-  await expect(page.getByRole('button', { name: '费用与运行监控', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '智能用量监控', exact: true })).toHaveCount(0);
   await expect(page.getByText('合成费用示例（非供应商账单）', { exact: true })).toHaveCount(0);
   await choosePersona(page, 'employee');
   await expect(page.getByText('合成费用示例（非供应商账单）', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '费用与运行监控', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '智能用量监控', exact: true })).toHaveCount(0);
   } finally {
     await page.unrouteAll({ behavior: 'wait' });
   }

@@ -182,7 +182,10 @@ def _build_scope_tags(snapshot: dict | None) -> list[str]:
             tags.append("对方单位")
         if any((bk.get("account_summary") or {}).get("accounts") for bk in books):
             tags.append("已复核科目")
-        if any(int((bk.get("unmatched_bank_summary") or {}).get("unmatched_count") or 0) > 0 for bk in books):
+        if any(
+            int((bk.get("unmatched_bank_summary") or {}).get("unmatched_count") or 0) > 0
+            for bk in books
+        ):
             tags.append("银企未匹配")
     overview = snapshot.get("group_overview")
     if isinstance(overview, dict) and overview.get("companies"):
@@ -232,7 +235,9 @@ def _build_quick_links(snapshot: dict | None, reply: dict | None) -> list[dict]:
                             "id": f"quick:draft:{did}",
                             "kind": "pending_draft",
                             "action_group": "review_draft",
-                            "label": f"去复核：{desc[:14]} · ¥{amt}" if amt else f"去复核：{desc[:18]}",
+                            "label": f"去复核：{desc[:14]} · ¥{amt}"
+                            if amt
+                            else f"去复核：{desc[:18]}",
                             "detail": f"{comp_name} · {period} · {draft.get('date') or ''} · {draft.get('counterparty') or '待核对对方'}",
                             "company_id": comp_id,
                             "book_id": bid,
@@ -268,7 +273,9 @@ def _build_quick_links(snapshot: dict | None, reply: dict | None) -> list[dict]:
             target_period = str(focused.get("target_period") or "")
             push(
                 {
-                    "id": f"quick:company:{f_id}:{target_period}" if target_period else f"quick:company:{f_id}",
+                    "id": f"quick:company:{f_id}:{target_period}"
+                    if target_period
+                    else f"quick:company:{f_id}",
                     "kind": "company_missing",
                     "action_group": "open_company",
                     "label": f"去处理：{f_name[:12]}（缺 {target_period} 账套）",
@@ -300,7 +307,9 @@ def _build_quick_links(snapshot: dict | None, reply: dict | None) -> list[dict]:
                             "id": f"quick:draft:{did}",
                             "kind": "unmatched_bank",
                             "action_group": "review_draft",
-                            "label": f"核对挂账：{desc[:12]} · ¥{amt}" if amt else f"核对挂账：{desc[:16]}",
+                            "label": f"核对挂账：{desc[:12]} · ¥{amt}"
+                            if amt
+                            else f"核对挂账：{desc[:16]}",
                             "detail": f"{comp_name} · {bk.get('period') or ''} · 未关联业务单据的银行流水",
                             "company_id": comp_id,
                             "book_id": bk["id"],
@@ -337,7 +346,9 @@ def _build_quick_links(snapshot: dict | None, reply: dict | None) -> list[dict]:
             else:
                 suffix = f"（缺 {target_p}）" if missing and target_p else "（暂无账套）"
                 item = {
-                    "id": f"quick:company:{cid}:{target_p}" if missing and target_p else f"quick:company:{cid}",
+                    "id": f"quick:company:{cid}:{target_p}"
+                    if missing and target_p
+                    else f"quick:company:{cid}",
                     "kind": "company_missing",
                     "action_group": "open_company",
                     "label": f"去建账：{cname[:10]}{suffix}",
@@ -735,7 +746,9 @@ class AssistantService:
                 acc["income_cents"] += income_cents
                 acc["expense_cents"] += expense_cents
                 for status_key, count_val in d_counts.items():
-                    acc["draft_counts"][status_key] = acc["draft_counts"].get(status_key, 0) + count_val
+                    acc["draft_counts"][status_key] = (
+                        acc["draft_counts"].get(status_key, 0) + count_val
+                    )
             companies_out.append(
                 {
                     "company_id": item["id"],
@@ -1004,10 +1017,20 @@ class AssistantService:
         # 若未直接点名具体公司名，但在集团追问语境下指向“排名第一/最高/最低的那家”，从当前已授权集团概览中确定性锁定目标企业
         if matched_company is None and isinstance(group_overview_data, dict):
             want_high = any(
-                k in text for k in ("第一名", "排第一", "排名第一", "最高的", "最高的那家", "表现最好", "首位")
+                k in text
+                for k in (
+                    "第一名",
+                    "排第一",
+                    "排名第一",
+                    "最高的",
+                    "最高的那家",
+                    "表现最好",
+                    "首位",
+                )
             )
             want_low = any(
-                k in text for k in ("最后一名", "排最后", "最低的", "最低的那家", "表现最差", "垫底")
+                k in text
+                for k in ("最后一名", "排最后", "最低的", "最低的那家", "表现最差", "垫底")
             )
             if want_high or want_low:
                 metric_key = (
@@ -1104,7 +1127,9 @@ class AssistantService:
                     "date": row["date"],
                     "direction": row["direction"],
                     "amount": cents_to_money(int(row["amount_cents"])),
-                    "description": (row["draft_description"] or row["source_description"] or "")[:60],
+                    "description": (row["draft_description"] or row["source_description"] or "")[
+                        :60
+                    ],
                     "counterparty": (row["counterparty"] or "")[:40],
                     "evidence_ref": (row["evidence_ref"] or "")[:40],
                     "explanation": (row["explanation"] or "")[:80],
@@ -1271,7 +1296,9 @@ class AssistantService:
                             "date": row["date"],
                             "direction": row["direction"],
                             "amount": cents_to_money(int(row["amount_cents"])),
-                            "description": (row["draft_description"] or row["source_description"] or "")[:60],
+                            "description": (
+                                row["draft_description"] or row["source_description"] or ""
+                            )[:60],
                             "counterparty": (row["counterparty"] or "")[:40],
                             "evidence_ref": (row["evidence_ref"] or "")[:40],
                             "explanation": (row["explanation"] or "")[:80],
@@ -1668,11 +1695,7 @@ class AssistantService:
             content = json.loads(r["content_json"])
             snapshot = json.loads(r["snapshot_json"]) if r["snapshot_json"] else {}
             references = set(content.get("citation_ids", []))
-            citations = [
-                item
-                for item in snapshot.get("evidence", [])
-                if item["id"] in references
-            ]
+            citations = [item for item in snapshot.get("evidence", []) if item["id"] in references]
             extra = {"content": content, "citations": citations}
             if r["role"] == "assistant":
                 extra["quick_links"] = _build_quick_links(snapshot, content)

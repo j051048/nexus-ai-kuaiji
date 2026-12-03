@@ -128,7 +128,7 @@ for (const [device, viewport] of [
     await bindPersona(page, 'employee');
     await page.setViewportSize(viewport);
     await page.goto(`/workspace/home?company=${f.company.id}`, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: '我的工作台', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '显示列表选项', exact: true }).click();
     const waiting = page
       .getByRole('region', { name: '我的工作概览', exact: true })
@@ -195,7 +195,7 @@ for (const [device, viewport] of [
     await bindPersona(page, 'finance');
     await page.setViewportSize(viewport);
     await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: '财务核验', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '待核验', exact: true })).toBeVisible();
     await openBusiness(page);
     await page.getByRole('tab', { name: '企业财务', exact: true }).click();
     await page.getByLabel('筛选业务事项企业', { exact: true }).selectOption(f.company.id);
@@ -293,7 +293,7 @@ for (const status of [503, 403]) {
     await bindPersona(page, 'employee');
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: '我的工作台', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
     const writes = observeWrites(page);
     let attempts = 0;
     await page.route('**/api/workspace/tasks?**', async (route) => {

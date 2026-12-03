@@ -297,7 +297,7 @@ test('打开明确凭证期间真实撤销账套权限后保留错误，不自�
   const { headers, book, mapping, description } = await prepare(request);
   await page.goto('/');
   await page.getByLabel('切换验证身份').selectOption('finance');
-  await page.getByRole('button', { name: '业务事项', exact: true }).click();
+  await page.getByRole('button', { name: '收支核验', exact: true }).click();
   await page.getByRole('tab', { name: '企业财务', exact: true }).click();
   if ((await page.getByLabel('筛选业务事项状态', { exact: true }).inputValue()) !== '')
     await page.getByLabel('筛选业务事项状态', { exact: true }).selectOption('');

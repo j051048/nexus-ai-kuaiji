@@ -59,11 +59,11 @@ test('会计上下文助手只解释当前保存资料，换凭证清空问答�
   await openNavigation(page);
   await page
     .locator('summary')
-    .filter({ hasText: /^会计工作区$/ })
+    .filter({ hasText: /^总账与凭证快捷入口$/ })
     .click();
   await page
     .getByRole('navigation', { name: '主导航', exact: true })
-    .getByRole('button', { name: '跨企业批量复核', exact: true })
+    .getByRole('button', { name: '批量复核', exact: true })
     .click();
   await page.getByLabel('复核企业', { exact: true }).selectOption(book.company_id);
   await page

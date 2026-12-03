@@ -91,7 +91,7 @@ test('P0 批量部分失败逐项展示（前端 mock，状态机由后端单测
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'accountant');
   const nav = page.getByRole('navigation', { name: '主导航' });
-  await nav.getByRole('button', { name: '月度交付', exact: true }).click();
+  await nav.getByRole('button', { name: '报税与月结', exact: true }).click();
   await page.getByRole('button', { name: '批量开期', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '月初批量开期', exact: true });
   await dialog.getByLabel('批量开期操作依据').fill('合成验证：部分成功展示');

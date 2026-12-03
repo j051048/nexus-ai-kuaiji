@@ -155,7 +155,7 @@ test('电子税务局发票导出表：导入批次留在对账页，只作勾�
   });
   const pipeline = page.getByRole('navigation', { name: '做账五步流水线' });
   await expect(pipeline).toBeVisible();
-  await expect(pipeline.getByRole('button', { name: '② 匹配与核销', exact: true })).toHaveAttribute(
+  await expect(pipeline.getByRole('button', { name: '② 银企对账与出纳', exact: true })).toHaveAttribute(
     'aria-current',
     'step',
   );

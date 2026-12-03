@@ -46,9 +46,26 @@
   gap: 24px;
   align-items: start;
 }
+.delivery-grid > * {
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .delivery-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .delivery-notice {
+    flex-wrap: wrap;
+  }
+  .delivery-notice > span {
+    margin-left: 0;
+    border-left: 0;
+    padding-left: 0;
+    white-space: normal;
+  }
+}
 @container (max-width: 900px) {
   .delivery-workbench.embedded .delivery-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .delivery-exports {
@@ -462,6 +479,8 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .delivery-notifications header {
   display: flex;

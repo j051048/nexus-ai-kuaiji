@@ -29,7 +29,7 @@ for (const viewport of [
         await switchRole(page, role);
         const identity = page.locator('.account-identity');
         await expect(identity).toBeVisible();
-        await expect(identity).toContainText(/所属事务所|所属企业/);
+        await expect(identity).toContainText(/所属共享中心|所属子公司/);
         await expect(identity).toContainText(/权限与范围/);
         const h1 = page.locator('h1').first();
         await expect(h1).toBeVisible();
@@ -54,7 +54,7 @@ for (const viewport of [
       await summary.focus();
       await page.keyboard.press('Enter');
       await expect(page.locator('.account-identity details')).toHaveAttribute('open', '');
-      await expect(page.locator('.account-identity-details')).toContainText('授权范围');
+      await expect(page.locator('.account-identity-details')).toContainText('授权数据范围');
       expect(writes).toBe(0);
     });
   });

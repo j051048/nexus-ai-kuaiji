@@ -32,7 +32,7 @@ for (const [device, viewport] of [
     await bindFinance(page);
     await page.setViewportSize(viewport);
     await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: '财务核验', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '待核验', exact: true })).toBeVisible();
     let contextReads = 0;
     const writes: string[] = [];
     page.on('request', (req) => {

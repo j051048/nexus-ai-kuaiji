@@ -16,8 +16,8 @@ async function openMessages(page: Page) {
   await page.goto('/workspace/home');
   await choosePersona(page, 'employee');
   await page
-    .getByRole('navigation', { name: '客户服务', exact: true })
-    .getByRole('button', { name: '消息', exact: true })
+    .getByRole('navigation', { name: '子公司财税服务', exact: true })
+    .getByRole('button', { name: '消息通知', exact: true })
     .click();
   await expect(page.getByText(message.subject, { exact: true })).toBeVisible();
 }

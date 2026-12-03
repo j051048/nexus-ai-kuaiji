@@ -141,7 +141,7 @@ async function portal(
     return route.fulfill({ status: 200, json: data });
   });
   await page.goto('/workspace/home');
-  await expect(page.getByRole('navigation', { name: '客户服务' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: '子公司财税服务' })).toBeVisible();
   return { requests, errors };
 }
 
@@ -162,7 +162,7 @@ async function pick(page: Page, company: string) {
 }
 async function briefing(page: Page) {
   await page
-    .getByRole('navigation', { name: '客户服务' })
+    .getByRole('navigation', { name: '子公司财税服务' })
     .getByRole('button', { name: '报告', exact: true })
     .click();
 }
@@ -212,7 +212,7 @@ test('U02 看A报告、返回待办、选B后不会沿用A账套', async ({ page
   await briefing(page);
   await expect(page.getByRole('heading', { name: '合成企业A · 2026-10 财税简报' })).toBeVisible();
   await page
-    .getByRole('navigation', { name: '客户服务' })
+    .getByRole('navigation', { name: '子公司财税服务' })
     .getByRole('button', { name: '企业首页', exact: true })
     .click();
   await pick(page, '合成企业B');
@@ -232,7 +232,7 @@ test('A迟到报告不能覆盖B报告', async ({ page }) => {
     await briefing(page);
     await pending;
     await page
-      .getByRole('navigation', { name: '客户服务' })
+      .getByRole('navigation', { name: '子公司财税服务' })
       .getByRole('button', { name: '企业首页', exact: true })
       .click();
     await pick(page, '合成企业B');
@@ -251,7 +251,7 @@ test('B撤权显示明确错误，不展示A或跳回登录', async ({ page }) =
   await expect(page.getByText('当前企业报告权限已撤销', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/company=r5-company-b/);
   await expect(page.locator('.briefing-card')).toHaveCount(0);
-  await expect(page.getByRole('navigation', { name: '客户服务' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: '子公司财税服务' })).toBeVisible();
 });
 
 for (const width of [1280, 375])

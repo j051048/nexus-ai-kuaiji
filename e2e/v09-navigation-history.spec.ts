@@ -284,7 +284,7 @@ for (const [device, viewport] of [
     await openNavigation(page);
     await page
       .getByRole('navigation', { name: '主导航', exact: true })
-      .getByRole('button', { name: '月度交付', exact: true })
+      .getByRole('button', { name: '报税与月结', exact: true })
       .click();
     await expect(page).toHaveURL(/\/workspace\/monthly(?:\?|$)/);
     await expect(page.getByRole('heading', { name: '客户月度工作', exact: true })).toBeVisible();
@@ -412,9 +412,9 @@ for (const [device, viewport] of [
     const fixture = await handedOffFixture(request);
     await page.setViewportSize(viewport);
     for (const [view, current] of [
-      ['service', '月度交付'],
-      ['catalog', '客户企业'],
-      ['ledger', '客户企业'],
+      ['service', '报税与月结'],
+      ['catalog', '子公司账套'],
+      ['ledger', '子公司账套'],
     ] as const) {
       await page.goto(
         `/workspace/${view}?book=${fixture.book.id}&company=${fixture.company.id}&period=2026-10`,
@@ -453,17 +453,17 @@ for (const [device, viewport] of [
     await expect(page.getByRole('heading', { name: '全所工作台', exact: true })).toBeVisible();
     await openNavigation(page);
     const nav = page.getByRole('navigation', { name: '主导航', exact: true });
-    for (const name of ['客户企业', '会计工作台', '跨企业批量复核', '事实修订与调整'])
+    for (const name of ['子公司账套', '总账与凭证', '批量复核', '冲销与调整'])
       await expect(nav.getByRole('button', { name, exact: true })).toHaveCount(0);
-    await expect(nav.getByRole('button', { name: '全所概览', exact: true })).toBeVisible();
-    await expect(nav.getByRole('button', { name: '月度交付', exact: true })).toBeVisible();
+    await expect(nav.getByRole('button', { name: '集团总览', exact: true })).toBeVisible();
+    await expect(nav.getByRole('button', { name: '报税与月结', exact: true })).toBeVisible();
     const settings = nav.locator('details[aria-label="设置"]');
     await settings.locator('summary').click();
     await expect(
-      settings.getByRole('button', { name: '企业与人员管理', exact: true }),
+      settings.getByRole('button', { name: '子公司与人员', exact: true }),
     ).toBeVisible();
     await expect(
-      settings.getByRole('button', { name: '成员与账套授权', exact: true }),
+      settings.getByRole('button', { name: '分管权限矩阵', exact: true }),
     ).toBeVisible();
     await noOverflow(page);
     await page.screenshot({

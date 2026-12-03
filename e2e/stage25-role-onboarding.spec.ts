@@ -9,10 +9,10 @@ test('员工首页聚焦提交与资料，移除技术摘要请求，手机导�
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await choosePersona(page, 'employee');
-  await expect(page.getByRole('heading', { name: '我的工作台', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
   const before = summaries.length;
   await page.getByRole('button', { name: '刷新工作台', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '我的工作台', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
   await expect(page.getByText('Agent 后台', { exact: true })).toHaveCount(0);
   await openNavigation(page);
   await expect(page.getByRole('button', { name: '后台运行', exact: true })).toHaveCount(0);

@@ -35,7 +35,7 @@ test('首页只请求待办所需数据，会计工作区按需读取，运营�
   const reads = observeReads(page);
   await page.goto('/workspace/home');
   await readyHome(page);
-  await expect(page.locator('summary').filter({ hasText: /^会计工作区$/ })).toBeVisible();
+  await expect(page.locator('summary').filter({ hasText: /^总账与凭证快捷入口$/ })).toBeVisible();
   expect(reads.filter((path) => path === '/api/workspace/bootstrap')).toHaveLength(1);
   expect(reads).not.toContain('/api/me');
   expect(reads).not.toContain('/api/workspace/profile');
@@ -55,7 +55,7 @@ test('首页只请求待办所需数据，会计工作区按需读取，运营�
   expect(reads).not.toContain('/api/business/context');
 
   await openManagement(page);
-  await page.getByRole('button', { name: '费用与运行监控', exact: true }).click();
+  await page.getByRole('button', { name: '智能用量监控', exact: true }).click();
   await expect
     .poll(() => reads.filter((path) => path === '/api/operations/companies').length)
     .toBe(1);
@@ -81,7 +81,7 @@ test('离开会计工作区取消慢读取；回到首页不再启动凭证瀑�
     expect(reads).not.toContain('/api/workspace/tasks');
     await page
       .getByRole('navigation', { name: '主导航', exact: true })
-      .getByRole('button', { name: '客户企业', exact: true })
+      .getByRole('button', { name: '子公司账套', exact: true })
       .click();
     await arrived.promise;
     await returnWorkspaceHome(page);
@@ -111,12 +111,12 @@ test('切换为员工后不保留会计和运行监控入口，不恢复旧账�
   ).toBeVisible();
   await choosePersona(page, 'employee');
   await readyHome(page);
-  await expect(page.getByRole('heading', { name: '我的工作台', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
   expect(reads.filter((path) => path === '/api/workspace/bootstrap')).toHaveLength(1);
   expect(reads.filter((path) => path === '/api/me')).toHaveLength(1);
-  await expect(page.locator('summary').filter({ hasText: /^会计工作区$/ })).toHaveCount(0);
+  await expect(page.locator('summary').filter({ hasText: /^总账与凭证快捷入口$/ })).toHaveCount(0);
   await openManagement(page);
-  await expect(page.getByRole('button', { name: '费用与运行监控', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '智能用量监控', exact: true })).toHaveCount(0);
   const after = reads.length;
   await page.getByRole('button', { name: '刷新工作台', exact: true }).click();
   await readyHome(page);

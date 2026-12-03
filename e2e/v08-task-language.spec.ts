@@ -169,7 +169,7 @@ for (const [device, viewport] of [
     const audit = await project(page, 'employee');
     await page.setViewportSize(viewport);
     await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: '我的工作台', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
     await expect(page.locator('.client-portal')).toBeVisible();
     await expect(page.locator('.agent-sidebar')).toHaveCount(0);
     for (const key of ['business:own-returned', 'material:material-returned']) {
@@ -191,7 +191,7 @@ for (const [device, viewport] of [
     const audit = await project(page, 'employee');
     await page.setViewportSize(viewport);
     await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: '我的工作台', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
     await page
       .getByRole('region', { name: '我的工作概览', exact: true })
       .getByRole('button', { name: /我的办理进度/ })
@@ -241,7 +241,7 @@ for (const [device, viewport] of [
     const audit = await project(page, 'finance');
     await page.setViewportSize(viewport);
     await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: '财务核验', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '待核验', exact: true })).toBeVisible();
     const row = page.locator('[data-task-key="finance:finance-check"]');
     await expect(row).toHaveAttribute('data-summary', 'mine');
     await expect(row.locator('.workspace-task-detail')).toHaveText('待财务核验');
