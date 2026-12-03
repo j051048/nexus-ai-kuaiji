@@ -22,7 +22,7 @@ test.describe('Batch 02 工作台上下文', () => {
       // Labels are hidden on the phone layout, so assert the facts themselves.
       await expect(bar.getByText('宁波正衡联合会计师事务所')).toBeVisible();
       await expect(bar.getByText('共享中心负责人')).toBeVisible();
-      await expect(bar.getByRole('button', { name: '切换' })).toBeVisible();
+      await expect(bar.getByRole('button', { name: '账套', exact: true })).toBeVisible();
       const period = bar.getByLabel('当前会计期间', { exact: true });
       await expect(period).toBeVisible();
       await expect(period).toHaveAttribute('type', 'month');

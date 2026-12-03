@@ -163,7 +163,7 @@ async function pick(page: Page, company: string) {
 async function briefing(page: Page) {
   await page
     .getByRole('navigation', { name: '子公司财税服务' })
-    .getByRole('button', { name: '报告', exact: true })
+    .getByRole('button', { name: '经营简报', exact: true })
     .click();
 }
 async function assertB(page: Page, requests: string[]) {

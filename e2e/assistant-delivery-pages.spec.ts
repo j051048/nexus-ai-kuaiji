@@ -154,7 +154,7 @@ for (const width of [1440, 390]) {
       await choosePersona(page, 'accountant');
       await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
       const drawer = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
-      await drawer.getByLabel('助手所属企业', { exact: true }).selectOption(book.company_id);
+      await drawer.getByLabel('当前查询子公司', { exact: true }).selectOption(book.company_id);
       await drawer.getByRole('button', { name: '查看我的会话', exact: true }).click();
       await drawer.locator('.ga-history-row').filter({ hasText: conversation.title }).click();
       const panel = drawer.getByRole('region', { name: '诊断明细分页' });

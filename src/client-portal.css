@@ -140,10 +140,16 @@
   max-width: 1120px;
   margin: 0 auto;
 }
-@media (max-width: 640px) {
+@media (max-width: 960px) {
+  .client-portal-firm,
+  .client-portal-user small {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
   .client-portal-header {
-    min-height: 48px;
-    padding: 6px 12px;
+    min-height: 46px;
+    padding: 5px 10px;
     gap: 6px;
   }
   .client-portal-header > div:first-child {
@@ -152,24 +158,29 @@
   .client-portal-header > .client-portal-user {
     min-width: 0;
     gap: 4px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: flex-end;
   }
   .client-portal-user > span {
-    max-width: 140px;
+    max-width: 120px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .client-portal-user .client-portal-assistant-btn {
-    padding: 5px 9px;
-    gap: 4px;
+    padding: 6px 8px;
+    min-width: 36px;
+    min-height: 36px;
+    justify-content: center;
+  }
+  .client-portal-user .client-portal-assistant-btn > span {
+    display: none;
   }
   .client-portal-user select {
-    max-width: 118px;
-    min-height: 36px;
-    padding: 2px 6px;
-    font-size: var(--font-size-input-mobile);
+    max-width: 96px;
+    min-height: 34px;
+    padding: 2px 5px;
+    font-size: var(--font-size-xs);
   }
   .client-portal-settings > summary {
     min-height: 34px;
@@ -185,7 +196,7 @@
     position: sticky;
     top: 0;
     z-index: 5;
-    padding: 6px 8px;
+    padding: 4px 8px;
     gap: 4px;
     justify-content: space-between;
   }
@@ -195,7 +206,7 @@
     flex-direction: column;
     gap: 2px;
     justify-content: center;
-    padding: 6px 4px;
+    padding: 4px 2px;
     font-size: var(--font-size-sm);
     min-height: 44px;
   }

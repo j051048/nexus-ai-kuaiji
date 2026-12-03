@@ -472,7 +472,6 @@ export function JournalEntryGrid({
             'journal-balance-pill ' +
             (balance.hasInvalidAmount ? 'invalid' : balance.balanced ? 'balanced' : 'unbalanced')
           }
-          role="status"
           aria-live="polite"
         >
           {balance.hasInvalidAmount ? (

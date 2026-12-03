@@ -132,7 +132,10 @@ export async function openAccounting(page: Page) {
   if (await primary.first().isVisible()) {
     await primary.first().click();
   } else {
-    if ((await summary.count()) > 0 && (await summary.locator('..').getAttribute('open')) === null) {
+    if (
+      (await summary.count()) > 0 &&
+      (await summary.locator('..').getAttribute('open')) === null
+    ) {
       await summary.click();
     }
     const target = (await primary.count()) ? primary.first() : professional.first();
@@ -183,8 +186,9 @@ export async function openFirmTool(page: Page, name: string) {
     await target.click();
     return;
   }
+  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const group = nav.locator('details').filter({
-    has: page.getByRole('button', { name: label, exact: true }),
+    has: page.locator('button').filter({ hasText: new RegExp(`^${escaped}$`) }),
   });
   await expect(group.first()).toBeVisible({ timeout: 15_000 });
   if ((await group.first().getAttribute('open')) === null) {

@@ -15,13 +15,12 @@ test('月结预检快照必须明确确认资料并经复核后才锁定期间',
   await page.getByRole('listitem').filter({ hasText: name }).click();
   await openBookTools(page);
   await page.getByRole('button', { name: '月结预检', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '月结预检与锁期', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '月末关账预检', exact: true })).toBeVisible();
   const pipeline = page.getByRole('navigation', { name: '做账五步流水线' });
   await expect(pipeline).toBeVisible();
-  await expect(pipeline.getByRole('button', { name: '④ 总账余额与月结', exact: true })).toHaveAttribute(
-    'aria-current',
-    'step',
-  );
+  await expect(
+    pipeline.getByRole('button', { name: '④ 总账余额与月结', exact: true }),
+  ).toHaveAttribute('aria-current', 'step');
   await expect(page.getByRole('button', { name: '返回账套', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '生成月结预检快照', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('预检快照已保存');

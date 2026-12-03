@@ -295,7 +295,6 @@ export function SettlementWorkbench({
       {embedded ? (
         <section className="book-embedded-heading">
           <div>
-            <h2>收付款核销</h2>
             <p>同一开放期间按应收/应付完整分配银行收付，保留原件和撤销回执。</p>
           </div>
           <button

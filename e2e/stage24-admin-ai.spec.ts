@@ -390,7 +390,7 @@ for (const paused of [true, false]) {
     await page.goto('/workspace/home');
     await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
     const drawer = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
-    await drawer.getByLabel('助手所属企业', { exact: true }).selectOption(company.id);
+    await drawer.getByLabel('当前查询子公司', { exact: true }).selectOption(company.id);
     await drawer.getByRole('button', { name: '查看我的会话', exact: true }).click();
     await drawer.locator('.ga-history-row').filter({ hasText: conversation.title }).click();
     const input = drawer.getByLabel('向智能财税副驾提问', { exact: true });
@@ -399,9 +399,7 @@ for (const paused of [true, false]) {
       'placeholder',
       paused ? '该企业AI已暂停，请联系管理员恢复' : '会计对话服务尚未配置，请联系系统管理员',
     );
-    await expect(
-      drawer.getByRole('button', { name: '发送问题', exact: true }),
-    ).toBeDisabled();
+    await expect(drawer.getByRole('button', { name: '发送问题', exact: true })).toBeDisabled();
     await expect(drawer).toContainText(
       paused ? '历史会话和人工复核流程继续可用' : '会计对话服务尚未配置',
     );

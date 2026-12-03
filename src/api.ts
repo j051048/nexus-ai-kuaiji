@@ -19,7 +19,6 @@ function readCacheTtlMs(path: string): number {
   const pathname = path.split('?')[0];
   if (pathname === '/companies') return 30_000;
   if (pathname === '/workspace/profile') return 20_000;
-  if (pathname === '/workbench') return 15_000;
   if (pathname === '/b04-close') return 20_000;
   if (pathname === '/catalog' || pathname.startsWith('/catalog/')) return 60_000;
   if (

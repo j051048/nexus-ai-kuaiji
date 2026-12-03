@@ -47,7 +47,7 @@ test('合成兼容HTTP端点贯通真实模型网关、后台轮次、费用及�
   await choosePersona(page, 'accountant');
   await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
   const assistant = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
-  await assistant.getByLabel('助手所属企业', { exact: true }).selectOption(book.company_id);
+  await assistant.getByLabel('当前查询子公司', { exact: true }).selectOption(book.company_id);
   await assistant
     .locator('label')
     .filter({ hasText: `合成模型企业 ${tag}` })
@@ -79,7 +79,7 @@ test('合成兼容HTTP端点贯通真实模型网关、后台轮次、费用及�
   await page.screenshot({ path: 'artifacts/stage15-assistant-model-desktop.png', fullPage: false });
   await assistant.getByRole('button', { name: '收起智能财税副驾', exact: true }).click();
   await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
-  await assistant.getByLabel('助手所属企业', { exact: true }).selectOption(book.company_id);
+  await assistant.getByLabel('当前查询子公司', { exact: true }).selectOption(book.company_id);
   await assistant.getByRole('button', { name: '查看我的会话', exact: true }).click();
   await assistant.locator('.ga-history-row').first().click();
   await expect(assistant.locator('.ga-message.assistant')).toContainText('合成模型验收回复');

@@ -107,7 +107,9 @@ test('IMP03 desktop keeps ordinary guidance collapsed, blocked reason visible, a
   await expect(blocked.locator('p.workspace-task-guidance')).toBeVisible();
   await expect(blocked.locator('p.workspace-task-guidance')).toContainText('重新读取');
   await expect(blocked.locator('details.workspace-task-help')).toHaveCount(0);
-  await expect(page.locator('h2', { hasText: '需要我处理' })).toContainText('2');
+  await expect(
+    page.locator('.workspace-summary').getByRole('button', { name: /需要我处理/ }),
+  ).toContainText('2');
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
   );

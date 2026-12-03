@@ -87,15 +87,18 @@
 }
 .account-identity dl > div {
   display: grid;
-  font-size: var(--font-size-xs);
-  grid-template-columns: 7em minmax(0, 1fr);
+  font-size: 13px;
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: 8px;
 }
 .account-identity dt,
 .account-identity dd {
-  font-size: var(--font-size-xs);
+  font-size: 13px;
   text-align: left;
   font-weight: inherit;
+}
+.account-identity dt {
+  white-space: nowrap;
 }
 .account-identity dd {
   margin: 0;

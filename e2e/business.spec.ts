@@ -86,18 +86,23 @@ test('部门、财务、会计从各自待办卡片进入同一条业务事项',
   await departmentTask.scrollIntoViewIfNeeded();
   const departmentReturnY = await page.evaluate(() => window.scrollY);
   await departmentTask.locator('button').first().click();
-  await page.getByRole('button', { name: '部门审批通过', exact: true }).click();
+  await page.getByRole('button', { name: '已核对原审批 · 一键放行', exact: true }).click();
   await expect(page.locator('.business-notice')).toContainText('部门审批已通过');
   await page.getByRole('button', { name: '返回待办', exact: true }).click();
   await expect(page).toHaveURL(/\/workspace\/home/);
   await expect
     .poll(() => page.evaluate(() => window.scrollY), { timeout: 4_000 })
     .toBeGreaterThanOrEqual(Math.max(0, departmentReturnY - 2));
-  await expect(page.locator('article.workspace-task').filter({ hasText: description })).toHaveCount(0);
+  await expect(page.locator('article.workspace-task').filter({ hasText: description })).toHaveCount(
+    0,
+  );
 
   await page.goto('/workspace/home');
   await choosePersona(page, 'finance');
-  const financeTask = page.locator('article.workspace-task').filter({ hasText: description }).first();
+  const financeTask = page
+    .locator('article.workspace-task')
+    .filter({ hasText: description })
+    .first();
   await expect(financeTask).toBeVisible();
   await financeTask.locator('button').first().click();
   await page.getByRole('button', { name: '财务核验通过', exact: true }).click();
@@ -139,18 +144,23 @@ test('390 视口部门、财务、会计从待办卡片进入同一条业务事�
   await departmentTask.scrollIntoViewIfNeeded();
   const departmentReturnY = await page.evaluate(() => window.scrollY);
   await departmentTask.locator('button').first().click();
-  await page.getByRole('button', { name: '部门审批通过', exact: true }).click();
+  await page.getByRole('button', { name: '已核对原审批 · 一键放行', exact: true }).click();
   await expect(page.locator('.business-notice')).toContainText('部门审批已通过');
   await page.getByRole('button', { name: '返回待办', exact: true }).click();
   await expect(page).toHaveURL(/\/workspace\/home/);
   await expect
     .poll(() => page.evaluate(() => window.scrollY), { timeout: 4_000 })
     .toBeGreaterThanOrEqual(Math.max(0, departmentReturnY - 2));
-  await expect(page.locator('article.workspace-task').filter({ hasText: description })).toHaveCount(0);
+  await expect(page.locator('article.workspace-task').filter({ hasText: description })).toHaveCount(
+    0,
+  );
 
   await page.goto('/workspace/home');
   await choosePersona(page, 'finance');
-  const financeTask = page.locator('article.workspace-task').filter({ hasText: description }).first();
+  const financeTask = page
+    .locator('article.workspace-task')
+    .filter({ hasText: description })
+    .first();
   await expect(financeTask).toBeVisible();
   await financeTask.locator('button').first().click();
   await page.getByRole('button', { name: '财务核验通过', exact: true }).click();
@@ -184,7 +194,9 @@ test('员工报销经过独立审批与原件上传后交接指定账套、会�
   await page.screenshot({ path: 'artifacts/business-intake-review.png', fullPage: true });
   await page.getByRole('button', { name: '提交审批', exact: true }).click();
   await expect(page.locator('.business-notice')).toContainText('事项已提交');
-  await expect(page.getByRole('button', { name: '部门审批通过', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: '已核对原审批 · 一键放行', exact: true }),
+  ).toHaveCount(0);
   await expect(page.getByRole('tab', { name: '企业财务', exact: true })).toHaveCount(0);
 
   await persona(page, 'department');
@@ -192,7 +204,7 @@ test('员工报销经过独立审批与原件上传后交接指定账套、会�
   const downloaded = page.waitForEvent('download');
   await page.getByRole('button', { name: '下载附件 ' + receipt.name, exact: true }).click();
   expect(await readFile((await (await downloaded).path())!)).toEqual(receipt.buffer);
-  await page.getByRole('button', { name: '部门审批通过', exact: true }).click();
+  await page.getByRole('button', { name: '已核对原审批 · 一键放行', exact: true }).click();
   await expect(page.locator('.business-notice')).toContainText('部门审批已通过');
 
   await persona(page, 'finance');

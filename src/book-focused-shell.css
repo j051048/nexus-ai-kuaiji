@@ -3,6 +3,9 @@
   border-radius: var(--radius-md);
   background: var(--surface);
   margin-bottom: var(--space-4);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 .book-focus-selector > summary {
   display: flex;
@@ -13,12 +16,16 @@
   cursor: pointer;
   padding: var(--space-3) var(--space-4);
   font-weight: var(--weight-medium);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .book-focus-current {
   color: var(--text-secondary);
   font-size: var(--font-size-xs);
   font-weight: 400;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -45,10 +52,18 @@
 }
 .workspace-grid.book-focus,
 .workspace-grid.book-focus > .work-column,
+.workspace-grid.book-focus .books-panel,
 .workspace-grid.book-focus .transaction-panel,
 .workspace-grid.book-focus .book-embedded-view {
   min-width: 0;
   max-width: 100%;
+}
+.workspace-grid.book-focus .book-row > div,
+.workspace-grid.book-focus .book-row p,
+.workspace-grid.book-focus .book-row strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .workspace-grid.book-focus .book-embedded-view {
   overflow-x: auto;

@@ -93,7 +93,7 @@ test('公司管理员只看所管企业，手机管理成员和部门不产生�
     await page.goto('/');
     await choosePersona(page, 'finance');
     await page.locator('.client-portal-settings > summary').click();
-    await page.getByRole('button', { name: '企业与账号', exact: true }).click();
+    await page.getByRole('button', { name: '子公司与人员', exact: true }).click();
     await expect(page.getByRole('heading', { name: '企业管理', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '新建企业', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '共享中心人员', exact: true })).toHaveCount(0);

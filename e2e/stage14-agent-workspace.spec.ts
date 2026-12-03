@@ -109,7 +109,7 @@ test('手机Agent导航保持紧凑首屏、焦点与背景滚动，后台页仅
   await openManagement(page);
   await page
     .getByRole('navigation', { name: '主导航', exact: true })
-    .getByRole('button', { name: '后台运行', exact: true })
+    .getByRole('button', { name: '后台处理记录', exact: true })
     .click();
   await expect(page.getByRole('heading', { name: /后台/ })).toBeVisible();
   const session = await (await request.get('/api/session?persona=accountant')).json();

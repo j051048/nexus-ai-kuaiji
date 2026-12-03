@@ -173,12 +173,8 @@ for (const viewport of [
     for (const name of ['子公司与分管授权', '人效与智能用量', '高级运维工具']) {
       await expect(settings.getByText(name, { exact: true })).toBeVisible();
     }
-    await expect(
-      settings.getByRole('button', { name: '子公司与人员', exact: true }),
-    ).toBeVisible();
-    await expect(
-      settings.getByRole('button', { name: '智能用量监控', exact: true }),
-    ).toBeVisible();
+    await expect(settings.getByRole('button', { name: '子公司与人员', exact: true })).toBeVisible();
+    await expect(settings.getByRole('button', { name: '智能用量监控', exact: true })).toBeVisible();
     await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
     await page.screenshot({ path: `${output}/firm-navigation-${device}.png`, fullPage: true });
     const diagnostics = settings.getByText('高级运维工具', { exact: true });
@@ -207,7 +203,7 @@ for (const viewport of [
     expect(await nav.getByRole('button').count()).toBeLessThanOrEqual(5);
     await expect(page.locator('.agent-sidebar')).toHaveCount(0);
     const overview = page.getByRole('region', { name: '我的工作概览', exact: true });
-    await overview.getByRole('button', { name: /我的办理进度/ }).click();
+    await overview.getByRole('button', { name: /审批进度/ }).click();
     const row = page.locator('[data-task-key="finance:v05-shared"]');
     await expect(row).toHaveAttribute('data-summary', 'waiting');
     await expect(row).toContainText('等待处理');
@@ -240,7 +236,9 @@ for (const viewport of [
     const audit = await projectedTasks(page, 'accounting');
     await page.setViewportSize(viewport);
     await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: '集团共享中心总览', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: '集团共享中心总览', exact: true }),
+    ).toBeVisible();
     const unknown = page.locator('[data-task-key="delivery:v05-unknown-receipt"]');
     await expect(unknown).toHaveAttribute('data-summary', 'blocked');
     await expect(unknown).toContainText('需要关注');

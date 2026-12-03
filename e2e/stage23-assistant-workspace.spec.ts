@@ -52,7 +52,7 @@ async function openDrawer(page: Page, company: string) {
   await choosePersona(page, 'accountant');
   await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
-  await drawer.getByLabel('助手所属企业', { exact: true }).selectOption(company);
+  await drawer.getByLabel('当前查询子公司', { exact: true }).selectOption(company);
   return drawer;
 }
 
@@ -134,7 +134,7 @@ test('切换企业丢弃迟到聚合响应，关闭后不继续轮询', async ({
   await page.clock.install();
   await openHistory(page, a.conversation.title);
   await held.arrived;
-  await drawer.getByLabel('助手所属企业', { exact: true }).selectOption(b.book.company_id);
+  await drawer.getByLabel('当前查询子公司', { exact: true }).selectOption(b.book.company_id);
   await openHistory(page, b.conversation.title);
   await expect(drawer.locator('.ga-context')).toContainText(b.conversation.title);
   held.release();

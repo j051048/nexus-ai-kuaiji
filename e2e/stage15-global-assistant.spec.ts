@@ -39,14 +39,14 @@ test('全局助手保存范围、任务预览确认、历史恢复与手机显�
   const assistant = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
   await expect(assistant).toBeVisible({ timeout: 15_000 });
   const assistantTabs = assistant.getByRole('tablist', { name: '智能财税副驾模式' });
-  await expect(assistantTabs.getByRole('tab', { name: '全账套对话' })).toHaveAttribute(
+  await expect(assistantTabs.getByRole('tab', { name: '直接提问' })).toHaveAttribute(
     'aria-selected',
     'true',
   );
   await expect(assistantTabs.getByRole('tab', { name: '当前凭证' })).toBeDisabled();
   await expect(page.getByRole('button', { name: '查找企业与任务', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
-  await assistant.getByLabel('助手所属企业', { exact: true }).selectOption(book.company_id);
+  await assistant.getByLabel('当前查询子公司', { exact: true }).selectOption(book.company_id);
   await assistant
     .locator('label')
     .filter({ hasText: `合成对话企业 ${tag}` })
@@ -55,9 +55,7 @@ test('全局助手保存范围、任务预览确认、历史恢复与手机显�
   await assistant.getByPlaceholder('例如：10 月报销与票据核对').fill(`合成会话 ${tag}`);
   await assistant.getByRole('button', { name: /创建会话/ }).click();
   await expect(assistant.locator('.ga-context')).toContainText('2026-10');
-  await expect(
-    assistant.getByRole('button', { name: '发送问题', exact: true }),
-  ).toBeDisabled();
+  await expect(assistant.getByRole('button', { name: '发送问题', exact: true })).toBeDisabled();
   await expect(assistant.locator('.ga-config-note')).toContainText('尚未配置');
   await assistant.getByText('直接准备后台任务', { exact: false }).click();
   await assistant.getByRole('button', { name: '生成流水草稿', exact: true }).click();
@@ -74,7 +72,7 @@ test('全局助手保存范围、任务预览确认、历史恢复与手机显�
   await assistant.getByRole('button', { name: '收起智能财税副驾', exact: true }).click();
   await page.reload();
   await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
-  await assistant.getByLabel('助手所属企业', { exact: true }).selectOption(book.company_id);
+  await assistant.getByLabel('当前查询子公司', { exact: true }).selectOption(book.company_id);
   await assistant.getByRole('button', { name: '查看我的会话', exact: true }).click();
   await assistant.getByRole('button', { name: new RegExp(`合成会话 ${tag}`) }).click();
   await expect(assistant.locator('.ga-receipt')).toContainText('1 份草稿已生成');
@@ -93,7 +91,7 @@ test('全局助手保存范围、任务预览确认、历史恢复与手机显�
     (await (await request.get(`/api/books/${book.id}/exports`, { headers })).json()).exports,
   ).toEqual([]);
   await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
-  await assistant.getByLabel('助手所属企业', { exact: true }).selectOption(book.company_id);
+  await assistant.getByLabel('当前查询子公司', { exact: true }).selectOption(book.company_id);
   await assistant.getByRole('button', { name: '查看我的会话', exact: true }).click();
   await assistant.getByRole('button', { name: new RegExp(`合成会话 ${tag}`) }).click();
   await assistant
@@ -146,8 +144,8 @@ test('统一右侧抽屉可在当前凭证与全账套对话之间切换', async
     'true',
   );
   await expect(assistant.locator('.context-scope-card')).toContainText('凭证 v1');
-  await tabs.getByRole('tab', { name: '全账套对话' }).click();
-  await expect(tabs.getByRole('tab', { name: '全账套对话' })).toHaveAttribute(
+  await tabs.getByRole('tab', { name: '直接提问' }).click();
+  await expect(tabs.getByRole('tab', { name: '直接提问' })).toHaveAttribute(
     'aria-selected',
     'true',
   );
@@ -166,9 +164,10 @@ test('员工只选择本企业授权事项，空范围后台识别有明确阻�
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await choosePersona(page, 'employee');
-  // The client shell intentionally exposes business tasks rather than firm tools.
+  // The client shell exposes the scoped personal assistant entry without firm books.
   // Retain this employee's server-side scope/empty-action negative coverage.
-  await expect(page.getByRole('button', { name: '打开智能财税副驾', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '打开智能财税副驾', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: '主导航', exact: true })).toHaveCount(0);
   const scope = await request.get(`/api/assistant/scope?company_id=${companies[0].id}`, {
     headers,
   });

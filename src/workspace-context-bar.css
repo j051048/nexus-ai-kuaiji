@@ -121,11 +121,23 @@
     gap: 5px 8px;
     align-items: center;
   }
-  /* 移动端隐藏与顶栏/身份条重复的只读单位和岗位，把宽度留给真正需要操作的下拉与胶囊 */
-  .workspace-context-firm,
-  .workspace-context-role,
+  /* 移动端仅隐藏标签前缀，保留中心与岗位事实紧凑展示，避免横向溢出 */
   .workspace-context-label {
     display: none;
+  }
+  .workspace-context-firm {
+    min-width: 0;
+    overflow: hidden;
+  }
+  .workspace-context-firm strong {
+    max-width: 100%;
+  }
+  .workspace-context-role {
+    justify-self: end;
+    max-width: 100%;
+  }
+  .workspace-context-role strong {
+    max-width: 12ch;
   }
   .workspace-context-company {
     min-width: 0;

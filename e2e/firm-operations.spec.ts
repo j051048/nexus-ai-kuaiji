@@ -35,7 +35,12 @@ test('事务所驾驶舱、客户开通与客户极简门户可用', async ({ pa
   const portal = page.getByRole('navigation', { name: '子公司财税服务', exact: true });
   await expect(portal).toBeVisible({ timeout: 60_000 });
   const tabLabels = await portal.getByRole('button').allTextContents();
-  expect(tabLabels.map((value) => value.trim())).toEqual(['首页', '我的事项', '资料清单', '消息']);
+  expect(tabLabels.map((value) => value.trim())).toEqual([
+    '我的进度',
+    '我要报销',
+    '资料清单',
+    '消息通知',
+  ]);
   await portal.getByRole('button', { name: '消息通知', exact: true }).click();
   await expect(page.getByRole('heading', { name: '消息与补件提醒', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0);

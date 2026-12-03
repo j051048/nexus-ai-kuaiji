@@ -79,7 +79,9 @@ test('员工一体化原件上传、服务端草稿恢复和独立部门审批',
     page.getByRole('button').filter({ has: page.getByText(description, { exact: true }) }),
   ).toBeVisible();
   await expect(page.getByRole('heading', { name: description, exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '部门审批通过', exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: '已核对原审批 · 一键放行', exact: true }),
+  ).toHaveCount(0);
   await choosePersona(page, 'department');
   await openBusiness(page);
   await expect(page.getByRole('tab', { name: '部门审批', exact: true })).toHaveAttribute(
@@ -91,7 +93,9 @@ test('员工一体化原件上传、服务端草稿恢复和独立部门审批',
     .getByRole('button')
     .filter({ has: page.getByText(description, { exact: true }) })
     .click();
-  await expect(page.getByRole('button', { name: '部门审批通过', exact: true })).toBeEnabled();
+  await expect(
+    page.getByRole('button', { name: '已核对原审批 · 一键放行', exact: true }),
+  ).toBeEnabled();
 });
 
 test('手机录入同一界面完成并可返回独立事项列表', async ({ page }, testInfo) => {

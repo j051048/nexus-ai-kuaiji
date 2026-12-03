@@ -95,7 +95,7 @@ test('同屏复核保留包选择，修改后重新准备，手机原件详情�
   await expect(drawer.getByText('有尚未保存的修改', { exact: true })).toBeVisible();
   await drawer.getByRole('button', { name: '继续修改', exact: true }).click();
   await drawer.getByRole('button', { name: '保存草稿', exact: true }).click();
-  await expect(drawer.getByRole('status')).toContainText('草稿已保存');
+  await expect(drawer.locator('.inline-review-notice')).toContainText('草稿已保存');
   await drawer.getByRole('button', { name: '返回列表', exact: true }).click();
   await expect(drawer).toHaveCount(0);
   await expect(page.getByText('凭证已更新，原复核预览已暂停', { exact: true })).toBeVisible();

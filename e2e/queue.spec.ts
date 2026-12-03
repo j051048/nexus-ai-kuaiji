@@ -79,7 +79,7 @@ test('真实本地 UI：任务中心可读，供应商未配置时单份与批�
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await choosePersona(page, 'accountant');
   await openManagement(page);
-  await page.getByRole('button', { name: '票据处理任务', exact: true }).click();
+  await page.getByRole('button', { name: '票据识别队列', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: '票据交给后台，判断留给会计。', exact: true }),
   ).toBeVisible();
@@ -197,7 +197,7 @@ test('显式合成队列响应仅验证展示：GET轮询、失败重试确认�
   });
   await choosePersona(page, 'accountant');
   await openManagement(page);
-  await page.getByRole('button', { name: '票据处理任务', exact: true }).click();
+  await page.getByRole('button', { name: '票据识别队列', exact: true }).click();
   await page.getByRole('button', { name: /^查看识别批次 杭州青屿空间设计有限公司/ }).click();
   const detail = page.getByRole('complementary', { name: '票据处理任务详情', exact: true });
   await expect(
@@ -227,7 +227,7 @@ test('显式合成队列响应仅验证展示：GET轮询、失败重试确认�
   await expect(page.getByRole('complementary', { name: '票据处理任务详情' })).toHaveCount(0);
   await choosePersona(page, 'accountant');
   await openManagement(page);
-  await page.getByRole('button', { name: '票据处理任务', exact: true }).click();
+  await page.getByRole('button', { name: '票据识别队列', exact: true }).click();
   // Other tests may have retained authorized real XML jobs. Identity change
   // must clear this synthetic batch and its selection, not hide valid jobs.
   await expect(page.getByText('合成展示票据-0.png', { exact: true })).toHaveCount(0);
@@ -341,7 +341,7 @@ test('显式合成入队回执：批量选择保留版本，响应丢失后复�
   // a separate authorized accountant surface, not an employee navigation item.
   await choosePersona(page, 'accountant');
   await openManagement(page);
-  await page.getByRole('button', { name: '票据处理任务', exact: true }).click();
+  await page.getByRole('button', { name: '票据识别队列', exact: true }).click();
   await page.getByRole('button', { name: /^查看识别批次 杭州青屿空间设计有限公司/ }).click();
   await expect(
     page
@@ -356,5 +356,5 @@ test('显式合成入队回执：批量选择保留版本，响应丢失后复�
     page.getByRole('heading', { name: '从业务发生，到有据可记。', exact: true }),
   ).toBeVisible();
   await openManagement(page);
-  await expect(page.getByRole('button', { name: '票据处理任务', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '票据识别队列', exact: true })).toBeEnabled();
 });

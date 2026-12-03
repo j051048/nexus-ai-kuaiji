@@ -295,7 +295,7 @@ for (const viewport of [
     await page.getByLabel('待办排序').selectOption('updated');
     await page
       .getByRole('region', { name: '我的工作概览', exact: true })
-      .getByRole('button', { name: /我的办理进度/ })
+      .getByRole('button', { name: /审批进度/ })
       .click();
     await expect
       .poll(() => {

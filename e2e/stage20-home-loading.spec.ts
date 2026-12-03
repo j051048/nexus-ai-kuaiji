@@ -162,7 +162,7 @@ test('首页关键待办不等待运行摘要，摘要失败可独立重试且�
         .locator('strong'),
     ).not.toHaveText('—');
     await openManagement(page);
-    await page.getByRole('button', { name: '后台运行', exact: true }).click();
+    await page.getByRole('button', { name: '后台处理记录', exact: true }).click();
     await arrived.promise;
     await expect(page.getByText('读取后台作业事实…', { exact: true })).toBeVisible();
     released.resolve();

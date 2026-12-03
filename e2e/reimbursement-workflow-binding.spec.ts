@@ -314,7 +314,7 @@ test('三角色真实界面办理大额报销：退回改金额重提、双人�
     .first();
   await expect(deptApproveTask).toBeVisible({ timeout: 20_000 });
   await deptApproveTask.locator('button').first().click();
-  await page.getByRole('button', { name: '部门审批通过', exact: true }).click();
+  await page.getByRole('button', { name: '已核对原审批 · 一键放行', exact: true }).click();
   await expect(page.locator('.business-notice')).toContainText('部门审批已通过');
 
   // 5. 财务从待办首页通过第二级审批并移交生成唯一草稿。

@@ -117,7 +117,7 @@ async function open(page: Page, value: Awaited<ReturnType<typeof fixture>>) {
   await choosePersona(page, 'accountant');
   await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
-  await drawer.getByLabel('助手所属企业', { exact: true }).selectOption(value.book.company_id);
+  await drawer.getByLabel('当前查询子公司', { exact: true }).selectOption(value.book.company_id);
   await drawer.getByRole('button', { name: '查看我的会话', exact: true }).click();
   await drawer.locator('.ga-history-row').filter({ hasText: value.conversation.title }).click();
   await expect(drawer.locator('.ga-context')).toContainText(value.conversation.title);

@@ -334,7 +334,6 @@ export function LearningWorkbench({
       {embedded ? (
         <section className="book-embedded-heading">
           <div>
-            <h2>审核样例与规则</h2>
             <p>从已审核凭证积累样例，经过正反例评估后才会被用于后续草稿。</p>
           </div>
           <button

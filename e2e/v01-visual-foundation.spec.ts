@@ -188,13 +188,17 @@ for (const viewport of [
     await noPageOverflow(page);
     if (device === 'mobile') {
       const breadcrumbLines = await page.locator('.breadcrumbs').evaluate((node) => {
-        const text = [...node.childNodes].find(
-          (child) => child.nodeType === Node.TEXT_NODE && child.textContent?.trim(),
-        );
-        if (!text) throw new Error('Missing workspace breadcrumb');
+        const target =
+          [...node.querySelectorAll('span')].find(
+            (el) => el.textContent?.trim() && getComputedStyle(el).display !== 'none',
+          ) ??
+          [...node.childNodes].find(
+            (child) => child.nodeType === Node.TEXT_NODE && child.textContent?.trim(),
+          );
+        if (!target) throw new Error('Missing workspace breadcrumb');
         const range = document.createRange();
-        range.selectNodeContents(text);
-        return new Set([...range.getClientRects()].map((rect) => rect.top)).size;
+        range.selectNodeContents(target);
+        return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
       });
       expect(breadcrumbLines).toBe(1);
     }

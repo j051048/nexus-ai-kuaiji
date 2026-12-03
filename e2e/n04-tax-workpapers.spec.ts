@@ -378,7 +378,10 @@ test('N04 慢A响应不覆盖切换后B企业范围', async ({ page, request }) 
   await page.getByRole('button', { name: '税务底稿', exact: true }).click();
   try {
     await started;
-    await page.getByText('切换账套', { exact: true }).click();
+    const selector = page.locator('details.book-focus-selector');
+    if ((await selector.count()) && (await selector.getAttribute('open')) === null) {
+      await selector.locator('summary').click();
+    }
     await page.getByRole('listitem').filter({ hasText: b.tag }).click();
     await expect(page).toHaveURL(new RegExp(`book=${b.book.id}`));
     const panel = page.getByRole('region', { name: '税务底稿', exact: true });

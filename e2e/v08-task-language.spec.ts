@@ -194,13 +194,11 @@ for (const [device, viewport] of [
     await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
     await page
       .getByRole('region', { name: '我的工作概览', exact: true })
-      .getByRole('button', { name: /我的办理进度/ })
+      .getByRole('button', { name: /审批进度/ })
       .click();
     const submitted = page.locator('[data-task-key="material:material-submitted"]');
     await expect(submitted).toHaveAttribute('data-summary', 'waiting');
-    await expect(submitted.locator('.workspace-task-detail')).toHaveText(
-      '资料已提交，等待核对',
-    );
+    await expect(submitted.locator('.workspace-task-detail')).toHaveText('资料已提交，等待核对');
     await expect(submitted).not.toContainText('独立验收');
     await expect(submitted).not.toContainText('已完成');
     await expect(submitted.getByRole('button', { name: '查看进度', exact: true })).toBeVisible();

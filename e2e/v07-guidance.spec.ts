@@ -132,7 +132,7 @@ for (const [device, viewport] of [
     await page.getByRole('button', { name: '显示列表选项', exact: true }).click();
     const waiting = page
       .getByRole('region', { name: '我的工作概览', exact: true })
-      .getByRole('button', { name: /我的办理进度/ });
+      .getByRole('button', { name: /审批进度/ });
     await waiting.click();
     await page.getByLabel('筛选待办类型', { exact: true }).selectOption('case');
     const noMatch = `V07不存在-${crypto.randomUUID()}`;
@@ -325,7 +325,9 @@ for (const status of [503, 403]) {
     } else {
       // A forbidden read purges capability-derived presentation until the
       // authorization refresh. The safe read-only surface is not a logout.
-      await expect(page.getByRole('heading', { name: '只读工作台', exact: true })).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: '只读查阅工作台', exact: true }),
+      ).toBeVisible();
       await expect(page.locator('.workspace-task')).toHaveCount(0);
       await expect(page.getByRole('button', { name: '重新读取权限', exact: true })).toBeVisible();
     }

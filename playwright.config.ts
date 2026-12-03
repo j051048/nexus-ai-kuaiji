@@ -41,7 +41,11 @@ export const config = defineConfig({
   // compile does not consume the 30s a frozen case may spend on product
   // behaviour. Preview runs prebuilt assets and needs no warm-up.
   ...(runtime.mode === 'dev' ? { globalSetup: './e2e/warmup.ts' } : {}),
-  use: { baseURL: runtime.baseURL, trace: core ? 'off' : 'retain-on-failure' },
+  use: {
+    baseURL: runtime.baseURL,
+    serviceWorkers: 'block',
+    trace: core ? 'off' : 'retain-on-failure',
+  },
   webServer: [
     {
       command: `python -m uvicorn app.main:app --app-dir nexus_backend --host 127.0.0.1 --port ${new URL(runtime.backendURL).port}`,

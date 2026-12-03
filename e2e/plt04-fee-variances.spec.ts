@@ -59,7 +59,7 @@ for (const viewport of [
       fullPage: true,
     });
     await task.getByRole('button', { name: /核对到账差额|打开处理任务/ }).click();
-    await expect(page.getByRole('button', { name: '税务底稿' })).toHaveAttribute(
+    await expect(page.getByRole('button', { name: '税务底稿', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
     );

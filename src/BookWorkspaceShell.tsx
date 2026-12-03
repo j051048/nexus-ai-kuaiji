@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type MutableRefObject, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type MutableRefObject, type ReactNode } from 'react';
 import {
   ArrowDownLeft,
   ArrowRight,
@@ -234,6 +234,14 @@ export function BookWorkspaceShell({
   const [selectorOpen, setSelectorOpen] = useState(
     () => typeof window !== 'undefined' && window.innerWidth > 960,
   );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => {
+      if (window.innerWidth <= 960) setSelectorOpen(false);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const focusedHeading = focused ? focusedViewHeadings[routeView] : undefined;
   const activeBookMeta = detail?.book ?? workbench?.books.find((book) => book.id === bookId);
   const bookSelector = (

@@ -16,8 +16,10 @@ for (const persona of personas) {
       const heading = page.locator('h1:visible').first();
       await expect(heading).toBeVisible();
       await expect(page.locator('h1:visible')).toHaveCount(1);
-      await expect(page.getByRole('region', { name: /当前职责与授权范围|当前身份/ }).first()).toBeVisible();
-      const identity = page.getByText(/当前身份|所属子公司|所属共享中心|所属单位/).first();
+      await expect(
+        page.getByRole('region', { name: /当前职责与授权范围|当前身份|当前登录身份/ }).first(),
+      ).toBeVisible();
+      const identity = page.getByRole('region', { name: '当前登录身份' });
       await expect(identity).toBeVisible();
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
@@ -33,7 +35,7 @@ for (const persona of personas) {
             persona === 'employee'
               ? '.workspace-primary-intake'
               : persona === 'finance'
-                ? '.workspace-primary-finance'
+                ? '.workspace-inbox, .workspace-primary-finance'
                 : '.workspace-inbox, .workspace-summary',
           )
           .first();
@@ -54,7 +56,7 @@ for (const persona of personas) {
         persona === 'employee'
           ? '.workspace-primary-intake'
           : persona === 'finance'
-            ? '.workspace-primary-finance'
+            ? '.workspace-inbox, .workspace-primary-finance'
             : '.workspace-inbox, .workspace-summary',
       )
       .first();

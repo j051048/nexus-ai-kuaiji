@@ -104,7 +104,7 @@ test('完整合成旧账在手机五步迁移、独立验收后归档，历史�
   await expect(
     page
       .getByRole('navigation', { name: '做账五步流水线', exact: true })
-      .getByRole('button', { name: '③ 凭证队列与复核', exact: true }),
+      .getByRole('button', { name: '③ 填制与审核凭证', exact: true }),
   ).toBeDisabled();
   await page.getByRole('button', { name: '保存映射新版本', exact: true }).click();
   await page.getByRole('button', { name: '运行完整校验', exact: true }).click();

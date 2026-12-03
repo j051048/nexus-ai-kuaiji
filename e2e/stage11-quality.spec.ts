@@ -69,7 +69,7 @@ test('评测标准须两位会计核对，未覆盖不能算通过，评测不�
   await page.getByLabel('搜索企业名称').fill(name);
   await page.getByRole('listitem').filter({ hasText: name }).click();
   await openManagement(page);
-  await page.getByRole('button', { name: '试点评测', exact: true }).click();
+  await page.getByRole('button', { name: '规则效果评测', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: '用经过独立核对的业务，检验自动化。', exact: true }),
   ).toBeVisible();
@@ -100,7 +100,7 @@ test('评测标准须两位会计核对，未覆盖不能算通过，评测不�
   await page.getByLabel('搜索企业名称').fill(name);
   await page.getByRole('listitem').filter({ hasText: name }).click();
   await openManagement(page);
-  await page.getByRole('button', { name: '试点评测', exact: true }).click();
+  await page.getByRole('button', { name: '规则效果评测', exact: true }).click();
   await page.locator('.quality-standard .quality-row').filter({ hasText: party }).click();
   await page
     .getByLabel('评测标准核对依据', { exact: true })

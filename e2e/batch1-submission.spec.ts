@@ -156,7 +156,7 @@ test('无部门企业管理员上传 XML 核对直接提交，由授权会计接
       .getByRole('button')
       .filter({ has: page.getByText(`XML 无部门直提办公用品 ${marker}`, { exact: true }) })
       .click();
-    await expect(page.getByRole('button', { name: '部门审批通过' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '已核对原审批 · 一键放行' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '财务核验通过' })).toHaveCount(0);
     await page.locator('#handoff-book').selectOption(book.id);
     await page.getByRole('button', { name: '生成凭证草稿', exact: true }).click();

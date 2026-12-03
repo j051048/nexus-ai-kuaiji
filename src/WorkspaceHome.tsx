@@ -861,7 +861,7 @@ export function WorkspaceHome({
                   {finance && onBusiness && (
                     <button
                       type="button"
-                      className="button secondary small"
+                      className={`button ${financeNext ? 'secondary' : 'primary'} small`}
                       disabled={locked || !profile?.can_finance || !!profileError}
                       onClick={() => {
                         if (profile?.can_finance && !profileError) onBusiness();

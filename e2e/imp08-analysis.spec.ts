@@ -37,7 +37,7 @@ test('IMP08 analysis panel shows deterministic facts, coverage and an evidence l
     });
   });
   await page.getByRole('button', { name: '子公司账套' }).click();
-  await page.getByText('宁波澄光精密科技有限公司').last().click();
+  await page.getByRole('listitem').filter({ hasText: '宁波澄光精密科技有限公司' }).first().click();
   const writes: string[] = [];
   page.on('request', (request) => {
     if (['PUT', 'PATCH', 'DELETE'].includes(request.method())) writes.push(request.method());
