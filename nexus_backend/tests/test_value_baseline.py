@@ -68,10 +68,14 @@ def test_value_baseline_uses_distinct_return_objects_and_keeps_exported_approval
             raw.execute('DROP TRIGGER IF EXISTS rr_draft_insert_guard')
             raw.execute('DROP TRIGGER IF EXISTS rr_draft_insert')
         with Database(path).connect() as conn:
-            employee = conn.execute("SELECT id FROM users WHERE name LIKE '%员工%' LIMIT 1").fetchone()[0]
             firm_id, company_id, book_id, period = conn.execute(
                 "SELECT firm_id,company_id,id,period FROM books WHERE id=?", (book["id"],)
             ).fetchone()
+            employee = conn.execute(
+                "SELECT u.id FROM users u JOIN company_memberships cm ON cm.user_id=u.id "
+                "WHERE cm.company_id=? AND cm.role='employee' ORDER BY u.id LIMIT 1",
+                (company_id,),
+            ).fetchone()[0]
             for index in (1, 2, 3):
                 event_id = f"evt-{index}"
                 conn.execute(
@@ -138,12 +142,14 @@ def test_value_baseline_does_not_mix_prior_period_mapping_or_return(tmp_path):
             raw.execute("DROP TRIGGER IF EXISTS rr_draft_insert_guard")
             raw.execute("DROP TRIGGER IF EXISTS rr_draft_insert")
         with Database(path).connect() as conn:
-            employee = conn.execute(
-                "SELECT id FROM users WHERE name LIKE '%员工%' LIMIT 1"
-            ).fetchone()[0]
             firm_id, company_id, book_id, period = conn.execute(
                 "SELECT firm_id,company_id,id,period FROM books WHERE id=?", (book["id"],)
             ).fetchone()
+            employee = conn.execute(
+                "SELECT u.id FROM users u JOIN company_memberships cm ON cm.user_id=u.id "
+                "WHERE cm.company_id=? AND cm.role='employee' ORDER BY u.id LIMIT 1",
+                (company_id,),
+            ).fetchone()[0]
             old_created = "2026-09-05T09:00:00+00:00"
             conn.execute(
                 "INSERT INTO business_events(id,firm_id,company_id,applicant_id,template_id,"

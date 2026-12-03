@@ -176,6 +176,7 @@ def check_policy(db, conn, actor, company_id, settings, model_policy):
         settings.paddle_url,
         settings.paddle_model,
         bool(settings.paddle_token),
+        allow_http=bool(getattr(settings, "paddle_allow_http", False)),
     )
     return {
         **model_policy,

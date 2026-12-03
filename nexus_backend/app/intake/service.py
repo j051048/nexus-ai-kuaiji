@@ -124,6 +124,7 @@ class IntakeService:
             settings.base_url,
             settings.model,
             bool(settings.api_key),
+            allow_http=bool(getattr(self.provider.settings, "allow_http", False)),
         )
         return check_policy(self.db, conn, actor, company_id, self.provider.settings, evidence)
 

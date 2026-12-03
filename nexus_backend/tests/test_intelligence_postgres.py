@@ -102,6 +102,7 @@ def bank_source(case, book_id=None):
 def _mark_draft_approved(case, draft_id, book_id=None):
     from app.accounting.models import ApprovalRequest, DraftLine, DraftUpdate
     from app.accounting.service import AccountingService
+    from app.intelligence.service import IntelligenceService
 
     target_book = book_id or case.book
     ledger = AccountingService(case.db)
@@ -123,6 +124,23 @@ def _mark_draft_approved(case, draft_id, book_id=None):
         draft_id,
         DraftUpdate(expected_version=draft["version"], description=draft["description"], lines=lines),
     )
+    with case.db.transaction(actor=case.reviewer) as conn:
+        mapping = conn.execute(
+            "SELECT event_id FROM business_mappings WHERE draft_id=? AND book_id=?",
+            (draft_id, target_book),
+        ).fetchone()
+    if mapping:
+        intel = IntelligenceService(case.db, None)
+        overview = intel.detail(case.finance, mapping["event_id"])
+        if overview["enabled"]:
+            overview = intel.reconcile(case.finance, mapping["event_id"])
+            for issue in overview["findings"]:
+                if issue["severity"] == "blocking" and not issue["resolved"] and issue.get("id"):
+                    intel.resolve(
+                        case.finance,
+                        issue["id"],
+                        "SQL权限边界测试人工核对原件与银行流水关系",
+                    )
     ledger.approve(
         case.reviewer,
         target_book,

@@ -428,6 +428,7 @@ def test_same_count_new_risk_reopens_and_manual_resolution_does_not_rewrite_hist
 
 
 def test_snapshot_backlog_excludes_already_approved_mapping(meter_case):
+    from app.intelligence.service import IntelligenceService
     from test_business_postgres import full_event, handoff
 
     case = meter_case
@@ -435,6 +436,14 @@ def test_snapshot_backlog_excludes_already_approved_mapping(meter_case):
     _, draft_id = handoff(case, event_id)
     with case.psycopg.connect(ADMIN_URL) as conn:
         conn.execute("INSERT INTO accounting.ai_company_settings VALUES(%s,%s,1,%s,%s) ON CONFLICT(firm_id,company_id) DO UPDATE SET enabled=1,updated_by=excluded.updated_by,updated_at=excluded.updated_at", (case.owner.firm_id, case.company, case.owner.user_id, "2026-10-13T00:00:00+00:00"))
+    # Resolve the synthetic fixture's un-OCR'd metadata attachment via real
+    # manual review first, then record a blocking snapshot so the assertion
+    # below still proves approval itself excludes the backlog snapshot.
+    intel = IntelligenceService(case.db, None)
+    overview = intel.reconcile(case.finance, event_id)
+    for issue in overview["findings"]:
+        if issue["severity"] == "blocking" and not issue["resolved"] and issue.get("id"):
+            intel.resolve(case.finance, issue["id"], "合成运营快照测试人工核对原件")
     with case.db.transaction(write=True, actor=case.employee) as conn:
         assert conn.execute("SELECT accounting.record_ops_exception_snapshot(?,1,0,NULL,'review-required')", (event_id,)).fetchone()[0]
     assert metrics(case)["exceptions"]["blocking_events"] == 1

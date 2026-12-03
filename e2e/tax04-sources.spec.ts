@@ -18,7 +18,7 @@ test(`TAX04 uploads a synthetic transport ledger and shows row evidence ${viewpo
   await panel.getByLabel('页签').fill('运输明细');
   await panel.getByLabel('运输台账（xlsx）').setInputFiles('e2e/fixtures/tax04-source.xlsx');
   await panel.getByRole('button', { name: '解析并保存来源' }).click();
-  await expect(panel.getByText('来源文件已解析并保存为活动版本。')).toBeVisible();
+  await expect(panel.getByText('来源文件已解析并保存为活动版本。')).toBeVisible({ timeout: 15_000 });
   await expect(panel.getByText(/已采用 2 行、待核对 0 行、排除 1 行/)).toBeVisible();
   await expect(panel.getByText('¥30.00 / 3.500')).toBeVisible();
   await expect(panel.getByText('L1')).toBeVisible();

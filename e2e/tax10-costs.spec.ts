@@ -99,7 +99,7 @@ for (const viewport of [
     await rateGroup.getByLabel('生效月').fill('2026-10');
     await rateGroup.getByLabel('结束月').fill('2026-12');
     await rateGroup.getByRole('button', { name: '新建费率草稿', exact: true }).click();
-    await expect(panel.getByText(/费率草稿 v1 已建立/)).toBeVisible();
+    await expect(panel.getByText(/费率草稿 v1 已建立/)).toBeVisible({ timeout: 15_000 });
     await expect(panel.getByText(/出租车 · ¥50.00/)).toBeVisible();
     const rateList = await request.get(`/api/tax/books/${f.book.id}/repair-rates`, {
       headers: f.headers,

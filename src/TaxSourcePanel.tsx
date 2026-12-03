@@ -114,7 +114,7 @@ function ScopedTaxSourcePanel({ session, bookId }: { session: Session; bookId: s
       live = false;
       controller.abort();
     };
-  }, [url, busy, session]);
+  }, [url, session]);
   async function upload(event: React.FormEvent) {
     event.preventDefault();
     const chosen = file.current?.files?.[0];

@@ -28,9 +28,11 @@ jobs:
       ACCOUNTING_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/accounting_test
       ACCOUNTING_RUNTIME_PASSWORD: accounting-ci-only-password
       ACCOUNTING_WORKER_PASSWORD: accounting-ci-worker-only-password
+      ACCOUNTING_PROJECTION_PASSWORD: accounting-ci-projection-only-password
       ACCOUNTING_TEST_POSTGRES_URL: postgresql://postgres:postgres@127.0.0.1:5432/accounting_test
       ACCOUNTING_TEST_DATABASE_URL: postgresql://accounting_ci:accounting-ci-only-password@127.0.0.1:5432/accounting_test
       ACCOUNTING_TEST_WORKER_DATABASE_URL: postgresql://accounting_ci_worker:accounting-ci-worker-only-password@127.0.0.1:5432/accounting_test
+      ACCOUNTING_PROJECTION_DATABASE_URL: postgresql://accounting_ci_projection:accounting-ci-projection-only-password@127.0.0.1:5432/accounting_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -55,6 +57,7 @@ jobs:
       - run: python scripts/migrate_accounting.py status --strict
       - run: python scripts/migrate_accounting.py provision-login --username accounting_ci
       - run: python scripts/migrate_accounting.py provision-worker-login --username accounting_ci_worker
+      - run: python scripts/migrate_accounting.py provision-projection-login --username accounting_ci_projection
       - run: python scripts/check_pg_test_target.py
       - run: npm test
       - run: npm run build

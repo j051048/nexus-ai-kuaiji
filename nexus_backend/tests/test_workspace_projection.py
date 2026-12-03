@@ -37,11 +37,19 @@ def workspace(c):
 
 def refresh_projections(c):
     if c.db.is_postgres:
+        import os
+
         from app.accounting.database import Database
         from app.workspace.projection import refresh_company_scoped
-        from test_business_postgres import ADMIN_URL
 
-        proj_db = Database(ADMIN_URL, default_role="accounting_projection")
+        projection_url = os.getenv("ACCOUNTING_PROJECTION_DATABASE_URL", "")
+        if not projection_url:
+            pytest.skip("需要独立 accounting_projection DSN")
+        proj_db = Database(
+            projection_url,
+            default_role="accounting_projection",
+            validation_role="accounting_projection",
+        )
         try:
             firm_id = getattr(c, "owner", getattr(c, "manager", None)).firm_id
             for key in ("company", "other_company"):

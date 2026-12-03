@@ -210,6 +210,7 @@ class IntelligenceService:
             settings.base_url,
             settings.model,
             bool(settings.api_key),
+            allow_http=bool(getattr(self.provider.settings, "allow_http", False)),
         )
         if scenario == "ocr":
             from .ocr import check_policy
@@ -787,7 +788,16 @@ class IntelligenceService:
                 select + " AND l.event_id=? ORDER BY s.date,s.id", (mapping["book_id"], event["id"])
             )
         ]
-        occurred = date.fromisoformat(payload["occurred_on"])
+        occurred_raw = payload.get("occurred_on")
+        direction = payload.get("direction")
+        amount_raw = payload.get("amount")
+        if not occurred_raw or not direction or amount_raw in (None, ""):
+            return [], links
+        try:
+            occurred = date.fromisoformat(str(occurred_raw))
+        except ValueError:
+            return [], links
+        amount_cents = money_to_cents(amount_raw)
         # Only a bounded hint set is read here. The reconciliation workbench
         # has its own paged candidates and always revalidates confirmation.
         rows = conn.execute(
@@ -797,18 +807,19 @@ class IntelligenceService:
             + " AND l.bank_source_id IS NULL AND (d.status IS NULL OR d.status='draft') AND s.direction=? AND s.amount_cents<=? AND s.date BETWEEN ? AND ? ORDER BY CASE WHEN s.amount_cents=? THEN 0 ELSE 1 END,s.date,s.id LIMIT 100",
             (
                 mapping["book_id"],
-                payload["direction"],
-                money_to_cents(payload["amount"]),
+                direction,
+                amount_cents,
                 (occurred - timedelta(days=7)).isoformat(),
                 (occurred + timedelta(days=7)).isoformat(),
-                money_to_cents(payload["amount"]),
+                amount_cents,
             ),
         )
         candidates = []
+        counterparty = normalized(payload.get("counterparty") or "")
         for source in rows:
-            if normalized(source["counterparty"]) == normalized(payload["counterparty"]) or source[
+            if (counterparty and normalized(source["counterparty"]) == counterparty) or source[
                 "amount_cents"
-            ] == money_to_cents(payload["amount"]):
+            ] == amount_cents:
                 candidates.append(dict(source))
         return candidates[:30], links
 
@@ -1015,7 +1026,7 @@ class IntelligenceService:
                         non_overridable=True,
                     )
                 )
-        if payload["payment_status"] == "paid" and candidates and not links:
+        if payload.get("payment_status") == "paid" and candidates and not links:
             issues.append(
                 finding(
                     "bank_match_review",
@@ -1023,7 +1034,11 @@ class IntelligenceService:
                     candidate_count=len(candidates),
                 )
             )
-        if links and sum(row["amount_cents"] for row in links) != money_to_cents(payload["amount"]):
+        if (
+            links
+            and payload.get("amount") not in (None, "")
+            and sum(row["amount_cents"] for row in links) != money_to_cents(payload["amount"])
+        ):
             issues.append(finding("bank_link_amount", "已关联流水合计与事项金额不一致"))
         revision_fingerprint = self.ledger._revision_guard().event_fingerprint_in_transaction(
             conn, actor, event

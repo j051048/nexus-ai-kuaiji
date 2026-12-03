@@ -243,6 +243,7 @@ class AssistantWorker:
             chat.base_url,
             chat.model,
             bool(chat.api_key),
+            allow_http=bool(getattr(self.provider.settings, "allow_http", False)),
         )
         if current != expected:
             raise AccountingError("模型处理政策已改变，旧回复不会发布", 409)
@@ -351,6 +352,7 @@ class AssistantWorker:
                         chat.base_url,
                         chat.model,
                         bool(chat.api_key),
+                        allow_http=bool(getattr(self.provider.settings, "allow_http", False)),
                     )
                 except AccountingError as policy_denied:
                     raise ProviderError("policy_rejected", policy_denied.detail) from None

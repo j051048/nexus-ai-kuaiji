@@ -304,7 +304,17 @@ class AIEndpointPolicyService:
         return result
 
     def check_send(
-        self, conn, actor, company_id, scenario, data_categories, base_url, model, auth_present
+        self,
+        conn,
+        actor,
+        company_id,
+        scenario,
+        data_categories,
+        base_url,
+        model,
+        auth_present,
+        *,
+        allow_http: bool = False,
     ):
         """Re-check at send time; returns policy/endpoint evidence, raises on denial."""
         self.accounting.access.company(conn, actor, company_id)
@@ -324,14 +334,15 @@ class AIEndpointPolicyService:
                 )
             if base_url:
                 parsed = urlsplit(canonical_base_url(base_url))
-                allow_http = os.getenv("ACCOUNTING_AI_ALLOW_HTTP", "0").strip() == "1"
+                env_allow_http = os.getenv("ACCOUNTING_AI_ALLOW_HTTP", "0").strip() == "1"
+                effective_allow_http = (not production) and (bool(allow_http) or env_allow_http)
                 validate_endpoint(
                     parsed.scheme,
                     parsed.hostname or "",
                     parsed.port or (443 if parsed.scheme == "https" else 80),
                     parsed.path.rstrip("/"),
-                    allow_http,
-                    allow_http,
+                    effective_allow_http,
+                    effective_allow_http,
                 )
             if production and (not base_url or not model):
                 raise AccountingError("服务器尚未配置该场景的模型端点或模型标识", 403)

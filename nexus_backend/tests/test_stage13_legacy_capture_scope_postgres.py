@@ -11,7 +11,7 @@ pytestmark=pytest.mark.skipif(not ADMIN_URL or not APP_URL or not WORKER_URL,rea
 def test_pg_ordinary_capture_is_blocked_even_without_service_injection(legacy_pg_case):
     c=legacy_pg_case;source,approved,reviewer=approved_clearance(c)
     ordinary=LearningService(c.db)
-    with c.db.transaction(write=True,actor=c.actors['accountant']) as conn:
+    with c.db.transaction(write=True,actor=reviewer) as conn:
         draft=conn.execute('SELECT * FROM drafts WHERE id=?',(approved['id'],)).fetchone()
         assert not ordinary.capture_in_transaction(conn,reviewer,c.book,draft,approved,approved['version']-1)['captured']
     with pytest.raises(c.psycopg.errors.CheckViolation,match='Historical clearance'):
