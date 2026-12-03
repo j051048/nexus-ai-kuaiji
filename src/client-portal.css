@@ -142,8 +142,9 @@
 }
 @media (max-width: 640px) {
   .client-portal-header {
-    padding: 10px 14px;
-    gap: 8px;
+    min-height: 48px;
+    padding: 6px 12px;
+    gap: 6px;
   }
   .client-portal-header > div:first-child {
     flex-shrink: 0;
@@ -160,10 +161,19 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .client-portal-user .client-portal-assistant-btn {
+    padding: 5px 9px;
+    gap: 4px;
+  }
   .client-portal-user select {
-    max-width: 130px;
-    min-height: 44px;
+    max-width: 118px;
+    min-height: 36px;
+    padding: 2px 6px;
     font-size: var(--font-size-input-mobile);
+  }
+  .client-portal-settings > summary {
+    min-height: 34px;
+    padding: 4px 8px;
   }
   .client-portal-firm,
   .client-portal-user small,
@@ -175,16 +185,17 @@
     position: sticky;
     top: 0;
     z-index: 5;
-    padding: 8px;
+    padding: 6px 8px;
+    gap: 4px;
     justify-content: space-between;
   }
   .client-portal-tabs button {
     flex: 1;
     min-width: 0;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
     justify-content: center;
-    padding: 9px 5px;
+    padding: 6px 4px;
     font-size: var(--font-size-sm);
     min-height: 44px;
   }

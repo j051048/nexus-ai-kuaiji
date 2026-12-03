@@ -137,7 +137,9 @@
   display: block;
 }
 .exec-donut-slice {
-  transition: transform var(--motion-fast) var(--motion-ease), opacity var(--motion-fast);
+  transition:
+    transform var(--motion-fast) var(--motion-ease),
+    opacity var(--motion-fast);
 }
 .exec-donut-slice.clickable {
   cursor: pointer;
@@ -278,4 +280,60 @@
   .exec-donut-layout {
     grid-template-columns: 1fr;
   }
+}
+.exec-chart-hit:focus-visible,
+.exec-bar-group:focus-visible {
+  outline: 2px solid var(--brand, #246b4f);
+  outline-offset: 2px;
+}
+.exec-chart-tools {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.exec-chart-tool-btn {
+  padding: 3px 8px;
+  border: 1px solid var(--border, #d2dcd5);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+  color: var(--text-primary, #1b382a);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.exec-chart-tool-btn:hover {
+  background: var(--surface-hover, #edf5f0);
+  border-color: var(--brand, #246b4f);
+}
+.exec-chart-table-wrap {
+  margin-top: 10px;
+  overflow-x: auto;
+  border: 1px solid var(--border, #dce4de);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+}
+.exec-chart-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.exec-chart-data-table th,
+.exec-chart-data-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border, #e7eee8);
+  text-align: left;
+  white-space: nowrap;
+}
+.exec-chart-data-table th {
+  background: var(--surface-subtle, #f5f8f5);
+  color: var(--text-secondary, #4d6055);
+  font-weight: 600;
+}
+.exec-chart-data-table td.is-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.exec-chart-data-table tr.is-pinned {
+  background: var(--brand-soft, #eaf4ee);
 }

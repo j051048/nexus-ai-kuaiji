@@ -104,4 +104,12 @@ describe('V03 employee intake presentation', () => {
     expect(render()).toMatch(/class="button primary"[^>]*disabled=""/);
     expect(render()).toContain('选择附件');
   });
+
+  it('keeps mobile preparation status label on one line instead of squeezing into narrow columns', () => {
+    const source = css();
+    expect(source).toMatch(/\.intake-modal \.business-preparation\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(source).toMatch(
+      /\.intake-modal \.business-preparation > strong,[\s\S]*?flex-shrink:\s*0;[\s\S]*?white-space:\s*nowrap/,
+    );
+  });
 });

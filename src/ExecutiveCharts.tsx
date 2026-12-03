@@ -63,6 +63,24 @@ export interface TrendSeries {
   area?: boolean;
 }
 
+export function formatTrendTableText(
+  labels: string[],
+  series: TrendSeries[],
+  valueFormatter: (value: number) => string = (value) => cny(value),
+): string {
+  const header = ['期间', ...series.map((s) => s.label)].join('\t');
+  const rows = labels.map((label, idx) =>
+    [
+      label,
+      ...series.map((s) => {
+        const v = s.values[idx];
+        return v === null || v === undefined ? '未复核' : valueFormatter(v);
+      }),
+    ].join('\t'),
+  );
+  return [header, ...rows].join('\n');
+}
+
 export function TrendAreaChart({
   labels,
   series,
@@ -84,6 +102,9 @@ export function TrendAreaChart({
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const [pinnedIndex, setPinnedIndex] = useState<number | null>(null);
+  const [tableOpen, setTableOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const allValues = series
     .flatMap((s) => s.values)
@@ -127,7 +148,18 @@ export function TrendAreaChart({
     return segs;
   };
 
-  const activeIdx = hoverIndex !== null && hoverIndex < labels.length ? hoverIndex : null;
+  const rawActive = hoverIndex !== null ? hoverIndex : pinnedIndex;
+  const activeIdx = rawActive !== null && rawActive < labels.length ? rawActive : null;
+
+  function handleCopyTrend() {
+    const text = formatTrendTableText(labels, series, valueFormatter);
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text).then(() => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1800);
+      });
+    }
+  }
 
   return (
     <div className="exec-chart-box">
@@ -135,14 +167,7 @@ export function TrendAreaChart({
         <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ariaLabel}>
           <defs>
             {series.map((s) => (
-              <linearGradient
-                key={s.key}
-                id={`grad-${uid}-${s.key}`}
-                x1="0"
-                y1="0"
-                x2="0"
-                y2="1"
-              >
+              <linearGradient key={s.key} id={`grad-${uid}-${s.key}`} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={s.color} stopOpacity="0.28" />
                 <stop offset="100%" stopColor={s.color} stopOpacity="0.02" />
               </linearGradient>
@@ -229,6 +254,12 @@ export function TrendAreaChart({
           {labels.map((label, idx) => {
             const colX = xAt(idx);
             const sliceW = labels.length > 1 ? plotW / (labels.length - 1) : plotW;
+            const summaryLabel = `${label}：${series
+              .map((s) => {
+                const v = s.values[idx];
+                return `${s.label} ${v === null || v === undefined ? '未复核' : valueFormatter(v)}`;
+              })
+              .join('，')}`;
             return (
               <g key={`${label}-${idx}`}>
                 <text x={colX} y={height - 10} textAnchor="middle" className="exec-chart-axis">
@@ -241,8 +272,28 @@ export function TrendAreaChart({
                   height={plotH + 18}
                   fill="transparent"
                   className="exec-chart-hit"
+                  tabIndex={0}
+                  role="button"
+                  aria-label={summaryLabel}
+                  aria-pressed={pinnedIndex === idx}
                   onMouseEnter={() => setHoverIndex(idx)}
                   onMouseLeave={() => setHoverIndex(null)}
+                  onFocus={() => setPinnedIndex(idx)}
+                  onClick={() => setPinnedIndex((prev) => (prev === idx ? null : idx))}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setPinnedIndex((prev) => (prev === idx ? null : idx));
+                    } else if (event.key === 'ArrowRight') {
+                      event.preventDefault();
+                      setPinnedIndex((idx + 1) % labels.length);
+                    } else if (event.key === 'ArrowLeft') {
+                      event.preventDefault();
+                      setPinnedIndex((idx - 1 + labels.length) % labels.length);
+                    } else if (event.key === 'Escape') {
+                      setPinnedIndex(null);
+                    }
+                  }}
                 />
               </g>
             );
@@ -251,7 +302,10 @@ export function TrendAreaChart({
 
         {activeIdx !== null && (
           <div className="exec-chart-tooltip" role="status">
-            <strong>{labels[activeIdx]}</strong>
+            <strong>
+              {labels[activeIdx]}
+              {pinnedIndex === activeIdx && hoverIndex === null ? ' · 已定格' : ''}
+            </strong>
             {series.map((s) => {
               const v = s.values[activeIdx];
               return (
@@ -276,7 +330,53 @@ export function TrendAreaChart({
           </span>
         ))}
         {note && <span className="exec-chart-note">{note}</span>}
+        <span className="exec-chart-tools">
+          <button
+            type="button"
+            className="exec-chart-tool-btn"
+            aria-expanded={tableOpen}
+            onClick={() => setTableOpen((prev) => !prev)}
+          >
+            {tableOpen ? '收起数据表' : '查看数据表'}
+          </button>
+          <button type="button" className="exec-chart-tool-btn" onClick={handleCopyTrend}>
+            {copied ? '已复制' : '复制表格'}
+          </button>
+        </span>
       </div>
+
+      {tableOpen && (
+        <div className="exec-chart-table-wrap">
+          <table className="exec-chart-data-table" aria-label={`${ariaLabel}数据明细`}>
+            <thead>
+              <tr>
+                <th>期间</th>
+                {series.map((s) => (
+                  <th key={s.key}>{s.label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {labels.map((label, idx) => (
+                <tr
+                  key={`${label}-${idx}`}
+                  className={pinnedIndex === idx ? 'is-pinned' : undefined}
+                >
+                  <td>{label}</td>
+                  {series.map((s) => {
+                    const v = s.values[idx];
+                    return (
+                      <td key={s.key} className="is-num">
+                        {v === null || v === undefined ? '未复核' : valueFormatter(v)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -453,6 +553,22 @@ export interface BarGroupItem {
   profitCents: number;
 }
 
+export function formatGroupedBarTableText(items: BarGroupItem[]): string {
+  const header = ['子公司', '状态', '本月收入', '本月支出', '净结余/利润'].join('\t');
+  const rows = items.map((item) =>
+    item.known
+      ? [
+          item.label,
+          '已复核',
+          cny(item.revenueCents),
+          cny(item.expensesCents),
+          cny(item.profitCents),
+        ].join('\t')
+      : [item.label, '核算中', '未复核', '未复核', '未复核'].join('\t'),
+  );
+  return [header, ...rows].join('\n');
+}
+
 export function GroupedBarChart({
   items,
   ariaLabel,
@@ -467,6 +583,9 @@ export function GroupedBarChart({
   presentation?: boolean;
 }) {
   const [hoverId, setHoverId] = useState<string | null>(null);
+  const [pinnedId, setPinnedId] = useState<string | null>(null);
+  const [tableOpen, setTableOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   if (!items.length) {
     return <p className="exec-chart-empty">{emptyText}</p>;
@@ -495,7 +614,18 @@ export function GroupedBarChart({
     ? { revenue: '#4fd19b', expenses: '#f0c36a', profit: '#67b8e8', loss: '#f07167' }
     : { revenue: '#246b4f', expenses: '#c88c2c', profit: '#2d6fa3', loss: '#b83c34' };
 
-  const active = items.find((item) => item.id === hoverId) ?? null;
+  const activeId = hoverId ?? pinnedId;
+  const active = items.find((item) => item.id === activeId) ?? null;
+
+  function handleCopyBars() {
+    const text = formatGroupedBarTableText(items);
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text).then(() => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1800);
+      });
+    }
+  }
 
   return (
     <div className="exec-chart-box">
@@ -524,8 +654,11 @@ export function GroupedBarChart({
             const centerX = pad.left + idx * groupW + groupW / 2;
             const totalBarsW = barW * 3 + barGap * 2;
             const startX = centerX - totalBarsW / 2;
-            const isHovered = hoverId === item.id;
+            const isHovered = activeId === item.id;
             const shortName = item.label.length > 6 ? `${item.label.slice(0, 6)}…` : item.label;
+            const barAriaLabel = item.known
+              ? `${item.label}：收入 ${cny(item.revenueCents)}，支出 ${cny(item.expensesCents)}，净结余 ${cny(item.profitCents)}`
+              : `${item.label}：核算中（尚未出已复核报表）`;
 
             const bars = [
               { key: 'rev', value: item.revenueCents, color: colors.revenue },
@@ -541,9 +674,32 @@ export function GroupedBarChart({
               <g
                 key={item.id}
                 className={'exec-bar-group' + (onSelect ? ' clickable' : '')}
+                tabIndex={0}
+                role="button"
+                aria-label={barAriaLabel}
+                aria-pressed={pinnedId === item.id}
                 onMouseEnter={() => setHoverId(item.id)}
                 onMouseLeave={() => setHoverId(null)}
-                onClick={() => onSelect?.(item.id)}
+                onFocus={() => setPinnedId(item.id)}
+                onClick={() => {
+                  setPinnedId((prev) => (prev === item.id ? null : item.id));
+                  onSelect?.(item.id);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    setPinnedId((prev) => (prev === item.id ? null : item.id));
+                    onSelect?.(item.id);
+                  } else if (event.key === 'ArrowRight') {
+                    event.preventDefault();
+                    setPinnedId(items[(idx + 1) % items.length].id);
+                  } else if (event.key === 'ArrowLeft') {
+                    event.preventDefault();
+                    setPinnedId(items[(idx - 1 + items.length) % items.length].id);
+                  } else if (event.key === 'Escape') {
+                    setPinnedId(null);
+                  }
+                }}
               >
                 {isHovered && (
                   <rect
@@ -664,7 +820,57 @@ export function GroupedBarChart({
           亏损预警
         </span>
         {onSelect && <span className="exec-chart-note">点击任意子公司柱体可下钻明细</span>}
+        <span className="exec-chart-tools">
+          <button
+            type="button"
+            className="exec-chart-tool-btn"
+            aria-expanded={tableOpen}
+            onClick={() => setTableOpen((prev) => !prev)}
+          >
+            {tableOpen ? '收起数据表' : '查看数据表'}
+          </button>
+          <button type="button" className="exec-chart-tool-btn" onClick={handleCopyBars}>
+            {copied ? '已复制' : '复制表格'}
+          </button>
+        </span>
       </div>
+
+      {tableOpen && (
+        <div className="exec-chart-table-wrap">
+          <table className="exec-chart-data-table" aria-label={`${ariaLabel}数据明细`}>
+            <thead>
+              <tr>
+                <th>子公司</th>
+                <th>本月收入</th>
+                <th>本月支出</th>
+                <th>净结余 / 利润</th>
+                {onSelect && <th>操作</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id} className={pinnedId === item.id ? 'is-pinned' : undefined}>
+                  <td>{item.label}</td>
+                  <td className="is-num">{item.known ? cny(item.revenueCents) : '核算中'}</td>
+                  <td className="is-num">{item.known ? cny(item.expensesCents) : '核算中'}</td>
+                  <td className="is-num">{item.known ? cny(item.profitCents) : '核算中'}</td>
+                  {onSelect && (
+                    <td>
+                      <button
+                        type="button"
+                        className="exec-chart-tool-btn"
+                        onClick={() => onSelect(item.id)}
+                      >
+                        下钻
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

@@ -126,13 +126,11 @@ export function WorkspaceContextBar({
                 const next = event.target.value;
                 if (next === (companyId ?? '')) return;
                 const nextName =
-                  next === ''
-                    ? '全部子公司'
-                    : companies.find((item) => item.id === next)?.name;
+                  next === '' ? '全部子公司' : companies.find((item) => item.id === next)?.name;
                 void (async () => {
                   const proceed = await confirmLeaveIfDirty({
                     title: '切换当前办理子公司？',
-                    description: '切换子公司会同步更新本页数据、账套与右侧财税助手范围',
+                    description: '切换子公司会同步更新本页数据、账套与右侧智能财税副驾范围',
                     company: nextName ?? (next || undefined),
                   });
                   if (!proceed) return;

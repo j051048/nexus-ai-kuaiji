@@ -257,7 +257,7 @@ export function AccountingContextAssistant({
             <Sparkles size={18} />
           </div>
           <div>
-            <p>衡账 · 会计助手</p>
+            <p>衡账 · 智能财税副驾</p>
             <h3>依据当前资料</h3>
           </div>
           {onClose && (

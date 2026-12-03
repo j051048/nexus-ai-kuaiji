@@ -385,7 +385,7 @@ export function FirmCockpit({
       <button className="button secondary" type="submit">
         查找
       </button>
-      <small>搜索只筛选客户明细，全所汇总与需协调客户保持不变。</small>
+      <small>搜索只筛选子公司明细，集团汇总与需协调事项保持不变。</small>
     </form>
   );
 
@@ -393,9 +393,9 @@ export function FirmCockpit({
     <main className="cockpit" ref={root}>
       <header className="cockpit-heading">
         <div>
-          <p className="eyebrow">事务所管理</p>
+          <p className="eyebrow">集团共享财务中心</p>
           <h1>全所工作台</h1>
-          <p>客户进度、待协调事项和人员安排，在这里一目了然。</p>
+          <p>各子公司月结进度、待协调事项和分管会计安排，在这里一目了然。</p>
         </div>
         <div className="cockpit-actions">
           <label>
@@ -443,7 +443,7 @@ export function FirmCockpit({
       ) : loading || !data ? (
         <div className="loading-block" role="status">
           <Spinner />
-          正在汇总客户进度和分工，请稍候…
+          正在汇总各子公司月结进度与分工，请稍候…
         </div>
       ) : (
         <FirmCockpitContent

@@ -113,12 +113,12 @@
 }
 @media (max-width: 740px) {
   .workspace-context-bar {
-    padding: 8px 14px;
+    padding: 6px 14px;
   }
   .workspace-context-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px 10px;
+    gap: 5px 8px;
     align-items: center;
   }
   /* 移动端隐藏与顶栏/身份条重复的只读单位和岗位，把宽度留给真正需要操作的下拉与胶囊 */
@@ -135,15 +135,15 @@
     flex: 1;
     min-width: 0;
     max-width: none;
-    min-height: 36px;
+    min-height: 32px;
     font-size: var(--font-size-sm);
   }
   .workspace-context-period {
     justify-self: end;
   }
   .workspace-context-period input {
-    min-height: 36px;
-    max-width: 128px;
+    min-height: 32px;
+    max-width: 122px;
     font-size: var(--font-size-sm);
   }
   .workspace-context-status-group {
@@ -152,6 +152,10 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-start;
-    gap: 8px;
+    gap: 6px;
+  }
+  .workspace-mode-pill,
+  .workspace-context-lock {
+    padding: 2px 8px;
   }
 }

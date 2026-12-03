@@ -8,6 +8,8 @@ import {
   ProgressRing,
   TrendAreaChart,
   formatCompactCny,
+  formatGroupedBarTableText,
+  formatTrendTableText,
 } from './ExecutiveCharts';
 
 describe('第二期：集团经营驾驶舱矢量商务图表组件库', () => {
@@ -129,5 +131,46 @@ describe('第二期：集团经营驾驶舱矢量商务图表组件库', () => {
     );
     expect(html).toContain('aria-label="复核覆盖率 80%"');
     expect(html).toContain('80%');
+  });
+
+  it('折线图与分组柱图暴露键盘焦点入口、查看数据表与复制表格文本导出', () => {
+    const trendHtml = renderToStaticMarkup(
+      createElement(TrendAreaChart, {
+        labels: ['2026-11', '2026-12'],
+        series: [{ key: 'rev', label: '收入', color: CHART_PALETTE[0], values: [100_000, null] }],
+        ariaLabel: '收支趋势',
+      }),
+    );
+    expect(trendHtml).toContain('tabindex="0"');
+    expect(trendHtml).toContain('查看数据表');
+    expect(trendHtml).toContain('复制表格');
+
+    const trendText = formatTrendTableText(
+      ['2026-11', '2026-12'],
+      [{ key: 'rev', label: '收入', color: CHART_PALETTE[0], values: [100_000, null] }],
+    );
+    expect(trendText).toContain('期间\t收入');
+    expect(trendText).toContain('2026-12\t未复核');
+
+    const barText = formatGroupedBarTableText([
+      {
+        id: 'c1',
+        label: '宁波澄光',
+        known: true,
+        revenueCents: 67_030_397,
+        expensesCents: 60_103_485,
+        profitCents: 6_926_912,
+      },
+      {
+        id: 'c2',
+        label: '缺报企业',
+        known: false,
+        revenueCents: 0,
+        expensesCents: 0,
+        profitCents: 0,
+      },
+    ]);
+    expect(barText).toContain('宁波澄光\t已复核');
+    expect(barText).toContain('缺报企业\t核算中\t未复核');
   });
 });
