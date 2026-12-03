@@ -275,7 +275,7 @@ class LearningService:
                 or event["firm_id"] != actor.firm_id
             ):
                 raise AccountingError("审核样例业务归属无效", 409)
-            payload = {**payload, **json.loads(event["payload"])}
+            payload = json.loads(event["payload"])
         edits = conn.execute(
             "SELECT user_id,details FROM audit_events WHERE book_id=? AND object_id=? AND action='draft.update' ORDER BY id",
             (book["id"], draft["id"]),
@@ -335,7 +335,7 @@ class LearningService:
             "recognized": recognized,
         }
         snapshot["counterparty_identity"] = self.resolve_counterparty_in_transaction(
-            conn, actor, book["id"], payload["counterparty"]
+            conn, actor, book["id"], payload.get("counterparty") or source["counterparty"]
         )
         extraction_facts = (
             [

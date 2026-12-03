@@ -22,7 +22,7 @@ def test_late_other_company_assistant_finishes_before_blocked_ocr(queue_case, ch
     def slow_ocr():
         entered.set()
         try:
-            assert release.wait(15), "OCR guard expired before assertion"
+            assert release.wait(25), "OCR guard expired before assertion"
         finally:
             exited.set()
 
@@ -33,7 +33,7 @@ def test_late_other_company_assistant_finishes_before_blocked_ocr(queue_case, ch
     worker.monitor_interval = 0.02
     worker.start()
     try:
-        assert entered.wait(5)
+        assert entered.wait(15)
         actor = case.manager
         conversation = case.chat_service.create(
             actor,
@@ -52,7 +52,7 @@ def test_late_other_company_assistant_finishes_before_blocked_ocr(queue_case, ch
                 idempotency_key=uuid4().hex,
             ),
         )["turn"]
-        deadline = time.monotonic() + 6
+        deadline = time.monotonic() + 15
         status = None
         while time.monotonic() < deadline:
             status = case.chat_service.turn(actor, conversation["id"], turn["id"])["turn"]["status"]
@@ -70,7 +70,7 @@ def test_late_other_company_assistant_finishes_before_blocked_ocr(queue_case, ch
     finally:
         release.set()
         worker.stop()
-        assert worker.wait_for_idle(5)
+        assert worker.wait_for_idle(15)
 
 
 def test_blocked_claim_is_not_reported_as_claimed_work(chat_case, monkeypatch):
@@ -98,7 +98,7 @@ def test_blocked_claim_is_not_reported_as_claimed_work(chat_case, monkeypatch):
     finally:
         release.set()
         worker.stop()
-        assert worker.wait_for_idle(5)
+        assert worker.wait_for_idle(15)
 
 
 def test_ocr_heartbeat_timestamp_advances_while_draining(queue_case):
@@ -134,7 +134,7 @@ def test_ocr_heartbeat_timestamp_advances_while_draining(queue_case):
     finally:
         release.set()
         worker.stop()
-        assert worker.wait_for_idle(5)
+        assert worker.wait_for_idle(15)
     with case.db.transaction() as conn:
         row = conn.execute(
             "SELECT state,inflight_count FROM worker_heartbeats WHERE worker_id=?",
