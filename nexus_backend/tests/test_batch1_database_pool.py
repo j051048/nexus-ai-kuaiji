@@ -142,6 +142,7 @@ def test_api_startup_failure_closes_database_before_lifespan_yield(tmp_path, mon
     class BrokenStore:
         def verify_private(self):
             raise RuntimeError("private bucket unavailable")
+    monkeypatch.delenv("ACCOUNTING_PROJECTION_DATABASE_URL", raising=False)
     monkeypatch.setattr(main, "Database", database)
     monkeypatch.setattr(main, "create_attachment_store", lambda *_, **__: BrokenStore())
     app = main.create_app(db_path=tmp_path / "startup.db", seed=False, queue_worker_enabled=False)
