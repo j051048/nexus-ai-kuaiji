@@ -335,7 +335,7 @@ class LearningService:
             "recognized": recognized,
         }
         snapshot["counterparty_identity"] = self.resolve_counterparty_in_transaction(
-            conn, actor, book["id"], payload.get("counterparty") or source["counterparty"]
+            conn, actor, book["id"], payload.get("counterparty")
         )
         extraction_facts = (
             [
@@ -391,11 +391,16 @@ class LearningService:
         )
         # Suggest only an unambiguous fixed formula faithfully reproducing the
         # reviewed result. Unknown or equal net/tax values are never guessed.
+        counterparty = payload.get("counterparty")
         if (
             changed
             and self._ordinary_sample(conn, book["id"], sample_id)
-            and payload["counterparty"].strip()
-            and payload["counterparty"] == payload["counterparty"].strip()
+            and isinstance(counterparty, str)
+            and counterparty.strip()
+            and counterparty == counterparty.strip()
+            and payload.get("direction") in {"expense", "income"}
+            and payload.get("payment_status") in {"paid", "unpaid"}
+            and (not event or payload.get("category") is not None)
         ):
             lines = final["lines"]
             amounts = {"gross": source["amount_cents"]} | {
