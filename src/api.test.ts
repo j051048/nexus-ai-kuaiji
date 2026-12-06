@@ -147,6 +147,33 @@ describe('authenticated accounting requests', () => {
     });
   });
 
+  it('deduplicates concurrent /workbench reads in flight without caching after settlement', async () => {
+    setApiScope(credentials);
+    tokenGetter.mockResolvedValue('token');
+    let deliver: (response: Response) => void = () => {};
+    const fetcher = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            deliver = resolve;
+          }),
+      )
+      .mockImplementationOnce(async () => new Response('{"books":[{"id":"b2"}]}', { status: 200 }));
+    vi.stubGlobal('fetch', fetcher);
+    const first = api<{ books: { id: string }[] }>('/workbench', credentials);
+    const second = api<{ books: { id: string }[] }>('/workbench', credentials);
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    deliver(new Response('{"books":[{"id":"b1"}]}', { status: 200 }));
+    const [a, b] = await Promise.all([first, second]);
+    expect(a.books[0].id).toBe('b1');
+    expect(b.books[0].id).toBe('b1');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const third = await api<{ books: { id: string }[] }>('/workbench', credentials);
+    expect(third.books[0].id).toBe('b2');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects a stale workspace before obtaining credentials or making a request', async () => {
     setApiScope({ ...credentials, scope_key: 'new-scope', firm_id: 'firm-two' });
     const fetcher = vi.fn();

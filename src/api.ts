@@ -39,6 +39,25 @@ function clonePayload<T>(value: T): T {
   }
 }
 
+function waitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(new DOMException('请求已取消', 'AbortError'));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('请求已取消', 'AbortError'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 export function clearApiReadCache(): void {
   readCache.clear();
   inFlightReads.clear();
@@ -198,7 +217,9 @@ export async function api<T>(
   }
 
   const ttlMs = method === 'GET' && session ? readCacheTtlMs(path) : 0;
-  if (ttlMs > 0 && session) {
+  // 所有带 session 的只读 GET 均共享同刻在途请求，避免多组件同时挂载重复打满数据库连接池；
+  // 仅当 ttlMs > 0 时写入短时内存缓存，ttlMs === 0（如 /workbench）返回即失效，不跨时间缓存。
+  if (method === 'GET' && session) {
     if (session.scope_key !== activeScope) {
       throw new DOMException('授权范围已切换', 'AbortError');
     }
@@ -207,15 +228,17 @@ export async function api<T>(
     }
     const cacheKey = `${session.scope_key}\n${path}`;
     const revision = scopeRevision;
-    const cached = readCache.get(cacheKey);
-    if (cached && cached.revision === revision && cached.expiresAt > Date.now()) {
-      return clonePayload(cached.data as T);
+    if (ttlMs > 0) {
+      const cached = readCache.get(cacheKey);
+      if (cached && cached.revision === revision && cached.expiresAt > Date.now()) {
+        return clonePayload(cached.data as T);
+      }
+      if (cached) readCache.delete(cacheKey);
     }
-    if (cached) readCache.delete(cacheKey);
 
     const existing = inFlightReads.get(cacheKey);
     if (existing && existing.revision === revision) {
-      const value = (await existing.promise) as T;
+      const value = (await waitWithSignal(existing.promise, options.signal)) as T;
       if (
         options.signal?.aborted ||
         session.scope_key !== activeScope ||
@@ -233,15 +256,17 @@ export async function api<T>(
       if (session.scope_key !== activeScope || revision !== scopeRevision) {
         throw new DOMException('授权范围已切换', 'AbortError');
       }
-      if (readCache.size >= MAX_READ_CACHE_ENTRIES) {
-        const oldestKey = readCache.keys().next().value;
-        if (oldestKey !== undefined) readCache.delete(oldestKey);
+      if (ttlMs > 0) {
+        if (readCache.size >= MAX_READ_CACHE_ENTRIES) {
+          const oldestKey = readCache.keys().next().value;
+          if (oldestKey !== undefined) readCache.delete(oldestKey);
+        }
+        readCache.set(cacheKey, {
+          expiresAt: Date.now() + ttlMs,
+          revision,
+          data: clonePayload(data),
+        });
       }
-      readCache.set(cacheKey, {
-        expiresAt: Date.now() + ttlMs,
-        revision,
-        data: clonePayload(data),
-      });
       return data;
     })().finally(() => {
       const current = inFlightReads.get(cacheKey);
@@ -249,7 +274,7 @@ export async function api<T>(
     });
 
     inFlightReads.set(cacheKey, { revision, promise: fetchPromise });
-    const value = (await fetchPromise) as T;
+    const value = (await waitWithSignal(fetchPromise, options.signal)) as T;
     if (
       options.signal?.aborted ||
       session.scope_key !== activeScope ||

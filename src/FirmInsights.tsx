@@ -239,13 +239,14 @@ export function FirmInsights({
   }, [initialPeriod]);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     void api<{ books: { id: string; period: string; company_name?: string }[] }>(
       '/workbench',
       session,
+      { signal: controller.signal },
     )
       .then((workbench) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         const latest = workbench.books
           .map((book) => book.period)
           .sort()
@@ -260,13 +261,14 @@ export function FirmInsights({
         setPeriod((prev) => prev || latest || new Date().toISOString().slice(0, 7));
       })
       .catch(() => {
-        if (!cancelled) setPeriod((prev) => prev || new Date().toISOString().slice(0, 7));
+        if (!controller.signal.aborted)
+          setPeriod((prev) => prev || new Date().toISOString().slice(0, 7));
       })
       .finally(() => {
-        if (!cancelled) setReady(true);
+        if (!controller.signal.aborted) setReady(true);
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [session]);
 
