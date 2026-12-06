@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
@@ -31,31 +32,48 @@ class WorkerHealthProbe:
 
     This is process readiness, not a claim that every company/model/task is
     healthy. Detailed queue heartbeats and exception alarms remain in the app.
+    The body carries the build identity so a release probe can reject a healthy
+    process that is still running an older commit.
     """
 
-    def __init__(self, port: int):
+    def __init__(self, port: int, role: str = "worker"):
         self.port = port
+        self.role = role
         self._server = None
         self._thread = None
+
+    @property
+    def address(self) -> tuple[str, int]:
+        if self._server is None:
+            raise RuntimeError("health probe is not running")
+        return self._server.server_address
+
+    def _body(self) -> bytes:
+        from app.build_identity import build_identity
+
+        return json.dumps(
+            {"status": "process_running", **build_identity(self.role)},
+            ensure_ascii=False,
+        ).encode("utf-8")
 
     def start(self) -> None:
         if self._server is not None:
             return
 
         class Handler(BaseHTTPRequestHandler):
-            def do_GET(self):
-                if self.path != "/healthz":
-                    self.send_error(404)
+            def do_GET(inner):
+                if inner.path != "/healthz":
+                    inner.send_error(404)
                     return
-                body = b'{"status":"process_running"}'
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(body)
+                body = self._body()
+                inner.send_response(200)
+                inner.send_header("Content-Type", "application/json")
+                inner.send_header("Content-Length", str(len(body)))
+                inner.send_header("Cache-Control", "no-store")
+                inner.end_headers()
+                inner.wfile.write(body)
 
-            def log_message(self, _format, *_args):
+            def log_message(inner, _format, *_args):
                 # Platform probes should not create request or identity logs.
                 return
 
@@ -167,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     sys.path.insert(0, str(ROOT / "scripts"))
     previous = sys.argv
     sys.argv = [WORKER_MODULES[role], *(["--once"] if args.once else [])]
-    probe = WorkerHealthProbe(port) if not args.once else None
+    probe = WorkerHealthProbe(port, role) if not args.once else None
     try:
         return int(
             importlib.import_module(WORKER_MODULES[role]).main(

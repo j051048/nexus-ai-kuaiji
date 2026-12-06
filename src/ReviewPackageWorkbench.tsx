@@ -274,17 +274,29 @@ export function ReviewPackageWorkbench({
   async function reprepare() {
     if (locked.current || !packets) return;
     await run(async (valid) => {
-      const versions = await Promise.all(
-        items.map(async (item) => {
-          const draft = await api<Draft>(
-            `/books/${encodeURIComponent(item.book_id)}/drafts/${encodeURIComponent(item.draft_id)}`,
-            session,
-          );
-          return draft.status === 'draft' && !draft.source_inactive
-            ? { ...item, expected_version: draft.version }
-            : null;
-        }),
-      );
+      const byBook = new Map<string, ReviewSelection[]>();
+      for (const item of items) {
+        const group = byBook.get(item.book_id) ?? [];
+        group.push(item);
+        byBook.set(item.book_id, group);
+      }
+      const versions = (
+        await Promise.all(
+          [...byBook].map(async ([bookId, group]) => {
+            const ids = group.map((item) => encodeURIComponent(item.draft_id)).join(',');
+            const result = await api<{
+              drafts: { id: string; version: number; status: string; source_inactive: boolean }[];
+            }>(`/books/${encodeURIComponent(bookId)}/draft-versions?ids=${ids}`, session);
+            const byId = new Map(result.drafts.map((draft) => [draft.id, draft]));
+            return group.map((item) => {
+              const draft = byId.get(item.draft_id);
+              return draft && draft.status === 'draft' && !draft.source_inactive
+                ? { ...item, expected_version: draft.version }
+                : null;
+            });
+          }),
+        )
+      ).flat();
       if (!valid()) return;
       const current = versions.filter((row): row is ReviewSelection => row !== null);
       if (!current.length) {

@@ -637,6 +637,14 @@ export function IntelligencePanel({
                     </strong>
                   </div>
                   <p>{finding.payload.message}</p>
+                  {typeof finding.payload.attachment_filename === 'string' && (
+                    <p className="field-help">
+                      附件：{finding.payload.attachment_filename}
+                      {typeof finding.payload.document_index === 'number'
+                        ? ` · 第 ${finding.payload.document_index + 1} 张`
+                        : ''}
+                    </p>
+                  )}
                   {finding.resolved ? (
                     <p className="finding-resolution">处理依据：{finding.resolution_reason}</p>
                   ) : canResolveFinding(detail, finding) ? (

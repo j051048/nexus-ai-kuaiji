@@ -29,19 +29,12 @@ from scripts.ak05_postgres_gate import (  # noqa: E402
     assert_server_and_roles,
 )
 from scripts.n02_n03_postgres_gate import _environment  # noqa: E402
+from scripts.p01_evidence_rules import (  # noqa: E402
+    MINIMUM_MIGRATION,
+    REQUIRED_CHECKS,
+)
 from scripts.release_candidate import candidate_fingerprint  # noqa: E402
 
-REQUIRED_CHECKS = (
-    "database",
-    "originals",
-    "identity",
-    "permissions",
-    "hold",
-    "review_export",
-    "tax_delivery",
-    "no_replay",
-    "finance_resume",
-)
 REQUIRED_CASES = {
     "joint": [
         "nexus_backend.tests.test_c01_full_recovery_postgres::"
@@ -162,7 +155,6 @@ REGRESSION_FILES = (
     "test_legacy_review_recheck.py",
     "test_finance_recovery_contract.py",
 )
-MINIMUM_MIGRATION = 222  # Includes immutable asset reconciliation source for resume proof.
 
 
 def configuration_names():

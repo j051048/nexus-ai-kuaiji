@@ -29,6 +29,7 @@ interface Props {
   bookId: string;
   period: string;
   canReview: boolean;
+  canExport?: boolean;
   companyId?: string;
   accountLabels?: Record<string, string>;
 }
@@ -258,19 +259,79 @@ export function FormalClosePanel(props: Props) {
     />
   );
 }
-function CloseContent({ session, bookId, period, canReview, companyId, accountLabels }: Props) {
+export function ReportExportControl({
+  report,
+  canExport,
+  busy,
+  downloading,
+  onDownload,
+}: {
+  report: ReportRow | undefined;
+  canExport: boolean;
+  busy: boolean;
+  downloading: boolean;
+  onDownload: (report: ReportRow) => void;
+}) {
+  if (!report || report.status !== 'published') return null;
+  const allowed = canExport && report.can_export;
+  return (
+    <>
+      <button
+        className="button secondary"
+        type="button"
+        disabled={busy || downloading || !allowed}
+        title={!allowed ? '当前账号没有导出该报表的权限' : '下载当前已发布版本的 Excel 快照'}
+        onClick={() => onDownload(report)}
+      >
+        {downloading ? '正在下载 Excel…' : '下载 Excel（已发布快照）'}
+      </button>
+      {!allowed && <p>你可查看已发布报表；下载 Excel 需要本账套的导出权限，请联系会计负责人。</p>}
+    </>
+  );
+}
+
+export type DownloadScope = {
+  bookId: string;
+  period: string;
+  reportId: string;
+  version: number;
+};
+
+/** The response may arrive after the user switched book/period or a new report version. */
+export function downloadStillValid(
+  scope: DownloadScope,
+  bookId: string,
+  period: string,
+  reports: ReportRow[],
+): boolean {
+  if (scope.bookId !== bookId || scope.period !== period) return false;
+  const row = reports.find((item) => item.id === scope.reportId);
+  return !!row && row.version === scope.version && row.status === 'published' && row.can_export;
+}
+
+function CloseContent({
+  session,
+  bookId,
+  period,
+  canReview,
+  canExport = false,
+  companyId,
+  accountLabels,
+}: Props) {
   const [data, setData] = useState<Data | null>(null);
   const [setupPanel, setSetupPanel] = useState<'subledger' | 'bank' | null>(null);
   const [selectedReport, setSelectedReport] = useState('');
   const [reason, setReason] = useState('');
   const [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState(''),
     [notice, setNotice] = useState('');
   const [uncertain, setUncertain] = useState(false);
   const live = useRef(true),
     busyRef = useRef(false),
-    epoch = useRef(0);
+    epoch = useRef(0),
+    dataRef = useRef<Data | null>(null);
   useEffect(() => {
     live.current = true;
     return () => {
@@ -302,6 +363,7 @@ function CloseContent({ session, bookId, period, canReview, companyId, accountLa
           control: parseReconciliation(control),
         };
         if (live.current && request === epoch.current && !signal?.aborted) {
+          dataRef.current = value;
           setData(value);
           setUncertain(false);
         }
@@ -325,6 +387,7 @@ function CloseContent({ session, bookId, period, canReview, companyId, accountLa
     const revoke = () => {
       epoch.current++;
       setLoading(false);
+      dataRef.current = null;
       setData(null);
       setSelectedReport('');
       setReason('');
@@ -342,6 +405,56 @@ function CloseContent({ session, bookId, period, canReview, companyId, accountLa
   const locked = data?.closes.some((item) => ['locked', 'published'].includes(item.status));
   const disabled = busy || loading || !data || !canReview || uncertain;
   const needsReason = disabled || reason.trim().length < 3;
+  async function downloadPublished(item: ReportRow) {
+    if (
+      downloading ||
+      busyRef.current ||
+      !canExport ||
+      !item.can_export ||
+      item.status !== 'published'
+    )
+      return;
+    setDownloading(true);
+    setError('');
+    setNotice('');
+    const scope: DownloadScope = {
+      bookId,
+      period,
+      reportId: item.id,
+      version: item.version,
+    };
+    try {
+      const blob = await apiBlob(`/reports/${item.id}/export.xlsx`, session);
+      if (!live.current) return;
+      const current = dataRef.current?.reports ?? [];
+      if (!downloadStillValid(scope, bookId, period, current) || !canExport) {
+        setNotice('');
+        setError('账套、期间或报表版本已变化，已取消本次下载；请在当前页面重新下载。');
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `report-${period}-v${item.version}.xlsx`;
+      anchor.rel = 'noopener';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      if (live.current) setNotice('已下载当前已发布报表的 Excel 快照。');
+    } catch (failure) {
+      if (!live.current) return;
+      setNotice('');
+      setError(
+        failure instanceof ApiError && failure.status === 403
+          ? '当前账号没有导出该报表的权限。'
+          : errorMessage(failure),
+      );
+    } finally {
+      if (live.current) setDownloading(false);
+    }
+  }
+
   async function write(
     path: string,
     body: unknown,
@@ -630,6 +743,13 @@ function CloseContent({ session, bookId, period, canReview, companyId, accountLa
                 </button>
               )}
             </div>
+            <ReportExportControl
+              report={report}
+              canExport={canExport}
+              busy={busy}
+              downloading={downloading}
+              onDownload={(item) => void downloadPublished(item)}
+            />
             {report?.mode === 'trial' && (
               <p>试算版不能核验或复核；先按上方原因补齐政策、批准或映射后重新生成。</p>
             )}

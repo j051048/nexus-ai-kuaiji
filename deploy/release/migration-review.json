@@ -1,0 +1,13 @@
+{
+  "schema": "migration-release-review-v1",
+  "status": "pending_postgres_apply",
+  "candidate_migration_sha256": "f85e66dc4b73edac99e9b068f19a9c111b764db024c375d4f30d6a1d66eafca2",
+  "baseline_reference": "bb70179c (last audited candidate)",
+  "baseline_digest": "c854339d3383158d2fa699ce0fc244a4a35dc36c12df1212ae693752e4ba8711",
+  "apply_evidence": "This candidate adds 330/332 AI-endpoint tenant/ownership migrations, 331/238 deterministic assistant-answer migrations, 239/332 endpoint ownership, and 240/333 historic-ownership rollback (SQLite/PostgreSQL pairs). Local SQLite applied every migration on 2026-12-04; PostgreSQL 16/17 evidence must come from accounting.yml verify / n02-n03 gates before this receipt can return to verified.",
+  "compatibility_review_reference": "Migrations 330/331 are additive or replace a constraint and a SECURITY DEFINER function under forward-only repair. SQLite 238 rebuilds assistant_turns because SQLite cannot alter a CHECK constraint; the rebuild preserves every column, trigger and index and is covered by the local migration replay test. 240/333 only reclassify rows inferred by 239/332 to pending when the historical ownership cannot be proven. scripts/check_migration_idempotency.py and `--status --strict` still apply once the PostgreSQL apply evidence is refreshed.",
+  "rollback": "forward_repair",
+  "reviewed_by": "lead (local implementation; production approval is still required)",
+  "reviewed_at": "2026-12-03",
+  "notes": "Baseline digest documents the previously audited 551-file migration set. The current candidate has 559 migration files; release_gate.py must block deployment until status returns to verified with matching PostgreSQL 16/17 evidence."
+}

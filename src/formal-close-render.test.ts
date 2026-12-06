@@ -1,8 +1,14 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { CloseEvidenceRows, FrozenCloseReport } from './FormalClosePanel';
+import {
+  CloseEvidenceRows,
+  FrozenCloseReport,
+  ReportExportControl,
+  downloadStillValid,
+} from './FormalClosePanel';
 import { parseReportRows } from './formal-close-types';
+import type { ReportRow } from './formal-close-types';
 describe('formal close evidence display', () => {
   it('distinguishes statement balance, ledger balance and unmatched evidence instead of suggesting zero difference passed', () => {
     const html = renderToStaticMarkup(
@@ -80,5 +86,121 @@ describe('formal close evidence display', () => {
       '勾稽通过',
     ])
       expect(html).toContain(text);
+  });
+});
+
+describe('published report excel entry', () => {
+  const content = {
+    balance_sheet: { assets: 100, liabilities: 0, equity: 100, unclosed_profit: 0, items: [] },
+    profit_statement: { revenue_cents: 0, expense_cents: 0, profit_cents: 0, items: [] },
+    cash_flow: {
+      opening_cash_cents: 0,
+      closing_cash_cents: 100,
+      net_change_cents: 100,
+      operating_cents: 100,
+      investing_cents: 0,
+      financing_cents: 0,
+      unclassified_cents: 0,
+    },
+    checks: { balance_sheet_passed: true, profit_statement_passed: true, cash_flow_passed: true },
+  };
+  function row(canExport: boolean) {
+    const [report] = parseReportRows(
+      {
+        reports: [
+          {
+            id: 'r1',
+            book_id: 'b1',
+            period: '2026-10',
+            version: 2,
+            created_by: 'maker',
+            status: 'published',
+            can_export: canExport,
+            content_hash: 'b'.repeat(64),
+            content_json: JSON.stringify(content),
+          },
+        ],
+      },
+      { bookId: 'b1', period: '2026-10' },
+    );
+    return report;
+  }
+  it('offers a clearly labelled download only when the server grants export', () => {
+    const html = renderToStaticMarkup(
+      createElement(ReportExportControl, {
+        report: row(true),
+        canExport: true,
+        busy: false,
+        downloading: false,
+        onDownload() {},
+      }),
+    );
+    expect(html).toContain('下载 Excel（已发布快照）');
+    expect(html).not.toContain('disabled');
+  });
+  it('keeps the report readable but refuses a fake download for a viewer', () => {
+    const html = renderToStaticMarkup(
+      createElement(ReportExportControl, {
+        report: row(false),
+        canExport: false,
+        busy: false,
+        downloading: false,
+        onDownload() {},
+      }),
+    );
+    expect(html).toContain('下载 Excel（已发布快照）');
+    expect(html).toMatch(/disabled=""/);
+    expect(html).toContain('下载 Excel 需要本账套的导出权限');
+  });
+  it('renders nothing before publication', () => {
+    const draft = { ...row(true), status: 'validated' } as ReturnType<typeof row>;
+    const html = renderToStaticMarkup(
+      createElement(ReportExportControl, {
+        report: draft,
+        canExport: true,
+        busy: false,
+        downloading: false,
+        onDownload() {},
+      }),
+    );
+    expect(html).toBe('');
+  });
+});
+
+describe('published report download scope', () => {
+  function currentReport(overrides: Partial<ReportRow> = {}): ReportRow {
+    return {
+      id: 'r1',
+      version: 2,
+      status: 'published',
+      can_export: true,
+      ...overrides,
+    } as ReportRow;
+  }
+  const reports = [currentReport()];
+  const scope = { bookId: 'b1', period: '2026-10', reportId: 'r1', version: 2 };
+  it('allows the download while the same book, period and version are still current', () => {
+    expect(downloadStillValid(scope, 'b1', '2026-10', reports)).toBe(true);
+  });
+  it('cancels the download after switching to another book', () => {
+    expect(downloadStillValid(scope, 'b2', '2026-10', reports)).toBe(false);
+  });
+  it('cancels the download after switching to another period', () => {
+    expect(downloadStillValid(scope, 'b1', '2026-11', reports)).toBe(false);
+  });
+  it('cancels the download when the report was regenerated meanwhile', () => {
+    const replaced = [currentReport({ version: 3 })];
+    expect(downloadStillValid(scope, 'b1', '2026-10', replaced)).toBe(false);
+  });
+  it('cancels the download when the report is no longer published', () => {
+    const draft = [currentReport({ status: 'validated' })];
+    expect(downloadStillValid(scope, 'b1', '2026-10', draft)).toBe(false);
+  });
+  it('cancels the download when export permission was revoked meanwhile', () => {
+    const revoked = [currentReport({ can_export: false })];
+    expect(downloadStillValid(scope, 'b1', '2026-10', revoked)).toBe(false);
+  });
+  it('cancels the download when the report disappeared', () => {
+    expect(downloadStillValid(scope, 'b1', '2026-10', [])).toBe(false);
   });
 });

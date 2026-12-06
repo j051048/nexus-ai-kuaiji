@@ -37,8 +37,25 @@ class InvoiceEvidence(OutputModel):
     quote: StrictStr = Field(min_length=1, max_length=500)
 
 
+def _strict_invoice_schema(schema: dict) -> None:
+    """Declare invoice_status for strict structured output.
+
+    OpenAI's strict JSON schema requires every property to be listed in
+    ``required``; nullability is expressed by the property type.  The Python
+    field keeps a default so historical results without the key still parse.
+    """
+    required = schema.setdefault("required", [])
+    if "invoice_status" not in required:
+        required.append("invoice_status")
+
+
 class InvoiceDocument(OutputModel):
+    model_config = ConfigDict(extra="forbid", strict=True, json_schema_extra=_strict_invoice_schema)
+
     document_type: Literal["invoice", "receipt", "other", "unreadable"]
+    # Red, void and unreadable states are business facts, not a colour label:
+    # the checks below must keep them out of the normal blue-invoice path.
+    invoice_status: Literal["normal", "red", "void", "unknown"] | None = None
     invoice_number: StrictStr | None = Field(max_length=100)
     issued_on: StrictStr | None
     seller_name: StrictStr | None = Field(max_length=200)

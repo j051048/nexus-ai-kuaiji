@@ -846,6 +846,39 @@ class AccountingService:
                 raise AccountingError("凭证不存在或无权访问", 404)
             return {**self._draft_json(conn, draft, actor), "detail_loaded": True}
 
+    def draft_versions(self, actor, book_id, draft_ids):
+        """Return only the read-only version facts a review screen needs.
+
+        The review screen used to fetch every draft separately before asking
+        the server to reprepare.  One bounded query keeps that check server
+        authoritative while removing the per-draft round trips.
+        """
+        ids = list(dict.fromkeys(str(value) for value in draft_ids if str(value)))
+        if not ids or len(ids) > 200:
+            raise AccountingError("一次最多查询 200 张凭证", 422)
+        marks = ",".join("?" for _ in ids)
+        with self.db.transaction(actor=actor) as conn:
+            self._book(conn, actor, book_id)
+            rows = conn.execute(
+                "SELECT d.id,d.version,d.status,"
+                + inactive_source_sql(self.db.dialect)
+                + " AS source_inactive FROM drafts d JOIN sources s "
+                "ON s.id=d.source_id AND s.book_id=d.book_id "
+                f"WHERE d.book_id=? AND d.id IN({marks})",
+                (book_id, *ids),
+            ).fetchall()
+        return {
+            "drafts": [
+                {
+                    "id": row["id"],
+                    "version": row["version"],
+                    "status": row["status"],
+                    "source_inactive": bool(row["source_inactive"]),
+                }
+                for row in rows
+            ]
+        }
+
     def import_sources(self, actor: Actor, book_id: str, request: ImportRequest):
         company_id = self._company_of_book(actor, book_id)
         with self.db.transaction(

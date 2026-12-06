@@ -14,6 +14,11 @@ from zipfile import ZipFile
 PERIOD = "2026-10"
 DAY = "2026-10-08"
 REASON = "P02本机虚构业务逐项核验"
+# 连续账期演练时由测试替换，默认值保持原有单期夹具不变。
+SUFFIX = ""
+# 连续账期时 other_book 属于上一期，跨账套负例会被期间校验先拦住；
+# 这些负例在首期已完整覆盖，第二期可显式跳过。
+SKIP_CROSS_PERIOD_NEGATIVES = False
 
 
 def call(client, method, path, headers, payload=None, expected=200, **kwargs):
@@ -456,7 +461,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         "POST",
         f"/api/books/{book}/ledger/entities",
         h["owner"],
-        {"kind": "counterparty", "code": "P02-EMPLOYEE", "name": "P02虚构供应商采购往来"},
+        {"kind": "counterparty", "code": f"P02-EMPLOYEE{SUFFIX}", "name": f"P02虚构供应商采购往来{SUFFIX}"},
         201,
     ).json()
     state["counterparty_id"] = counterparty["id"]
@@ -525,7 +530,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         h["owner"],
         {
             "book_id": book,
-            "name": "P02虚构银行账户",
+            "name": f"P02虚构银行账户{SUFFIX}",
             "ledger_account_id": accounts["1002"]["id"],
             "ledger_account_version": 1,
             "reason": REASON,
@@ -535,7 +540,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
     state["bank_account_id"] = bank["id"]
     csv = (
         "流水号,日期,摘要,交易对方,金额,方向,原件\n"
-        f"P02-PAYMENT,{DAY},P02实际支付当期采购,虚构供应商,268.10,expense,P02-payment-receipt\n"
+        f"P02-PAYMENT{SUFFIX},{DAY},P02实际支付当期采购,虚构供应商,268.10,expense,P02-payment-receipt\n"
     ).encode()
     original = call(
         client,
@@ -620,13 +625,16 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         "reason": REASON,
     }
     # The rejected requests must not leave a pending declaration behind.
-    for changed, status in (
+    negatives = [
         ({"period": "2026-09"}, 422),
         ({"book_id": _id(ids["other_book"])}, 404),
         ({"source_sha256": "f" * 64}, 409),
         ({"source_file_id": "nonexistent-original"}, 404),
         ({"closing": "10000.00"}, 409),
-    ):
+    ]
+    if SKIP_CROSS_PERIOD_NEGATIVES:
+        negatives = [item for item in negatives if "book_id" not in item[0]]
+    for changed, status in negatives:
         call(
             client,
             "POST",

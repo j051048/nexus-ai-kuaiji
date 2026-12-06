@@ -14,9 +14,10 @@ from app.accounting.service import now
 from app.intelligence.endpoints import AIEndpointPolicyService
 from app.intelligence.provider import ProviderError, effective_settings
 from app.operations.meter import BudgetError
-from .models import AssistantModelReply
+from .models import AssistantModelReply, AssistantReply
 from .monitor import AssistantMonitor
 from .service import encode
+from . import tax_rates
 
 
 logger = logging.getLogger(__name__)
@@ -248,11 +249,29 @@ class AssistantWorker:
         if current != expected:
             raise AccountingError("模型处理政策已改变，旧回复不会发布", 409)
 
-    def finish(self, turn, outcome, reply=None, code="", detail="", policy_evidence=None):
+    def finish(
+        self,
+        turn,
+        outcome,
+        reply=None,
+        code="",
+        detail="",
+        policy_evidence=None,
+        local_answer=False,
+    ):
         answer = encode(reply.model_dump()) if reply else None
         if self.db.is_postgres and policy_evidence is None:
             return self._private(
-                "assistant_finish", (turn["id"], turn["lease_token"], outcome, answer, code, detail)
+                "assistant_finish",
+                (
+                    turn["id"],
+                    turn["lease_token"],
+                    outcome,
+                    answer,
+                    code,
+                    detail,
+                    bool(local_answer),
+                ),
             )
         with self.db.transaction(write=True, actor=self._actor(turn)) as conn:
             if self.db.is_postgres:
@@ -273,8 +292,16 @@ class AssistantWorker:
                 # existing SECURITY DEFINER completion and its lease fences.
                 conn.execute("SET LOCAL ROLE accounting_worker")
                 return conn.execute(
-                    "SELECT accounting.assistant_finish(?,?,?,?,?,?)",
-                    (turn["id"], turn["lease_token"], outcome, answer, code, detail),
+                    "SELECT accounting.assistant_finish(?,?,?,?,?,?,?)",
+                    (
+                        turn["id"],
+                        turn["lease_token"],
+                        outcome,
+                        answer,
+                        code,
+                        detail,
+                        bool(local_answer) and outcome == "succeeded",
+                    ),
                 ).fetchone()[0]
             row = conn.execute(
                 "SELECT * FROM assistant_turns WHERE id=? AND status='running' AND lease_token=? AND lease_until>?",
@@ -295,12 +322,13 @@ class AssistantWorker:
                 )
             stamp = now()
             conn.execute(
-                "UPDATE assistant_turns SET status=?,reply_json=?,lease_token=NULL,lease_until=NULL,worker_id=NULL,error_code=?,error_detail=?,updated_at=?,finished_at=? WHERE id=?",
+                "UPDATE assistant_turns SET status=?,reply_json=?,lease_token=NULL,lease_until=NULL,worker_id=NULL,error_code=?,error_detail=?,answered_locally=?,updated_at=?,finished_at=? WHERE id=?",
                 (
                     outcome,
                     answer if outcome == "succeeded" else None,
                     code,
                     detail,
+                    1 if (local_answer and outcome == "succeeded") else 0,
                     stamp,
                     stamp,
                     turn["id"],
@@ -312,6 +340,49 @@ class AssistantWorker:
                     (uuid4().hex, turn["conversation_id"], turn["id"], answer, stamp),
                 )
             return True
+
+    def _answer_tax_rate(self, turn, started_at):
+        """Answer a specific-rate question from approved policy, never a model.
+
+        The same pre-send policy check applies, so the deterministic lane cannot
+        become a side door around the company's AI egress rules.  No supplier
+        is called and no cost row is created.
+        """
+        actor = self._actor(turn)
+        with self.db.transaction(
+            write=True,
+            actor=actor,
+            company_id=turn["company_id"],
+            write_scope="company",
+        ) as conn:
+            self._check(conn, turn)
+            chat = effective_settings(self.provider.settings, "chat")
+            try:
+                evidence = AIEndpointPolicyService(self.db).check_send(
+                    conn,
+                    actor,
+                    turn["company_id"],
+                    "chat",
+                    {"chat"},
+                    chat.base_url,
+                    chat.model,
+                    bool(chat.api_key),
+                    allow_http=bool(getattr(self.provider.settings, "allow_http", False)),
+                )
+            except AccountingError as policy_denied:
+                raise ProviderError("policy_rejected", policy_denied.detail) from None
+            company = self.service.access.company(conn, actor, turn["company_id"])
+            answer = tax_rates.resolve(conn, actor, company["id"], turn["question"])
+        reply = AssistantReply(answer=answer["answer"], citation_ids=[], proposals=[])
+        self.finish(
+            turn,
+            "succeeded",
+            reply,
+            code=answer["code"],
+            policy_evidence=evidence,
+            local_answer=True,
+        )
+        return True
 
     def run_once(self):
         if self._stop.is_set():
@@ -337,6 +408,8 @@ class AssistantWorker:
         attempted, result, error = False, None, None
         chat_limits = None
         try:
+            if tax_rates.is_rate_question(turn["question"]):
+                return self._answer_tax_rate(turn, started_at)
             if not self.provider.available:
                 raise ProviderError("unavailable", "会计对话模型尚未配置，未发送任何资料")
             with self.db.transaction(write=True, actor=self._actor(turn)) as conn:
@@ -468,6 +541,7 @@ class AssistantWorker:
             )
         except Exception:
             # No supplier body, credentials, private prompt or stack in API.
+            logger.exception("assistant worker failed before a safe result")
             error = ProviderError(
                 "response_unknown" if attempted else "worker_failed",
                 "请求结果未知，未自动重复发送" if attempted else "后台处理失败，请检查任务状态",

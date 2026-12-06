@@ -119,7 +119,7 @@ def conservative_tokens(messages: list[dict], response_format: dict) -> int:
     return max(1, (len(raw.encode("utf-8")) + 2) // 3)
 
 
-EXTRACTION_PROMPT_VERSION = "invoice-extraction-facts-v3"
+EXTRACTION_PROMPT_VERSION = "invoice-extraction-facts-v4"
 JOURNAL_PROMPT_VERSION = "journal-suggestion-facts-v4"
 T = TypeVar("T", bound=OutputModel)
 
@@ -421,6 +421,8 @@ class OpenAICompatibleProvider:
                     "以下附件为待转录的原始证据。逐页读取，保留原文；无法读取时使用 unreadable。"
                     "所有字段必须出现，无法确认的字段为 null。金额为非负十进制字符串，最多两位小数，币种为 ISO 代码。"
                     "没有明确税额时 tax_amount 为 null，不能猜成零。日期仅在确定时输出 YYYY-MM-DD。"
+                    "invoice_status 必须出现：normal（正常蓝票）、red（红字）、void（作废）、"
+                    "unknown（无法确认有效状态）或 null（无法读取或无法判定）；无法确认时不得默认 normal。"
                     "原文出现多张单据时分别输出 documents；引用 evidence 指向原文页面及直接引用。"
                     "金额引用须保留对应字段标签，不可用其他金额列的同值替代；自报原文仍待独立核验。"
                 ),

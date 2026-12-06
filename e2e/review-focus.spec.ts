@@ -170,10 +170,10 @@ async function openReview(page: Page, bookId: string) {
   await expect(drawer.getByLabel('同屏凭证摘要', { exact: true })).toBeVisible();
   return drawer;
 }
-for (const width of [1440, 390]) {
+for (const width of [1440, 1366, 390]) {
   test(`财务先核对原件再办理，历史与辅助说明不挡住操作 ${width}`, async ({ page, request }) => {
     const f = await fixture(request);
-    await page.setViewportSize({ width, height: 900 });
+    await page.setViewportSize({ width, height: width === 1366 ? 768 : 900 });
     const detail = await openFinance(page, f.event);
     await expect(
       page.getByRole('tab', { name: '企业财务', exact: true, includeHidden: true }),

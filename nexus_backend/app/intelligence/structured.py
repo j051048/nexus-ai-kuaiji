@@ -150,6 +150,7 @@ def parse_invoice_xml(data):
             "documents": [
                 {
                     "document_type": "invoice",
+                    "invoice_status": "normal",
                     **values,
                     "pages": [{"page": 1, "raw_text": text}],
                     "evidence": [

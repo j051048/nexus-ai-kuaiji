@@ -203,24 +203,26 @@ def test_company_policy_blocks_unapproved_endpoint_scenario_category_and_cloud(b
             )
 
 
-def test_production_without_managed_policy_blocks_legacy_ai(business, monkeypatch):
+def test_production_without_managed_policy_blocks_every_scenario(business, monkeypatch):
     case = business
     monkeypatch.setenv("ACCOUNTING_ENV", "production")
     service = AIEndpointPolicyService(case.db)
     with case.db.transaction() as conn:
-        # B-2 默认策略：未定制企业外发政策时，受控环境变量端点默认放通，但仍阻断元数据地址
-        default_evidence = service.check_send(
-            conn,
-            case.manager,
-            case.company["id"],
-            "chat",
-            {"chat"},
-            "https://legacy.example.test/v1",
-            "legacy-model",
-            True,
-        )
-        assert default_evidence["env_default"] is True
-        with pytest.raises(AccountingError, match="元数据"):
+        # 生产默认不放通任何环境变量端点：chat 与 OCR 一样需要企业白名单策略。
+        for scenario, categories in (("chat", {"chat"}), ("ocr", {"document"})):
+            with pytest.raises(AccountingError, match="未配置企业 AI 外发政策"):
+                service.check_send(
+                    conn,
+                    case.manager,
+                    case.company["id"],
+                    scenario,
+                    categories,
+                    "https://legacy.example.test/v1",
+                    "legacy-model",
+                    True,
+                )
+        # 元数据地址在更早的端点校验里也应被拒绝。
+        with pytest.raises(AccountingError):
             service.check_send(
                 conn,
                 case.manager,
@@ -231,8 +233,29 @@ def test_production_without_managed_policy_blocks_legacy_ai(business, monkeypatc
                 "legacy-model",
                 True,
             )
-    # 显式开启强制每企白名单策略时仍严格阻断
+
+
+def test_legacy_local_execution_still_allows_env_endpoint(business):
+    case = business
+    service = AIEndpointPolicyService(case.db)
+    with case.db.transaction() as conn:
+        evidence = service.check_send(
+            conn,
+            case.manager,
+            case.company["id"],
+            "chat",
+            {"chat"},
+            "https://legacy.example.test/v1",
+            "legacy-model",
+            True,
+        )
+        assert evidence["env_default"] is True
+
+
+def test_explicit_managed_gate_blocks_legacy_endpoints_even_locally(business, monkeypatch):
+    case = business
     monkeypatch.setenv("ACCOUNTING_AI_REQUIRE_MANAGED_POLICY", "1")
+    service = AIEndpointPolicyService(case.db)
     with case.db.transaction() as conn:
         with pytest.raises(AccountingError, match="未配置企业 AI 外发政策"):
             service.check_send(

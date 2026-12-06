@@ -1,95 +1,305 @@
 name: Deploy Web
 
+# Same rule as the backend: only the commit whose Accounting foundation run
+# passed and whose PostgreSQL evidence re-verifies may be built and shipped.
 on:
-  push:
+  workflow_run:
+    workflows: ["Accounting foundation"]
+    types: [completed]
     branches: [main]
-    paths:
-      - 'src/**'
-      - 'public/**'
-      - 'index.html'
-      - 'vite.config.*'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'tsconfig*.json'
-      - '.github/workflows/deploy-web.yml'
   workflow_dispatch:
+    inputs:
+      candidate:
+        description: Full 40-hex commit already accepted by the Accounting foundation gate
+        required: true
 
-concurrency:
-  group: deploy-web
-  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
 
 jobs:
-  deploy:
-    runs-on: ubuntu-latest
+  gate:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      commit: ${{ steps.resolve.outputs.commit }}
+      version: ${{ steps.resolve.outputs.version }}
+      run_id: ${{ steps.resolve.outputs.run_id }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out the immutable event candidate
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.candidate }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Resolve the commit and the gate run that accepted it
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/release_gate.py resolve \
+            --event-name "${{ github.event_name }}" \
+            --event "${{ github.event_path }}" \
+            --manual-commit "${{ inputs.candidate }}" \
+            --repo "${{ github.repository }}" \
+            --token "$GH_TOKEN" \
+            --out tmp_test/release-gate/resolve.json \
+            --github-output "$GITHUB_OUTPUT"
+      - name: Download the same-commit P01 recovery evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: p01-joint-recovery-evidence
+          path: tmp_test/release-gate/p01
+          run-id: ${{ steps.resolve.outputs.p01_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prove PostgreSQL 16 and 17 recovery for this candidate
+        env:
+          COMMIT: ${{ steps.resolve.outputs.commit }}
+        run: |
+          python3 scripts/recovery_evidence.py \
+            --directory tmp_test/release-gate/p01 \
+            --commit "$COMMIT" \
+            --run-id "${{ steps.resolve.outputs.p01_run_id }}" \
+            --run-status "${{ steps.resolve.outputs.p01_status }}" \
+            --run-conclusion "${{ steps.resolve.outputs.p01_conclusion }}" \
+            --out tmp_test/release-gate/recovery.json
+      - name: Download PostgreSQL 16 evidence for this exact run
+        uses: actions/download-artifact@v4
+        with:
+          name: n02-n03-postgres-16-evidence
+          path: tmp_test/release-gate/pg16
+          run-id: ${{ steps.resolve.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download PostgreSQL 17 evidence for this exact run
+        uses: actions/download-artifact@v4
+        with:
+          name: n02-n03-postgres-17-evidence
+          path: tmp_test/release-gate/pg17
+          run-id: ${{ steps.resolve.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Re-check the raw PostgreSQL evidence, migration review and build binding
+        run: |
+          python3 scripts/check_release_candidate.py \
+            --mode technical \
+            --pg16 tmp_test/release-gate/pg16 \
+            --pg17 tmp_test/release-gate/pg17 \
+            --out tmp_test/release-gate/technical-summary.json
+          python3 scripts/release_gate.py verify \
+            --resolve tmp_test/release-gate/resolve.json \
+            --technical tmp_test/release-gate/technical-summary.json \
+            --migration deploy/release/migration-review.json \
+            --recovery tmp_test/release-gate/recovery.json \
+            --recovery-reports tmp_test/release-gate/p01 \
+            --derive-build web-dist \
+            --out tmp_test/release-gate/gate.json
+      - name: Retain the same-candidate release receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-gate-receipt
+          path: tmp_test/release-gate/
+          if-no-files-found: error
 
+  build:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      short_commit: ${{ steps.tag.outputs.short_commit }}
+      image_tag: ${{ steps.tag.outputs.image_tag }}
+    steps:
+      - name: Check out exactly the accepted commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+          fetch-depth: 1
+      - name: Prepare the release tag from the candidate commit
+        id: tag
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
+        run: |
+          TAG="$(date +%Y%m%d-%H%M%S)"
+          short_commit="${COMMIT:0:12}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "short_commit=$short_commit" >> "$GITHUB_OUTPUT"
+          echo "image_tag=${TAG}-${short_commit}" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Install deps
-        run: npm ci
-
-      - name: Build
-        run: npm run build
-
-      - name: Package dist
-        run: tar -czf dist.tar.gz -C dist .
-
-      - name: Upload & deploy to Coolify host
-        id: deploy
+          node-version: 20
+          cache: npm
+      - name: Build once from the pinned commit
         env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          SSH_HOST: ${{ secrets.DEPLOY_HOST }}
-          SSH_USER: ${{ secrets.DEPLOY_USER }}
+          VITE_BUILD_COMMIT: ${{ needs.gate.outputs.commit }}
+          VITE_BUILD_VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          npm ci
+          npm run build
+          python3 - <<'PY'
+          import json, os, pathlib
+          build = {
+              "schema": "web-build-identity-v1",
+              "commit": os.environ["VITE_BUILD_COMMIT"],
+              "version": os.environ["VITE_BUILD_VERSION"],
+          }
+          pathlib.Path("dist/build.json").write_text(
+              json.dumps(build, ensure_ascii=False) + "\n", encoding="utf-8"
+          )
+          PY
+          mkdir -p tmp_test/web-dist
+          tar -czf tmp_test/web-dist/dist.tar.gz -C dist .
+      - name: Bind the shipped artifact to the commit
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          artifact = pathlib.Path("tmp_test/web-dist/dist.tar.gz")
+          receipt = {
+              "schema": "release-build-v1",
+              "commit": os.environ["COMMIT"],
+              "version": os.environ["VERSION"],
+              "artifact_type": "web-dist",
+              "artifact_name": "dist.tar.gz",
+              "artifact_sha256": hashlib.sha256(artifact.read_bytes()).hexdigest(),
+          }
+          pathlib.Path("tmp_test/web-dist/web-dist-receipt.json").write_text(
+              json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
+      - name: Upload the single built artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: tmp_test/web-dist/
+          if-no-files-found: error
+
+  deploy:
+    needs: [gate, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out exactly the accepted commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download the accepted release receipt
+        uses: actions/download-artifact@v4
+        with:
+          name: release-gate-receipt
+          path: tmp_test/release-gate
+      - name: Refuse to deploy without the accepted candidate
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          gate = json.loads(pathlib.Path("tmp_test/release-gate/gate.json").read_text(encoding="utf-8"))
+          assert gate["schema"] == "release-gate-v1"
+          assert gate["status"] == "passed" and gate["deploy_allowed"] is True
+          assert gate["remote_state_verified"] is False and gate["approval_verified"] is False
+          assert gate["runtime_verification_required"] is True
+          assert gate["candidate"]["head"] == os.environ["COMMIT"], "receipt belongs to another candidate"
+          PY
+      - name: Download the built artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: tmp_test/web-dist
+      - name: Install the deployment key and pinned host identity
+        env:
+          RELEASE_SSH_KEY: ${{ secrets.RELEASE_SSH_KEY }}
+          RELEASE_SSH_KNOWN_HOSTS: ${{ secrets.RELEASE_SSH_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$RELEASE_SSH_KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$RELEASE_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          test -s "$HOME/.ssh/id_ed25519"
+          test -s "$HOME/.ssh/known_hosts"
+      - name: Open a private tunnel to the host-local Coolify API
+        env:
+          RELEASE_SSH_HOST: ${{ secrets.RELEASE_SSH_HOST }}
+          RELEASE_SSH_USER: ${{ secrets.RELEASE_SSH_USER }}
+        run: |
+          ssh -f -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
+            -L 18000:127.0.0.1:8000 "$RELEASE_SSH_USER@$RELEASE_SSH_HOST"
+      - name: Verify the artifact receipt before shipping
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          root = pathlib.Path("tmp_test/web-dist")
+          receipt = json.loads((root / "web-dist-receipt.json").read_text(encoding="utf-8"))
+          assert receipt["commit"] == os.environ["COMMIT"], "artifact receipt belongs to another commit"
+          digest = hashlib.sha256((root / "dist.tar.gz").read_bytes()).hexdigest()
+          assert receipt["artifact_sha256"] == digest, "artifact digest changed after build"
+          PY
+      - name: Build and push the reviewed web image on the host
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
+          IMAGE_TAG: ${{ needs.build.outputs.image_tag }}
+          RELEASE_SSH_HOST: ${{ secrets.RELEASE_SSH_HOST }}
+          RELEASE_SSH_USER: ${{ secrets.RELEASE_SSH_USER }}
+          REGISTRY: ${{ secrets.RELEASE_WEB_REGISTRY }}
         run: |
           set -euo pipefail
-          mkdir -p ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-
-          scp -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes dist.tar.gz "$SSH_USER@$SSH_HOST:/tmp/kuaiji-dist.tar.gz"
-
-          TAG="$(date +%Y%m%d-%H%M%S)"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes "$SSH_USER@$SSH_HOST" \
-            "sudo /data/kuaiji-build/deploy.sh $TAG"
-
-      - name: Smoke test
-        run: |
-          sleep 45
-          for i in 1 2 3 4 5; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 https://kuaiji.flydao.top/api/health || true)
-            echo "attempt $i -> $code"
-            [ "$code" = "200" ] && exit 0
-            sleep 15
-          done
-          echo "health check failed"; exit 1
-
-      # 部署是异步的，/api/health 200 可能还是旧容器在响应，必须核对镜像 tag
-      - name: Verify shipped image tag
+          short_commit="${COMMIT:0:12}"
+          REMOTE="tmp_test/web-dist/release-${short_commit}"
+          ssh "$RELEASE_SSH_USER@$RELEASE_SSH_HOST" "rm -rf '$REMOTE' && mkdir -p '$REMOTE'"
+          scp tmp_test/web-dist/dist.tar.gz deploy/web/build-image.sh \
+            "$RELEASE_SSH_USER@$RELEASE_SSH_HOST:$REMOTE/"
+          ssh "$RELEASE_SSH_USER@$RELEASE_SSH_HOST" \
+            "REGISTRY='$REGISTRY' bash '$REMOTE/build-image.sh' '$REMOTE/dist.tar.gz' '$IMAGE_TAG' && rm -rf '$REMOTE'"
+      - name: Pin the web application to the image tag and wait for the deployment
         env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          SSH_HOST: ${{ secrets.DEPLOY_HOST }}
-          SSH_USER: ${{ secrets.DEPLOY_USER }}
-          APP_UUID: pncfvk346jz2qzam9gzvnnml
-          TAG: ${{ steps.deploy.outputs.tag }}
+          COMMIT: ${{ needs.gate.outputs.commit }}
+          IMAGE_TAG: ${{ needs.build.outputs.image_tag }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          WEB_APPLICATION_UUID: ${{ secrets.COOLIFY_WEB_APPLICATION_UUID }}
         run: |
           set -euo pipefail
-          mkdir -p ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-
-          echo "expecting tag: $TAG"
-          for i in $(seq 1 8); do
-            IMG=$(ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes "$SSH_USER@$SSH_HOST" \
-              "sudo docker ps --filter name=$APP_UUID --format '{{.Image}}'")
-            echo "attempt $i -> $IMG"
-            case "$IMG" in *"$TAG"*) echo "shipped: $IMG"; exit 0 ;; esac
-            sleep 15
-          done
-          echo "new image tag $TAG never came up"; exit 1
+          export COOLIFY_BASE_URL="http://127.0.0.1:18000"
+          test -n "$WEB_APPLICATION_UUID"
+          python3 scripts/deploy_coolify.py \
+            --application "$WEB_APPLICATION_UUID" \
+            --commit "$COMMIT" \
+            --image-tag "$IMAGE_TAG" \
+            --out tmp_test/web-dist/deploy-web.json
+      - name: Verify shipped image tag and served build identity
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
+          TAG: ${{ needs.build.outputs.tag }}
+          short_commit: ${{ needs.build.outputs.short_commit }}
+          RELEASE_SSH_HOST: ${{ secrets.RELEASE_SSH_HOST }}
+          RELEASE_SSH_USER: ${{ secrets.RELEASE_SSH_USER }}
+          RELEASE_WEB_CONTAINER: ${{ secrets.RELEASE_WEB_CONTAINER }}
+          RELEASE_WEB_BASE_URL: ${{ secrets.RELEASE_WEB_BASE_URL }}
+        run: |
+          set -euo pipefail
+          IMG="$(ssh "$RELEASE_SSH_USER@$RELEASE_SSH_HOST" \
+            "docker ps --filter name='$RELEASE_WEB_CONTAINER' --format '{{.Image}}' | head -n1")"
+          test -n "$IMG"
+          case "$IMG" in *"$TAG"*) echo "image carries the release tag" ;; *) echo "image $IMG is not from $TAG"; exit 1 ;; esac
+          case "$IMG" in *"$short_commit"*) echo "image carries the candidate commit" ;; *) echo "image $IMG is not from $COMMIT"; exit 1 ;; esac
+          curl -fsS --max-time 30 "$RELEASE_WEB_BASE_URL/build.json" -o tmp_test/web-dist/served-build.json
+          python3 - <<'PY'
+          import json, os, pathlib
+          served = json.loads(pathlib.Path("tmp_test/web-dist/served-build.json").read_text(encoding="utf-8"))
+          assert served["commit"] == os.environ["COMMIT"], "the served bundle is not the accepted commit"
+          PY
+      - name: Retain the web deployment receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-deploy-evidence
+          path: tmp_test/web-dist/
+          if-no-files-found: warn

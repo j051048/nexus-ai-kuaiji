@@ -40,9 +40,9 @@ export function BusinessOrganization({
     async (signal?: AbortSignal) => {
       if (!companyId) return;
       setLoading(true);
-      const [departmentResult, memberResult] = await Promise.all([
-        api<{ departments: Department[] }>(
-          `/companies/${encodeURIComponent(companyId)}/departments`,
+      const [organization, memberResult] = await Promise.all([
+        api<{ departments: Department[]; approvers: Record<string, Member<string>[]> }>(
+          `/companies/${encodeURIComponent(companyId)}/department-approvers`,
           session,
           { signal },
         ),
@@ -52,20 +52,10 @@ export function BusinessOrganization({
           { signal },
         ),
       ]);
-      const entries = await Promise.all(
-        departmentResult.departments.map(async (department) => {
-          const data = await api<{ approvers: Member<string>[] }>(
-            `/companies/${encodeURIComponent(companyId)}/departments/${encodeURIComponent(department.id)}/approvers`,
-            session,
-            { signal },
-          );
-          return [department.id, data.approvers] as const;
-        }),
-      );
       if (!signal?.aborted) {
-        setDepartments(departmentResult.departments);
+        setDepartments(organization.departments);
         setMembers(memberResult.members);
-        setApprovers(Object.fromEntries(entries));
+        setApprovers(organization.approvers);
         setLoading(false);
       }
     },

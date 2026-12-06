@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from .models import (
     ReportCommand,
@@ -117,6 +117,23 @@ def build_report_router(actor_dependency):
         reports=Depends(service),
     ):
         return reports.publish(current, report_id, payload)
+
+    @router.get("/{report_id}/export.xlsx")
+    def export_xlsx(
+        report_id: str,
+        current=Depends(actor_dependency),
+        reports=Depends(service),
+    ):
+        content, filename = reports.export_xlsx(current, report_id)
+        return Response(
+            content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
 
     @router.post("/{report_id}/notes", status_code=201)
     def note(

@@ -38,6 +38,7 @@ export interface ReportRow {
   id: string;
   version: number;
   status: string;
+  can_export: boolean;
   created_by: string;
   content_hash: string;
   content: ReportContent;
@@ -145,6 +146,7 @@ export function parseReportRows(value: unknown, scope: CloseScope): ReportRow[] 
     return {
       ...identity,
       status: String(row.status),
+      can_export: row.can_export === true,
       content_hash: hash,
       content: parseReportContent(row.content_json),
       mode,

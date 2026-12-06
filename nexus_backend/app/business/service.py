@@ -926,6 +926,35 @@ class BusinessService:
             ).fetchall()
             return {"approvers": [dict(row) for row in rows]}
 
+    def list_company_department_approvers(self, actor, company_id):
+        """One request for every department's approvers.
+
+        The organization screen used to issue one request per department, which
+        multiplied edit-time round trips by the number of departments. This
+        endpoint keeps the same authorization and ordering with two queries.
+        """
+        with self.db.transaction(actor=actor) as conn:
+            self.access.company(conn, actor, company_id, manage=True)
+            departments = conn.execute(
+                "SELECT id,name FROM departments WHERE company_id=? ORDER BY name,id",
+                (company_id,),
+            ).fetchall()
+            rows = conn.execute(
+                "SELECT da.department_id,da.user_id,u.name,u.email FROM department_approvers da "
+                "JOIN users u ON u.id=da.user_id WHERE da.firm_id=? AND da.company_id=? "
+                "ORDER BY u.name,u.id",
+                (actor.firm_id, company_id),
+            ).fetchall()
+            grouped = {row["id"]: [] for row in departments}
+            for row in rows:
+                grouped.setdefault(row["department_id"], []).append(
+                    {"user_id": row["user_id"], "name": row["name"], "email": row["email"]}
+                )
+            return {
+                "departments": [dict(row) for row in departments],
+                "approvers": grouped,
+            }
+
     def grant_department_approver(self, actor, company_id, department_id, user_id):
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"

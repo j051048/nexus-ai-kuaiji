@@ -10,6 +10,7 @@ from ..accounting.service import AccountingService, now
 from ..posting.service import PostingService
 from .mapping import mapping_fingerprint
 from .models import ReportCommand, ReportNote
+from .xlsx import render_report_xlsx
 from .reconciliation import canonical_line, compare as compare_reference
 
 
@@ -759,6 +760,8 @@ class ReportService:
                 "SELECT * FROM report_runs WHERE book_id=? ORDER BY period DESC,version DESC",
                 (book["id"],),
             ).fetchall()
+            # 同一账套的导出能力只算一次；只读/编辑人员能看报表但不能下载。
+            can_export = self._can_export(conn, actor, book["id"])
             reports = []
             for row in rows:
                 report = dict(row)
@@ -766,8 +769,56 @@ class ReportService:
                 eff_mode, mode_label = self.effective_mode(row)
                 report["mode"] = eff_mode
                 report["mode_label"] = mode_label
+                report["can_export"] = can_export
                 reports.append(report)
             return reports
+
+    def _can_export(self, conn, actor, book_id):
+        try:
+            self.accounting.access.book(conn, actor, book_id, "export")
+        except AccountingError as error:
+            if error.status == 403:
+                return False
+            raise
+        return True
+
+    def export_xlsx(self, actor, report_id):
+        """导出一张已发布报表快照；未复核/失效/跨企业均不得导出。
+
+        这里复用 ``_current_in_transaction`` 的输入指纹与映射校验：报表一旦因
+        凭证、期间或科目映射变化而失效，导出会直接要求重新生成报表，而不是
+        把已经过期的内容交给客户。
+        """
+
+        with self.db.transaction(actor=actor) as conn:
+            row = self._current_in_transaction(conn, actor, report_id)
+            try:
+                self.accounting.access.book(conn, actor, row["book_id"], "export")
+            except AccountingError as error:
+                if error.status == 403:
+                    raise AccountingError("当前账号没有导出该报表的权限", 403) from error
+                raise
+            if row["status"] != "published":
+                raise AccountingError("报表尚未发布，不能导出", 409)
+            book = conn.execute(
+                "SELECT b.period AS period, c.name AS company_name "
+                "FROM books b JOIN companies c ON c.id=b.company_id WHERE b.id=?",
+                (row["book_id"],),
+            ).fetchone()
+            if not book:
+                raise AccountingError("报表所属企业不存在", 409)
+            content = json.loads(row["content_json"])
+            if _fingerprint(content) != row["content_hash"]:
+                raise AccountingError("报表内容摘要不匹配，不能导出", 409)
+            data = render_report_xlsx(
+                content,
+                company_name=book["company_name"],
+                period=book["period"],
+                report_version=row["version"],
+                published_at=row["published_at"] or "",
+            )
+            filename = f"report-{book['period']}-v{row['version']}.xlsx"
+            return data, filename
 
     def _view(self, conn, report_id):
         row = conn.execute("SELECT * FROM report_runs WHERE id=?", (report_id,)).fetchone()

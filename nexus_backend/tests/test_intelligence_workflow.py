@@ -53,7 +53,7 @@ from uuid import uuid4
 import json
 
 
-def invoice_document(amount="0.30", net_amount="0.30", tax_amount="0.00", **changes):
+def invoice_document(amount="0.30", net_amount="0.30", tax_amount="0.00", invoice_status="normal", **changes):
     values = {
         "invoice_number": "MVP-2026-001",
         "issued_on": "2026-10-03",
@@ -70,6 +70,7 @@ def invoice_document(amount="0.30", net_amount="0.30", tax_amount="0.00", **chan
     text = "\n".join(f"{field}: {value}" for field, value in values.items() if value is not None)
     return {
         "document_type": "invoice",
+        "invoice_status": invoice_status,
         **values,
         "pages": [{"page": 1, "raw_text": text}],
         "evidence": [

@@ -73,6 +73,8 @@ def test_strict_extraction_request_has_inline_evidence_and_no_actions():
         if value.get("type") == "object":
             assert value["additionalProperties"] is False
             assert set(value["required"]) == set(value["properties"])
+    status = schema["schema"]["$defs"]["InvoiceDocument"]["properties"]["invoice_status"]
+    assert {"type": "null"} in status["anyOf"]
     assert "不可信证据" in payload["messages"][0]["content"]
     assert payload["messages"][1]["content"][-1]["image_url"]["url"] == page().image_data_url
     assert isinstance(result.data, InvoiceExtraction)

@@ -34,6 +34,16 @@ def mfa_enforcement(environ) -> str:
     return value
 
 
+def admin_mfa_required(auth_mode: str, environ) -> bool:
+    """Whether the server actually enforces aal2 on administrative paths.
+
+    The UI copies this answer from ``/api/auth/config`` and shows its own gate.
+    Keeping one predicate means the gate cannot claim "enforced" while the
+    middleware is still only warning, or vice versa.
+    """
+    return auth_mode == "supabase" and mfa_enforcement(environ) == "enforce"
+
+
 def requires_admin_mfa(path: str, method: str) -> bool:
     path = path.rstrip("/")
     if method == "OPTIONS":
@@ -63,6 +73,7 @@ def requires_admin_mfa(path: str, method: str) -> bool:
         or re.fullmatch(r"/api/companies/[^/]+/(?:members|departments)(?:/[^/]+)?", path)
         or re.fullmatch(r"/api/companies/[^/]+/departments/[^/]+/approvers(?:/[^/]+)?", path)
         or re.fullmatch(r"/api/companies/[^/]+/intelligence/settings", path)
+        or re.fullmatch(r"/api/operations/ai/endpoints(?:/[^/]+)?", path)
         or re.fullmatch(r"/api/operations/companies/[^/]+/policy", path)
     )
 

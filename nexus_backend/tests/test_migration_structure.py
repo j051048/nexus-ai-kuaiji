@@ -27,7 +27,6 @@ SQLITE_DISCIPLINE = 70
 
 GLOBAL_TABLES = {
     "ai_endpoint_capabilities": "全局供应商能力表，无租户列，仅超管代码路径读写",
-    "ai_trusted_endpoints": "全局可信端点白名单，无租户列，由部署脚本维护",
     "recovery_release_audit": "全局恢复审计流水，仅 worker 追加，按 GRANT 限制读写",
     "report_templates": "全局报表模板目录，事务所只读引用，不存租户数据",
     "restore_state": "全局恢复开关状态，单行表，仅 worker 维护",

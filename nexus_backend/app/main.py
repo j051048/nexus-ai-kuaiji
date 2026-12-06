@@ -23,7 +23,9 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .auth import AuthSettings, AuthError, Identity, SupabaseAuthenticator
+from .build_identity import APP_VERSION, build_identity
 from .auth.admin_security import (
+    admin_mfa_required,
     allow_firm_signup,
     mfa_enforcement,
     requires_admin_mfa,
@@ -695,7 +697,7 @@ def create_app(
 
     app = FastAPI(
         title="衡账 · 会计 Agent 工作空间",
-        version="0.19.0",
+        version=APP_VERSION,
         lifespan=lifespan,
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
@@ -950,7 +952,8 @@ def create_app(
     def auth_config():
         config = settings.public_config()
         config["allow_firm_signup"] = firm_signup_enabled
-        config["admin_requires_mfa"] = settings.mode == "supabase"
+        config["admin_requires_mfa"] = admin_mfa_required(settings.mode, os.environ)
+        config["admin_mfa_enforcement"] = mfa_enforcement(os.environ)
         if settings.mode == "local":
             config["personas"] = [
                 {"id": row["id"], "label": row["label"]} for row in PERSONAS.values()
@@ -963,6 +966,7 @@ def create_app(
             "status": "ok",
             "storage": request.app.state.service.db.dialect,
             "auth": settings.mode,
+            **build_identity("api"),
         }
 
     @app.get("/metrics", include_in_schema=False)
@@ -1086,6 +1090,15 @@ def create_app(
         return svc.get_book(
             current, book_id, limit, offset, source_offset, filter, summaries, focus_draft_id
         )
+
+    @app.get("/api/books/{book_id}/draft-versions")
+    def draft_versions(
+        book_id: str,
+        ids: str = Query(..., min_length=1, max_length=8000),
+        current=Depends(book_actor),
+        svc=Depends(service),
+    ):
+        return svc.draft_versions(current, book_id, ids.split(","))
 
     @app.get("/api/books/{book_id}/drafts/{draft_id}")
     def get_draft(book_id: str, draft_id: str, current=Depends(book_actor), svc=Depends(service)):

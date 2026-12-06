@@ -201,6 +201,14 @@ def build_business_router(actor_dependency):
             },
         )
 
+    @router.get("/companies/{company_id}/department-approvers")
+    def company_department_approvers(
+        company_id: str,
+        current=Depends(actor_dependency),
+        service=Depends(business),
+    ):
+        return service.list_company_department_approvers(current, company_id)
+
     @router.get("/companies/{company_id}/departments/{department_id}/approvers")
     def approvers(
         company_id: str,

@@ -155,6 +155,25 @@ def money_in_quote(value, quote):
     return any(money_to_cents(amount) == money_to_cents(value) for amount in amounts)
 
 
+INVOICE_STATUS_LABELS = {
+    "red": "红字发票",
+    "void": "作废发票",
+    "unknown": "发票状态不可判定",
+}
+
+
+def invoice_status_message(state):
+    if state is None:
+        return (
+            "发票原件状态未识别；请核对原票是正常、红字、作废还是无法判定，"
+            "确认原票状态前不能按正常蓝票自动采纳"
+        )
+    return (
+        f"原件为{INVOICE_STATUS_LABELS.get(state, state)}；须由会计按冲销或调整流程人工处理并关联原票，"
+        "不得作为正常蓝票入账"
+    )
+
+
 def extraction_checks(documents, page_numbers, native_texts=None):
     findings = []
     native_texts = native_texts or {}
@@ -223,6 +242,16 @@ def extraction_checks(documents, page_numbers, native_texts=None):
                 finding(prefix + "_currency", "票据币种缺失或不是人民币，系统不会自动折算")
             )
         if document["document_type"] == "invoice":
+            state = document.get("invoice_status")
+            if state != "normal":
+                findings.append(
+                    finding(
+                        prefix + "_invoice_status",
+                        invoice_status_message(state),
+                        invoice_status=state,
+                        document_index=index,
+                    )
+                )
             if document["net_amount"] is None or document["tax_amount"] is None:
                 findings.append(
                     finding(prefix + "_tax_missing", "发票未税金额或税额缺失，不能按零税额处理")

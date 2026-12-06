@@ -201,7 +201,6 @@ def test_postgres_system_role_cannot_access_ledger_and_runtime_is_restricted(cas
         # Every tenant table must still have both ENABLE and FORCE RLS.
         global_catalogs = {
             "ai_endpoint_capabilities",
-            "ai_trusted_endpoints",
             "report_templates",
             "restore_state",
             "recovery_release_audit",

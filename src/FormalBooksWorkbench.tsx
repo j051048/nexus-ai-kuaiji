@@ -500,6 +500,7 @@ function FormalBooksContent({
               bookId={bookId}
               period={period}
               canReview={canReview}
+              canExport={canDownload}
               companyId={companyId}
               accountLabels={Object.fromEntries(
                 catalog.map((row) => [row.account_id, `${row.code} ${row.name}`]),

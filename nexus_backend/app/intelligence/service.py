@@ -12,7 +12,14 @@ from ..accounting.queries import inactive_source_sql
 from ..accounting.service import AccountingService, fingerprint, now
 from ..business.service import BusinessService, encode
 from ..execution.records import can_diagnose, execution_record
-from .checks import reconcile_checks, finding, normalized, invoice_key, extraction_findings
+from .checks import (
+    reconcile_checks,
+    finding,
+    normalized,
+    invoice_key,
+    extraction_findings,
+    invoice_status_message,
+)
 from .documents import prepare_document
 from .models import JournalSuggestion, ProviderResult, usage_payload
 from .cache import config_key, read_cache, store_cache
@@ -718,6 +725,11 @@ class IntelligenceService:
                     if structured:
                         issues.append(verification_finding())
                     for issue in issues:
+                        payload = issue.get("payload")
+                        if isinstance(payload, dict):
+                            payload.setdefault("attachment_id", attachment["id"])
+                            payload.setdefault("attachment_filename", attachment["filename"])
+                            payload.setdefault("extraction_id", finished["id"])
                         self._record_finding(
                             conn,
                             current,
@@ -881,6 +893,7 @@ class IntelligenceService:
                     if item["id"] not in excluded
                 ]
         documents, issues, references, document_evidence = [], [], [], []
+        document_bindings = []
         successful_ids = [run["id"] for run in latest.values() if run["status"] == "succeeded"]
         extraction_findings_by_run = {}
         if successful_ids:
@@ -948,21 +961,64 @@ class IntelligenceService:
                         attachment_id=attachment["id"],
                     )
                 )
-            documents.extend(result["documents"])
             reference = {"attachment_id": attachment["id"], "extraction_id": run["id"]}
             references.append(reference)
-            document_evidence.extend(
-                {**document, **reference, "document_index": index}
-                for index, document in enumerate(result["documents"])
-            )
+            for index, document in enumerate(result["documents"]):
+                documents.append(document)
+                document_bindings.append(
+                    {
+                        "document": document,
+                        "attachment_id": attachment["id"],
+                        "attachment_filename": attachment["filename"],
+                        "extraction_id": run["id"],
+                        "document_index": index,
+                    }
+                )
+                document_evidence.append({**document, **reference, "document_index": index})
             for row in extraction_findings_by_run.get(run["id"], []):
+                payload = json.loads(row["payload_json"])
+                payload.setdefault("attachment_id", attachment["id"])
+                payload.setdefault("attachment_filename", attachment["filename"])
+                payload.setdefault("extraction_id", run["id"])
                 issues.append(
                     {
                         "code": row["code"],
                         "severity": row["severity"],
-                        "payload": json.loads(row["payload_json"]),
+                        "payload": payload,
                     }
                 )
+        # Old OCR runs may predate invoice_status entirely.  Recompute the
+        # status issue from the stored document so opening/reconciling an old
+        # case still requires a human to check the original, without rewriting
+        # history as if it had been normal.  Status issues are keyed by the
+        # attachment and the document's position inside that attachment: two
+        # attachments with the same local document number are different票.
+        existing_status_keys = {
+            (issue.get("payload", {}).get("attachment_id"), issue["code"])
+            for issue in issues
+            if issue["code"].endswith("_invoice_status")
+        }
+        for binding in document_bindings:
+            document = binding["document"]
+            if document.get("document_type") != "invoice":
+                continue
+            state = document.get("invoice_status")
+            if state == "normal":
+                continue
+            code = f"document_{binding['document_index'] + 1}_invoice_status"
+            if (binding["attachment_id"], code) in existing_status_keys:
+                continue
+            issues.append(
+                finding(
+                    code,
+                    invoice_status_message(state),
+                    invoice_status=state,
+                    attachment_id=binding["attachment_id"],
+                    attachment_filename=binding["attachment_filename"],
+                    extraction_id=binding["extraction_id"],
+                    document_index=binding["document_index"],
+                )
+            )
         payload = json.loads(event["payload"])
         supplemental = self.ledger._case_guard().accepted_context_in_transaction(
             conn, actor, event["id"]
@@ -1494,6 +1550,16 @@ class IntelligenceService:
                 started_at=started_at,
                 timeout_cap=effective_settings(self.provider.settings, "journal").timeout_seconds,
             )
+            if any(
+                issue["severity"] == "blocking"
+                and not issue["resolved"]
+                and issue["code"].endswith("_invoice_status")
+                for issue in assessment["findings"]
+            ):
+                raise AccountingError(
+                    "发票状态未识别、为红字、作废或不可判定；请由会计核对原票状态并按冲销或调整流程人工确认后再制单",
+                    409,
+                )
             run, execute = self._claim(
                 conn,
                 actor,

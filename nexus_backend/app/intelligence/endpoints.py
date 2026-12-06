@@ -12,6 +12,7 @@ from pydantic import Field, StrictStr, field_validator
 from ..accounting.domain import AccountingError
 from ..accounting.models import InputModel
 from ..accounting.service import AccountingService, now
+from .endpoint_ownership import PENDING_BLOCK_MESSAGE, visible_sql
 
 Scenario = Literal["ocr", "journal", "chat"]
 MAX_PATH = 200
@@ -159,11 +160,13 @@ class AIEndpointPolicyService:
             endpoint_id = uuid4().hex
             try:
                 conn.execute(
-                    "INSERT INTO ai_trusted_endpoints(id,protocol,host,port,path_prefix,service_identity,"
-                    "allow_http,allow_private,active,version,reason,created_by,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,1,1,?,?,?)",
+                    "INSERT INTO ai_trusted_endpoints(id,firm_id,protocol,host,port,path_prefix,service_identity,"
+                    "allow_http,allow_private,active,version,reason,created_by,created_at,"
+                    "ownership,ownership_reason) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,1,1,?,?,?,'firm','created_by_firm')",
                     (
                         endpoint_id,
+                        actor.firm_id,
                         request.protocol,
                         host,
                         request.port,
@@ -210,7 +213,9 @@ class AIEndpointPolicyService:
         with self.db.transaction(actor=actor) as conn:
             self._manager(conn, actor)
             rows = conn.execute(
-                "SELECT * FROM ai_trusted_endpoints ORDER BY service_identity,host,port"
+                "SELECT e.* FROM ai_trusted_endpoints e WHERE " + visible_sql() + " "
+                "ORDER BY e.service_identity,e.host,e.port",
+                (actor.firm_id,),
             ).fetchall()
             return [self._endpoint_view(conn, row) for row in rows]
 
@@ -218,7 +223,8 @@ class AIEndpointPolicyService:
         with self.db.transaction(actor=actor) as conn:
             self._manager(conn, actor)
             row = conn.execute(
-                "SELECT * FROM ai_trusted_endpoints WHERE id=?", (endpoint_id,)
+                "SELECT e.* FROM ai_trusted_endpoints e WHERE e.id=? AND " + visible_sql(),
+                (endpoint_id, actor.firm_id),
             ).fetchone()
             if not row:
                 raise AccountingError("可信端点不存在", 404)
@@ -242,6 +248,11 @@ class AIEndpointPolicyService:
                 ).fetchall()
                 if not row:
                     raise AccountingError("策略引用了不存在或停用的可信端点", 409)
+                endpoint = row[0]
+                if endpoint["ownership"] == "pending":
+                    raise AccountingError(PENDING_BLOCK_MESSAGE, 409)
+                if not (endpoint["ownership"] == "shared" or endpoint["firm_id"] == actor.firm_id):
+                    raise AccountingError("策略引用了不可见或不属于本事务所的可信端点", 409)
                 endpoints.extend(row)
                 if request.local_only and not _is_local_endpoint(row[0]):
                     raise AccountingError("仅本地策略不能选择非本地端点", 409)
@@ -327,7 +338,12 @@ class AIEndpointPolicyService:
                 for key in ("APP_ENV", "ENV", "ENVIRONMENT")
             )
             require_managed = os.getenv("ACCOUNTING_AI_REQUIRE_MANAGED_POLICY", "0").strip() == "1"
-            if production and (require_managed or scenario != "chat"):
+            # Production never falls back to an environment-configured provider
+            # without a company policy: the unmanaged branch is exactly the
+            # path that used to let chat and OCR leave without authorization.
+            # A deployment may force the gate earlier via the flag, but it may
+            # not switch it off in production.
+            if production or require_managed:
                 raise AccountingError(
                     "生产环境未配置企业 AI 外发政策，已阻断该调用；请由管理员完成端点与数据授权后再启用",
                     403,
@@ -360,6 +376,13 @@ class AIEndpointPolicyService:
         if not set(data_categories).issubset(set(policy["allowed_data_categories"])):
             raise AccountingError("请求包含企业未授权外发的数据类别", 403)
         target = canonical_base_url(base_url)
+        for endpoint_id in policy["allowed_endpoint_ids"]:
+            pending = conn.execute(
+                "SELECT 1 FROM ai_trusted_endpoints WHERE id=? AND ownership='pending'",
+                (endpoint_id,),
+            ).fetchone()
+            if pending:
+                raise AccountingError(PENDING_BLOCK_MESSAGE, 403)
         candidates = []
         for endpoint_id in policy["allowed_endpoint_ids"]:
             endpoint = conn.execute(
@@ -367,8 +390,8 @@ class AIEndpointPolicyService:
                 "c.data_location,c.context_limit,c.output_limit,c.timeout_seconds,"
                 "c.active AS capability_active FROM ai_trusted_endpoints e "
                 "JOIN ai_endpoint_capabilities c ON c.endpoint_id=e.id "
-                "WHERE e.id=? AND e.active=1 AND c.scenario=? AND c.active=1",
-                (endpoint_id, scenario),
+                "WHERE e.id=? AND e.active=1 AND c.scenario=? AND c.active=1 AND " + visible_sql(),
+                (endpoint_id, scenario, actor.firm_id),
             ).fetchone()
             if not endpoint:
                 continue

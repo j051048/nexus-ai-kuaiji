@@ -7,10 +7,10 @@ from app.intelligence.checks import extraction_checks, reconcile_checks
 
 
 def document(**changes):
-    values = {"document_type": "invoice", "invoice_number": "000123", "issued_on": "2026-10-10",
+    values = {"document_type": "invoice", "invoice_status": "normal", "invoice_number": "000123", "issued_on": "2026-10-10",
               "seller_name": "耗材商店", "seller_tax_id": "SELLER123", "buyer_name": "试点企业", "buyer_tax_id": "BUYER123",
               "gross_amount": "10.60", "net_amount": "10.00", "tax_amount": "0.60", "currency": "CNY", **changes}
-    fields = [key for key in values if key != "document_type" and values[key] is not None]
+    fields = [key for key in values if key not in {"document_type", "invoice_status"} and values[key] is not None]
     text = "\n".join(f"{key} {values[key]}" for key in fields)
     return {**values, "pages": [{"page": 1, "raw_text": text}],
             "evidence": [{"field": key, "page": 1, "quote": f"{key} {values[key]}"} for key in fields]}

@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import check_demo_deployment as preflight
 import run_accounting_service as runner
+from app.build_identity import APP_VERSION
 
 
 def configured(role="api"):
@@ -133,7 +134,7 @@ def test_worker_readiness_only_starts_on_successful_initialization_callback(monk
     monkeypatch.setattr(
         runner,
         "WorkerHealthProbe",
-        lambda port: SimpleNamespace(
+        lambda port, *args: SimpleNamespace(
             start=lambda: events.append(("start", port)), stop=lambda: events.append(("stop", port))
         ),
     )
@@ -154,7 +155,7 @@ def test_worker_initialization_failure_does_not_signal_readiness_and_closes(monk
     monkeypatch.setattr(
         runner,
         "WorkerHealthProbe",
-        lambda port: SimpleNamespace(
+        lambda port, *args: SimpleNamespace(
             start=lambda: events.append("ready"), stop=lambda: events.append("closed")
         ),
     )
@@ -165,7 +166,9 @@ def test_worker_initialization_failure_does_not_signal_readiness_and_closes(monk
     assert events == ["closed"]
 
 
-def test_health_probe_binds_injected_port_and_only_returns_fixed_process_status(monkeypatch):
+def test_health_probe_binds_injected_port_and_reports_its_build_identity(monkeypatch):
+    for name in ("ACCOUNTING_BUILD_COMMIT", "SOURCE_COMMIT", "COOLIFY_COMMIT"):
+        monkeypatch.delenv(name, raising=False)
     endpoints = []
 
     class Server:
@@ -200,7 +203,12 @@ def test_health_probe_binds_injected_port_and_only_returns_fixed_process_status(
     )
     handler.do_GET(response)
     assert codes == [200]
-    assert json.loads(response.wfile.getvalue()) == {"status": "process_running"}
+    assert json.loads(response.wfile.getvalue()) == {
+        "status": "process_running",
+        "version": APP_VERSION,
+        "commit": "unknown",
+        "role": "worker",
+    }
     assert ("Cache-Control", "no-store") in headers
     invalid = []
     handler.do_GET(

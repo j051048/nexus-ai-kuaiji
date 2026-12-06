@@ -80,6 +80,7 @@ def business_draft(case, paid=False):
 
 def document(gross="0.30", **changes):
     result = {"document_type": "invoice", "invoice_number": "TEST" + uuid4().hex,
+              "invoice_status": "normal",
               "issued_on": "2026-10-03", "seller_name": "耗材商店", "seller_tax_id": None,
               "buyer_name": "试点企业", "buyer_tax_id": None, "gross_amount": gross,
               "net_amount": gross, "tax_amount": "0.00", "currency": "CNY",

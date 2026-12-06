@@ -1,43 +1,198 @@
 name: Deploy Backend
 
+# Deployment is a consumer of the accepted candidate, never a branch shortcut.
+# The Accounting foundation run for the exact commit is resolved first; a
+# manual trigger must name that immutable commit and is checked against its own
+# successful run. No job below can fall back to "whatever main is now".
 on:
-  push:
+  workflow_run:
+    workflows: ["Accounting foundation"]
+    types: [completed]
     branches: [main]
-    paths:
-      - 'nexus_backend/**'
-      - 'run_accounting_service.py'
-      - 'Dockerfile'
-      - 'requirements*.txt'
-      - 'pyproject.toml'
-      - '.github/workflows/deploy-backend.yml'
   workflow_dispatch:
+    inputs:
+      candidate:
+        description: Full 40-hex commit already accepted by the Accounting foundation gate
+        required: true
 
-concurrency:
-  group: deploy-backend
-  cancel-in-progress: false
+permissions:
+  contents: read
+  actions: read
 
 jobs:
-  deploy:
-    runs-on: ubuntu-latest
+  gate:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      commit: ${{ steps.resolve.outputs.commit }}
+      version: ${{ steps.resolve.outputs.version }}
+      run_id: ${{ steps.resolve.outputs.run_id }}
     steps:
-      - name: Trigger Coolify deploys (api / worker / assistant / migration)
+      - name: Check out the immutable event candidate
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.candidate }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Resolve the commit and the gate run that accepted it
+        id: resolve
         env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          SSH_HOST: ${{ secrets.DEPLOY_HOST }}
-          SSH_USER: ${{ secrets.DEPLOY_USER }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 scripts/release_gate.py resolve \
+            --event-name "${{ github.event_name }}" \
+            --event "${{ github.event_path }}" \
+            --manual-commit "${{ inputs.candidate }}" \
+            --repo "${{ github.repository }}" \
+            --token "$GH_TOKEN" \
+            --out tmp_test/release-gate/resolve.json \
+            --github-output "$GITHUB_OUTPUT"
+      - name: Download the same-commit P01 recovery evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: p01-joint-recovery-evidence
+          path: tmp_test/release-gate/p01
+          run-id: ${{ steps.resolve.outputs.p01_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Prove PostgreSQL 16 and 17 recovery for this candidate
+        env:
+          COMMIT: ${{ steps.resolve.outputs.commit }}
+        run: |
+          python3 scripts/recovery_evidence.py \
+            --directory tmp_test/release-gate/p01 \
+            --commit "$COMMIT" \
+            --run-id "${{ steps.resolve.outputs.p01_run_id }}" \
+            --run-status "${{ steps.resolve.outputs.p01_status }}" \
+            --run-conclusion "${{ steps.resolve.outputs.p01_conclusion }}" \
+            --out tmp_test/release-gate/recovery.json
+      - name: Download PostgreSQL 16 evidence for this exact run
+        uses: actions/download-artifact@v4
+        with:
+          name: n02-n03-postgres-16-evidence
+          path: tmp_test/release-gate/pg16
+          run-id: ${{ steps.resolve.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download PostgreSQL 17 evidence for this exact run
+        uses: actions/download-artifact@v4
+        with:
+          name: n02-n03-postgres-17-evidence
+          path: tmp_test/release-gate/pg17
+          run-id: ${{ steps.resolve.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Re-check the raw PostgreSQL evidence, migration review and build binding
+        run: |
+          python3 scripts/check_release_candidate.py \
+            --mode technical \
+            --pg16 tmp_test/release-gate/pg16 \
+            --pg17 tmp_test/release-gate/pg17 \
+            --out tmp_test/release-gate/technical-summary.json
+          python3 scripts/release_gate.py verify \
+            --resolve tmp_test/release-gate/resolve.json \
+            --technical tmp_test/release-gate/technical-summary.json \
+            --migration deploy/release/migration-review.json \
+            --recovery tmp_test/release-gate/recovery.json \
+            --recovery-reports tmp_test/release-gate/p01 \
+            --derive-build git-commit \
+            --out tmp_test/release-gate/gate.json
+      - name: Retain the same-candidate release receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-gate-receipt
+          path: tmp_test/release-gate/
+          if-no-files-found: error
+
+  deploy:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out exactly the accepted commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download the release receipt
+        uses: actions/download-artifact@v4
+        with:
+          name: release-gate-receipt
+          path: tmp_test/release-gate
+      - name: Refuse to deploy without the accepted candidate
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          gate = json.loads(pathlib.Path("tmp_test/release-gate/gate.json").read_text(encoding="utf-8"))
+          assert gate["schema"] == "release-gate-v1"
+          assert gate["status"] == "passed" and gate["deploy_allowed"] is True
+          assert gate["remote_state_verified"] is False and gate["approval_verified"] is False
+          assert gate["runtime_verification_required"] is True
+          assert gate["candidate"]["head"] == os.environ["COMMIT"], "receipt belongs to another candidate"
+          PY
+      - name: Install the deployment key and pinned host identity
+        env:
+          RELEASE_SSH_KEY: ${{ secrets.RELEASE_SSH_KEY }}
+          RELEASE_SSH_KNOWN_HOSTS: ${{ secrets.RELEASE_SSH_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$RELEASE_SSH_KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$RELEASE_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+          test -s "$HOME/.ssh/id_ed25519"
+          test -s "$HOME/.ssh/known_hosts"
+      - name: Open a private tunnel to the host-local Coolify API
+        env:
+          RELEASE_SSH_HOST: ${{ secrets.RELEASE_SSH_HOST }}
+          RELEASE_SSH_USER: ${{ secrets.RELEASE_SSH_USER }}
+        run: |
+          ssh -f -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
+            -L 18000:127.0.0.1:8000 "$RELEASE_SSH_USER@$RELEASE_SSH_HOST"
+      - name: Pin every service to the commit and wait for each deployment
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
         run: |
           set -euo pipefail
-          mkdir -p ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-
-          APPS="bugglqxqmyoph5rf1bhcqr7y bqy1rhxtnopwvfntik2aosi3 wif8r9srjkydpouwdi3uigat d9pthzniwgeajhvlhqg9swyz"
-          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes "$SSH_USER@$SSH_HOST" "set -e
-            for u in $APPS; do
-              echo \"trigger \$u\"
-              curl -sS -X POST \"http://127.0.0.1:8000/api/v1/deploy?uuid=\$u\" \
-                -H 'Authorization: Bearer $COOLIFY_TOKEN' >/dev/null
-            done
-            echo 'all backend deploys queued'"
+          export COOLIFY_BASE_URL="http://127.0.0.1:18000"
+          for entry in \
+            "api=bugglqxqmyoph5rf1bhcqr7y" \
+            "worker=bqy1rhxtnopwvfntik2aosi3" \
+            "assistant=wif8r9srjkydpouwdi3uigat" \
+            "migration=d9pthzniwgeajhvlhqg9swyz"; do
+            role="${entry%%=*}"
+            uuid="${entry#*=}"
+            python3 scripts/deploy_coolify.py \
+              --application "$uuid" \
+              --commit "$COMMIT" \
+              --out "tmp_test/release-gate/deploy-${role}.json"
+          done
+      - name: Verify the running API and every required worker report this commit
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
+          VERSION: ${{ needs.gate.outputs.version }}
+          RELEASE_API_HEALTH_URL: ${{ secrets.RELEASE_API_HEALTH_URL }}
+          RELEASE_WORKER_HEALTH_URL: ${{ secrets.RELEASE_WORKER_HEALTH_URL }}
+          RELEASE_ASSISTANT_HEALTH_URL: ${{ secrets.RELEASE_ASSISTANT_HEALTH_URL }}
+        run: |
+          python3 scripts/verify_release_runtime.py \
+            --service "api=${RELEASE_API_HEALTH_URL}" \
+            --service "worker=${RELEASE_WORKER_HEALTH_URL}" \
+            --service "assistant=${RELEASE_ASSISTANT_HEALTH_URL}" \
+            --expected-commit "$COMMIT" \
+            --expected-version "$VERSION" \
+            --attempts 36 \
+            --interval 10 \
+            --out tmp_test/release-gate/runtime-verification.json
+      - name: Retain the runtime and deployment receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-deploy-evidence
+          path: tmp_test/release-gate/
+          if-no-files-found: warn

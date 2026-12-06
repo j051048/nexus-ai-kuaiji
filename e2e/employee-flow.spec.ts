@@ -84,9 +84,9 @@ async function openReturned(page: Page, title: string) {
     .click();
   return page.getByRole('dialog', { name: '修改业务事项', exact: true });
 }
-for (const width of [1280, 390]) {
+for (const width of [1280, 375, 390]) {
   test(`首屏新建与清单展开 ${width}`, async ({ page, request }) => {
-    await page.setViewportSize({ width, height: 844 });
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 844 });
     for (let i = 0; i < 4; i++) await returned(request);
     await page.goto('/workspace/home');
     await choosePersona(page, 'employee');
@@ -108,7 +108,7 @@ for (const width of [1280, 390]) {
     );
   });
   test(`票据预填后先确认字段，依据按需展开 ${width}`, async ({ page, request }) => {
-    await page.setViewportSize({ width, height: 844 });
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 844 });
     const headers = await auth(request),
       manager = await auth(request, 'accountant');
     const context = await body(await request.get('/api/business/context', { headers }));
@@ -150,7 +150,7 @@ for (const width of [1280, 390]) {
     expect(await dialog.evaluate((node) => node.scrollWidth <= innerWidth + 1)).toBe(true);
   });
   test(`退回原因直达修改并在原事项重新提交 ${width}`, async ({ page, request }) => {
-    await page.setViewportSize({ width, height: 844 });
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 844 });
     const { event, headers } = await returned(request);
     const dialog = await openReturned(page, event.payload.description);
     await expect(
