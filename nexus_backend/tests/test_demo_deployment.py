@@ -203,13 +203,22 @@ def test_health_probe_binds_injected_port_and_reports_its_build_identity(monkeyp
     )
     handler.do_GET(response)
     assert codes == [200]
-    assert json.loads(response.wfile.getvalue()) == {
+    assert json.loads(response.wfile.getvalue()) == {"status": "process_running"}
+    assert ("Cache-Control", "no-store") in headers
+    build = SimpleNamespace(
+        path="/healthz/build",
+        wfile=io.BytesIO(),
+        send_response=lambda code: codes.append(code),
+        send_header=lambda *args: headers.append(args),
+        end_headers=lambda: None,
+    )
+    handler.do_GET(build)
+    assert json.loads(build.wfile.getvalue()) == {
         "status": "process_running",
         "version": APP_VERSION,
         "commit": "unknown",
         "role": "worker",
     }
-    assert ("Cache-Control", "no-store") in headers
     invalid = []
     handler.do_GET(
         SimpleNamespace(path="/api/companies", send_error=lambda code: invalid.append(code))

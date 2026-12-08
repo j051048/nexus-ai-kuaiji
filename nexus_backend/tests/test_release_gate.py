@@ -521,6 +521,26 @@ def test_runtime_verification_requires_every_role_to_report_the_built_commit():
     assert result["attempts_used"] == 1
 
 
+def test_historical_readiness_bodies_get_identity_from_the_split_build_endpoint():
+    readiness = {
+        "https://api.example.test/api/health": json.dumps(
+            {"status": "ok", "storage": "postgres", "auth": "supabase"}
+        ).encode(),
+        "https://worker.example.test/healthz": json.dumps(
+            {"status": "process_running"}
+        ).encode(),
+        "https://assistant.example.test/healthz": json.dumps(
+            {"status": "process_running"}
+        ).encode(),
+        "https://api.example.test/api/health/build": runtime_payload("api"),
+        "https://worker.example.test/healthz/build": runtime_payload("worker"),
+        "https://assistant.example.test/healthz/build": runtime_payload("assistant"),
+    }
+    result = runtime_verify(fetch=fetcher(readiness))
+    assert result["status"] == "passed", result["errors"]
+    assert result["deployed"] is True
+
+
 def test_health_200_with_api_still_on_an_old_commit_fails():
     payloads = good_payloads()
     payloads["https://api.example.test/api/health"] = runtime_payload("api", COMMIT_B)

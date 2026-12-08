@@ -735,7 +735,8 @@ export default function App() {
           key={auth.session.scope_key}
           scopeKey={auth.session.scope_key}
           required={
-            auth.config?.admin_requires_mfa === true &&
+            (auth.config?.admin_requires_mfa ??
+              auth.config?.admin_mfa_enforcement === 'enforce') === true &&
             (me.permissions.manage_admin === true || me.permissions.manage_firm)
           }
           onVerified={auth.refreshIdentity}

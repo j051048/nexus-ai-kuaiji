@@ -727,7 +727,7 @@ def create_app(
         origin = request.headers.get("origin")
         if origin and origin not in origins:
             return JSONResponse({"detail": "不允许该网页来源访问会计服务"}, status_code=403)
-        public = {"/api/auth/config", "/api/session", "/api/health"}
+        public = {"/api/auth/config", "/api/session", "/api/health", "/api/health/build"}
         public_webhook = (
             request.url.path == "/api/integrations/webhook"
             or request.url.path.startswith("/api/integrations/webhook/")
@@ -962,12 +962,18 @@ def create_app(
 
     @app.get("/api/health")
     def health(request: Request):
+        # Existing probes consume exactly these three keys.  Build identity is
+        # exposed separately so a release probe can still fail a 200 from an
+        # older container without changing the historical readiness contract.
         return {
             "status": "ok",
             "storage": request.app.state.service.db.dialect,
             "auth": settings.mode,
-            **build_identity("api"),
         }
+
+    @app.get("/api/health/build")
+    def health_build():
+        return build_identity("api")
 
     @app.get("/metrics", include_in_schema=False)
     def prometheus_metrics(request: Request):

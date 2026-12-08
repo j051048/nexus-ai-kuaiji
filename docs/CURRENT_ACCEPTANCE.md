@@ -4,6 +4,7 @@
 
 | 记录 | 用途 | 状态 |
 |---|---|---|
+| [CI 五项失败与复审收口](R01_R06_REVIEW_REMEDIATION_20261204.md) | 发布门禁、健康响应兼容、AI 端点共享登记、MFA 字段一致、报表导出撤权与通知 unknown | 当前工作区候选（HEAD `431b3814`，source 2751 文件 / `3fed5aef…`，migration 561 文件 / `e361e3e0…`，未提交）本地通过：后端相关 149 passed / 7 skipped（220.39s）、健康与构建身份 58 passed、发布门禁 93 passed、通知 unknown 69 passed、前端 180 文件 / 1593 passed、typecheck/lint/ruff 通过。五项 CI 失败已本地修复，待同一候选 CI 与 PG16/17 复验；迁移复核 `pending_postgres_apply`，发布继续拒绝 |
 | [发布只接受同一通过版本](P0_01_RELEASE_GATE_ACCEPTANCE_20261203.md) | 同候选发布门禁、API/worker 运行版本核验、Coolify pin 与部署回执 | 当前工作区候选（`0d9eb59b…` + 15 个文件 SHA-256，未提交）本地通过：177 passed、0 失败、0 跳过；ruff 通过；两份部署工作流 YAML 解析通过。未推送、未跑远端 CI、未在主机部署或回退。运行时核验要求部署环境提供构建提交，否则按设计拒发 |
 | [管理员身份与模型外发授权](P0_02A_IDENTITY_EGRESS_ACCEPTANCE_20261203.md) | 强制二次验证前后端一致、生产环境全场景外发阻断、AI 端点按事务所隔离 | 当前工作区候选（`0d9eb59b` + 10 个文件摘要，未提交）本地通过：222 passed、0 失败、0 跳过；ruff 通过。覆盖 AAL1/AAL2 × enforce/warn/off、聊天/视觉/分录零调用、双事务所端点隔离。PG16/17 RLS 与管理员 MFA 登记/恢复流程未在真实环境演练；迁移复核状态为 `pending_postgres_apply`，发布门禁按设计保持阻断 |
 | [红字/作废/状态不明票据与无依据税率](P0_02B_INVOICE_TAX_ACCEPTANCE_20261203.md) | 发票状态风险阻断制单、非正常票不得静默入蓝票、具体税率必须有适用依据 | 当前工作区候选（`0d9eb59b` + 13 个文件摘要，未提交）本地通过：批次文件 12 passed；相关 intelligence/assistant/迁移回归 108+96 passed；批次1+2 核心 133 passed；ruff 通过。PG16/17 上 330/331 未执行，迁移复核保持 `pending_postgres_apply`，发布门禁按设计阻断；真实 OCR 状态识别准确率未测量 |

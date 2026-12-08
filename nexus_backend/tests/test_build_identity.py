@@ -81,17 +81,19 @@ def test_unknown_role_falls_back_to_caller_role(monkeypatch):
     assert identity.build_identity("api")["role"] == "api"
 
 
-def test_health_endpoint_exposes_build_identity(client, monkeypatch):
+def test_health_endpoint_keeps_its_historical_shape(client, monkeypatch):
     monkeypatch.setenv("ACCOUNTING_BUILD_COMMIT", COMMIT)
     monkeypatch.setenv("ACCOUNTING_BUILD_VERSION", "0.19.0+ci.7")
     response = client.get("/api/health")
     assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "ok"
+    assert response.json() == {"status": "ok", "storage": "sqlite", "auth": "local"}
+    build = client.get("/api/health/build")
+    assert build.status_code == 200
+    body = build.json()
     assert body["role"] == "api"
     assert body["commit"] == COMMIT
     assert body["version"] == "0.19.0+ci.7"
-    assert "SECRET" not in response.text
+    assert "SECRET" not in build.text
 
 
 def test_worker_probe_reports_its_role_and_commit(monkeypatch):
@@ -104,9 +106,16 @@ def test_worker_probe_reports_its_role_and_commit(monkeypatch):
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         connection.request("GET", "/healthz")
         response = connection.getresponse()
-        body = json.loads(response.read().decode("utf-8"))
         assert response.status == 200
-        assert body == {
+        assert json.loads(response.read().decode("utf-8")) == {
+            "status": "process_running"
+        }
+        connection.close()
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        connection.request("GET", "/healthz/build")
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read().decode("utf-8")) == {
             "status": "process_running",
             "role": "worker",
             "commit": COMMIT,

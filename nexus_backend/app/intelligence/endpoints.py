@@ -157,6 +157,29 @@ class AIEndpointPolicyService:
         )
         with self.db.transaction(write=True, actor=actor) as conn:
             self._manager(conn, actor)
+            existing = conn.execute(
+                "SELECT e.* FROM ai_endpoint_url_registry r "
+                "JOIN ai_trusted_endpoints e ON e.id=r.endpoint_id "
+                "WHERE r.protocol=? AND r.host=? AND r.port=? AND r.path_prefix=?",
+                (request.protocol, host, request.port, request.path_prefix),
+            ).fetchone()
+            if existing is not None:
+                # First-come shared registration: the first firm owns the row,
+                # later firms receive an alias instead of a duplicate endpoint.
+                if existing["ownership"] == "pending":
+                    raise AccountingError(PENDING_BLOCK_MESSAGE, 409)
+                alias = conn.execute(
+                    "SELECT 1 FROM ai_endpoint_firm_aliases WHERE endpoint_id=? AND firm_id=?",
+                    (existing["id"], actor.firm_id),
+                ).fetchone()
+                if alias:
+                    raise AccountingError("该端点已在可信目录中", 409)
+                conn.execute(
+                    "INSERT INTO ai_endpoint_firm_aliases(endpoint_id,firm_id,created_by,created_at) "
+                    "VALUES(?,?,?,?)",
+                    (existing["id"], actor.firm_id, actor.user_id, now()),
+                )
+                return self._endpoint_view(conn, existing)
             endpoint_id = uuid4().hex
             try:
                 conn.execute(
@@ -178,6 +201,24 @@ class AIEndpointPolicyService:
                         actor.user_id,
                         now(),
                     ),
+                )
+                conn.execute(
+                    "INSERT INTO ai_endpoint_url_registry(protocol,host,port,path_prefix,"
+                    "endpoint_id,first_firm_id,created_at) VALUES(?,?,?,?,?,?,?)",
+                    (
+                        request.protocol,
+                        host,
+                        request.port,
+                        request.path_prefix,
+                        endpoint_id,
+                        actor.firm_id,
+                        now(),
+                    ),
+                )
+                conn.execute(
+                    "INSERT INTO ai_endpoint_firm_aliases(endpoint_id,firm_id,created_by,created_at) "
+                    "VALUES(?,?,?,?)",
+                    (endpoint_id, actor.firm_id, actor.user_id, now()),
                 )
             except Exception as error:
                 if "UNIQUE" in str(error).upper():
@@ -215,7 +256,7 @@ class AIEndpointPolicyService:
             rows = conn.execute(
                 "SELECT e.* FROM ai_trusted_endpoints e WHERE " + visible_sql() + " "
                 "ORDER BY e.service_identity,e.host,e.port",
-                (actor.firm_id,),
+                (actor.firm_id, actor.firm_id),
             ).fetchall()
             return [self._endpoint_view(conn, row) for row in rows]
 
@@ -224,7 +265,7 @@ class AIEndpointPolicyService:
             self._manager(conn, actor)
             row = conn.execute(
                 "SELECT e.* FROM ai_trusted_endpoints e WHERE e.id=? AND " + visible_sql(),
-                (endpoint_id, actor.firm_id),
+                (endpoint_id, actor.firm_id, actor.firm_id),
             ).fetchone()
             if not row:
                 raise AccountingError("可信端点不存在", 404)
@@ -251,7 +292,7 @@ class AIEndpointPolicyService:
                 endpoint = row[0]
                 if endpoint["ownership"] == "pending":
                     raise AccountingError(PENDING_BLOCK_MESSAGE, 409)
-                if not (endpoint["ownership"] == "shared" or endpoint["firm_id"] == actor.firm_id):
+                if not self._visible(conn, endpoint, actor.firm_id):
                     raise AccountingError("策略引用了不可见或不属于本事务所的可信端点", 409)
                 endpoints.extend(row)
                 if request.local_only and not _is_local_endpoint(row[0]):
@@ -391,7 +432,7 @@ class AIEndpointPolicyService:
                 "c.active AS capability_active FROM ai_trusted_endpoints e "
                 "JOIN ai_endpoint_capabilities c ON c.endpoint_id=e.id "
                 "WHERE e.id=? AND e.active=1 AND c.scenario=? AND c.active=1 AND " + visible_sql(),
-                (endpoint_id, scenario, actor.firm_id),
+                (endpoint_id, scenario, actor.firm_id, actor.firm_id),
             ).fetchone()
             if not endpoint:
                 continue
@@ -424,6 +465,18 @@ class AIEndpointPolicyService:
             "output_limit": endpoint["output_limit"],
             "timeout_seconds": endpoint["timeout_seconds"],
         }
+
+    @staticmethod
+    def _visible(conn, endpoint, firm_id) -> bool:
+        if endpoint["ownership"] == "shared" or endpoint["firm_id"] == firm_id:
+            return True
+        return (
+            conn.execute(
+                "SELECT 1 FROM ai_endpoint_firm_aliases WHERE endpoint_id=? AND firm_id=?",
+                (endpoint["id"], firm_id),
+            ).fetchone()
+            is not None
+        )
 
     @staticmethod
     def _endpoint_view(conn, row):

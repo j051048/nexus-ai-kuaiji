@@ -16,7 +16,7 @@ import re
 import sys
 import time
 from typing import Callable
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 SCHEMA = "release-runtime-v1"
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
@@ -97,6 +97,22 @@ def fetch_json(url: str, timeout: float = 10.0) -> tuple[int, dict[str, str], by
         connection.close()
 
 
+def _build_url(url: str) -> str:
+    parts = urlsplit(url)
+    path = (parts.path or "/").rstrip("/")
+    if not path.endswith("/build"):
+        path += "/build"
+    return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
+
+
+def _identity_fields(payload: dict) -> dict[str, str]:
+    return {
+        key: payload[key]
+        for key in ("role", "commit", "version")
+        if isinstance(payload.get(key), str)
+    }
+
+
 def _probe(service: dict[str, str], expected_commit: str, expected_version: str, fetch: Fetch):
     role = service["role"]
     entry = {
@@ -132,11 +148,37 @@ def _probe(service: dict[str, str], expected_commit: str, expected_version: str,
         return entry
     entry["reachable"] = True
     entry["status"] = payload.get("status") if isinstance(payload.get("status"), str) else None
-    entry["commit"] = payload.get("commit") if isinstance(payload.get("commit"), str) else None
-    entry["version"] = payload.get("version") if isinstance(payload.get("version"), str) else None
+    identity = _identity_fields(payload)
+    if len(identity) < 3:
+        # Historical readiness bodies intentionally keep only status/storage/
+        # auth.  Build identity lives on the sibling /build endpoint so the old
+        # contract is unchanged while a release probe can still reject 200.
+        try:
+            build_status, build_headers, build_body = fetch(_build_url(service["url"]))
+        except Exception:
+            entry["error"] = "build identity is unreachable"
+            return entry
+        if (
+            build_status != 200
+            or "application/json" not in build_headers.get("content-type", "").lower()
+            or len(build_body) > MAX_BODY
+        ):
+            entry["error"] = "build identity is not readable"
+            return entry
+        try:
+            build_payload = json.loads(build_body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            entry["error"] = "build identity is not valid JSON"
+            return entry
+        if not isinstance(build_payload, dict):
+            entry["error"] = "build identity is not a JSON object"
+            return entry
+        identity = _identity_fields(build_payload)
+    entry["commit"] = identity.get("commit")
+    entry["version"] = identity.get("version")
     if entry["status"] != KNOWN_ROLES[role]:
         entry["error"] = "unexpected readiness status"
-    elif payload.get("role") != role:
+    elif identity.get("role") != role:
         entry["error"] = "reported role does not match the probed role"
     elif entry["commit"] != expected_commit:
         entry["error"] = "commit does not match the gated candidate"

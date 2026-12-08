@@ -28,6 +28,7 @@ export interface AuthConfig {
   personas?: { id: string; label: string }[];
   transport_limits?: TransportLimits;
   admin_requires_mfa?: boolean;
+  admin_mfa_enforcement?: 'off' | 'warn' | 'enforce';
   allow_firm_signup?: boolean;
 }
 export interface Firm {

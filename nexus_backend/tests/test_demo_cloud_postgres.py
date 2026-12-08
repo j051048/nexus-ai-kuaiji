@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from app.accounting.domain import AccountingError
 from app.accounting.models import ApprovalRequest, ExportRequest
 from app.auth import AuthSettings, Identity
+from app.build_identity import APP_VERSION
 from app.intelligence.service import IntelligenceService
 from app.jobs.requests import BatchRequest
 from app.jobs.service import QueueService
@@ -67,7 +68,15 @@ def test_pg_api_lifespan_remote_factory_private_download_and_public_bucket_start
     path = "/api/business/attachments/" + event["attachments"][0]["id"] + "/content"
     with TestClient(app, base_url="http://127.0.0.1") as client:
         assert app.state.attachment_store.root is None
-        assert client.get("/api/health").json() == {"status": "ok", "storage": "postgres", "auth": "supabase"}
+        assert client.get("/api/health").json() == {
+            "status": "ok",
+            "storage": "postgres",
+            "auth": "supabase",
+        }
+        build = client.get("/api/health/build").json()
+        assert build["role"] == "api"
+        assert build["version"] == APP_VERSION
+        assert build["commit"] == "unknown" or len(build["commit"]) == 40
         result = client.get(path, headers={"Authorization": "Bearer employee", "X-Firm-Id": case.manager.firm_id})
         assert result.status_code == 200 and "private" in result.headers["cache-control"]
         calls = len(case.cloud.requests)

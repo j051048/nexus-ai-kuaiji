@@ -18,8 +18,17 @@ PENDING_BLOCK_MESSAGE = "可信端点归属待确认，已阻断外发；请平�
 
 
 def visible_sql(alias: str = "e") -> str:
-    """SQL predicate for rows a firm manager may read or select for policy."""
-    return f"({alias}.ownership='shared' OR ({alias}.ownership='firm' AND {alias}.firm_id=?))"
+    """SQL predicate for rows a firm manager may read or select for policy.
+
+    Two ``?`` bind values are required: the acting firm id appears once for the
+    original owner and once for the first-come alias created by migration 241.
+    """
+    return (
+        f"({alias}.ownership='shared' "
+        f"OR ({alias}.ownership='firm' AND {alias}.firm_id=?) "
+        f"OR EXISTS (SELECT 1 FROM ai_endpoint_firm_aliases a "
+        f"WHERE a.endpoint_id={alias}.id AND a.firm_id=?))"
+    )
 
 
 def _valid_protocol(protocol: str) -> bool:

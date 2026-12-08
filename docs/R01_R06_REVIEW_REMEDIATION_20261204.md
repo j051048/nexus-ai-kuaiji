@@ -197,3 +197,22 @@ PG16/17、远端 CI、真实通知/银行/税务通道、真实客户双轨仍�
 - Ruff：改动 6 文件格式化，`ruff check` 通过。
 - 复现：正常 P01 配置表经转换、发布校验通过；单阶段替换配置表被拒；`rehash_recovery` 对原始报告通过、对篡改的 `summary.sha256` 拒绝。
 - 仍未跑 PG16/17 与远端 P01；迁移复核保持 `pending_postgres_apply`；发布继续拒绝。
+
+## 第四轮复审：CI 五项失败（2026-12-08）
+
+复审现场：CI run 27892502987 全量 pytest `5 failed, 6581 passed, 435 skipped`，五项分别暴露全局唯一约束被移除后 116 夹具失败、`/api/health` 响应被构建字段扩宽、共享登记策略被改成 per-firm 唯一、以及 `ai_endpoint_shared_declarations` 缺 RLS。此前的“per-firm 唯一”实现不符合本轮要求，已整体回退。
+
+修复：
+- 端点：保留历史 `UNIQUE(protocol,host,port,path_prefix)`，新增 `ai_endpoint_url_registry`（首个登记方 + 端点）与 `ai_endpoint_firm_aliases`（后续事务所别名）；`create_endpoint` 冲突时返回首登端点并为当前事务所写别名，不复制端点、不改归属、不伪造历史；同一事务所重复登记 409。SQLite 241 / PostgreSQL 334 保留全局唯一，并让 registry/aliases 全部 ENABLE+FORCE RLS；目录可见性加入别名子查询，策略选择与 worker 解析仍按事务所。
+- 健康：`/api/health` 恢复为 `status/storage/auth` 三字段；构建身份移动到独立只读 `/api/health/build`，worker 增加 `/healthz/build`，`/healthz` 恢复 `{"status":"process_running"}`；运行时发布核验对每个服务先探旧就绪地址、再探 `/build`，200 但没有可验证构建身份仍拒绝。
+- MFA：`/api/auth/config` 继续同时返回 `admin_requires_mfa`（从实际 enforcement 推导）与 `admin_mfa_enforcement`；前端优先读 `admin_requires_mfa`，旧服务缺该字段时才回退 enforcement；测试保留两字段断言。
+- R05：服务端导出继续在 `_current_in_transaction` 后实时重查 `export` 能力；保留同会话（旧令牌）撤权 403 反例、未发布 409、跨企业拒绝、发布快照逐分比对。未另建授权缓存。
+- 通知 `unknown`：既有 `test_n03_notifications`、`test_next06_provider_receipts`、`test_dcp_notification_investigation` 已覆盖“unknown 不自动重发/人工核查须证据”，本轮未改语义，仅在最终回归中复跑。
+
+本地验证：
+- `test_r01/r02/p0_02b/r04/p0_02a/b05/r05/report_export/build_identity/demo_deployment/demo_cloud_postgres/migration_structure/pg_sql_hygiene`：149 passed、7 skipped（220.39s）。
+- 健康与构建身份：58 passed；发布门禁：93 passed；通知 unknown 三套件：69 passed（267.63s）；前端：180 文件 / 1593 passed；`tsc --noEmit` 通过；ruff check + format --check 493 文件通过。
+- 用户要求的 17 个 Ruff 文件：`ruff format --check nexus_backend/app services/api_gateway scripts` 输出 493 files already formatted，`--check` 全过；未用 `| head` 等截断管道。
+- PG16/17 本机不可用：334/241 的 RLS、别名可见性与五项中的 PG 失败只能由 CI 的 PostgreSQL 套件验证；迁移复核保持 `pending_postgres_apply`，发布继续拒绝。
+
+仍未做：CI 重跑、远端 P01、真实浏览器下载与真实通道；均需授权环境。

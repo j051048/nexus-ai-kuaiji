@@ -386,3 +386,36 @@ def test_postgres_audit_uses_the_read_only_inventory(monkeypatch):
     monkeypatch.setattr(cli, "inventory_postgres", available)
     assert cli._audit(SimpleNamespace(db="postgres://role@db.example/accounting")) == 0
     assert seen["dsn"] == "postgres://role@db.example/accounting"
+
+
+def test_two_firms_may_register_the_same_supplier_url(upgraded):
+    def payload(identity):
+        return EndpointCreate(
+            protocol="https",
+            host="shared-supplier.example.test",
+            port=443,
+            path_prefix="/v1",
+            service_identity=identity,
+            capabilities=[
+                CapabilityCreate(
+                    scenario="chat",
+                    model="synthetic-model",
+                    data_location="local",
+                    auth_mode="none",
+                    reason="R04 同名供应商 URL",
+                )
+            ],
+            reason="R04 同名供应商 URL",
+        )
+
+    a = upgraded.service.create_endpoint(_actor(MGR_A, A), payload("firm-a"))
+    b = upgraded.service.create_endpoint(_actor(MGR_B, B), payload("firm-b"))
+    # First-come shared registration: B receives an alias to A's row and can
+    # read/use it, but the original owner is never rewritten or invented.
+    assert a["firm_id"] == A
+    assert b["id"] == a["id"] and b["firm_id"] == A
+    assert upgraded.service.get_endpoint(_actor(MGR_B, B), a["id"])["id"] == a["id"]
+    with pytest.raises(Exception, match="已在可信目录"):
+        upgraded.service.create_endpoint(_actor(MGR_A, A), payload("firm-a-again"))
+    with pytest.raises(Exception, match="已在可信目录"):
+        upgraded.service.create_endpoint(_actor(MGR_B, B), payload("firm-b-again"))

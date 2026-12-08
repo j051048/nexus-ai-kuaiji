@@ -56,16 +56,24 @@ class WorkerHealthProbe:
             ensure_ascii=False,
         ).encode("utf-8")
 
+    def _readiness_body(self) -> bytes:
+        return json.dumps({"status": "process_running"}, ensure_ascii=False).encode("utf-8")
+
     def start(self) -> None:
         if self._server is not None:
             return
 
+        probe = self
+
         class Handler(BaseHTTPRequestHandler):
             def do_GET(inner):
-                if inner.path != "/healthz":
+                if inner.path == "/healthz/build":
+                    body = probe._body()
+                elif inner.path == "/healthz":
+                    body = probe._readiness_body()
+                else:
                     inner.send_error(404)
                     return
-                body = self._body()
                 inner.send_response(200)
                 inner.send_header("Content-Type", "application/json")
                 inner.send_header("Content-Length", str(len(body)))
