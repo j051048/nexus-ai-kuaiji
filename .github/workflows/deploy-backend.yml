@@ -5,10 +5,8 @@ name: Deploy Backend
 # manual trigger must name that immutable commit and is checked against its own
 # successful run. No job below can fall back to "whatever main is now".
 on:
-  workflow_run:
-    workflows: ["Accounting foundation"]
-    types: [completed]
-    branches: [main]
+  # Deployment never runs as a side effect of a push. An operator names the
+  # immutable commit that already passed the Accounting foundation gates.
   workflow_dispatch:
     inputs:
       candidate:
@@ -24,7 +22,7 @@ permissions:
 
 jobs:
   gate:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -32,10 +30,10 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       run_id: ${{ steps.resolve.outputs.run_id }}
     steps:
-      - name: Check out the immutable event candidate
+      - name: Check out the immutable candidate
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.candidate }}
+          ref: ${{ inputs.candidate }}
           fetch-depth: 1
       - uses: actions/setup-python@v5
         with:
@@ -110,7 +108,7 @@ jobs:
   deploy:
     # A completed gate run proves the candidate; it must never deploy by itself.
     # Production deployment stays an explicit operator action with a typed confirmation.
-    if: github.event_name == 'workflow_dispatch' && inputs.confirm_deploy == 'DEPLOY'
+    if: inputs.confirm_deploy == 'DEPLOY'
     needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 60

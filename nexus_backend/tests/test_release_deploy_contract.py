@@ -32,10 +32,10 @@ def job_block(content, name):
 def test_deploy_never_runs_directly_on_a_branch_push(path):
     content = text(path)
     triggers = trigger_block(content)
-    assert "workflow_run:" in triggers
-    assert 'workflows: ["Accounting foundation"]' in triggers
-    assert "types: [completed]" in triggers
     assert "workflow_dispatch:" in triggers
+    # Deployment is an explicit operator action, never a side effect of a
+    # push or of the Accounting workflow completing on main.
+    assert "workflow_run:" not in triggers
     assert not re.search(r"^\s{2}push:", triggers, re.M)
     # A manual run must name the immutable candidate instead of taking main.
     assert re.search(r"^ {6}candidate:\n(?:.*\n)*? {8}required: true", triggers, re.M)
@@ -44,8 +44,8 @@ def test_deploy_never_runs_directly_on_a_branch_push(path):
 @pytest.mark.parametrize("path", [BACKEND, WEB])
 def test_checkout_is_pinned_to_the_event_candidate_not_main(path):
     content = text(path)
-    assert "github.event.workflow_run.head_sha" in content
     assert "inputs.candidate" in content
+    assert "ref: ${{ inputs.candidate }}" in content
     assert (
         "ref: ${{ needs.gate.outputs.commit }}" in content
         or "ref: ${{ steps.resolve.outputs.commit }}" in content
@@ -164,6 +164,5 @@ def test_deploy_requires_an_explicit_operator_confirmation(path):
     assert "confirm_deploy:" in dispatch.group(1)
     assert re.search(r"confirm_deploy:.*?required: true", dispatch.group(1), re.S)
     deploy = job_block(content, "deploy")
-    # A successful workflow_run proves the candidate but must not deploy by itself.
-    assert "github.event_name == 'workflow_dispatch'" in deploy
-    assert "inputs.confirm_deploy == 'DEPLOY'" in deploy
+    # Naming a candidate is not enough: the operator must also type DEPLOY.
+    assert "if: inputs.confirm_deploy == 'DEPLOY'" in deploy
