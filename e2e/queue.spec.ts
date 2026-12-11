@@ -288,16 +288,17 @@ test('显式合成入队回执：批量选择保留版本，响应丢失后复�
     if (request.method() === 'POST' && /\/ocr$/.test(request.url())) synchronousOcrCalls += 1;
   });
   await page.route('**/api/intelligence/config', async (route) => {
-    const real = await route.fetch();
-    expect(real.status()).toBe(200);
+    // 本条用例只验证批量入队回执；识别配置用完整合成响应固定前置条件，
+    // 避免借用真实配置接口时被其他用例的后端负载拖慢或改变字段。
     await route.fulfill({
-      response: real,
+      status: 200,
       json: {
-        ...(await real.json()),
+        structured_ready: false,
         configured: true,
         vision_ready: true,
-        enabled_company_ids: [event.company_id],
+        journal_ready: true,
         provider_label: '合成界面配置（不调用模型）',
+        enabled_company_ids: [event.company_id],
       },
     });
   });
