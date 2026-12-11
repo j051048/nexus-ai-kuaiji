@@ -157,28 +157,56 @@ class AIEndpointPolicyService:
         )
         with self.db.transaction(write=True, actor=actor) as conn:
             self._manager(conn, actor)
-            existing = conn.execute(
-                "SELECT e.* FROM ai_endpoint_url_registry r "
-                "JOIN ai_trusted_endpoints e ON e.id=r.endpoint_id "
-                "WHERE r.protocol=? AND r.host=? AND r.port=? AND r.path_prefix=?",
+            registered = conn.execute(
+                "SELECT endpoint_id, first_firm_id FROM ai_endpoint_url_registry "
+                "WHERE protocol=? AND host=? AND port=? AND path_prefix=?",
                 (request.protocol, host, request.port, request.path_prefix),
             ).fetchone()
-            if existing is not None:
+            if registered is not None:
                 # First-come shared registration: the first firm owns the row,
                 # later firms receive an alias instead of a duplicate endpoint.
-                if existing["ownership"] == "pending":
-                    raise AccountingError(PENDING_BLOCK_MESSAGE, 409)
-                alias = conn.execute(
-                    "SELECT 1 FROM ai_endpoint_firm_aliases WHERE endpoint_id=? AND firm_id=?",
-                    (existing["id"], actor.firm_id),
+                # The registry is visible to every firm so a later registrant
+                # can find the row before the endpoint itself becomes visible
+                # through the alias (PostgreSQL RLS hides the endpoint row).
+                first_firm = registered["first_firm_id"]
+                existing = conn.execute(
+                    "SELECT * FROM ai_trusted_endpoints WHERE id=?",
+                    (registered["endpoint_id"],),
                 ).fetchone()
-                if alias:
+                if existing is not None:
+                    if existing["ownership"] == "pending":
+                        raise AccountingError(PENDING_BLOCK_MESSAGE, 409)
+                    if first_firm == actor.firm_id:
+                        raise AccountingError("该端点已在可信目录中", 409)
+                    if existing["ownership"] == "shared":
+                        return self._endpoint_view(conn, existing)
+                    alias = conn.execute(
+                        "SELECT 1 FROM ai_endpoint_firm_aliases WHERE endpoint_id=? AND firm_id=?",
+                        (existing["id"], actor.firm_id),
+                    ).fetchone()
+                    if alias:
+                        raise AccountingError("该端点已在可信目录中", 409)
+                    conn.execute(
+                        "INSERT INTO ai_endpoint_firm_aliases(endpoint_id,firm_id,created_by,created_at) "
+                        "VALUES(?,?,?,?)",
+                        (existing["id"], actor.firm_id, actor.user_id, now()),
+                    )
+                    return self._endpoint_view(conn, existing)
+                if first_firm is None:
+                    raise AccountingError(PENDING_BLOCK_MESSAGE, 409)
+                if first_firm == actor.firm_id:
                     raise AccountingError("该端点已在可信目录中", 409)
                 conn.execute(
                     "INSERT INTO ai_endpoint_firm_aliases(endpoint_id,firm_id,created_by,created_at) "
                     "VALUES(?,?,?,?)",
-                    (existing["id"], actor.firm_id, actor.user_id, now()),
+                    (registered["endpoint_id"], actor.firm_id, actor.user_id, now()),
                 )
+                existing = conn.execute(
+                    "SELECT * FROM ai_trusted_endpoints WHERE id=?",
+                    (registered["endpoint_id"],),
+                ).fetchone()
+                if existing is None:
+                    raise AccountingError("该端点登记状态异常", 409)
                 return self._endpoint_view(conn, existing)
             endpoint_id = uuid4().hex
             try:

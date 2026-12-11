@@ -216,3 +216,14 @@ PG16/17、远端 CI、真实通知/银行/税务通道、真实客户双轨仍�
 - PG16/17 本机不可用：334/241 的 RLS、别名可见性与五项中的 PG 失败只能由 CI 的 PostgreSQL 套件验证；迁移复核保持 `pending_postgres_apply`，发布继续拒绝。
 
 仍未做：CI 重跑、远端 P01、真实浏览器下载与真实通道；均需授权环境。
+
+### 补充：第二轮 CI（同一候选）2 项 PG 失败
+
+远端 CI 在提交 `4cee4eaf` 上仍失败 2 项：`test_pg116_managed_ocr_policy_version_change_rejects_stale_work` 的两个参数用例，均报“该端点已在可信目录中”。根因是 `create_endpoint` 通过 `registry JOIN ai_trusted_endpoints` 查重：registry 对全所可见，但 PostgreSQL 的端点 RLS 会隐藏尚未别名的他所端点，JOIN 结果为空，随后插入端点撞上保留的全局 UNIQUE。
+
+修复：
+- `create_endpoint` 改为只查 `ai_endpoint_url_registry`（`endpoint_id/first_firm_id`），再单独按 id 读端点；读不到时按 registry 的 `first_firm_id` 区分：NULL 为 pending（受控 409）、他所为先到先得（写 alias 后端点即可见）、本所为重复（409）。SQLite 无 RLS 时路径不变。
+- 新增 PostgreSQL `335_ai_endpoint_capabilities_alias_read.sql`：capabilities 的 SELECT 策略加入“已建立别名”分支，使使用别名的后登记事务所可以读取端点能力并用于策略选择/worker 解析；写入仍仅限端点所属事务所。
+- 迁移复核更新为 562 文件 / `2e8fa106…`。
+
+本地复验：`test_r04_endpoint_ownership + test_p0_02a_tenant_egress + test_release_gate` 102 passed（103.95s）；迁移结构与 SQL 卫生 10 passed；ruff 通过。PG 侧仍需同一候选 CI 验证（本机无 PG16/17）。
