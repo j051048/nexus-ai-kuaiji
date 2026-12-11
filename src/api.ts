@@ -12,7 +12,13 @@ let scopeRevision = 0;
 
 const MAX_READ_CACHE_ENTRIES = 40;
 const readCache = new Map<string, { expiresAt: number; revision: number; data: unknown }>();
-const inFlightReads = new Map<string, { revision: number; promise: Promise<unknown> }>();
+type InFlightRead = {
+  revision: number;
+  promise: Promise<unknown>;
+  controller: AbortController;
+  subscribers: number;
+};
+const inFlightReads = new Map<string, InFlightRead>();
 
 /** 仅对高流量、高频复用的已鉴权只读查询启用极短内存缓存，关页即焚，绝不落盘。 */
 function readCacheTtlMs(path: string): number {
@@ -43,15 +49,34 @@ function waitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T
   if (!signal) return promise;
   if (signal.aborted) return Promise.reject(new DOMException('请求已取消', 'AbortError'));
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(new DOMException('请求已取消', 'AbortError'));
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = () => {
+      signal.removeEventListener('abort', onAbort);
+      if (timer !== undefined) clearTimeout(timer);
+    };
+    function onAbort() {
+      // 撤权事件会在同一响应周期内同步中止读取；把取消推迟到宏任务，
+      // 让已经到达的 403 等真实错误优先返回，避免把服务端原因误写成“已取消”。
+      timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new DOMException('请求已取消', 'AbortError'));
+      }, 0);
+    }
     signal.addEventListener('abort', onAbort, { once: true });
     promise.then(
       (value) => {
-        signal.removeEventListener('abort', onAbort);
+        if (settled) return;
+        settled = true;
+        cleanup();
         resolve(value);
       },
       (error) => {
-        signal.removeEventListener('abort', onAbort);
+        if (settled) return;
+        settled = true;
+        cleanup();
         reject(error);
       },
     );
@@ -207,7 +232,7 @@ async function request(
 export async function api<T>(
   path: string,
   credentials?: string | Session,
-  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+  options: { method?: string; body?: unknown; signal?: AbortSignal; force?: boolean } = {},
 ): Promise<T> {
   const method = (options.method ?? 'GET').toUpperCase();
   const session = typeof credentials === 'object' ? credentials : undefined;
@@ -228,7 +253,7 @@ export async function api<T>(
     }
     const cacheKey = `${session.scope_key}\n${path}`;
     const revision = scopeRevision;
-    if (ttlMs > 0) {
+    if (!options.force && ttlMs > 0) {
       const cached = readCache.get(cacheKey);
       if (cached && cached.revision === revision && cached.expiresAt > Date.now()) {
         return clonePayload(cached.data as T);
@@ -236,22 +261,48 @@ export async function api<T>(
       if (cached) readCache.delete(cacheKey);
     }
 
-    const existing = inFlightReads.get(cacheKey);
+    // 用户显式刷新必须真正重新读取，不能搭上一笔仍在途的旧读取。
+    const existing = options.force ? undefined : inFlightReads.get(cacheKey);
     if (existing && existing.revision === revision) {
-      const value = (await waitWithSignal(existing.promise, options.signal)) as T;
-      if (
-        options.signal?.aborted ||
-        session.scope_key !== activeScope ||
-        revision !== scopeRevision
-      ) {
-        throw new DOMException('授权范围已切换', 'AbortError');
+      existing.subscribers += 1;
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        existing.subscribers -= 1;
+        if (existing.subscribers > 0) return;
+        const current = inFlightReads.get(cacheKey);
+        if (current === existing) inFlightReads.delete(cacheKey);
+        existing.controller.abort();
+      };
+      options.signal?.addEventListener('abort', release, { once: true });
+      try {
+        const value = (await waitWithSignal(existing.promise, options.signal)) as T;
+        if (
+          options.signal?.aborted ||
+          session.scope_key !== activeScope ||
+          revision !== scopeRevision
+        ) {
+          throw new DOMException('授权范围已切换', 'AbortError');
+        }
+        return clonePayload(value);
+      } finally {
+        options.signal?.removeEventListener('abort', release);
+        release();
       }
-      return clonePayload(value);
     }
 
-    const fetchPromise = (async () => {
-      // 在途共享请求仅绑定全局 scopeController，避免单个组件卸载连带取消其他共享方
-      const response = await request(path, session, { method: 'GET' });
+    const controller = new AbortController();
+    const entry: InFlightRead = {
+      revision,
+      controller,
+      subscribers: 1,
+      promise: Promise.resolve(),
+    };
+    entry.promise = (async () => {
+      // 订阅者共享同一次在途读取；最后一个订阅者取消时才中止底层请求，
+      // 避免切走再切回时复用上一轮尚未完成、且可能已被服务端替换的数据。
+      const response = await request(path, session, { method: 'GET', signal: controller.signal });
       const data = await response.json().catch(() => null);
       if (session.scope_key !== activeScope || revision !== scopeRevision) {
         throw new DOMException('授权范围已切换', 'AbortError');
@@ -270,19 +321,35 @@ export async function api<T>(
       return data;
     })().finally(() => {
       const current = inFlightReads.get(cacheKey);
-      if (current?.promise === fetchPromise) inFlightReads.delete(cacheKey);
+      if (current === entry) inFlightReads.delete(cacheKey);
     });
+    inFlightReads.set(cacheKey, entry);
 
-    inFlightReads.set(cacheKey, { revision, promise: fetchPromise });
-    const value = (await waitWithSignal(fetchPromise, options.signal)) as T;
-    if (
-      options.signal?.aborted ||
-      session.scope_key !== activeScope ||
-      revision !== scopeRevision
-    ) {
-      throw new DOMException('授权范围已切换', 'AbortError');
+    let creatorReleased = false;
+    const releaseCreator = () => {
+      if (creatorReleased) return;
+      creatorReleased = true;
+      entry.subscribers -= 1;
+      if (entry.subscribers > 0) return;
+      const current = inFlightReads.get(cacheKey);
+      if (current === entry) inFlightReads.delete(cacheKey);
+      controller.abort();
+    };
+    options.signal?.addEventListener('abort', releaseCreator, { once: true });
+    try {
+      const value = (await waitWithSignal(entry.promise, options.signal)) as T;
+      if (
+        options.signal?.aborted ||
+        session.scope_key !== activeScope ||
+        revision !== scopeRevision
+      ) {
+        throw new DOMException('授权范围已切换', 'AbortError');
+      }
+      return clonePayload(value);
+    } finally {
+      options.signal?.removeEventListener('abort', releaseCreator);
+      releaseCreator();
     }
-    return clonePayload(value);
   }
 
   const revision = scopeRevision;

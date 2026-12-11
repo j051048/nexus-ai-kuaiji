@@ -127,7 +127,8 @@ export function RevisionWorkbench({
         const data = await api<RevisionContext>(
           `/fact-revisions/context/${encodeURIComponent(id.trim())}`,
           session,
-          { signal },
+          // 这是用户显式“读取原事实”，必须重新取服务端事实，不复用上一笔在途读取。
+          { signal, force: true },
         );
         if (
           !active.current ||

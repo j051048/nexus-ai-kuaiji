@@ -431,6 +431,80 @@ describe('低带宽内存级只读缓存与强安全失效', () => {
     expect(b.companies[0].name).toBe('安达出租车');
   });
 
+  it('最后一个订阅方取消后中止共享在途读取，再次进入时重新请求而不是复用旧响应', async () => {
+    setApiScope(credentials);
+    tokenGetter.mockResolvedValue('token');
+    const signals: AbortSignal[] = [];
+    const resolvers: Array<(response: Response) => void> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_path: string, options: { signal: AbortSignal }) => {
+        signals.push(options.signal);
+        return new Promise<Response>((resolve) => resolvers.push(resolve));
+      }),
+    );
+    const controller = new AbortController();
+    const first = api<{ version: number }>('/companies', credentials, {
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    controller.abort();
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    expect(signals[0].aborted).toBe(true);
+
+    const second = api<{ version: number }>('/companies', credentials);
+    await vi.waitFor(() => expect(signals).toHaveLength(2));
+    resolvers[1](new Response(JSON.stringify({ version: 2 })));
+    await expect(second).resolves.toEqual({ version: 2 });
+  });
+
+  it('一个订阅方取消不会中止仍在等待的其他订阅方', async () => {
+    setApiScope(credentials);
+    tokenGetter.mockResolvedValue('token');
+    const signals: AbortSignal[] = [];
+    const resolvers: Array<(response: Response) => void> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_path: string, options: { signal: AbortSignal }) => {
+        signals.push(options.signal);
+        return new Promise<Response>((resolve) => resolvers.push(resolve));
+      }),
+    );
+    const controller = new AbortController();
+    const first = api<{ version: number }>('/companies', credentials, {
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    const second = api<{ version: number }>('/companies', credentials);
+    controller.abort();
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    expect(signals[0].aborted).toBe(false);
+    resolvers[0](new Response(JSON.stringify({ version: 1 })));
+    await expect(second).resolves.toEqual({ version: 1 });
+  });
+
+  it('用户显式刷新（force）绕过在途共享并真正重新请求', async () => {
+    setApiScope(credentials);
+    tokenGetter.mockResolvedValue('token');
+    const signals: AbortSignal[] = [];
+    const resolvers: Array<(response: Response) => void> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_path: string, options: { signal: AbortSignal }) => {
+        signals.push(options.signal);
+        return new Promise<Response>((resolve) => resolvers.push(resolve));
+      }),
+    );
+    const first = api<{ version: number }>('/companies', credentials);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    const second = api<{ version: number }>('/companies', credentials, { force: true });
+    await vi.waitFor(() => expect(signals).toHaveLength(2));
+    resolvers[1](new Response(JSON.stringify({ version: 2 })));
+    resolvers[0](new Response(JSON.stringify({ version: 1 })));
+    await expect(second).resolves.toEqual({ version: 2 });
+    await expect(first).resolves.toEqual({ version: 1 });
+  });
+
   it('任意写操作或权限失效后，内存缓存瞬间清空并重新直连服务端', async () => {
     setApiScope(credentials);
     tokenGetter.mockResolvedValue('cache-token');
