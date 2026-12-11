@@ -400,6 +400,9 @@ def rehash_recovery(evidence: dict, directory, *, commit: str, candidate: dict) 
     rebuilds the evidence, so a forged or stale digest cannot pass the real
     deployment path.
     """
+    root = str(Path(__file__).resolve().parents[1])
+    if root not in sys.path:
+        sys.path.insert(0, root)
     from scripts.recovery_evidence import EvidenceError
     from scripts.recovery_evidence import build as build_recovery
 

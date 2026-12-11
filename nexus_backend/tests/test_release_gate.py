@@ -526,9 +526,7 @@ def test_historical_readiness_bodies_get_identity_from_the_split_build_endpoint(
         "https://api.example.test/api/health": json.dumps(
             {"status": "ok", "storage": "postgres", "auth": "supabase"}
         ).encode(),
-        "https://worker.example.test/healthz": json.dumps(
-            {"status": "process_running"}
-        ).encode(),
+        "https://worker.example.test/healthz": json.dumps({"status": "process_running"}).encode(),
         "https://assistant.example.test/healthz": json.dumps(
             {"status": "process_running"}
         ).encode(),
@@ -703,3 +701,79 @@ def test_recovery_raw_reports_must_match_the_slot_counts():
     missing = recovery()
     missing["files"] = missing["files"][:3]
     assert_blocked(evaluate(recovery=missing), "three reports per PostgreSQL version")
+
+
+def test_verify_cli_imports_the_raw_report_rehash_without_the_repo_on_sys_path(tmp_path):
+    # Regression: the deployment workflow runs `python scripts/release_gate.py`,
+    # so sys.path[0] is scripts/ and the repository root is not importable.
+    # `rehash_recovery` must add the root before importing scripts.recovery_evidence.
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    head = gate._local_fingerprint(str(root))["head"]
+    resolved = tmp_path / "resolve.json"
+    resolved.write_text(
+        json.dumps(
+            {
+                "candidate": {"head": head},
+                "run": {"id": 1},
+                "jobs": [],
+                "p01_run": {
+                    "id": 7,
+                    "head_sha": head,
+                    "status": "completed",
+                    "conclusion": "success",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "technical.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "migration.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "recovery.json").write_text(
+        json.dumps(
+            {
+                "run": {
+                    "id": 7,
+                    "head_sha": head,
+                    "status": "completed",
+                    "conclusion": "success",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    environment = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "scripts/release_gate.py",
+            "verify",
+            "--resolve",
+            str(resolved),
+            "--technical",
+            str(tmp_path / "technical.json"),
+            "--migration",
+            str(tmp_path / "migration.json"),
+            "--recovery",
+            str(tmp_path / "recovery.json"),
+            "--recovery-reports",
+            str(tmp_path / "missing-reports"),
+            "--root",
+            str(root),
+            "--out",
+            str(tmp_path / "gate.json"),
+        ],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=environment,
+    )
+    assert completed.returncode == 1, completed.stderr
+    assert "blocked" in completed.stdout
+    assert "ModuleNotFoundError" not in completed.stderr
+    assert "Traceback" not in completed.stderr

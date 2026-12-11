@@ -154,3 +154,16 @@ def test_migration_review_is_a_reviewable_committed_artifact():
     assert review.is_file()
     assert "deploy/release/migration-review.json" in text(BACKEND)
     assert "deploy/release/migration-review.json" in text(WEB)
+
+
+@pytest.mark.parametrize("path", [BACKEND, WEB])
+def test_deploy_requires_an_explicit_operator_confirmation(path):
+    content = text(path)
+    dispatch = re.search(r"^  workflow_dispatch:\n(.*?)(?=^\S)", content, re.M | re.S)
+    assert dispatch, "workflow_dispatch trigger is missing"
+    assert "confirm_deploy:" in dispatch.group(1)
+    assert re.search(r"confirm_deploy:.*?required: true", dispatch.group(1), re.S)
+    deploy = job_block(content, "deploy")
+    # A successful workflow_run proves the candidate but must not deploy by itself.
+    assert "github.event_name == 'workflow_dispatch'" in deploy
+    assert "inputs.confirm_deploy == 'DEPLOY'" in deploy

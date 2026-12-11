@@ -14,6 +14,9 @@ on:
       candidate:
         description: Full 40-hex commit already accepted by the Accounting foundation gate
         required: true
+      confirm_deploy:
+        description: Type DEPLOY to authorize this production deployment
+        required: true
 
 permissions:
   contents: read
@@ -105,6 +108,9 @@ jobs:
           if-no-files-found: error
 
   deploy:
+    # A completed gate run proves the candidate; it must never deploy by itself.
+    # Production deployment stays an explicit operator action with a typed confirmation.
+    if: github.event_name == 'workflow_dispatch' && inputs.confirm_deploy == 'DEPLOY'
     needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 60
