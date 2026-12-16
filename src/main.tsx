@@ -14,6 +14,7 @@ const PwaInstallHost = lazy(() =>
 import './tokens.css';
 import './styles.css';
 import './agent-shell.css';
+import './product-shell.css';
 
 installPreloadRecovery();
 registerPwaRuntime();

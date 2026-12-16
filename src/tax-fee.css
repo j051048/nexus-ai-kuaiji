@@ -1,5 +1,5 @@
 .tax-fee-panel {
-  border: 1px solid #d8ded8;
+  border: 1px solid #d8dbde;
   border-radius: 16px;
   background: #fff;
   padding: 20px;
@@ -17,12 +17,12 @@
 }
 .tax-fee-kicker {
   margin: 0;
-  color: #66756b;
+  color: #666c75;
   font-size: 12px;
   letter-spacing: 0.12em;
 }
 .tax-fee-note {
-  color: #4d5d53;
+  color: #4d535d;
   font-size: 13px;
   line-height: 1.7;
   margin: 0 0 12px;
@@ -40,12 +40,12 @@
   flex-direction: column;
   gap: 4px;
   font-size: 12px;
-  color: #5c6b61;
+  color: #5c626b;
 }
 .tax-fee-form input,
 .tax-fee-review input {
   min-height: 38px;
-  border: 1px solid #cbd5cc;
+  border: 1px solid #cbcfd5;
   border-radius: 8px;
   padding: 4px 8px;
   font: inherit;
@@ -67,8 +67,8 @@
 }
 .tax-fee-primary,
 .tax-fee-panel button {
-  border: 1px solid #1f5c45;
-  background: #1f5c45;
+  border: 1px solid #1f365c;
+  background: #1f365c;
   color: #fff;
   border-radius: 8px;
   min-height: 38px;
@@ -77,7 +77,7 @@
 }
 .tax-fee-panel button.secondary {
   background: #fff;
-  color: #1f5c45;
+  color: #1f365c;
 }
 .tax-fee-panel button:disabled {
   opacity: 0.5;
@@ -96,9 +96,9 @@
   border: 1px solid #e7b5a8;
 }
 .tax-fee-ok {
-  background: #edf6ef;
-  color: #1f5c45;
-  border: 1px solid #bfd8c7;
+  background: #edf1f6;
+  color: #1f365c;
+  border: 1px solid #bfc9d8;
 }
 .tax-fee-summary {
   display: grid;
@@ -109,14 +109,14 @@
 .tax-fee-summary span {
   display: block;
   font-size: 11px;
-  color: #66756b;
+  color: #666c75;
 }
 .tax-fee-summary strong {
   font-size: 18px;
 }
 .tax-fee-fingerprint {
   font-size: 11px;
-  color: #6b7a70;
+  color: #6b717a;
   word-break: break-all;
 }
 .tax-fee-panel table {
@@ -127,7 +127,7 @@
 .tax-fee-panel th,
 .tax-fee-panel td {
   text-align: left;
-  border-bottom: 1px solid #e6ece7;
+  border-bottom: 1px solid #e6e9ec;
   padding: 7px 5px;
   vertical-align: top;
 }
@@ -138,9 +138,9 @@
   margin-top: 14px;
 }
 .tax-fee-history button {
-  background: #f4f8f5;
-  color: #264f3d;
-  border-color: #d8e3db;
+  background: #f4f6f8;
+  color: #26364f;
+  border-color: #d8dde3;
 }
 @media (max-width: 700px) {
   .tax-fee-panel {
@@ -192,7 +192,7 @@
 .tax-fee-receivables {
   margin: 12px 0;
   padding: 12px;
-  border: 1px solid #e6ece8;
+  border: 1px solid #e6e8ec;
   border-radius: 10px;
 }
 .tax-fee-receivables h4 {
@@ -201,7 +201,7 @@
 }
 .tax-fee-receivables > p {
   margin: 0 0 8px;
-  color: #62706a;
+  color: #626770;
   font-size: 12px;
 }
 .tax-fee-allocation {
@@ -216,12 +216,12 @@
   gap: 4px;
   min-width: 180px;
   font-size: 12px;
-  color: #59665f;
+  color: #595e66;
 }
 .tax-fee-allocation select,
 .tax-fee-allocation input {
   min-height: 36px;
-  border: 1px solid #cfd8d2;
+  border: 1px solid #cfd3d8;
   border-radius: 8px;
   padding: 6px 9px;
   font: inherit;

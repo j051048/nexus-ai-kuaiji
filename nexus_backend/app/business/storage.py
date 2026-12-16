@@ -187,7 +187,8 @@ class AttachmentBodyLimitMiddleware:
             scope["type"] == "http"
             and scope.get("method") == "POST"
             and re.fullmatch(
-                r"/api/(?:business/events|intake/drafts|material-requests)/[^/]+/attachments",
+                r"/api/(?:(?:business/events|intake/drafts|material-requests)/[^/]+/attachments"
+                r"|books/[^/]+/documents/[^/]+/attachments)",
                 scope.get("path", ""),
             )
         )

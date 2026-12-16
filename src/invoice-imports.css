@@ -12,10 +12,10 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  border: 1px dashed #c9d2c6;
+  border: 1px dashed #c6cbd2;
   border-radius: 3px;
   padding: 9px 12px;
-  color: #40543f;
+  color: #3f4854;
   font-size: 12px;
   cursor: pointer;
   max-width: 460px;
@@ -29,15 +29,15 @@
   display: none;
 }
 .invoice-imports-empty {
-  color: #718071;
+  color: #717880;
   font-size: 12px;
   margin: 6px 0;
 }
 .invoice-imports-preview {
   margin: 2px 0 14px;
-  border: 1px solid #bfcdb7;
-  border-left: 3px solid #4e7457;
-  background: #f7faf4;
+  border: 1px solid #b7c1cd;
+  border-left: 3px solid #4e5e74;
+  background: #f4f7fa;
   padding: 14px;
 }
 .invoice-imports-preview-heading {
@@ -55,7 +55,7 @@
   font-size: 13px;
 }
 .invoice-imports-preview-heading span {
-  color: #62715f;
+  color: #5f6771;
   font-size: 11px;
 }
 .invoice-imports-preview-heading em {
@@ -73,18 +73,18 @@
   gap: 8px;
 }
 .invoice-imports-preview-grid div {
-  border: 1px solid #dfe6da;
+  border: 1px solid #dae0e6;
   background: #fff;
   padding: 8px 9px;
   display: grid;
   gap: 3px;
 }
 .invoice-imports-preview-grid span {
-  color: #718071;
+  color: #717880;
   font-size: 9.5px;
 }
 .invoice-imports-preview-grid strong {
-  color: #334532;
+  color: #323a45;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -95,19 +95,19 @@
   gap: 10px;
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid #dfe6da;
+  border-top: 1px solid #dae0e6;
 }
 .invoice-imports-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-top: 1px solid #e2e7df;
+  border-top: 1px solid #dfe3e7;
 }
 .invoice-imports-batch {
   width: 100%;
   background: transparent;
   border: 0;
-  border-bottom: 1px solid #e2e7df;
+  border-bottom: 1px solid #dfe3e7;
   border-left: 3px solid transparent;
   text-align: left;
   padding: 12px;
@@ -117,8 +117,8 @@
 }
 .invoice-imports-batch:hover,
 .invoice-imports-batch.selected {
-  background: #f2f6ed;
-  border-left-color: #4e7457;
+  background: #edf1f6;
+  border-left-color: #4e5e74;
 }
 .invoice-imports-batch strong {
   font-size: 12.5px;
@@ -126,17 +126,17 @@
 }
 .invoice-imports-batch span,
 .invoice-imports-batch small {
-  color: #647568;
+  color: #646b75;
   font-size: 10.5px;
 }
 .invoice-imports-notes {
   display: flex;
   gap: 14px;
   flex-wrap: wrap;
-  color: #43523f;
+  color: #3f4852;
   font-size: 11px;
   padding: 12px 0;
-  border-bottom: 1px solid #e2e7df;
+  border-bottom: 1px solid #dfe3e7;
 }
 .invoice-imports-hint {
   color: #a26b28;
@@ -164,11 +164,11 @@
 .invoice-imports-table td {
   text-align: left;
   padding: 8px 10px;
-  border-bottom: 1px solid #e6ebe3;
+  border-bottom: 1px solid #e3e7eb;
   vertical-align: top;
 }
 .invoice-imports-table th {
-  color: #647568;
+  color: #646b75;
   font-weight: 700;
   font-size: 10.5px;
   white-space: nowrap;
@@ -195,8 +195,8 @@
   color: #a04444;
 }
 .invoice-imports-tag.accrual {
-  border-color: #8faf8d;
-  color: #426845;
+  border-color: #8d9caf;
+  color: #425268;
   margin-left: 0;
   white-space: nowrap;
 }
@@ -208,7 +208,7 @@
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(20, 29, 20, 0.48);
+  background: rgb(20, 24, 29, 0.48);
   display: grid;
   place-items: center;
   padding: 20px;
@@ -217,9 +217,9 @@
   width: min(560px, 100%);
   max-height: min(760px, calc(100vh - 40px));
   overflow: auto;
-  background: #fbfcf8;
-  border: 1px solid #aab9a2;
-  box-shadow: 0 22px 70px rgba(24, 36, 23, 0.28);
+  background: #f8fafc;
+  border: 1px solid #a2adb9;
+  box-shadow: 0 22px 70px rgb(23, 29, 36, 0.28);
   padding: 20px;
 }
 .invoice-accrual-dialog > header {
@@ -228,7 +228,7 @@
   align-items: flex-start;
   gap: 16px;
   padding-bottom: 12px;
-  border-bottom: 1px solid #dfe6da;
+  border-bottom: 1px solid #dae0e6;
 }
 .invoice-accrual-dialog > header div {
   display: grid;
@@ -236,14 +236,14 @@
 }
 .invoice-accrual-dialog > header span,
 .invoice-accrual-dialog > header p {
-  color: #647568;
+  color: #646b75;
   font-size: 11px;
   margin: 0;
 }
 .invoice-accrual-dialog > header h3 {
   margin: 0;
   font-size: 18px;
-  color: #2e412e;
+  color: #2e3641;
 }
 .invoice-accrual-dialog > header em {
   color: #8a6d3b;
@@ -263,14 +263,14 @@
 .invoice-accrual-summary span {
   display: grid;
   gap: 3px;
-  color: #718071;
+  color: #717880;
   font-size: 9.5px;
-  border: 1px solid #dfe6da;
+  border: 1px solid #dae0e6;
   background: #fff;
   padding: 8px;
 }
 .invoice-accrual-summary strong {
-  color: #334532;
+  color: #323a45;
   font-size: 11.5px;
   overflow-wrap: anywhere;
 }
@@ -282,16 +282,16 @@
 .invoice-accrual-form label {
   display: grid;
   gap: 5px;
-  color: #4b5d49;
+  color: #49525d;
   font-size: 11px;
 }
 .invoice-accrual-form select,
 .invoice-accrual-form textarea {
   width: 100%;
-  border: 1px solid #bdc9b7;
+  border: 1px solid #b7bfc9;
   border-radius: 2px;
   background: #fff;
-  color: #2f402f;
+  color: #2f3640;
   font: inherit;
   padding: 8px 9px;
 }
@@ -303,11 +303,11 @@
 }
 .invoice-accrual-note {
   margin: 0;
-  color: #6d786a;
+  color: #6a7078;
   font-size: 10.5px;
   line-height: 1.55;
-  background: #f3f6ef;
-  border-left: 2px solid #9caf91;
+  background: #eff2f6;
+  border-left: 2px solid #919faf;
   padding: 8px 9px;
 }
 .invoice-accrual-actions {

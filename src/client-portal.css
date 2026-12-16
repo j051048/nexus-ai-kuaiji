@@ -1,6 +1,6 @@
 .client-portal {
   min-height: 100vh;
-  background: #f6f8f3;
+  background: #f3f5f8;
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: var(--font-size-base);
@@ -13,7 +13,7 @@
   gap: 16px;
   padding: 0 24px;
   background: #fffefa;
-  border-bottom: 1px solid #dce4d7;
+  border-bottom: 1px solid #d7dde4;
 }
 .client-portal-header > div {
   display: flex;
@@ -26,14 +26,14 @@
   white-space: nowrap;
 }
 .client-portal-firm {
-  color: #6c786c;
+  color: #6c7178;
   font-size: var(--font-size-sm);
 }
 .client-portal-user {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #536153;
+  color: #535961;
   font-size: var(--font-size-sm);
 }
 .client-portal-user small {
@@ -43,10 +43,10 @@
 .client-portal-user select {
   max-width: 130px;
   min-height: 32px;
-  border: 1px solid #d5dfd1;
+  border: 1px solid #d1d7df;
   border-radius: 7px;
-  background: #f7faf3;
-  color: #4e5e50;
+  background: #f3f6fa;
+  color: #4e555e;
   font-size: var(--font-size-xs);
 }
 .client-portal-user button {
@@ -115,8 +115,8 @@
   display: flex;
   gap: 8px;
   padding: 12px 24px;
-  background: #eef3eb;
-  border-bottom: 1px solid #dce4d7;
+  background: #ebeff3;
+  border-bottom: 1px solid #d7dde4;
 }
 .client-portal-tabs button {
   display: inline-flex;
@@ -126,14 +126,14 @@
   border-radius: 999px;
   padding: 8px 14px;
   background: transparent;
-  color: #536153;
+  color: #535961;
   font-size: var(--font-size-sm);
 }
 .client-portal-tabs button.active {
   background: #fffefa;
-  border-color: #cbd8c7;
-  color: #284a2d;
-  box-shadow: 0 2px 8px rgb(70 92 67 / 8%);
+  border-color: #c7cfd8;
+  color: #28364a;
+  box-shadow: 0 2px 8px rgb(67, 78, 92 / 8%);
 }
 .client-portal-body > main,
 .client-portal-body > .monthly-workbench {
@@ -232,7 +232,7 @@
   display: none;
 }
 .client-portal-settings > summary:focus-visible {
-  outline: 2px solid #285943;
+  outline: 2px solid #283b59;
   outline-offset: 2px;
 }
 .client-portal-settings > div {
@@ -242,10 +242,10 @@
   z-index: 30;
   width: min(240px, calc(100vw - 32px));
   padding: 8px;
-  border: 1px solid #dfe6de;
+  border: 1px solid #dee2e6;
   border-radius: 10px;
   background: #fff;
-  box-shadow: 0 12px 30px #173d3014;
+  box-shadow: 0 12px 30px #17253d14;
 }
 .client-portal-user .client-portal-settings button {
   width: 100%;

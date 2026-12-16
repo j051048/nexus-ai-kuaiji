@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type Dispatch, type SetStateAction } from 'react';
+import { lazy, Suspense, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   ClipboardCheck,
   FileCheck2,
@@ -10,6 +10,8 @@ import { EmptyState, Spinner } from './AppPrimitives';
 import type { AgentRoute } from './agent-workspace-types';
 import type { BusinessTemplate } from './business-types';
 import type { MonthlyDestination } from './monthly-workbench-types';
+import type { DocumentsJumpTarget } from './documents-types';
+import type { MonthlyWorkbenchView } from './MonthlyClientWorkbench';
 import type { OperationsCompany } from './operations-types';
 import type { Draft, Me, Session } from './types';
 import type { BookFilter, BookNotice, useBookWorkspace } from './useBookWorkspace';
@@ -19,12 +21,22 @@ import type { WorkspaceView } from './workspace-route';
 import type { useWorkspaceProgress } from './useWorkspaceProgress';
 import type { ServiceJourneyTarget } from './service-journey';
 import { presentationRole, workSurface } from './workspace-presentation';
+import type { WorkPerspectiveId } from './work-perspectives';
 
 const BookWorkspaceShell = lazy(() =>
   import('./BookWorkspaceShell').then((module) => ({ default: module.BookWorkspaceShell })),
 );
 const WorkspaceHome = lazy(() =>
   import('./WorkspaceHome').then((module) => ({ default: module.WorkspaceHome })),
+);
+const RoleWorkbench = lazy(() =>
+  import('./RoleWorkbench').then((module) => ({ default: module.RoleWorkbench })),
+);
+const DocumentsWorkbench = lazy(() =>
+  import('./DocumentsWorkbench').then((module) => ({ default: module.DocumentsWorkbench })),
+);
+const ArchiveCenter = lazy(() =>
+  import('./ArchiveCenter').then((module) => ({ default: module.ArchiveCenter })),
 );
 
 const AgentActivityWorkspace = lazy(() =>
@@ -143,8 +155,11 @@ interface WorkspaceRouteApp {
   loadProfile: () => void;
   workspaceRevision: number;
   setWorkspaceRevision: Dispatch<SetStateAction<number>>;
+  workPerspective: WorkPerspectiveId | null;
+  onWorkPerspectiveChange: (id: WorkPerspectiveId) => void;
   navigationLocked: boolean;
   showBusiness: boolean;
+  canSeeAccounting: boolean;
   canFirmOperations: boolean;
   businessBusy: boolean;
   monthlyDirty: boolean;
@@ -167,6 +182,7 @@ interface WorkspaceRouteApp {
   operationsCompanies: OperationsCompany[];
   queueTarget: string;
   queueJobTarget: string;
+  documentsTarget?: DocumentsJumpTarget;
   initialCaseId: string;
   setInitialCaseId: (value: string) => void;
   caseTarget?: CaseTarget;
@@ -189,6 +205,10 @@ interface WorkspaceRouteApp {
   openMonthlyTarget: (target: MonthlyDestination) => void;
   openServicePlan: (target: { bookId: string; companyId: string; period: string }) => void;
   openServiceStage: (target: ServiceJourneyTarget) => void;
+  openFormalBooks: (
+    target: { bookId: string; companyId?: string; period?: string },
+    panel: 'statements' | 'trial-balance',
+  ) => void;
   openRecordRevision: (eventId: string, scope?: { companyId: string; period: string }) => void;
   openRecordDraft: (bookId: string, draftId: string) => void;
   returnToWork: (discarded?: boolean) => void;
@@ -286,8 +306,11 @@ export function WorkspaceRouteContent({
     loadProfile,
     workspaceRevision,
     setWorkspaceRevision,
+    workPerspective,
+    onWorkPerspectiveChange,
     navigationLocked,
     showBusiness,
+    canSeeAccounting,
     canFirmOperations,
     businessBusy,
     monthlyDirty,
@@ -310,6 +333,7 @@ export function WorkspaceRouteContent({
     operationsCompanies,
     queueTarget,
     queueJobTarget,
+    documentsTarget,
     initialCaseId,
     setInitialCaseId,
     caseTarget,
@@ -332,6 +356,7 @@ export function WorkspaceRouteContent({
     openMonthlyTarget,
     openServicePlan,
     openServiceStage,
+    openFormalBooks,
     openRecordRevision,
     openRecordDraft,
     returnToWork,
@@ -343,6 +368,10 @@ export function WorkspaceRouteContent({
     openBookModal,
     openImport,
   } = app;
+  const [monthlyView, setMonthlyView] = useState<MonthlyWorkbenchView>('list');
+  useEffect(() => {
+    if (routeView !== 'monthly') setMonthlyView('list');
+  }, [routeView]);
   const navItems: {
     id: BookFilter;
     label: string;
@@ -540,6 +569,30 @@ export function WorkspaceRouteContent({
           initialProgress={progress.memory.getInbox()}
           onProgress={progress.saveInbox}
         />
+      ) : routeView === 'workbench' ? (
+        <RoleWorkbench
+          session={session}
+          profile={profile}
+          profileError={profileError}
+          onRetryProfile={() => void loadProfile()}
+          onOpenTask={openWorkspaceTask}
+          onNavigate={navigate}
+          revision={workspaceRevision}
+          paused={navigationLocked}
+          perspective={workPerspective}
+          onPerspectiveChange={onWorkPerspectiveChange}
+        />
+      ) : routeView === 'documents' ? (
+        <DocumentsWorkbench
+          session={session}
+          onNavigate={navigate}
+          canOpenAccounting={canSeeAccounting}
+          canOpenOperations={canFirmOperations}
+          onOpenFormalBooks={openFormalBooks}
+          initialTarget={documentsTarget}
+        />
+      ) : routeView === 'archive' ? (
+        <ArchiveCenter session={session} />
       ) : routeView === 'insights' ? (
         <FirmInsights
           session={session}
@@ -583,6 +636,8 @@ export function WorkspaceRouteContent({
           revision={workspaceRevision}
           onOpenServicePlan={openServicePlan}
           canBatchOpen={!!me?.permissions.manage_firm}
+          view={monthlyView}
+          onViewChange={setMonthlyView}
         />
       ) : routeView === 'service' ? (
         <main className="monthly-workbench">

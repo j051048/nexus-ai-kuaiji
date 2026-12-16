@@ -1,0 +1,180 @@
+/* F3 Agent 评测、运营与审计回放工作台样式（仅使用既有设计令牌与 dw-* 基础类） */
+.aev {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.aev-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.aev-head h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.aev-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.aev-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.aev-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.aev-section h3,
+.aev-section h4 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.aev-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aev-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aev-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.aev-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.aev-metric {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--surface);
+}
+
+.aev-metric-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.aev-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px;
+}
+
+.aev-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.aev-table-wrap {
+  overflow-x: auto;
+}
+
+.aev-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.aev-table th,
+.aev-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.aev-badge {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: var(--surface);
+}
+
+.aev-badge.aev-status-passed {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.aev-badge.aev-status-failed {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.aev-badge.aev-status-insufficient_data {
+  border-color: var(--line);
+  color: var(--text-secondary);
+}
+
+.aev-details {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--surface);
+}
+
+.aev-details summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.aev-pre {
+  margin: 6px 0 0;
+  padding: 8px;
+  max-height: 280px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--surface-muted, transparent);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.aev-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}

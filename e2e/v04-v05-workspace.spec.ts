@@ -159,8 +159,15 @@ for (const viewport of [
     await openNavigation(page);
     const nav = page.getByRole('navigation', { name: '主导航', exact: true });
     const primary = nav.locator(':scope > button.agent-primary-item');
-    await expect(primary).toHaveCount(5);
-    for (const name of ['经营驾驶舱', '集团总览', '子公司账套', '报税与月结', '高风险与补件']) {
+    await expect(primary).toHaveCount(6);
+    for (const name of [
+      '经营驾驶舱',
+      '集团总览',
+      '单据工作台',
+      '子公司账套',
+      '报税与月结',
+      '高风险与补件',
+    ]) {
       await expect(primary.filter({ hasText: name })).toHaveCount(1);
       await expect(nav.getByRole('button', { name, exact: true })).toHaveClass(
         /agent-primary-item/,

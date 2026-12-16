@@ -135,9 +135,9 @@
   display: flex;
   gap: 9px;
   padding: 12px 16px;
-  background: #eff4eb;
+  background: #ebeff4;
   border-left: 3px solid var(--green);
-  color: #53674d;
+  color: #4d5967;
   font-size: 12px;
   line-height: 1.8;
 }
@@ -186,7 +186,7 @@
   font-size: 12px;
   font-weight: 500;
   min-width: 0;
-  color: #55614f;
+  color: #4f5761;
 }
 .service-form input:not([type='checkbox']),
 .service-form select,
@@ -194,9 +194,9 @@
   width: 100%;
   min-width: 0;
   min-height: 40px;
-  border: 1px solid #dce3d5;
+  border: 1px solid #d5dce3;
   background: #fff;
-  color: #253322;
+  color: #222a33;
   padding: 10px;
   font: inherit;
   border-radius: 4px;
@@ -209,8 +209,8 @@
 .service-form input:disabled,
 .service-form select:disabled,
 .service-form textarea:disabled {
-  background: #f4f5ef;
-  color: #74806d;
+  background: #eff2f5;
+  color: #6d7680;
 }
 .service-form .button {
   justify-self: start;
@@ -245,7 +245,7 @@
   padding: 0;
   margin: 0;
   border: 1px solid var(--line);
-  background: #f7f8f2;
+  background: #f2f5f8;
 }
 .service-template-preview li {
   padding: 10px 12px;
@@ -283,9 +283,9 @@
   margin: 20px 0 0;
 }
 .service-notice {
-  border: 1px solid #d5e2c9;
-  background: #f0f6e9;
-  color: #49663a;
+  border: 1px solid #c9d5e2;
+  background: #e9eff6;
+  color: #3a4e66;
   padding: 12px 15px;
   font-size: 12px;
   line-height: 1.8;
@@ -305,7 +305,7 @@
   align-items: center;
   gap: 15px;
   text-align: left;
-  color: #43563b;
+  color: #3b4756;
   border: 0;
   border-bottom: 1px solid var(--line);
   border-radius: 0;
@@ -317,7 +317,7 @@
 }
 .service-material-row:hover,
 .service-material-row.selected {
-  background: #f0f5e9;
+  background: #e9eff5;
 }
 .service-material-row.selected {
   box-shadow: inset 3px 0 var(--green);
@@ -339,7 +339,7 @@
 .service-material-date {
   display: grid;
   gap: 5px;
-  color: #5b6954;
+  color: #545e69;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -356,9 +356,9 @@
   white-space: nowrap;
 }
 .service-state.accepted {
-  color: #547044;
-  background: #eef4e7;
-  border-color: #d8e4c9;
+  color: #445870;
+  background: #e7edf4;
+  border-color: #c9d6e4;
 }
 .service-state.returned {
   color: #a26335;
@@ -367,8 +367,8 @@
 }
 .service-material-editor {
   padding: 20px;
-  background: #f8faf4;
-  border: 1px solid #cddcbf;
+  background: #f4f7fa;
+  border: 1px solid #bfcddc;
   display: grid;
   gap: 18px;
 }
@@ -378,7 +378,7 @@
   margin: 0;
 }
 .service-submission {
-  border-left: 2px solid #bfd0b1;
+  border-left: 2px solid #b1c0d0;
   padding: 6px 0 6px 14px;
   font-size: 12px;
   line-height: 1.8;
@@ -437,7 +437,7 @@
   display: grid;
   justify-items: center;
   gap: 10px;
-  color: #728065;
+  color: #657280;
 }
 .service-empty strong {
   font-size: 13px;
@@ -505,8 +505,8 @@
   }
 }
 .service-original-upload {
-  border: 1px dashed #bfceaf;
-  background: #fcfdf9;
+  border: 1px dashed #afbece;
+  background: #f9fbfd;
   padding: 15px;
   display: grid;
   gap: 10px;
@@ -550,7 +550,7 @@
   cursor: pointer;
 }
 .monthly-client p.monthly-service-summary {
-  color: #556a49;
+  color: #49586a;
   font-size: 10px;
   line-height: 1.7;
   margin-top: 7px;

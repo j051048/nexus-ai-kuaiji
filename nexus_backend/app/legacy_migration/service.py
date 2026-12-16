@@ -89,6 +89,10 @@ class LegacyMigrationService:
             manager,
         )
 
+    def target_context(self, conn, actor, book_id):
+        """Shared read-only target resolution reused by T+ opening migration."""
+        return self._target(conn, actor, book_id)
+
     def _project(self, conn, actor, book_id, project_id, capability="read"):
         self.access.require_user(conn, actor.user_id)
         row = conn.execute(

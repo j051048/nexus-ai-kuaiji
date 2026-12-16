@@ -13,7 +13,8 @@ export type DirectUploadPurpose =
   | 'invoice_import'
   | 'bank_import'
   | 'tax_filing_attachment'
-  | 'source_original';
+  | 'source_original'
+  | 'document_attachment';
 
 export function sameOriginUploadHeaders(
   firmId: string | null,

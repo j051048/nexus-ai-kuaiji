@@ -148,7 +148,7 @@
   color: var(--ink-muted);
 }
 .annual-cell.stage-delivered strong {
-  color: var(--status-success-strong, #276749);
+  color: var(--status-success-strong, #274067);
 }
 .annual-cell:disabled {
   cursor: not-allowed;

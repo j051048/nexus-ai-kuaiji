@@ -19,7 +19,7 @@
 }
 .quality-metrics article,
 .quality-card {
-  border: 1px solid var(--border, #e2e5df);
+  border: 1px solid var(--border, #dfe2e5);
   background: var(--surface, #fff);
   border-radius: 12px;
   padding: 22px;
@@ -61,14 +61,14 @@
   text-align: left;
   width: 100%;
   border: 0;
-  border-bottom: 1px solid var(--border, #e2e5df);
+  border-bottom: 1px solid var(--border, #dfe2e5);
   background: transparent;
   padding: 15px 4px;
   color: inherit;
   cursor: pointer;
 }
 .quality-row:hover {
-  background: var(--surface-alt, #f6f8f4);
+  background: var(--surface-alt, #f4f6f8);
 }
 .quality-row small {
   grid-column: 1/-1;
@@ -94,7 +94,7 @@
 .quality-label-row input:not([type='checkbox']),
 .quality-label-row select,
 .quality-reason textarea {
-  border: 1px solid var(--border, #dbe1d8);
+  border: 1px solid var(--border, #d8dce1);
   border-radius: 7px;
   padding: 9px;
   background: var(--surface, #fff);
@@ -106,7 +106,7 @@
   margin-top: 20px;
 }
 .quality-history button {
-  border: 1px solid var(--border, #e2e5df);
+  border: 1px solid var(--border, #dfe2e5);
   background: transparent;
   padding: 12px;
   text-align: left;
@@ -132,7 +132,7 @@
 .quality-table td,
 .quality-table th {
   text-align: left;
-  border-bottom: 1px solid var(--border, #e2e5df);
+  border-bottom: 1px solid var(--border, #dfe2e5);
   padding: 12px;
 }
 .quality-original {
@@ -142,13 +142,13 @@
 .quality-ocr {
   margin: 24px 0;
   padding-top: 18px;
-  border-top: 1px solid var(--border, #e2e5df);
+  border-top: 1px solid var(--border, #dfe2e5);
 }
 .quality-ocr pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   padding: 12px;
-  background: var(--surface-alt, #f7f8f6);
+  background: var(--surface-alt, #f6f7f8);
   font-size: 12px;
   max-height: 280px;
   overflow: auto;
@@ -176,15 +176,15 @@
 .quality-confirmed {
   display: flex;
   gap: 8px;
-  color: var(--accent, #317159);
+  color: var(--accent, #314a71);
 }
 .quality-result {
-  border-left: 3px solid var(--border, #d7ddd5);
+  border-left: 3px solid var(--border, #d5d9dd);
   padding: 12px 18px;
   margin-top: 20px;
 }
 .quality-result.passed {
-  border-color: #4e886b;
+  border-color: #4e6588;
 }
 .quality-result.different {
   border-color: #c18c48;

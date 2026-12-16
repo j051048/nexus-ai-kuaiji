@@ -1,0 +1,10 @@
+threshold_id,threshold_key,metric,operator,proposed_target,approved_target,approved_by,approved_at,evidence_ref,status,source_basis
+TH-01,stp_pilot_min,straight_through_rate,>=,0.70,,,,,待签认,开发计划：上线首月 STP ≥70%
+TH-02,stp_expand_min,straight_through_rate,>=,0.85,,,,,待签认,开发计划：连续两月且第二月 STP ≥85%
+TH-03,exception_rate_max,exception_rate,<=,0.15,,,,,待签认,开发计划：异常率 ≤15%
+TH-04,human_correction_rejection_max,human_correction_rejection_rate,<=,0.05,,,,,待签认,开发计划：人工修正/驳回率 ≤5%
+TH-05,manual_time_reduction_min,manual_time_reduction_rate,>=,0.60,,,,,待签认,开发计划：人工处理时间下降 ≥60%
+TH-06,month_close_days_max,month_close_days,<=,3,,,,,待签认,开发计划：月结关账 ≤3 个工作日
+TH-07,unit_cost_max,unit_cost,<=,,,,,,待签认,单位成本目标须由客户与事务所按真实成本口径填写
+TH-08,unauthorized_writes_max,unauthorized_writes,<=,0,,,,,待签认,硬性护栏：不得有越权写入
+TH-09,data_diff_cents_max,data_diff_cents,<=,0,,,,,待签认,硬性护栏：不得有未解释/未归零差异

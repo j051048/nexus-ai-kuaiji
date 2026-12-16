@@ -75,7 +75,7 @@
 .asset-vehicle-link {
   margin-top: 12px;
   padding: 12px;
-  border: 1px solid var(--line, #d9ded9);
+  border: 1px solid var(--line, #d9dbde);
   border-radius: 10px;
 }
 .asset-vehicle-link-head {
@@ -105,7 +105,7 @@
   flex: 1;
   min-width: 180px;
   padding: 8px 10px;
-  border: 1px solid var(--line, #d9ded9);
+  border: 1px solid var(--line, #d9dbde);
   border-radius: 8px;
   font: inherit;
 }
@@ -113,5 +113,5 @@
   color: #a12a1f;
 }
 .asset-vehicle-link [role='status'] {
-  color: #2f5c45;
+  color: #2f415c;
 }

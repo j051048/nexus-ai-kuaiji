@@ -9,7 +9,7 @@
   display: grid;
   gap: 0.75rem;
   padding: 1rem;
-  border: 1px solid var(--border, #d9e2dc);
+  border: 1px solid var(--border, #d9dde2);
   border-radius: 0.75rem;
 }
 .batch-operations label:not(.batch-checkbox) {

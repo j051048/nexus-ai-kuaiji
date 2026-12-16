@@ -48,8 +48,8 @@
   flex-wrap: wrap;
 }
 .efficiency-timer {
-  border: 1px solid #dce5d7;
-  background: #fbfcf7;
+  border: 1px solid #d7dde5;
+  background: #f7f9fc;
   border-radius: 12px;
   padding: 25px;
   display: grid;
@@ -66,7 +66,7 @@
 .efficiency-clock span,
 .efficiency-clock small {
   display: block;
-  color: #6f7d70;
+  color: #6f757d;
   font-size: 12px;
 }
 .efficiency-clock strong {
@@ -81,7 +81,7 @@
   flex-direction: column;
   gap: 7px;
   font-size: 12px;
-  color: #637362;
+  color: #626973;
 }
 .efficiency-controls select {
   max-width: 210px;
@@ -90,7 +90,7 @@
 .efficiency-other {
   grid-column: 1/-1;
   font-size: 12px;
-  color: #738070;
+  color: #707780;
   line-height: 1.8;
 }
 .efficiency-other {
@@ -116,7 +116,7 @@
 .efficiency-summary span,
 .efficiency-summary small {
   font-size: 11px;
-  color: #738070;
+  color: #707780;
   display: block;
 }
 .efficiency-summary strong {
@@ -147,7 +147,7 @@
 .efficiency-evidence p {
   margin-top: 15px;
   font-size: 13px;
-  color: #647061;
+  color: #616870;
 }
 .efficiency-evidence dl {
   border-top: 1px solid var(--line);
@@ -166,7 +166,7 @@
 }
 .efficiency-evidence dd {
   margin: 0;
-  color: #738070;
+  color: #707780;
   line-height: 1.7;
 }
 .efficiency-table {
@@ -180,9 +180,9 @@
   font-size: 12px;
 }
 .efficiency-table th {
-  color: #738070;
+  color: #707780;
   font-weight: 500;
-  background: #f7f9f3;
+  background: #f3f6f9;
 }
 .efficiency-table td,
 .efficiency-table th {
@@ -191,7 +191,7 @@
   white-space: nowrap;
 }
 .efficiency-empty {
-  color: #88917f;
+  color: #7f8891;
   padding: 28px 0;
   font-size: 13px;
 }

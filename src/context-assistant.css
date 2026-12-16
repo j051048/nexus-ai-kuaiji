@@ -1,14 +1,14 @@
 .accounting-context-assistant {
-  --context-ink: #193b2d;
-  --context-muted: #5d6c61;
+  --context-ink: #19263b;
+  --context-muted: #5d636c;
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
   min-width: 0;
-  background: #f8faf5;
+  background: #f5f7fa;
   color: var(--context-ink);
-  border-left: 1px solid #d5ded0;
+  border-left: 1px solid #d0d6de;
 }
 .context-visually-hidden {
   position: absolute;
@@ -26,16 +26,16 @@
   align-items: center;
   gap: 11px;
   padding: 20px 19px 18px;
-  border-bottom: 1px solid #dce3d6;
-  background: #f8faf5;
+  border-bottom: 1px solid #d6dce3;
+  background: #f5f7fa;
 }
 .context-assistant-mark {
   width: 36px;
   height: 36px;
-  background: #e5eee0;
+  background: #e0e6ee;
   display: grid;
   place-items: center;
-  border: 1px solid #d3dfcb;
+  border: 1px solid #cbd4df;
   border-radius: 9px;
   flex-shrink: 0;
 }
@@ -43,7 +43,7 @@
   margin: 0 0 4px;
   font-size: 11px;
   letter-spacing: 0.06em;
-  color: #5b725c;
+  color: #5b6572;
 }
 .context-assistant-header h3 {
   margin: 0;
@@ -62,7 +62,7 @@
 }
 .context-scope-card {
   padding: 12px 0 18px;
-  border-bottom: 1px solid #dce3d6;
+  border-bottom: 1px solid #d6dce3;
   margin-bottom: 17px;
 }
 .context-scope-card > span {
@@ -70,7 +70,7 @@
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: #5a6c5e;
+  color: #5a616c;
   overflow-wrap: anywhere;
 }
 .context-scope-card strong {
@@ -130,7 +130,7 @@
   gap: 8px;
   font-size: 12px;
   line-height: 1.8;
-  color: #526b50;
+  color: #505c6b;
   padding: 0 0 17px;
 }
 .context-clean-state svg {
@@ -155,15 +155,15 @@
 .context-evidence-trail {
   margin: 0 0 22px;
   padding: 11px 0;
-  border-top: 1px solid #dce3d6;
-  border-bottom: 1px solid #dce3d6;
+  border-top: 1px solid #d6dce3;
+  border-bottom: 1px solid #d6dce3;
 }
 .context-evidence-trail summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-size: 12px;
-  color: #657b59;
+  color: #59697b;
   cursor: pointer;
 }
 .context-evidence-trail summary > span {
@@ -173,7 +173,7 @@
 .context-evidence-trail ol {
   margin: 17px 0 0 6px;
   padding: 0 0 0 16px;
-  border-left: 1px solid #cbd8bf;
+  border-left: 1px solid #bfcbd8;
   list-style: none;
 }
 .context-evidence-trail li {
@@ -186,7 +186,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #7b946e;
+  background: #6e8094;
   left: -19px;
   top: 7px;
 }
@@ -201,12 +201,12 @@
   font-size: 12px;
   line-height: 1.8;
   margin: 5px 0;
-  color: #65745e;
+  color: #5e6874;
   overflow-wrap: anywhere;
 }
 .context-evidence-trail time {
   font-size: 10px;
-  color: #7c8b75;
+  color: #757f8b;
   font-variant-numeric: tabular-nums;
 }
 .context-basis-card {
@@ -233,9 +233,9 @@
   display: inline-flex;
   gap: 6px;
   align-items: center;
-  border: 1px solid #d8e0d2;
+  border: 1px solid #d2d9e0;
   background: #fff;
-  color: #496346;
+  color: #465363;
   border-radius: 4px;
   font-size: 11px;
   text-align: left;
@@ -251,13 +251,13 @@
   overflow-wrap: anywhere;
 }
 .context-citation:hover:not(:disabled) {
-  border-color: #64855a;
-  background: #edf3e8;
+  border-color: #5a6d85;
+  background: #e8edf3;
 }
 .context-citation:disabled {
   cursor: default;
-  color: #6b7766;
-  background: #f1f4ee;
+  color: #666e77;
+  background: #eef1f4;
 }
 .context-suggestion-list {
   margin: 23px 0;
@@ -266,7 +266,7 @@
 }
 .context-suggestion-list h4 {
   margin-bottom: 3px;
-  color: #78856f;
+  color: #6f7985;
   font-size: 11px;
   letter-spacing: 0.04em;
 }
@@ -274,12 +274,12 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  border: 1px solid #dce4d5;
+  border: 1px solid #d5dce4;
   padding: 11px 12px;
   background: #fff;
   border-radius: 5px;
   text-align: left;
-  color: #33542d;
+  color: #2d3e54;
   font: inherit;
   font-size: 12px;
   line-height: 1.65;
@@ -290,8 +290,8 @@
   margin-top: 3px;
 }
 .context-suggestion-list button:hover:not(:disabled) {
-  border-color: #7b9572;
-  background: #f2f6ee;
+  border-color: #728295;
+  background: #eef2f6;
 }
 .context-answer-turn {
   margin: 22px 0;
@@ -301,7 +301,7 @@
   align-items: flex-start;
   gap: 7px;
   margin: 0 0 11px;
-  color: #556552;
+  color: #525a65;
 }
 .context-user-question svg {
   flex-shrink: 0;
@@ -316,19 +316,19 @@
 .context-answer-card {
   padding: 16px;
   background: #fff;
-  border: 1px solid #dbe3d3;
+  border: 1px solid #d3dbe3;
   border-radius: 7px;
-  box-shadow: 0 2px 5px rgba(28, 54, 31, 0.025);
+  box-shadow: 0 2px 5px rgb(28, 39, 54, 0.025);
 }
 .context-answer-card h4 {
   font-size: 11px;
-  color: #6a7d60;
+  color: #606d7d;
 }
 .context-answering {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #65775e;
+  color: #5e6977;
   font-size: 12px;
   line-height: 1.8;
 }
@@ -366,20 +366,20 @@
 .context-assistant-footer {
   flex-shrink: 0;
   padding: 14px 16px max(14px, env(safe-area-inset-bottom));
-  border-top: 1px solid #dce3d6;
-  background: #f8faf5;
+  border-top: 1px solid #d6dce3;
+  background: #f5f7fa;
 }
 .context-assistant-footer form {
   display: flex;
   align-items: flex-end;
   gap: 8px;
   padding: 10px;
-  border: 1px solid #c7d5bd;
+  border: 1px solid #bdc8d5;
   background: #fff;
   border-radius: 8px;
 }
 .context-assistant-footer form:focus-within {
-  outline: 2px solid #839f74;
+  outline: 2px solid #74889f;
   outline-offset: 2px;
 }
 .context-assistant-footer textarea {
@@ -393,11 +393,11 @@
   background: transparent;
   font: inherit;
   font-size: 13px;
-  color: #284327;
+  color: #273343;
   line-height: 1.8;
 }
 .context-assistant-footer textarea::placeholder {
-  color: #869080;
+  color: #808790;
 }
 .context-assistant-footer form > button {
   display: grid;
@@ -406,14 +406,14 @@
   height: 29px;
   border: 0;
   border-radius: 6px;
-  background: #25492e;
+  background: #253449;
   color: #fff;
   cursor: pointer;
   flex-shrink: 0;
 }
 .context-assistant-footer form > button:disabled {
-  background: #e4eae0;
-  color: #8a9884;
+  background: #e0e5ea;
+  color: #848d98;
   cursor: default;
 }
 .context-assistant-footer > p {
@@ -421,7 +421,7 @@
   align-items: flex-start;
   gap: 5px;
   font-size: 11px;
-  color: #677761;
+  color: #616b77;
   line-height: 1.7;
   margin: 9px 0 0;
 }
@@ -431,7 +431,7 @@
 }
 .context-assistant-footer .context-service-notice {
   font-size: 10px;
-  color: #7a8773;
+  color: #737c87;
 }
 @media (prefers-reduced-motion: reduce) {
   .accounting-context-assistant .spinner {

@@ -1,0 +1,126 @@
+/* C1 连接器底座：复用 ep / lw / dw 样式，仅补充卡片、标签与代码块。 */
+.cn {
+  display: grid;
+  gap: 12px;
+}
+
+.cn-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.cn-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.cn-card {
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--surface, #fff);
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.cn-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cn-card h4 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.cn-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  line-height: 1.6;
+  border: 1px solid var(--border, #d9dde3);
+  white-space: nowrap;
+}
+
+.cn-tag.is-ok,
+.cn-tone-ok {
+  color: #146c43;
+  border-color: #a7d7ba;
+  background: #eefaf2;
+}
+
+.cn-tag.is-muted,
+.cn-tone-muted {
+  color: #5b6472;
+  border-color: #cfd5dd;
+  background: #f5f7fa;
+}
+
+.cn-tone-pending {
+  color: #8a5a00;
+  border-color: #e8c98a;
+  background: #fff8e8;
+}
+
+.cn-tone-danger {
+  color: #a12622;
+  border-color: #e3b1ae;
+  background: #fdf1f0;
+}
+
+.cn-edit {
+  border-top: 1px dashed var(--border, #d9dde3);
+  padding-top: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.cn-edit h4 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.cn-json {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f6f8fa;
+  border: 1px solid var(--border, #d9dde3);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.cn-code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.78rem;
+  word-break: break-all;
+}
+
+.cn-subsection {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.cn-subsection h4 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.cn-pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}

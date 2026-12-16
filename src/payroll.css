@@ -1,0 +1,302 @@
+/* H1 工资与社保：复用 ep / dw 样式，仅补充按钮、提示、统计、表格与标签。 */
+.py {
+  display: grid;
+  gap: 12px;
+}
+
+.py-panel,
+.py-block {
+  display: grid;
+  gap: 10px;
+}
+
+.py-block h4 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.py-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.py-toolbar h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.py-notice {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 8px;
+  background: var(--surface-muted, #f3f5f8);
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: var(--text-muted, #55606e);
+}
+
+.py-caption {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-muted, #55606e);
+}
+
+.py-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.py-stat {
+  display: grid;
+  gap: 4px;
+  padding: 8px 11px;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+}
+
+.py-stat dt {
+  font-size: 0.78rem;
+  color: var(--text-muted, #55606e);
+}
+
+.py-stat dd {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.py-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+}
+
+.py-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.py-table th,
+.py-table td {
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--border, #e6e9ee);
+  text-align: left;
+  vertical-align: top;
+}
+
+.py-table th {
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--surface-muted, #f6f8fa);
+  color: var(--text-muted, #55606e);
+}
+
+.py-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.py-num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.py-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.py-tag {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid var(--border, #d9dde3);
+  background: var(--surface-muted, #f3f5f8);
+  color: var(--text-muted, #55606e);
+}
+
+.py-tag-ok {
+  border-color: #7cc7a0;
+  background: #e9f8f0;
+  color: #146b3a;
+}
+
+.py-tag-pending {
+  border-color: #e2c06b;
+  background: #fdf6e3;
+  color: #7a5600;
+}
+
+.py-tag-danger {
+  border-color: #e3a19b;
+  background: #fdeeec;
+  color: #9b2c22;
+}
+
+.py-tag-muted {
+  border-color: var(--border, #d9dde3);
+  background: var(--surface-muted, #f3f5f8);
+  color: var(--text-muted, #55606e);
+}
+
+.py-error {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #e3a19b;
+  border-radius: 8px;
+  background: #fdeeec;
+  color: #9b2c22;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.py-ok {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #7cc7a0;
+  border-radius: 8px;
+  background: #e9f8f0;
+  color: #146b3a;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.py-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.py-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.py .dw-btn {
+  padding: 7px 13px;
+  border: 1px solid var(--border, #cfd6df);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  color: inherit;
+  font: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.py .dw-btn:hover:not(:disabled) {
+  border-color: #9fb3c8;
+  background: #f6f9fc;
+}
+
+.py .dw-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.py .dw-btn-primary {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+
+.py .dw-btn-primary:hover:not(:disabled) {
+  border-color: #1d4ed8;
+  background: #1d4ed8;
+}
+
+.py .dw-btn-danger {
+  border-color: #b83a2f;
+  background: #b83a2f;
+  color: #fff;
+}
+
+.py-card {
+  display: grid;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+
+.py-details summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: var(--text-muted, #55606e);
+}
+
+.py-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.py-review-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px dashed var(--border, #cfd6df);
+  border-radius: 10px;
+}
+
+.py-review-form h5 {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.py-check-line {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.py-check-line input {
+  margin-top: 3px;
+}
+
+.py-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  align-items: end;
+  padding: 8px;
+  border: 1px solid var(--border, #e6e9ee);
+  border-radius: 8px;
+}
+
+.py .ep-head {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .py-form {
+    grid-template-columns: 1fr;
+  }
+
+  .py-row {
+    grid-template-columns: 1fr;
+  }
+}

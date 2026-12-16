@@ -1,0 +1,5 @@
+signoff_id,item,required_signers,gate_required,signed_by,signed_at,evidence_ref,status,note
+F4S-01,试点范围与数据使用/保密授权书签署,客户法人负责人/法务合规,是,,,,待签署,签字人、日期与授权书编号必须来自受控原件
+F4S-02,验收标准与阶段判定阈值签认,客户验收人/事务所项目负责人,是,,,,待签署,对应 f4_pilot_decision_thresholds.csv 全部 9 项阈值
+F4S-03,切换与回滚方案签字,客户集团项目负责人/客户财务负责人/事务所负责人,是,,,,待签署,对应 f4_pilot_switch_rollback_plan.md
+F4S-04,阶段评审结论签字（评审会后签署）,客户验收人/事务所项目负责人/独立复核人,否,,,,待签署,不参与推荐值计算；作为阶段评审与切换前置证据

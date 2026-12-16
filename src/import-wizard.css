@@ -6,7 +6,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #173d3059;
+  background: #17253d59;
   overscroll-behavior: contain;
 }
 .import-wizard-dialog {
@@ -18,8 +18,8 @@
   overflow: hidden;
   border-radius: 16px;
   background: var(--surface, #fffefb);
-  color: var(--text, #253a31);
-  box-shadow: 0 28px 85px #132b2433;
+  color: var(--text, #252d3a);
+  box-shadow: 0 28px 85px #131c2b33;
   outline: none;
 }
 .import-wizard-header {
@@ -27,7 +27,7 @@
   align-items: flex-start;
   justify-content: space-between;
   padding: 24px 28px 18px;
-  border-bottom: 1px solid #dfe6df;
+  border-bottom: 1px solid #dfe2e6;
 }
 .import-wizard-header h2 {
   font-size: 23px;
@@ -38,7 +38,7 @@
 .import-wizard-scope p {
   margin: 0;
   font-size: 13px;
-  color: #5e7066;
+  color: #5e6570;
   line-height: 1.6;
 }
 .import-wizard-steps {
@@ -47,7 +47,7 @@
   gap: 10px;
   margin: 0;
   padding: 18px 28px;
-  background: #f4f6f0;
+  background: #f0f3f6;
 }
 .import-wizard-steps li {
   display: flex;
@@ -55,27 +55,27 @@
   align-items: center;
   flex: 1;
   font-size: 12px;
-  color: #738175;
+  color: #737981;
 }
 .import-wizard-steps li > span {
   width: 26px;
   height: 26px;
   display: grid;
   place-items: center;
-  background: #e5e9df;
+  background: #dfe4e9;
   border-radius: 50%;
   flex-shrink: 0;
 }
 .import-wizard-steps li.current {
-  color: #225844;
+  color: #223758;
   font-weight: 700;
 }
 .import-wizard-steps li.current > span {
-  background: #225844;
+  background: #223758;
   color: white;
 }
 .import-wizard-steps li.complete {
-  color: #32624c;
+  color: #324562;
 }
 .import-wizard-main {
   width: 100%;
@@ -122,10 +122,10 @@
   justify-content: center;
   gap: 9px;
   padding: 28px;
-  background: #f4f7ef;
-  border: 1px dashed #8caa94;
+  background: #eff3f7;
+  border: 1px dashed #8c98aa;
   border-radius: 10px;
-  color: #2c6045;
+  color: #2c4160;
   cursor: pointer;
 }
 .import-wizard-upload strong {
@@ -134,7 +134,7 @@
 }
 .import-wizard-upload span {
   font-size: 12px;
-  color: #647668;
+  color: #646b76;
 }
 .import-wizard-paste {
   margin: 16px 0 25px;
@@ -157,7 +157,7 @@
   margin-bottom: 10px;
 }
 .import-wizard-scope {
-  border-top: 1px solid #e0e6dd;
+  border-top: 1px solid #dde1e6;
   padding-top: 20px;
 }
 .import-wizard-scope > label {
@@ -190,11 +190,11 @@
   min-width: 0;
   width: 100%;
   padding: 10px 11px;
-  border: 1px solid #cbd6cc;
+  border: 1px solid #cbd0d6;
   border-radius: 6px;
   font-size: 13px;
   background: #fffefb;
-  color: #294332;
+  color: #293443;
 }
 .import-wizard-check {
   display: flex;
@@ -202,14 +202,14 @@
   align-items: flex-start;
   font-size: 13px;
   line-height: 1.7;
-  color: #455d4d;
+  color: #454f5d;
 }
 .import-wizard-check input {
   margin: 5px 0 0;
   width: 16px;
   height: 16px;
   flex-shrink: 0;
-  accent-color: #286145;
+  accent-color: #283e61;
 }
 .import-wizard-mapping {
   display: grid;
@@ -235,7 +235,7 @@
 }
 .import-wizard-mapping small {
   font-size: 11px;
-  color: #617466;
+  color: #616974;
   overflow-wrap: anywhere;
   line-height: 1.5;
 }
@@ -247,7 +247,7 @@
 }
 .import-wizard-totals > div {
   padding: 15px 12px;
-  background: #f2f6ed;
+  background: #edf1f6;
   border-radius: 8px;
   display: flex;
   flex-direction: column;
@@ -256,7 +256,7 @@
 }
 .import-wizard-totals span {
   font-size: 11px;
-  color: #617163;
+  color: #616871;
 }
 .import-wizard-totals strong {
   font-variant-numeric: tabular-nums;
@@ -282,7 +282,7 @@
   gap: 11px;
 }
 .import-wizard-row {
-  border: 1px solid #d9e3d7;
+  border: 1px solid #d7dce3;
   padding: 14px 16px;
   border-radius: 8px;
 }
@@ -295,11 +295,11 @@
   justify-content: space-between;
   gap: 12px;
   font-size: 11px;
-  color: #5f7862;
+  color: #5f6a78;
 }
 .import-wizard-row-top strong {
   font-size: 14px;
-  color: #244d32;
+  color: #24354d;
 }
 .import-wizard-row h4 {
   margin: 9px 0 5px;
@@ -308,7 +308,7 @@
 .import-wizard-row p {
   margin: 5px 0;
   font-size: 12px;
-  color: #5f7464;
+  color: #5f6874;
 }
 .import-wizard-row details {
   margin-top: 10px;
@@ -317,10 +317,10 @@
 }
 .import-wizard-row summary {
   cursor: pointer;
-  color: #3f6850;
+  color: #3f4f68;
 }
 .import-wizard-row dl {
-  background: #f6f8f2;
+  background: #f2f5f8;
   padding: 10px;
   border-radius: 4px;
 }
@@ -331,11 +331,11 @@
   padding: 4px 0;
 }
 .import-wizard-row dt {
-  color: #657866;
+  color: #656d78;
 }
 .import-wizard-row dd {
   margin: 0;
-  color: #304b36;
+  color: #303b4b;
 }
 .import-wizard-row .form-error {
   color: #a75131;
@@ -352,7 +352,7 @@
   font-size: 12px;
 }
 .import-wizard-commit {
-  border-top: 1px solid #dfe6d9;
+  border-top: 1px solid #d9dfe6;
   padding-top: 18px;
   display: grid;
   gap: 12px;
@@ -364,15 +364,15 @@
   gap: 7px;
   margin: 0;
   font-size: 12px;
-  color: #53745c;
+  color: #536174;
 }
 .import-wizard-footer {
   display: flex;
   justify-content: space-between;
   gap: 12px;
   padding: 17px 28px;
-  border-top: 1px solid #dce4d6;
-  background: #fafbf6;
+  border-top: 1px solid #d6dde4;
+  background: #f6f8fb;
   border-radius: 0 0 16px 16px;
 }
 @media (max-width: 650px) {

@@ -1,0 +1,137 @@
+/* C7/C8 自动化建议工作台样式（仅使用既有设计令牌与 dw-* 基础类） */
+.au-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.au-section {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.au-section h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.au-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.au-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.au-row-between {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.au-reject {
+  min-width: 220px;
+}
+
+.au-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.au-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--surface);
+}
+
+.au-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.au-meta,
+.au-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.au-badge {
+  font-size: 12px;
+  border-radius: 999px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.au-badge-suggested {
+  color: var(--accent, #2b6cb0);
+}
+
+.au-badge-manual {
+  color: var(--warning, #b45309);
+}
+
+.au-badge-success {
+  color: var(--success, #276749);
+}
+
+.au-badge-muted {
+  color: var(--text-secondary);
+}
+
+.au-payload {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted, var(--surface));
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.au-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.au-metrics div {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.au-metrics dt {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.au-metrics dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+}

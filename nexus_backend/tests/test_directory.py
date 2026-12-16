@@ -66,6 +66,8 @@ def test_member_identity_and_book_authorization_are_both_required(case):
         "review": False,
         "export": False,
         "manage": False,
+        "voucher_prepare": False,
+        "voucher_review": False,
         # 账套编辑者可以制单（与既有行为一致），但没有付款岗位就仍然不能放款。
         "pay": True,
         "approve_payment": False,

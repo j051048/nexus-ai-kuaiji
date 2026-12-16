@@ -1,0 +1,1650 @@
+"""D1 company ledger authority and D3 T+ standard export batches / receipts.
+
+D1: company-level ``ledger_authority`` (``ours`` default / ``external``)
+controlled by an explicit, manager-only, audited switch. Switching never
+bypasses document review, voucher approval or posting, and the mode is only a
+display / confirmation boundary for reports, delivery packages and exports.
+
+D3: T+ standard export batches. A batch is a versioned, deterministic CSV
+snapshot (posted vouchers or trial balance) with an idempotency key. Rebuilding
+a batch creates a new immutable version only when the content changed; the same
+retry returns the existing version without duplicating rows. Receipts are
+parsed strictly (T+ receipt format), compared item by item to the cent, and any
+difference (amount mismatch, missing, extra, rejected) is recorded per item and
+escalated to the exception pool. Differences are never auto-pushed, auto-closed
+or treated as confirmation that T+ has posted anything.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import re
+from uuid import uuid4
+
+from ..accounting.access import AccessControl
+from ..accounting.domain import AccountingError
+from ..accounting.invariants import signed_cents_to_money
+from ..accounting.models import cents_to_money
+from ..accounting.queries import page_bounds
+from ..accounting.service import fingerprint, now, safe_csv_text
+from ..exception_pool.models import POOL_STATUSES
+from ..posting.service import PostingService
+from ..tplus_recon.gate import deactivation_gate
+from .authority import authority_summary
+from .models import (
+    AUTHORITY_ACTION_LABELS,
+    AUTHORITY_LABELS,
+    AUTHORITY_NOTES,
+    AUTHORITY_SWITCH_NOTE,
+    BATCH_STATUS_LABELS,
+    DATASET_LABELS,
+    FORMAT_VERSION,
+    RECEIPT_RESULT_LABELS,
+    TPLUS_CONNECTIVITY_NOTE,
+    AuthoritySwitchRequest,
+    ExportBatchCreate,
+    ExportBatchRebuild,
+    ReceiptSubmit,
+)
+
+VOUCHER_HEADERS = [
+    "对象键",
+    "凭证日期",
+    "凭证类型",
+    "凭证字号",
+    "摘要",
+    "科目编码",
+    "科目名称",
+    "借方金额",
+    "贷方金额",
+    "来源类型",
+    "来源单号",
+    "制单人",
+    "记账时间",
+]
+BALANCE_HEADERS = [
+    "对象键",
+    "科目编码",
+    "科目名称",
+    "科目类别",
+    "余额方向",
+    "期初余额",
+    "借方发生额",
+    "贷方发生额",
+    "期末余额",
+]
+RECEIPT_HEADERS = [
+    "批次编号",
+    "批次版本",
+    "内容指纹",
+    "对象键",
+    "外部引用",
+    "借方金额",
+    "贷方金额",
+    "期末余额",
+    "回执状态",
+    "回执说明",
+]
+RECEIPT_STATUSES = ("成功", "失败")
+MONEY_PATTERN = re.compile(r"-?\d{1,12}(?:\.\d{1,2})?")
+DIFF_CATEGORY = {
+    "amount_diff": "amount_mismatch",
+    "missing": "source_missing",
+    "extra": "source_missing",
+    "rejected": "other",
+}
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _row_dict(row) -> dict:
+    if isinstance(row, dict):
+        return dict(row)
+    return {key: row[key] for key in row.keys()}
+
+
+def _parse_money_cents(value: str, label: str, index: int, *, allow_negative: bool) -> int:
+    if not MONEY_PATTERN.fullmatch(value or ""):
+        raise AccountingError(
+            f"回执第 {index} 行{label}格式无效：须为最多两位小数的金额", 422
+        )
+    negative = value.startswith("-")
+    body = value[1:] if negative else value
+    whole, _, frac = body.partition(".")
+    cents = int(whole) * 100 + int((frac + "00")[:2])
+    if negative and not allow_negative:
+        raise AccountingError(f"回执第 {index} 行{label}不能为负数", 422)
+    return -cents if negative else cents
+
+
+class TplusService:
+    def __init__(self, db):
+        self.db = db
+        self.access = AccessControl()
+        self.posting = PostingService(db)
+
+    # ------------------------------------------------------------- helpers
+    @staticmethod
+    def _user_name(conn, user_id):
+        if not user_id:
+            return None
+        row = conn.execute("SELECT name FROM users WHERE id=?", (user_id,)).fetchone()
+        return row["name"] if row else None
+
+    def _audit(self, conn, actor, book_id, action, object_id, details):
+        conn.execute(
+            "INSERT INTO audit_events(firm_id,book_id,user_id,action,object_id,details,created_at) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (
+                actor.firm_id,
+                book_id,
+                actor.user_id,
+                action,
+                object_id,
+                json.dumps(details, ensure_ascii=False, sort_keys=True),
+                now(),
+            ),
+        )
+
+    @staticmethod
+    def _authority_row(conn, firm_id, company_id):
+        return conn.execute(
+            "SELECT * FROM ledger_authority_settings WHERE firm_id=? AND company_id=?",
+            (firm_id, company_id),
+        ).fetchone()
+
+    def _can_manage(self, conn, actor, company_id):
+        if self.access.firm_role(conn, actor) in ("owner", "admin"):
+            return True
+        return self.access.company_role(conn, actor, company_id) in ("owner", "admin")
+
+    def _checks(self, conn, firm_id, company_id):
+        blocking = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM exception_pool_items "
+                "WHERE firm_id=? AND company_id=? AND status<>'resolved' AND severity='blocking'",
+                (firm_id, company_id),
+            ).fetchone()[0]
+        )
+        tplus_open = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM exception_pool_items "
+                "WHERE firm_id=? AND company_id=? AND source_type='tplus_export' "
+                "AND status<>'resolved'",
+                (firm_id, company_id),
+            ).fetchone()[0]
+        )
+        open_batches = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM tplus_export_batches "
+                "WHERE firm_id=? AND company_id=? AND status<>'receipt_matched'",
+                (firm_id, company_id),
+            ).fetchone()[0]
+        )
+        items = [
+            {
+                "code": "unresolved_blocking_exceptions",
+                "label": "未解决阻断异常",
+                "count": blocking,
+                "ok": blocking == 0,
+                "hint": "需先在异常池处理全部阻断异常",
+            },
+            {
+                "code": "unresolved_tplus_differences",
+                "label": "未解决 T+ 导出差异",
+                "count": tplus_open,
+                "ok": tplus_open == 0,
+                "hint": "T+ 回执差异需人工核对并解决",
+            },
+            {
+                "code": "open_export_batches",
+                "label": "尚未回执匹配的导出批次",
+                "count": open_batches,
+                "ok": open_batches == 0,
+                "hint": "导出批次均需取得回执并逐项匹配",
+            },
+        ]
+        return {"ok": all(item["ok"] for item in items), "items": items}
+
+    def _authority_view(self, conn, actor, company_id):
+        row = self._authority_row(conn, actor.firm_id, company_id)
+        authority = row["authority"] if row else "ours"
+        return {
+            "firm_id": actor.firm_id,
+            "company_id": company_id,
+            "authority": authority,
+            "authority_label": AUTHORITY_LABELS[authority],
+            "version": int(row["version"]) if row else 0,
+            "is_default": row is None,
+            "reason": row["reason"] if row else "",
+            "updated_by": row["updated_by"] if row else None,
+            "updated_by_name": self._user_name(conn, row["updated_by"]) if row else None,
+            "updated_at": row["updated_at"] if row else None,
+            "created_by": row["created_by"] if row else None,
+            "created_at": row["created_at"] if row else None,
+            "can_manage": self._can_manage(conn, actor, company_id),
+            "checks": self._checks(conn, actor.firm_id, company_id),
+            "deactivate_gate": deactivation_gate(conn, actor.firm_id, company_id),
+            "note": AUTHORITY_NOTES[authority],
+            "mode_note": AUTHORITY_SWITCH_NOTE,
+            "connectivity": "batch_file_no_realtime",
+            "realtime_sync": False,
+            "boundary_note": TPLUS_CONNECTIVITY_NOTE,
+        }
+
+    def _resolve_book(self, actor, book_id, capability="read"):
+        with self.db.transaction(actor=actor) as conn:
+            book = self.access.book(conn, actor, book_id, capability)
+            return _row_dict(book)
+
+    # ---------------------------------------------------------- D1 authority
+    def get_authority(self, actor, company_id):
+        with self.db.transaction(actor=actor) as conn:
+            self.access.require_user(conn, actor.user_id)
+            self.access.company(conn, actor, company_id)
+            return self._authority_view(conn, actor, company_id)
+
+    def authority_history(self, actor, company_id):
+        with self.db.transaction(actor=actor) as conn:
+            self.access.require_user(conn, actor.user_id)
+            self.access.company(conn, actor, company_id)
+            rows = conn.execute(
+                "SELECT * FROM ledger_authority_events WHERE firm_id=? AND company_id=? "
+                "ORDER BY created_at DESC, id DESC",
+                (actor.firm_id, company_id),
+            ).fetchall()
+            events = []
+            for row in rows:
+                events.append(
+                    {
+                        "id": row["id"],
+                        "action": row["action"],
+                        "action_label": AUTHORITY_ACTION_LABELS.get(
+                            row["action"], row["action"]
+                        ),
+                        "from_authority": row["from_authority"],
+                        "from_label": AUTHORITY_LABELS.get(
+                            row["from_authority"], row["from_authority"]
+                        ),
+                        "to_authority": row["to_authority"],
+                        "to_label": AUTHORITY_LABELS.get(row["to_authority"], row["to_authority"]),
+                        "actor_id": row["actor_id"],
+                        "actor_name": self._user_name(conn, row["actor_id"]),
+                        "reason": row["reason"],
+                        "checks": json.loads(row["checks_json"] or "{}"),
+                        "created_at": row["created_at"],
+                    }
+                )
+            return {
+                "company_id": company_id,
+                "events": events,
+                "authority": self._authority_view(conn, actor, company_id),
+            }
+
+    def switch_authority(self, actor, payload: AuthoritySwitchRequest):
+        if payload.confirmed is not True:
+            raise AccountingError("切换账务权威须显式确认，禁止静默切换", 422)
+        with self.db.transaction(
+            write=True, actor=actor, company_id=payload.company_id, write_scope="company"
+        ) as conn:
+            self.access.require_user(conn, actor.user_id)
+            self.access.company(conn, actor, payload.company_id, manage=True)
+            row = self._authority_row(conn, actor.firm_id, payload.company_id)
+            current_authority = row["authority"] if row else "ours"
+            current_version = int(row["version"]) if row else 0
+            if payload.expected_version != current_version:
+                raise AccountingError("账务权威设置已被更新，请刷新后重试", 409)
+            if payload.authority == current_authority:
+                raise AccountingError("账务权威已是该模式，无需切换", 409)
+            checks = self._checks(conn, actor.firm_id, payload.company_id)
+            if not checks["ok"]:
+                blocked = "；".join(
+                    f"{item['label']} {item['count']} 项"
+                    for item in checks["items"]
+                    if not item["ok"]
+                )
+                raise AccountingError(f"切换前检查未通过：{blocked}", 409)
+            gate = None
+            if payload.authority == "ours":
+                gate = deactivation_gate(conn, actor.firm_id, payload.company_id)
+                if not gate["ok"]:
+                    blocked = "；".join(
+                        f"{item['label']} {item['count']} 项"
+                        for item in gate["items"]
+                        if not item["ok"]
+                    )
+                    raise AccountingError(f"停用 T+ 记账前检查未通过：{blocked}", 409)
+            stamp = now()
+            new_version = current_version + 1
+            if row is None:
+                conn.execute(
+                    "INSERT INTO ledger_authority_settings "
+                    "(firm_id, company_id, authority, version, reason, updated_by, updated_at, "
+                    "created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (
+                        actor.firm_id,
+                        payload.company_id,
+                        payload.authority,
+                        new_version,
+                        payload.reason,
+                        actor.user_id,
+                        stamp,
+                        actor.user_id,
+                        stamp,
+                    ),
+                )
+            else:
+                conn.execute(
+                    "UPDATE ledger_authority_settings SET authority=?, version=?, reason=?, "
+                    "updated_by=?, updated_at=? WHERE firm_id=? AND company_id=? AND version=?",
+                    (
+                        payload.authority,
+                        new_version,
+                        payload.reason,
+                        actor.user_id,
+                        stamp,
+                        actor.firm_id,
+                        payload.company_id,
+                        current_version,
+                    ),
+                )
+                check_row = self._authority_row(conn, actor.firm_id, payload.company_id)
+                if check_row is None or int(check_row["version"]) != new_version:
+                    raise AccountingError("账务权威设置已被更新，请刷新后重试", 409)
+            action = (
+                "switch_to_external" if payload.authority == "external" else "switch_to_ours"
+            )
+            event_id = uuid4().hex
+            event_checks = dict(checks)
+            if gate is not None:
+                event_checks["deactivation_gate"] = gate
+            conn.execute(
+                "INSERT INTO ledger_authority_events "
+                "(id, firm_id, company_id, action, from_authority, to_authority, actor_id, "
+                "reason, checks_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    event_id,
+                    actor.firm_id,
+                    payload.company_id,
+                    action,
+                    current_authority,
+                    payload.authority,
+                    actor.user_id,
+                    payload.reason,
+                    json.dumps(event_checks, ensure_ascii=False, sort_keys=True),
+                    stamp,
+                ),
+            )
+            self._audit(
+                conn,
+                actor,
+                None,
+                "ledger_authority.switched",
+                payload.company_id,
+                {
+                    "from": current_authority,
+                    "to": payload.authority,
+                    "version": new_version,
+                    "reason": payload.reason,
+                    "event_id": event_id,
+                },
+            )
+            view = self._authority_view(conn, actor, payload.company_id)
+            view["event_id"] = event_id
+            view["switched"] = True
+            return view
+
+    # ------------------------------------------------------ D3 export build
+    def _request_fingerprint(self, book_id, period, dataset):
+        return fingerprint(
+            {
+                "book_id": book_id,
+                "period": period,
+                "dataset": dataset,
+                "format_version": FORMAT_VERSION,
+            }
+        )
+
+    def _generate_vouchers(self, conn, book):
+        vouchers = conn.execute(
+            "SELECT * FROM vouchers WHERE firm_id=? AND company_id=? AND book_id=? "
+            "ORDER BY voucher_date, voucher_type, voucher_no, id",
+            (book["firm_id"], book["company_id"], book["id"]),
+        ).fetchall()
+        if not vouchers:
+            raise AccountingError("当前账套没有可导出的已记账凭证", 409)
+        output = io.StringIO(newline="")
+        writer = csv.writer(output, lineterminator="\r\n")
+        writer.writerow(VOUCHER_HEADERS)
+        items = []
+        total_debit = 0
+        total_credit = 0
+        row_count = 0
+        for voucher in vouchers:
+            lines = conn.execute(
+                "SELECT * FROM voucher_lines WHERE voucher_id=? ORDER BY line_no",
+                (voucher["id"],),
+            ).fetchall()
+            if not lines:
+                raise AccountingError(
+                    f"凭证 {voucher['voucher_type']}-{voucher['voucher_no']} 缺少明细行，拒绝导出",
+                    409,
+                )
+            debit = sum(int(line["debit_cents"]) for line in lines)
+            credit = sum(int(line["credit_cents"]) for line in lines)
+            if debit != credit:
+                raise AccountingError(
+                    f"凭证 {voucher['voucher_type']}-{voucher['voucher_no']} 借贷不平衡，拒绝导出",
+                    409,
+                )
+            total_debit += debit
+            total_credit += credit
+            payload = {
+                "voucher_id": voucher["id"],
+                "voucher_type": voucher["voucher_type"],
+                "voucher_no": int(voucher["voucher_no"]),
+                "voucher_date": voucher["voucher_date"],
+                "description": voucher["description"],
+                "source_kind": voucher["source_kind"],
+                "source_id": voucher["source_id"] or "",
+                "posted_by": voucher["posted_by"],
+                "posted_at": voucher["posted_at"],
+                "debit_cents": debit,
+                "credit_cents": credit,
+                "line_count": len(lines),
+            }
+            for line in lines:
+                writer.writerow(
+                    [
+                        safe_csv_text(voucher["id"]),
+                        voucher["voucher_date"],
+                        safe_csv_text(voucher["voucher_type"]),
+                        str(voucher["voucher_no"]),
+                        safe_csv_text(voucher["description"]),
+                        safe_csv_text(line["code_snapshot"]),
+                        safe_csv_text(line["name_snapshot"]),
+                        cents_to_money(int(line["debit_cents"])),
+                        cents_to_money(int(line["credit_cents"])),
+                        safe_csv_text(voucher["source_kind"]),
+                        safe_csv_text(voucher["source_id"] or ""),
+                        safe_csv_text(voucher["posted_by"]),
+                        safe_csv_text(voucher["posted_at"]),
+                    ]
+                )
+                row_count += 1
+            items.append(
+                {
+                    "item_key": voucher["id"],
+                    "kind": "voucher",
+                    "reference_id": voucher["id"],
+                    "payload": payload,
+                    "debit_cents": debit,
+                    "credit_cents": credit,
+                    "amount_cents": debit,
+                    "content_hash": _sha256(
+                        json.dumps(payload, ensure_ascii=False, sort_keys=True)
+                    ),
+                }
+            )
+        return {
+            "content_text": "\ufeff" + output.getvalue(),
+            "row_count": row_count,
+            "total_debit_cents": total_debit,
+            "total_credit_cents": total_credit,
+            "items": items,
+        }
+
+    def _generate_balance(self, conn, actor, book):
+        data = self.posting.trial_balance_in_transaction(conn, actor, book["id"])
+        rows = data.get("rows") or []
+        if not rows:
+            raise AccountingError("当前账套没有可导出的余额表数据", 409)
+        output = io.StringIO(newline="")
+        writer = csv.writer(output, lineterminator="\r\n")
+        writer.writerow(BALANCE_HEADERS)
+        items = []
+        total_debit = 0
+        total_credit = 0
+        for row in rows:
+            row = _row_dict(row)
+            account_id = row["account_id"]
+            writer.writerow(
+                [
+                    safe_csv_text(account_id),
+                    safe_csv_text(row["code"]),
+                    safe_csv_text(row["name"]),
+                    safe_csv_text(row["category"]),
+                    "借" if row["direction"] == "debit" else "贷",
+                    signed_cents_to_money(int(row["opening_cents"])),
+                    cents_to_money(int(row["debit_cents"])),
+                    cents_to_money(int(row["credit_cents"])),
+                    signed_cents_to_money(int(row["closing_cents"])),
+                ]
+            )
+            total_debit += int(row["debit_cents"])
+            total_credit += int(row["credit_cents"])
+            items.append(
+                {
+                    "item_key": account_id,
+                    "kind": "account",
+                    "reference_id": account_id,
+                    "payload": row,
+                    "debit_cents": int(row["debit_cents"]),
+                    "credit_cents": int(row["credit_cents"]),
+                    "amount_cents": int(row["closing_cents"]),
+                    "content_hash": _sha256(
+                        json.dumps(row, ensure_ascii=False, sort_keys=True)
+                    ),
+                }
+            )
+        return {
+            "content_text": "\ufeff" + output.getvalue(),
+            "row_count": len(rows),
+            "total_debit_cents": total_debit,
+            "total_credit_cents": total_credit,
+            "items": items,
+        }
+
+    def _build_export(self, conn, actor, book, dataset):
+        if dataset == "vouchers":
+            return self._generate_vouchers(conn, book)
+        if dataset == "trial_balance":
+            return self._generate_balance(conn, actor, book)
+        raise AccountingError("导出数据集不支持", 422)
+
+    @staticmethod
+    def _filename(dataset, period, batch_id, version):
+        return f"tplus-{dataset}-{period}-{batch_id[:8]}-v{version}.csv"
+
+    # ------------------------------------------------- D3 batch views/lists
+    def _batch_view(self, conn, row):
+        return {
+            "id": row["id"],
+            "firm_id": row["firm_id"],
+            "company_id": row["company_id"],
+            "book_id": row["book_id"],
+            "period": row["period"],
+            "dataset": row["dataset"],
+            "dataset_label": DATASET_LABELS.get(row["dataset"], row["dataset"]),
+            "format_version": row["format_version"],
+            "idempotency_key": row["idempotency_key"],
+            "request_fingerprint": row["request_fingerprint"],
+            "current_version": int(row["current_version"]),
+            "status": row["status"],
+            "status_label": BATCH_STATUS_LABELS.get(row["status"], row["status"]),
+            "content_sha256": row["content_sha256"],
+            "filename": row["filename"],
+            "row_count": int(row["row_count"]),
+            "total_debit_cents": int(row["total_debit_cents"]),
+            "total_credit_cents": int(row["total_credit_cents"]),
+            "total_debit": cents_to_money(int(row["total_debit_cents"])),
+            "total_credit": cents_to_money(int(row["total_credit_cents"])),
+            "authority_mode": row["authority_mode"],
+            "authority_label": AUTHORITY_LABELS.get(row["authority_mode"], row["authority_mode"]),
+            "note": row["note"],
+            "created_by": row["created_by"],
+            "created_by_name": self._user_name(conn, row["created_by"]),
+            "created_at": row["created_at"],
+            "updated_by": row["updated_by"],
+            "updated_by_name": self._user_name(conn, row["updated_by"]),
+            "updated_at": row["updated_at"],
+            "version": int(row["version"]),
+            "external_posted": False,
+            "posting_boundary": "导出成功不代表 T+ 已入账；需凭 T+ 回执逐项核对，差异不自动重推",
+        }
+
+    def _version_view(self, row, *, include_content=False):
+        data = {
+            "id": row["id"],
+            "batch_id": row["batch_id"],
+            "version": int(row["version"]),
+            "content_sha256": row["content_sha256"],
+            "filename": row["filename"],
+            "row_count": int(row["row_count"]),
+            "total_debit_cents": int(row["total_debit_cents"]),
+            "total_credit_cents": int(row["total_credit_cents"]),
+            "reason": row["reason"],
+            "created_by": row["created_by"],
+            "created_at": row["created_at"],
+        }
+        if include_content:
+            data["content"] = row["content_text"]
+        return data
+
+    def _item_view(self, row):
+        return {
+            "id": row["id"],
+            "batch_id": row["batch_id"],
+            "batch_version": int(row["batch_version"]),
+            "item_key": row["item_key"],
+            "row_no": int(row["row_no"]),
+            "kind": row["kind"],
+            "reference_id": row["reference_id"],
+            "payload": json.loads(row["payload_json"] or "{}"),
+            "debit_cents": int(row["debit_cents"]),
+            "credit_cents": int(row["credit_cents"]),
+            "amount_cents": int(row["amount_cents"]),
+            "content_hash": row["content_hash"],
+        }
+
+    def _receipt_item_view(self, row):
+        def money(value):
+            return None if value is None else cents_to_money(int(value))
+
+        exception_status = row["exception_status"] if "exception_status" in row.keys() else None
+        return {
+            "id": row["id"],
+            "receipt_id": row["receipt_id"],
+            "batch_id": row["batch_id"],
+            "batch_version": int(row["batch_version"]),
+            "item_key": row["item_key"],
+            "external_ref": row["external_ref"],
+            "reported_debit_cents": row["reported_debit_cents"],
+            "reported_credit_cents": row["reported_credit_cents"],
+            "reported_closing_cents": row["reported_closing_cents"],
+            "reported_debit": money(row["reported_debit_cents"]),
+            "reported_credit": money(row["reported_credit_cents"]),
+            "reported_closing": None
+            if row["reported_closing_cents"] is None
+            else signed_cents_to_money(int(row["reported_closing_cents"])),
+            "receipt_status": row["receipt_status"],
+            "result": row["result"],
+            "result_label": RECEIPT_RESULT_LABELS.get(row["result"], row["result"]),
+            "note": row["note"],
+            "exception_item_id": row["exception_item_id"],
+            "exception_status": exception_status,
+            "exception_status_label": POOL_STATUSES.get(
+                exception_status, exception_status
+            )
+            if exception_status
+            else None,
+        }
+
+    def _receipt_view(self, conn, row, *, include_items=False):
+        data = {
+            "id": row["id"],
+            "firm_id": row["firm_id"],
+            "company_id": row["company_id"],
+            "batch_id": row["batch_id"],
+            "batch_version": int(row["batch_version"]),
+            "receipt_ref": row["receipt_ref"],
+            "receipt_sha256": row["receipt_sha256"],
+            "result_status": row["result_status"],
+            "result_status_label": "逐项一致" if row["result_status"] == "matched" else "存在差异",
+            "matched_count": int(row["matched_count"]),
+            "diff_count": int(row["diff_count"]),
+            "item_count": int(row["item_count"]),
+            "note": row["note"],
+            "received_by": row["received_by"],
+            "received_by_name": self._user_name(conn, row["received_by"]),
+            "received_at": row["received_at"],
+        }
+        if include_items:
+            items = conn.execute(
+                "SELECT ri.*, e.status AS exception_status "
+                "FROM tplus_export_receipt_items ri "
+                "LEFT JOIN exception_pool_items e ON e.id = ri.exception_item_id "
+                "WHERE ri.receipt_id=? ORDER BY ri.result, ri.item_key",
+                (row["id"],),
+            ).fetchall()
+            views = [self._receipt_item_view(item) for item in items]
+            data["items"] = views
+            data["differences"] = [view for view in views if view["result"] != "matched"]
+        return data
+
+    def _batch_detail(self, conn, actor, row, version=None):
+        current_version = int(row["current_version"])
+        items_version = current_version if version is None else int(version)
+        version_row = conn.execute(
+            "SELECT * FROM tplus_export_versions WHERE batch_id=? AND version=?",
+            (row["id"], items_version),
+        ).fetchone()
+        if version_row is None:
+            raise AccountingError("导出批次版本不存在", 404)
+        version_rows = conn.execute(
+            "SELECT id, batch_id, version, content_sha256, filename, row_count, "
+            "total_debit_cents, total_credit_cents, reason, created_by, created_at "
+            "FROM tplus_export_versions WHERE batch_id=? ORDER BY version DESC",
+            (row["id"],),
+        ).fetchall()
+        items = conn.execute(
+            "SELECT * FROM tplus_export_items WHERE batch_id=? AND batch_version=? "
+            "ORDER BY row_no, item_key",
+            (row["id"], items_version),
+        ).fetchall()
+        receipt_rows = conn.execute(
+            "SELECT * FROM tplus_export_receipts WHERE batch_id=? "
+            "ORDER BY received_at DESC, id DESC",
+            (row["id"],),
+        ).fetchall()
+        return {
+            "batch": self._batch_view(conn, row),
+            "versions": [self._version_view(version_row) for version_row in version_rows],
+            "items_version": items_version,
+            "items": [self._item_view(item) for item in items],
+            "content": {
+                "version": items_version,
+                "filename": version_row["filename"],
+                "content_sha256": version_row["content_sha256"],
+                "content": version_row["content_text"],
+            },
+            "receipts": [
+                self._receipt_view(conn, receipt_row, include_items=True)
+                for receipt_row in receipt_rows
+            ],
+            "ledger_authority": authority_summary(conn, actor.firm_id, row["company_id"]),
+            "connectivity": "batch_file_no_realtime",
+            "realtime_sync": False,
+            "boundary_note": TPLUS_CONNECTIVITY_NOTE,
+        }
+
+    def list_batches(
+        self, actor, book_id, dataset=None, status=None, limit=20, offset=0
+    ):
+        page_bounds(limit, offset)
+        with self.db.transaction(actor=actor) as conn:
+            book = self.access.book(conn, actor, book_id, "read")
+            where = ["firm_id=?", "company_id=?", "book_id=?"]
+            params = [actor.firm_id, book["company_id"], book_id]
+            if dataset:
+                where.append("dataset=?")
+                params.append(dataset)
+            if status:
+                where.append("status=?")
+                params.append(status)
+            clause = " AND ".join(where)
+            total = conn.execute(
+                f"SELECT COUNT(*) FROM tplus_export_batches WHERE {clause}", params
+            ).fetchone()[0]
+            rows = conn.execute(
+                f"SELECT * FROM tplus_export_batches WHERE {clause} "
+                "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+                [*params, limit, offset],
+            ).fetchall()
+            return {
+                "book_id": book_id,
+                "company_id": book["company_id"],
+                "batches": [self._batch_view(conn, row) for row in rows],
+                "pagination": {
+                    "limit": limit,
+                    "offset": offset,
+                    "total": int(total),
+                    "has_more": offset + len(rows) < int(total),
+                },
+                "ledger_authority": authority_summary(
+                    conn, actor.firm_id, book["company_id"]
+                ),
+                "connectivity": "batch_file_no_realtime",
+                "boundary_note": TPLUS_CONNECTIVITY_NOTE,
+            }
+
+    def get_batch(self, actor, batch_id, version=None):
+        with self.db.transaction(actor=actor) as conn:
+            row = conn.execute(
+                "SELECT * FROM tplus_export_batches WHERE id=?", (batch_id,)
+            ).fetchone()
+            if row is None:
+                raise AccountingError("导出批次不存在或无权访问", 404)
+            self.access.book(conn, actor, row["book_id"], "read")
+            return self._batch_detail(conn, actor, row, version)
+
+    def get_batch_content(self, actor, batch_id, version=None):
+        with self.db.transaction(actor=actor) as conn:
+            row = conn.execute(
+                "SELECT * FROM tplus_export_batches WHERE id=?", (batch_id,)
+            ).fetchone()
+            if row is None:
+                raise AccountingError("导出批次不存在或无权访问", 404)
+            self.access.book(conn, actor, row["book_id"], "read")
+            target = int(version) if version is not None else int(row["current_version"])
+            version_row = conn.execute(
+                "SELECT * FROM tplus_export_versions WHERE batch_id=? AND version=?",
+                (batch_id, target),
+            ).fetchone()
+            if version_row is None:
+                raise AccountingError("导出批次版本不存在", 404)
+            return {
+                "batch_id": batch_id,
+                "batch_version": target,
+                "filename": version_row["filename"],
+                "content_sha256": version_row["content_sha256"],
+                "content": version_row["content_text"],
+                "note": "导出文件为静态标准格式快照，不代表 T+ 已入账",
+            }
+
+    def overview(self, actor, book_id):
+        with self.db.transaction(actor=actor) as conn:
+            book = self.access.book(conn, actor, book_id, "read")
+            counts = {
+                "total": 0,
+                "exported": 0,
+                "receipt_diff": 0,
+                "receipt_matched": 0,
+            }
+            for row in conn.execute(
+                "SELECT status, COUNT(*) AS n FROM tplus_export_batches "
+                "WHERE firm_id=? AND company_id=? AND book_id=? GROUP BY status",
+                (actor.firm_id, book["company_id"], book_id),
+            ).fetchall():
+                counts[row["status"]] = int(row["n"])
+                counts["total"] += int(row["n"])
+            open_differences = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM exception_pool_items "
+                    "WHERE firm_id=? AND company_id=? AND source_type='tplus_export' "
+                    "AND status<>'resolved'",
+                    (actor.firm_id, book["company_id"]),
+                ).fetchone()[0]
+            )
+            return {
+                "book_id": book_id,
+                "book_name": book["name"],
+                "company_id": book["company_id"],
+                "company_name": book["company_name"],
+                "period": book["period"],
+                "can_export": bool(book["permissions"]["review"]),
+                "can_manage_authority": self._can_manage(conn, actor, book["company_id"]),
+                "ledger_authority": authority_summary(
+                    conn, actor.firm_id, book["company_id"]
+                ),
+                "batches": counts,
+                "open_differences": open_differences,
+                "connectivity": "batch_file_no_realtime",
+                "realtime_sync": False,
+                "boundary_note": TPLUS_CONNECTIVITY_NOTE,
+            }
+
+    def _insert_items(self, conn, rows_base, batch_id, version, items, stamp):
+        for row_no, item in enumerate(items, start=1):
+            conn.execute(
+                "INSERT INTO tplus_export_items "
+                "(id, firm_id, company_id, batch_id, batch_version, item_key, row_no, kind, "
+                "reference_id, payload_json, debit_cents, credit_cents, amount_cents, "
+                "content_hash, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    uuid4().hex,
+                    rows_base["firm_id"],
+                    rows_base["company_id"],
+                    batch_id,
+                    version,
+                    item["item_key"],
+                    row_no,
+                    item["kind"],
+                    item["reference_id"],
+                    json.dumps(item["payload"], ensure_ascii=False, sort_keys=True),
+                    int(item["debit_cents"]),
+                    int(item["credit_cents"]),
+                    int(item["amount_cents"]),
+                    item["content_hash"],
+                    stamp,
+                ),
+            )
+
+    def create_batch(self, actor, payload: ExportBatchCreate):
+        pre = self._resolve_book(actor, payload.book_id, "review")
+        with self.db.transaction(
+            write=True, actor=actor, company_id=pre["company_id"], write_scope="company"
+        ) as conn:
+            book = self.access.book(conn, actor, payload.book_id, "review")
+            request_fp = self._request_fingerprint(
+                book["id"], book["period"], payload.dataset
+            )
+            existing = conn.execute(
+                "SELECT * FROM tplus_export_batches WHERE firm_id=? AND company_id=? "
+                "AND book_id=? AND idempotency_key=?",
+                (actor.firm_id, book["company_id"], book["id"], payload.idempotency_key),
+            ).fetchone()
+            if existing is not None:
+                if existing["request_fingerprint"] != request_fp:
+                    raise AccountingError("导出幂等键已用于不同导出请求", 409)
+                detail = self._batch_detail(conn, actor, existing)
+                detail["idempotent_replay"] = True
+                return detail
+            build = self._build_export(conn, actor, book, payload.dataset)
+            batch_id = uuid4().hex
+            stamp = now()
+            content_sha = _sha256(build["content_text"])
+            filename = self._filename(
+                payload.dataset, book["period"], batch_id, 1
+            )
+            authority_mode = authority_summary(
+                conn, actor.firm_id, book["company_id"]
+            )["authority"]
+            conn.execute(
+                "INSERT INTO tplus_export_batches "
+                "(id, firm_id, company_id, book_id, period, dataset, format_version, "
+                "idempotency_key, request_fingerprint, current_version, status, content_sha256, "
+                "filename, row_count, total_debit_cents, total_credit_cents, authority_mode, "
+                "note, created_by, created_at, updated_by, updated_at, version) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    batch_id,
+                    actor.firm_id,
+                    book["company_id"],
+                    book["id"],
+                    book["period"],
+                    payload.dataset,
+                    FORMAT_VERSION,
+                    payload.idempotency_key,
+                    request_fp,
+                    1,
+                    "exported",
+                    content_sha,
+                    filename,
+                    int(build["row_count"]),
+                    int(build["total_debit_cents"]),
+                    int(build["total_credit_cents"]),
+                    authority_mode,
+                    payload.note,
+                    actor.user_id,
+                    stamp,
+                    actor.user_id,
+                    stamp,
+                    1,
+                ),
+            )
+            conn.execute(
+                "INSERT INTO tplus_export_versions "
+                "(id, firm_id, company_id, batch_id, version, content_text, content_sha256, "
+                "filename, row_count, total_debit_cents, total_credit_cents, reason, "
+                "created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    uuid4().hex,
+                    actor.firm_id,
+                    book["company_id"],
+                    batch_id,
+                    1,
+                    build["content_text"],
+                    content_sha,
+                    filename,
+                    int(build["row_count"]),
+                    int(build["total_debit_cents"]),
+                    int(build["total_credit_cents"]),
+                    payload.note,
+                    actor.user_id,
+                    stamp,
+                ),
+            )
+            self._insert_items(
+                conn,
+                {"firm_id": actor.firm_id, "company_id": book["company_id"]},
+                batch_id,
+                1,
+                build["items"],
+                stamp,
+            )
+            self._audit(
+                conn,
+                actor,
+                book["id"],
+                "tplus_export.batch_created",
+                batch_id,
+                {
+                    "dataset": payload.dataset,
+                    "batch_version": 1,
+                    "content_sha256": content_sha,
+                    "row_count": int(build["row_count"]),
+                    "idempotency_key": payload.idempotency_key,
+                },
+            )
+            row = conn.execute(
+                "SELECT * FROM tplus_export_batches WHERE id=?", (batch_id,)
+            ).fetchone()
+            detail = self._batch_detail(conn, actor, row)
+            detail["idempotent_replay"] = False
+            return detail
+
+    def rebuild_batch(self, actor, batch_id, payload: ExportBatchRebuild):
+        pre = None
+        with self.db.transaction(actor=actor) as conn:
+            row = conn.execute(
+                "SELECT * FROM tplus_export_batches WHERE id=?", (batch_id,)
+            ).fetchone()
+            if row is None:
+                raise AccountingError("导出批次不存在或无权访问", 404)
+            book = self.access.book(conn, actor, row["book_id"], "review")
+            pre = _row_dict(book)
+        with self.db.transaction(
+            write=True, actor=actor, company_id=pre["company_id"], write_scope="company"
+        ) as conn:
+            row = conn.execute(
+                "SELECT * FROM tplus_export_batches WHERE id=?", (batch_id,)
+            ).fetchone()
+            if row is None:
+                raise AccountingError("导出批次不存在或无权访问", 404)
+            book = self.access.book(conn, actor, row["book_id"], "review")
+            if int(row["version"]) != int(payload.expected_version):
+                raise AccountingError("导出批次已被更新，请刷新后重试", 409)
+            if row["status"] == "receipt_matched":
+                raise AccountingError(
+                    "已回执匹配的批次不能重建；如确有变化请新建导出批次", 409
+                )
+            build = self._build_export(conn, actor, book, row["dataset"])
+            content_sha = _sha256(build["content_text"])
+            latest = conn.execute(
+                "SELECT * FROM tplus_export_versions WHERE batch_id=? AND version=?",
+                (batch_id, row["current_version"]),
+            ).fetchone()
+            if (
+                latest is not None
+                and latest["content_sha256"] == content_sha
+                and int(latest["row_count"]) == int(build["row_count"])
+                and int(latest["total_debit_cents"]) == int(build["total_debit_cents"])
+                and int(latest["total_credit_cents"]) == int(build["total_credit_cents"])
+            ):
+                detail = self._batch_detail(conn, actor, row)
+                detail["rebuilt"] = False
+                detail["unchanged"] = True
+                return detail
+            new_version = int(row["current_version"]) + 1
+            stamp = now()
+            filename = self._filename(
+                row["dataset"], row["period"], batch_id, new_version
+            )
+            conn.execute(
+                "INSERT INTO tplus_export_versions "
+                "(id, firm_id, company_id, batch_id, version, content_text, content_sha256, "
+                "filename, row_count, total_debit_cents, total_credit_cents, reason, "
+                "created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    uuid4().hex,
+                    row["firm_id"],
+                    row["company_id"],
+                    batch_id,
+                    new_version,
+                    build["content_text"],
+                    content_sha,
+                    filename,
+                    int(build["row_count"]),
+                    int(build["total_debit_cents"]),
+                    int(build["total_credit_cents"]),
+                    payload.reason,
+                    actor.user_id,
+                    stamp,
+                ),
+            )
+            self._insert_items(
+                conn,
+                {"firm_id": row["firm_id"], "company_id": row["company_id"]},
+                batch_id,
+                new_version,
+                build["items"],
+                stamp,
+            )
+            conn.execute(
+                "UPDATE tplus_export_batches SET current_version=?, content_sha256=?, "
+                "filename=?, row_count=?, total_debit_cents=?, total_credit_cents=?, "
+                "status='exported', updated_by=?, updated_at=?, version=version+1 "
+                "WHERE id=? AND version=?",
+                (
+                    new_version,
+                    content_sha,
+                    filename,
+                    int(build["row_count"]),
+                    int(build["total_debit_cents"]),
+                    int(build["total_credit_cents"]),
+                    actor.user_id,
+                    stamp,
+                    batch_id,
+                    int(row["version"]),
+                ),
+            )
+            updated = conn.execute(
+                "SELECT * FROM tplus_export_batches WHERE id=?", (batch_id,)
+            ).fetchone()
+            if updated is None or int(updated["version"]) != int(row["version"]) + 1:
+                raise AccountingError("导出批次已被更新，请刷新后重试", 409)
+            self._audit(
+                conn,
+                actor,
+                row["book_id"],
+                "tplus_export.batch_rebuilt",
+                batch_id,
+                {
+                    "batch_version": new_version,
+                    "content_sha256": content_sha,
+                    "row_count": int(build["row_count"]),
+                    "reason": payload.reason,
+                },
+            )
+            detail = self._batch_detail(conn, actor, updated)
+            detail["rebuilt"] = True
+            detail["unchanged"] = False
+            return detail
+
+    # ---------------------------------------------------------- D3 receipts
+    def _parse_receipt(self, content, batch_row, version_row, dataset):
+        text = content.lstrip("\ufeff")
+        reader = csv.reader(io.StringIO(text))
+        rows = list(reader)
+        if not rows:
+            raise AccountingError("回执文件为空", 422)
+        header = [cell.strip() for cell in rows[0]]
+        if header != RECEIPT_HEADERS:
+            raise AccountingError(
+                "回执表头不符合 T+ 回执标准格式，应为：" + ",".join(RECEIPT_HEADERS), 422
+            )
+        parsed = []
+        seen = set()
+        batch_version = int(batch_row["current_version"])
+        for index, raw in enumerate(rows[1:], start=2):
+            if not any((cell or "").strip() for cell in raw):
+                continue
+            if len(raw) != len(RECEIPT_HEADERS):
+                raise AccountingError(
+                    f"回执第 {index} 行列数不符（应为 {len(RECEIPT_HEADERS)} 列）", 422
+                )
+            cells = [cell.strip() for cell in raw]
+            record = dict(zip(RECEIPT_HEADERS, cells))
+            if record["批次编号"] != batch_row["id"]:
+                raise AccountingError(f"回执第 {index} 行批次编号与批次不一致", 422)
+            if record["批次版本"] != str(batch_version):
+                raise AccountingError(f"回执第 {index} 行批次版本与当前版本不一致", 422)
+            if record["内容指纹"].lower() != version_row["content_sha256"].lower():
+                raise AccountingError(f"回执第 {index} 行内容指纹与导出版本不一致", 422)
+            key = record["对象键"]
+            if not key or len(key) > 200:
+                raise AccountingError(f"回执第 {index} 行对象键缺失或过长", 422)
+            if key in seen:
+                raise AccountingError(f"回执第 {index} 行对象键重复：{key}", 422)
+            seen.add(key)
+            if record["回执状态"] not in RECEIPT_STATUSES:
+                raise AccountingError(
+                    f"回执第 {index} 行回执状态无效：须为 成功/失败", 422
+                )
+            note = record["回执说明"]
+            if len(note) > 500:
+                raise AccountingError(f"回执第 {index} 行回执说明过长", 422)
+            external_ref = record["外部引用"]
+            if len(external_ref) > 120:
+                raise AccountingError(f"回执第 {index} 行外部引用过长", 422)
+            if dataset == "vouchers":
+                if record["期末余额"] != "":
+                    raise AccountingError(f"凭证回执第 {index} 行期末余额列必须留空", 422)
+                debit = _parse_money_cents(
+                    record["借方金额"], "借方金额", index, allow_negative=False
+                )
+                credit = _parse_money_cents(
+                    record["贷方金额"], "贷方金额", index, allow_negative=False
+                )
+                closing = None
+            elif dataset == "trial_balance":
+                if record["借方金额"] != "" or record["贷方金额"] != "":
+                    raise AccountingError(
+                        f"余额表回执第 {index} 行借方金额/贷方金额列必须留空", 422
+                    )
+                closing = _parse_money_cents(
+                    record["期末余额"], "期末余额", index, allow_negative=True
+                )
+                debit = None
+                credit = None
+            else:
+                raise AccountingError("导出批次的数据集不支持回执", 422)
+            parsed.append(
+                {
+                    "item_key": key,
+                    "external_ref": external_ref,
+                    "receipt_status": record["回执状态"],
+                    "note": note,
+                    "debit_cents": debit,
+                    "credit_cents": credit,
+                    "closing_cents": closing,
+                    "row_number": index,
+                }
+            )
+        if not parsed:
+            raise AccountingError("回执没有数据行", 422)
+        return parsed
+
+    @staticmethod
+    def _item_label(kind, payload, item_key):
+        if kind == "voucher":
+            return f"凭证 {payload.get('voucher_type', '')}-{payload.get('voucher_no', '')}".strip()
+        if kind == "account":
+            return f"科目 {payload.get('code', '')} {payload.get('name', '')}".strip()
+        return item_key
+
+    def _pool_event(self, conn, firm_id, company_id, item_id, action, actor, note, at, payload=None):
+        sequence = conn.execute(
+            "SELECT COALESCE(MAX(sequence), 0) + 1 FROM exception_pool_events WHERE item_id=?",
+            (item_id,),
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO exception_pool_events "
+            "(id, firm_id, company_id, item_id, sequence, action, actor_id, note, "
+            "from_status, to_status, payload_json, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,NULL,NULL,?,?)",
+            (
+                uuid4().hex,
+                firm_id,
+                company_id,
+                item_id,
+                int(sequence),
+                action,
+                actor.user_id,
+                (note or "")[:1000],
+                json.dumps(payload or {}, ensure_ascii=False, sort_keys=True),
+                at,
+            ),
+        )
+
+    def _ensure_pool_item(
+        self,
+        conn,
+        actor,
+        *,
+        company_id,
+        book_id,
+        dedup_key,
+        title,
+        category,
+        source_id,
+        source_ref,
+        detail,
+        at,
+    ):
+        firm_id = actor.firm_id
+        existing = conn.execute(
+            "SELECT id FROM exception_pool_items WHERE firm_id=? AND company_id=? AND dedup_key=?",
+            (firm_id, company_id, dedup_key),
+        ).fetchone()
+        if existing is not None:
+            conn.execute(
+                "UPDATE exception_pool_items SET last_seen_at=?, updated_at=?, updated_by=? "
+                "WHERE id=?",
+                (at, at, actor.user_id, existing["id"]),
+            )
+            self._pool_event(
+                conn,
+                firm_id,
+                company_id,
+                existing["id"],
+                "commented",
+                actor,
+                f"T+ 导出差异再次登记：{detail}",
+                at,
+                {"source_ref": source_ref},
+            )
+            return existing["id"], False
+        item_id = "epi_" + uuid4().hex[:24]
+        title = title.strip()[:200]
+        if len(title) < 2:
+            title = (title + " 异常")[:200]
+        detail = (detail or title)[:1000]
+        conn.execute(
+            "INSERT INTO exception_pool_items "
+            "(id, firm_id, company_id, book_id, dedup_key, source_type, source_id, "
+            "source_ref, title, category, severity, status, priority, assignee_id, "
+            "due_at, first_seen_at, last_seen_at, resolved_at, resolved_by, "
+            "resolution_code, resolution_note, version, created_by, created_at, "
+            "updated_by, updated_at) "
+            "VALUES (?,?,?,?,?, 'tplus_export', ?, ?, ?, ?, 'blocking', 'open', 'high', "
+            "NULL, NULL, ?, ?, NULL, NULL, NULL, NULL, 1, ?, ?, ?, ?)",
+            (
+                item_id,
+                firm_id,
+                company_id,
+                book_id,
+                dedup_key[:200],
+                source_id,
+                (source_ref or "")[:200],
+                title,
+                category,
+                at,
+                at,
+                actor.user_id,
+                at,
+                actor.user_id,
+                at,
+            ),
+        )
+        conn.execute(
+            "INSERT INTO exception_pool_sources "
+            "(id, firm_id, company_id, item_id, source_type, source_id, source_ref, "
+            "detail, linked_by, linked_at) VALUES (?,?,?,?, 'tplus_export', ?, ?, ?, ?, ?)",
+            (
+                uuid4().hex,
+                firm_id,
+                company_id,
+                item_id,
+                source_id,
+                (source_ref or "")[:200],
+                detail[:1000],
+                actor.user_id,
+                at,
+            ),
+        )
+        self._pool_event(
+            conn,
+            firm_id,
+            company_id,
+            item_id,
+            "collected",
+            actor,
+            detail,
+            at,
+            {"source_ref": source_ref},
+        )
+        return item_id, True
+
+    def _difference_text(self, dataset, result, item_row, parsed, item_payload):
+        if result == "amount_diff":
+            if dataset == "vouchers":
+                return (
+                    f"回执借方 {cents_to_money(parsed['debit_cents'])} / 贷方 "
+                    f"{cents_to_money(parsed['credit_cents'])} 与导出借方 "
+                    f"{cents_to_money(int(item_row['debit_cents']))} / 贷方 "
+                    f"{cents_to_money(int(item_row['credit_cents']))} 不一致（逐分核对）"
+                )
+            return (
+                f"回执期末余额 {signed_cents_to_money(parsed['closing_cents'])} 与导出期末余额 "
+                f"{signed_cents_to_money(int(item_row['amount_cents']))} 不一致（逐分核对）"
+            )
+        if result == "missing":
+            return "T+ 回执未包含该导出对象，差异未解决，不自动重推"
+        if result == "extra":
+            return (
+                "T+ 回执多出导出中不存在的对象，"
+                f"外部引用 {parsed['external_ref'] or '无'}，"
+                f"回执说明 {parsed['note'] or '无'}"
+            )
+        if result == "rejected":
+            return f"T+ 回执状态为失败：{parsed['note'] or '未说明原因'}"
+        return ""
+
+    def submit_receipt(self, actor, batch_id, payload: ReceiptSubmit):
+        with self.db.transaction(actor=actor) as conn:
+            row = conn.execute(
+                "SELECT * FROM tplus_export_batches WHERE id=?", (batch_id,)
+            ).fetchone()
+            if row is None:
+                raise AccountingError("导出批次不存在或无权访问", 404)
+            book = self.access.book(conn, actor, row["book_id"], "review")
+            pre_company = book["company_id"]
+        with self.db.transaction(
+            write=True, actor=actor, company_id=pre_company, write_scope="company"
+        ) as conn:
+            row = conn.execute(
+                "SELECT * FROM tplus_export_batches WHERE id=?", (batch_id,)
+            ).fetchone()
+            if row is None:
+                raise AccountingError("导出批次不存在或无权访问", 404)
+            self.access.book(conn, actor, row["book_id"], "review")
+            batch_version = int(row["current_version"])
+            receipt_sha = _sha256(payload.content)
+            existing_rows = conn.execute(
+                "SELECT * FROM tplus_export_receipts WHERE batch_id=? AND batch_version=? "
+                "ORDER BY received_at DESC, id DESC",
+                (batch_id, batch_version),
+            ).fetchall()
+            for existing in existing_rows:
+                if existing["receipt_sha256"] == receipt_sha:
+                    receipt = self._receipt_view(conn, existing, include_items=True)
+                    return {
+                        "batch": self._batch_view(conn, row),
+                        "receipt": receipt,
+                        "differences": receipt["differences"],
+                        "idempotent_replay": True,
+                        "ledger_authority": authority_summary(
+                            conn, actor.firm_id, row["company_id"]
+                        ),
+                        "connectivity": "batch_file_no_realtime",
+                        "boundary_note": TPLUS_CONNECTIVITY_NOTE,
+                    }
+            if any(item["result_status"] == "matched" for item in existing_rows):
+                raise AccountingError(
+                    "该批次版本回执已逐项匹配，无需重复登记", 409
+                )
+            version_row = conn.execute(
+                "SELECT * FROM tplus_export_versions WHERE batch_id=? AND version=?",
+                (batch_id, batch_version),
+            ).fetchone()
+            if version_row is None:
+                raise AccountingError("导出批次版本不存在", 409)
+            parsed_rows = self._parse_receipt(
+                payload.content, row, version_row, row["dataset"]
+            )
+            parsed_by_key = {entry["item_key"]: entry for entry in parsed_rows}
+            export_items = conn.execute(
+                "SELECT * FROM tplus_export_items WHERE batch_id=? AND batch_version=? "
+                "ORDER BY row_no, item_key",
+                (batch_id, batch_version),
+            ).fetchall()
+            export_by_key = {item["item_key"]: item for item in export_items}
+            results = []
+            for item in export_items:
+                key = item["item_key"]
+                payload_json = json.loads(item["payload_json"] or "{}")
+                label = self._item_label(item["kind"], payload_json, key)
+                parsed = parsed_by_key.get(key)
+                if parsed is None:
+                    result = "missing"
+                    detail = self._difference_text(
+                        row["dataset"], result, item, {"external_ref": "", "note": ""}, payload_json
+                    )
+                    results.append(
+                        {
+                            "item_key": key,
+                            "external_ref": "",
+                            "parsed": None,
+                            "receipt_status": "",
+                            "note": "T+ 回执未包含该对象",
+                            "result": result,
+                            "detail": detail,
+                            "label": label,
+                        }
+                    )
+                    continue
+                if parsed["receipt_status"] == "失败":
+                    result = "rejected"
+                elif row["dataset"] == "vouchers":
+                    if (
+                        parsed["debit_cents"] != int(item["debit_cents"])
+                        or parsed["credit_cents"] != int(item["credit_cents"])
+                    ):
+                        result = "amount_diff"
+                    else:
+                        result = "matched"
+                else:
+                    if parsed["closing_cents"] != int(item["amount_cents"]):
+                        result = "amount_diff"
+                    else:
+                        result = "matched"
+                detail = (
+                    self._difference_text(
+                        row["dataset"], result, item, parsed, payload_json
+                    )
+                    if result != "matched"
+                    else ""
+                )
+                results.append(
+                    {
+                        "item_key": key,
+                        "external_ref": parsed["external_ref"],
+                        "parsed": parsed,
+                        "receipt_status": parsed["receipt_status"],
+                        "note": parsed["note"],
+                        "result": result,
+                        "detail": detail,
+                        "label": label,
+                    }
+                )
+            for entry in parsed_rows:
+                key = entry["item_key"]
+                if key in export_by_key:
+                    continue
+                results.append(
+                    {
+                        "item_key": key,
+                        "external_ref": entry["external_ref"],
+                        "parsed": entry,
+                        "receipt_status": entry["receipt_status"],
+                        "note": entry["note"],
+                        "result": "extra",
+                        "detail": self._difference_text(
+                            row["dataset"],
+                            "extra",
+                            {"debit_cents": 0, "credit_cents": 0, "amount_cents": 0},
+                            entry,
+                            {},
+                        ),
+                        "label": f"对象 {key}",
+                    }
+                )
+            matched_count = sum(1 for r in results if r["result"] == "matched")
+            diff_count = len(results) - matched_count
+            result_status = "matched" if diff_count == 0 else "diff"
+            stamp = now()
+            receipt_id = uuid4().hex
+            receipt_item_ids = [uuid4().hex for _ in results]
+            exception_ids = []
+            for result, receipt_item_id in zip(results, receipt_item_ids):
+                if result["result"] == "matched":
+                    exception_ids.append(None)
+                    continue
+                category = DIFF_CATEGORY[result["result"]]
+                title = (
+                    f"T+ 回执差异（{RECEIPT_RESULT_LABELS[result['result']]}）："
+                    f"{result['label']}"
+                )
+                dedup_key = (
+                    f"tplus_export:{batch_id}:v{batch_version}:{result['item_key']}"
+                )[:200]
+                source_ref = (
+                    f"T+批次 {batch_id} v{batch_version} 回执 {payload.receipt_ref} "
+                    f"对象 {result['item_key']}"
+                )[:200]
+                pool_id, _created = self._ensure_pool_item(
+                    conn,
+                    actor,
+                    company_id=row["company_id"],
+                    book_id=row["book_id"],
+                    dedup_key=dedup_key,
+                    title=title,
+                    category=category,
+                    source_id=receipt_item_id,
+                    source_ref=source_ref,
+                    detail=result["detail"] or result["note"] or "T+ 回执差异",
+                    at=stamp,
+                )
+                exception_ids.append(pool_id)
+            conn.execute(
+                "INSERT INTO tplus_export_receipts "
+                "(id, firm_id, company_id, batch_id, batch_version, receipt_ref, "
+                "receipt_sha256, content_text, result_status, matched_count, diff_count, "
+                "item_count, note, received_by, received_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    receipt_id,
+                    row["firm_id"],
+                    row["company_id"],
+                    batch_id,
+                    batch_version,
+                    payload.receipt_ref,
+                    receipt_sha,
+                    payload.content,
+                    result_status,
+                    matched_count,
+                    diff_count,
+                    len(results),
+                    payload.note,
+                    actor.user_id,
+                    stamp,
+                ),
+            )
+            for result, receipt_item_id, exception_id in zip(
+                results, receipt_item_ids, exception_ids
+            ):
+                parsed = result["parsed"]
+                conn.execute(
+                    "INSERT INTO tplus_export_receipt_items "
+                    "(id, firm_id, company_id, receipt_id, batch_id, batch_version, item_key, "
+                    "external_ref, reported_debit_cents, reported_credit_cents, "
+                    "reported_closing_cents, receipt_status, result, note, "
+                    "exception_item_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        receipt_item_id,
+                        row["firm_id"],
+                        row["company_id"],
+                        receipt_id,
+                        batch_id,
+                        batch_version,
+                        result["item_key"],
+                        result["external_ref"],
+                        parsed["debit_cents"] if parsed else None,
+                        parsed["credit_cents"] if parsed else None,
+                        parsed["closing_cents"] if parsed else None,
+                        result["receipt_status"],
+                        result["result"],
+                        (result["note"] or "")[:500],
+                        exception_id,
+                        stamp,
+                    ),
+                )
+            new_status = "receipt_matched" if diff_count == 0 else "receipt_diff"
+            conn.execute(
+                "UPDATE tplus_export_batches SET status=?, updated_by=?, updated_at=?, "
+                "version=version+1 WHERE id=? AND version=?",
+                (new_status, actor.user_id, stamp, batch_id, int(row["version"])),
+            )
+            updated = conn.execute(
+                "SELECT * FROM tplus_export_batches WHERE id=?", (batch_id,)
+            ).fetchone()
+            if updated is None or int(updated["version"]) != int(row["version"]) + 1:
+                raise AccountingError("导出批次已被更新，请刷新后重试", 409)
+            self._audit(
+                conn,
+                actor,
+                row["book_id"],
+                "tplus_export.receipt_registered",
+                batch_id,
+                {
+                    "receipt_id": receipt_id,
+                    "batch_version": batch_version,
+                    "result_status": result_status,
+                    "matched_count": matched_count,
+                    "diff_count": diff_count,
+                    "receipt_ref": payload.receipt_ref,
+                },
+            )
+            receipt_row = conn.execute(
+                "SELECT * FROM tplus_export_receipts WHERE id=?", (receipt_id,)
+            ).fetchone()
+            receipt = self._receipt_view(conn, receipt_row, include_items=True)
+            return {
+                "batch": self._batch_view(conn, updated),
+                "receipt": receipt,
+                "differences": receipt["differences"],
+                "idempotent_replay": False,
+                "ledger_authority": authority_summary(
+                    conn, actor.firm_id, row["company_id"]
+                ),
+                "connectivity": "batch_file_no_realtime",
+                "boundary_note": TPLUS_CONNECTIVITY_NOTE,
+            }
+
+    def list_receipts(self, actor, batch_id):
+        with self.db.transaction(actor=actor) as conn:
+            row = conn.execute(
+                "SELECT * FROM tplus_export_batches WHERE id=?", (batch_id,)
+            ).fetchone()
+            if row is None:
+                raise AccountingError("导出批次不存在或无权访问", 404)
+            self.access.book(conn, actor, row["book_id"], "read")
+            rows = conn.execute(
+                "SELECT * FROM tplus_export_receipts WHERE batch_id=? "
+                "ORDER BY batch_version DESC, received_at DESC",
+                (batch_id,),
+            ).fetchall()
+            return {
+                "batch_id": batch_id,
+                "receipts": [
+                    self._receipt_view(conn, receipt_row, include_items=True)
+                    for receipt_row in rows
+                ],
+            }

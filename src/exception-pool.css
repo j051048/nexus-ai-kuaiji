@@ -1,0 +1,237 @@
+.ep {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ep-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.ep-head h2 {
+  margin: 0 0 6px;
+  font-size: 20px;
+}
+
+.ep-book-select {
+  min-width: 260px;
+}
+
+.ep-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ep-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.ep-toolbar .dw-field {
+  min-width: 160px;
+}
+
+.ep-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.ep-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ep-grow {
+  flex: 1 1 220px;
+}
+
+.ep-sub {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ep-counts {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.ep-table {
+  width: 100%;
+}
+
+.ep-table td,
+.ep-table th {
+  vertical-align: top;
+}
+
+.ep-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.ep-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ep-detail-head h3,
+.ep-detail h4,
+.ep-detail h5,
+.ep-group-block h4,
+.ep-manual h3,
+.ep-telemetry h4 {
+  margin: 0;
+}
+
+.ep-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.ep-meta div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ep-meta dt {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.ep-meta dd {
+  margin: 0;
+  font-size: 14px;
+}
+
+.ep-sources,
+.ep-traces,
+.ep-events {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ep-link {
+  margin-left: 8px;
+}
+
+.ep-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.ep-pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.ep-manual {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.ep-manual-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.ep-manual-form .dw-field {
+  min-width: 160px;
+}
+
+.ep-metrics-meta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.ep-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.ep-metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.ep-metric-card h4 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.ep-metric-card strong {
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.ep-metric-card p,
+.ep-metric-card small,
+.ep-telemetry p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.ep-group-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ep-telemetry {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+}

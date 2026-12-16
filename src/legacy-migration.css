@@ -11,7 +11,7 @@
   inset: 0;
   z-index: 130;
   display: flex;
-  background: #173d3059;
+  background: #17253d59;
 }
 .legacy-migration-evidence-dialog {
   max-width: 100%;
@@ -39,20 +39,20 @@
 }
 .legacy-migration-readable-facts dt {
   font-size: 12px;
-  color: #849176;
+  color: #768391;
   margin-bottom: 7px;
 }
 .legacy-migration-readable-facts dd {
   font-size: 14px;
   line-height: 1.8;
   margin: 0;
-  color: #39553b;
+  color: #394555;
   overflow-wrap: anywhere;
 }
 .legacy-migration-readable-journal {
   display: grid;
   gap: 13px;
-  border-top: 1px solid #e1e7d8;
+  border-top: 1px solid #d8dfe7;
   padding-top: 18px;
 }
 .legacy-migration-readable-journal h3 {
@@ -63,13 +63,13 @@
 .legacy-migration-readable-journal h3 small {
   font-size: 12px;
   font-weight: 400;
-  color: #8a977b;
+  color: #7b8897;
 }
 .legacy-migration-readable-journal article {
   padding: 17px;
-  border: 1px solid #e0e7d6;
+  border: 1px solid #d6dee7;
   border-radius: 6px;
-  background: #f5f8ec;
+  background: #edf2f7;
   display: grid;
   gap: 13px;
   min-width: 0;
@@ -82,16 +82,16 @@
 }
 .legacy-migration-readable-journal article > div:first-child span {
   font-size: 12px;
-  color: #8e9c7b;
+  color: #7b8b9c;
 }
 .legacy-migration-readable-journal article > div:first-child strong {
   font-size: 15px;
-  color: #45643c;
+  color: #3c4e64;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 .legacy-migration-readable-journal article > p {
-  color: #7b8f69;
+  color: #697b8f;
   font-size: 13px;
   line-height: 1.8;
   overflow-wrap: anywhere;
@@ -104,19 +104,19 @@
 }
 .legacy-migration-readable-journal dt {
   font-size: 12px;
-  color: #8f9b7e;
+  color: #7e8c9b;
 }
 .legacy-migration-readable-journal dd {
   margin: 7px 0 0;
   font-size: 18px;
-  color: #4f753d;
+  color: #3d5775;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .legacy-migration-readable-auxiliaries {
   display: grid;
   gap: 7px;
-  border-top: 1px solid #dce6d0;
+  border-top: 1px solid #d0dae6;
   padding-top: 10px;
 }
 .legacy-migration-readable-auxiliaries p {
@@ -127,16 +127,16 @@
   overflow-wrap: anywhere;
 }
 .legacy-migration-readable-auxiliaries span {
-  color: #8e9b7e;
+  color: #7e8c9b;
   font-size: 12px;
 }
 .legacy-migration-raw-details {
-  border-top: 1px solid #e2e8db;
+  border-top: 1px solid #dbe1e8;
   padding: 17px 0 0;
 }
 .legacy-migration-raw-details > summary {
   cursor: pointer;
-  color: #6e8560;
+  color: #607185;
   font-size: 13px;
 }
 .legacy-migration-raw-details > p {
@@ -158,7 +158,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  border-top: 1px solid #e3e8dc;
+  border-top: 1px solid #dce2e8;
   padding: 14px 0;
 }
 .legacy-migration-access-grants strong {
@@ -168,7 +168,7 @@
 .legacy-migration-access-grants small {
   display: block;
   font-size: 12px;
-  color: #879779;
+  color: #798797;
   margin-top: 6px;
 }
 .legacy-migration-access-grants .text-button {
@@ -188,7 +188,7 @@
   margin: 7px 0 10px;
 }
 .legacy-migration-heading p:not(.eyebrow) {
-  color: #69786e;
+  color: #696f78;
   font-size: 14px;
   line-height: 1.8;
   max-width: 680px;
@@ -203,7 +203,7 @@
   align-items: flex-start;
   border-left: 4px solid var(--green);
   padding: 20px 24px;
-  background: #edf2e8;
+  background: #e8edf2;
   border-radius: 0 9px 9px 0;
 }
 .legacy-migration-boundary > svg {
@@ -219,16 +219,16 @@
   font-size: 13px;
   line-height: 1.8;
   margin-top: 7px;
-  color: #637063;
+  color: #636970;
 }
 .legacy-migration-mode {
   margin-left: auto;
   flex-shrink: 0;
   padding: 5px 10px;
   font-size: 11px;
-  border: 1px solid #ccd9c8;
+  border: 1px solid #c8d0d9;
   border-radius: 5px;
-  color: #496347;
+  color: #475363;
 }
 .legacy-migration-feedback {
   display: flex;
@@ -266,12 +266,12 @@
 .legacy-migration-workspace label small {
   font-size: 12px;
   font-weight: 400;
-  color: #728073;
+  color: #727880;
   line-height: 1.6;
 }
 .legacy-migration-card {
   background: #fffefa;
-  border: 1px solid #e1e7dc;
+  border: 1px solid #dce1e7;
   border-radius: 10px;
   padding: 28px;
   display: grid;
@@ -295,7 +295,7 @@
 }
 .legacy-migration-card-title p {
   font-size: 13px;
-  color: #728073;
+  color: #727880;
   margin-top: 8px;
   line-height: 1.8;
 }
@@ -316,14 +316,14 @@
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   list-style: none;
-  border-top: 1px solid #e4e9e0;
-  border-bottom: 1px solid #e4e9e0;
+  border-top: 1px solid #e0e4e9;
+  border-bottom: 1px solid #e0e4e9;
 }
 .legacy-migration-introsteps li {
   padding: 22px 14px;
   display: grid;
   gap: 12px;
-  border-right: 1px solid #e4e9e0;
+  border-right: 1px solid #e0e4e9;
 }
 .legacy-migration-introsteps li:last-child {
   border: 0;
@@ -331,7 +331,7 @@
 .legacy-migration-introsteps span {
   font-family: Georgia, serif;
   font-size: 29px;
-  color: #92a48d;
+  color: #8d97a4;
 }
 .legacy-migration-introsteps strong {
   font-size: 13px;
@@ -339,7 +339,7 @@
 }
 .legacy-migration-help {
   font-size: 13px;
-  color: #758073;
+  color: #737980;
   line-height: 1.9;
 }
 .legacy-migration-access {
@@ -365,7 +365,7 @@
 }
 .legacy-migration-kicker {
   font-size: 12px;
-  color: #758073;
+  color: #737980;
 }
 .legacy-migration-projectmeta h2 {
   font-size: 24px;
@@ -375,7 +375,7 @@
 .legacy-migration-projectmeta p {
   font-size: 13px;
   line-height: 1.8;
-  color: #73806f;
+  color: #6f7780;
 }
 .legacy-migration-projectmeta p > span {
   color: var(--green);
@@ -388,7 +388,7 @@
 .legacy-migration-projectmeta summary {
   cursor: pointer;
   text-align: right;
-  color: #6e7d71;
+  color: #6e747d;
   padding: 8px 0;
 }
 .legacy-migration-projectmeta details p {
@@ -403,7 +403,7 @@
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0;
-  border: 1px solid #dce4d7;
+  border: 1px solid #d7dde4;
   border-radius: 8px;
   overflow: hidden;
 }
@@ -414,25 +414,25 @@
   width: 100%;
   padding: 15px 10px;
   border: 0;
-  border-right: 1px solid #dce4d7;
+  border-right: 1px solid #d7dde4;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   font-size: 12px;
-  background: #f8faf4;
-  color: #7d897c;
+  background: #f4f7fa;
+  color: #7c8289;
 }
 .legacy-migration-stepper li:last-child button {
   border: 0;
 }
 .legacy-migration-stepper button.current {
   background: var(--green-dark);
-  color: #f4f6e9;
+  color: #e9f0f6;
 }
 .legacy-migration-stepper button.complete {
-  color: #356343;
-  background: #eaf0e2;
+  color: #354863;
+  background: #e2e9f0;
 }
 .legacy-migration-stepper button span {
   width: 23px;
@@ -447,7 +447,7 @@
 }
 .legacy-migration-reason {
   padding: 17px 22px;
-  background: #f0f3e9;
+  background: #e9eef3;
   border-radius: 8px;
 }
 .legacy-migration-reason input {
@@ -457,15 +457,15 @@
   display: flex;
   gap: 13px;
   align-items: flex-start;
-  color: #37624a;
+  color: #374862;
   padding: 18px 22px;
-  background: #e9f2e6;
-  border: 1px solid #d5e5ce;
+  background: #e6ebf2;
+  border: 1px solid #ced9e5;
   border-radius: 7px;
 }
 .legacy-migration-frozen p {
   font-size: 13px;
-  color: #6b7b69;
+  color: #69717b;
   margin-top: 8px;
   line-height: 1.8;
 }
@@ -481,12 +481,12 @@
   gap: 18px;
   align-items: center;
   text-align: left;
-  background: #f5f7ef;
-  border: 1px dashed #a8bba0;
+  background: #eff3f7;
+  border: 1px dashed #a0acbb;
   border-radius: 8px;
 }
 .legacy-migration-upload svg {
-  color: #719667;
+  color: #677c96;
 }
 .legacy-migration-upload strong {
   display: block;
@@ -496,7 +496,7 @@
 }
 .legacy-migration-upload small {
   font-size: 12px;
-  color: #7c8a74;
+  color: #747e8a;
   line-height: 1.7;
   display: block;
 }
@@ -510,7 +510,7 @@
 .legacy-migration-pending li {
   padding: 11px 15px;
   border-radius: 5px;
-  background: #f4f7ed;
+  background: #edf2f7;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -523,7 +523,7 @@
 .legacy-migration-pending small {
   margin-left: auto;
   flex-shrink: 0;
-  color: #7c8a74;
+  color: #747e8a;
   font-size: 11px;
 }
 .legacy-migration-files {
@@ -537,13 +537,13 @@
 .legacy-migration-files h3 span {
   margin-left: 8px;
   font-size: 12px;
-  color: #84917d;
+  color: #7d8691;
 }
 .legacy-migration-files article {
   display: flex;
   align-items: center;
   gap: 13px;
-  border-top: 1px solid #e7ece1;
+  border-top: 1px solid #e1e6ec;
   padding: 17px 0;
 }
 .legacy-migration-files article > div {
@@ -559,17 +559,17 @@
 .legacy-migration-files small {
   display: block;
   font-size: 12px;
-  color: #7f8b78;
+  color: #78818b;
   margin-top: 5px;
 }
 .legacy-migration-files article > svg {
-  color: #829c73;
+  color: #73869c;
 }
 .legacy-migration-files .text-button {
   font-size: 12px;
 }
 .legacy-migration-footer {
-  border-top: 1px solid #e2e8dc;
+  border-top: 1px solid #dce2e8;
   padding-top: 21px;
   display: flex;
   align-items: center;
@@ -579,7 +579,7 @@
 .legacy-migration-footer > p {
   font-size: 13px;
   line-height: 1.8;
-  color: #7f8a76;
+  color: #767f8a;
 }
 .legacy-migration-footer > .button {
   flex-shrink: 0;
@@ -590,9 +590,9 @@
 }
 .legacy-migration-jobs article {
   padding: 20px;
-  border: 1px solid #e2e7db;
+  border: 1px solid #dbe1e7;
   border-radius: 7px;
-  background: #f8faf3;
+  background: #f3f6fa;
 }
 .legacy-migration-job-title {
   display: flex;
@@ -607,7 +607,7 @@
 .legacy-migration-job-title small {
   margin-left: auto;
   font-size: 11px;
-  color: #82917c;
+  color: #7c8691;
 }
 .legacy-migration-jobs progress {
   width: 100%;
@@ -618,17 +618,17 @@
   appearance: none;
 }
 .legacy-migration-jobs progress::-webkit-progress-bar {
-  background: #e4ebdd;
+  background: #dde4eb;
   border-radius: 5px;
 }
 .legacy-migration-jobs progress::-webkit-progress-value {
-  background: #517849;
+  background: #495e78;
   border-radius: 5px;
 }
 .legacy-migration-jobs article > p {
   font-size: 12px;
   margin: 12px 0;
-  color: #82917c;
+  color: #7c8691;
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
@@ -641,11 +641,11 @@
   gap: 14px;
   text-align: center;
   padding: 25px 16px;
-  color: #88927e;
+  color: #7e8792;
 }
 .legacy-migration-empty strong {
   font-size: 16px;
-  color: #607654;
+  color: #546476;
 }
 .legacy-migration-empty p {
   font-size: 13px;
@@ -668,7 +668,7 @@
 }
 .legacy-migration-record {
   padding: 22px 0;
-  border-top: 1px solid #e1e7db;
+  border-top: 1px solid #dbe1e7;
   min-width: 0;
 }
 .legacy-migration-record:first-child {
@@ -688,7 +688,7 @@
 }
 .legacy-migration-record-title span {
   font-size: 12px;
-  color: #7c8775;
+  color: #757d87;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -709,7 +709,7 @@
 .legacy-migration-record-caption {
   margin-top: 10px;
   font-size: 13px;
-  color: #8b927c;
+  color: #7c8792;
   line-height: 1.7;
 }
 .legacy-migration-unsaved {
@@ -740,22 +740,22 @@
 .legacy-migration-pagination > span {
   margin-right: auto;
   font-size: 12px;
-  color: #7c8775;
+  color: #757d87;
 }
 .legacy-migration-columnmapper {
-  border: 1px solid #dde6d4;
+  border: 1px solid #d4dde6;
   border-radius: 8px;
   padding: 22px;
   display: grid;
   gap: 19px;
-  background: #f9faf5;
+  background: #f5f7fa;
 }
 .legacy-migration-columnmapper h3 {
   font-size: 17px;
 }
 .legacy-migration-columnmapper > p {
   font-size: 13px;
-  color: #819177;
+  color: #778391;
   line-height: 1.8;
 }
 .legacy-migration-columnfields {
@@ -774,13 +774,13 @@
 }
 .legacy-migration-status-mapping summary {
   cursor: pointer;
-  color: #68835a;
+  color: #5a6d83;
   font-size: 13px;
 }
 .legacy-migration-status-mapping p {
   margin: 13px 0 18px;
   font-size: 12px;
-  color: #8a947a;
+  color: #7a8794;
   line-height: 1.8;
 }
 .legacy-migration-workspace .legacy-migration-check {
@@ -802,7 +802,7 @@
 .legacy-migration-validation {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  border: 1px solid #e1e6d8;
+  border: 1px solid #d8dfe6;
   border-radius: 7px;
   overflow: hidden;
 }
@@ -810,8 +810,8 @@
   padding: 22px;
   display: grid;
   gap: 9px;
-  border-right: 1px solid #e1e6d8;
-  background: #f7f8f0;
+  border-right: 1px solid #d8dfe6;
+  background: #f0f4f8;
 }
 .legacy-migration-validation > div:last-child {
   border: 0;
@@ -820,16 +820,16 @@
   background: #fff3e9;
 }
 .legacy-migration-validation > .passed {
-  background: #ecf4e7;
+  background: #e7edf4;
 }
 .legacy-migration-validation span {
   font-size: 12px;
-  color: #7b856f;
+  color: #6f7985;
 }
 .legacy-migration-validation strong {
   font-size: 33px;
   font-family: Georgia, serif;
-  color: #4b6a3c;
+  color: #3c516a;
 }
 .legacy-migration-validation .blocking strong {
   color: #b56b3c;
@@ -837,7 +837,7 @@
 .legacy-migration-validation small {
   font-size: 11px;
   line-height: 1.6;
-  color: #8a917c;
+  color: #7c8691;
 }
 .legacy-migration-validation .legacy-migration-result-label {
   font-size: 18px;
@@ -845,13 +845,13 @@
   align-self: center;
 }
 .legacy-migration-summary {
-  border-bottom: 1px solid #e2e6da;
+  border-bottom: 1px solid #dae0e6;
   padding-bottom: 15px;
 }
 .legacy-migration-summary summary {
   cursor: pointer;
   font-size: 13px;
-  color: #6c8160;
+  color: #606f81;
 }
 .legacy-migration-summary dl {
   display: grid;
@@ -865,7 +865,7 @@
 }
 .legacy-migration-summary dt {
   font-size: 12px;
-  color: #89917d;
+  color: #7d8791;
 }
 .legacy-migration-summary dd {
   font-size: 15px;
@@ -878,7 +878,7 @@
   gap: 13px;
 }
 .legacy-migration-issue {
-  border: 1px solid #e6e9dc;
+  border: 1px solid #dce2e9;
   border-left: 3px solid #b79b5d;
   padding: 17px 19px;
   border-radius: 4px;
@@ -920,8 +920,8 @@
 }
 .legacy-migration-acceptance > div {
   padding: 21px;
-  background: #f2f5eb;
-  border: 1px solid #e2e8d7;
+  background: #ebf0f5;
+  border: 1px solid #d7dfe8;
   border-radius: 7px;
   display: grid;
   gap: 10px;
@@ -929,7 +929,7 @@
 }
 .legacy-migration-acceptance span {
   font-family: Georgia, serif;
-  color: #95a987;
+  color: #8797a9;
   font-size: 25px;
 }
 .legacy-migration-acceptance strong {
@@ -937,17 +937,17 @@
 }
 .legacy-migration-acceptance p {
   font-size: 12px;
-  color: #869476;
+  color: #768494;
   line-height: 1.8;
 }
 .legacy-migration-acceptance svg {
   position: absolute;
   top: 22px;
   right: 19px;
-  color: #87a86e;
+  color: #6e89a8;
 }
 .legacy-migration-acceptance-note {
-  background: #f7f7ef;
+  background: #eff3f7;
   padding: 22px;
   border-radius: 6px;
 }
@@ -959,22 +959,22 @@
   margin: 13px 0 0;
   display: grid;
   gap: 9px;
-  color: #7e8772;
+  color: #727c87;
   font-size: 13px;
   line-height: 1.9;
 }
 .legacy-migration-access-settings {
-  border-top: 1px solid #e2e8db;
+  border-top: 1px solid #dbe1e8;
   padding-top: 18px;
 }
 .legacy-migration-access-settings summary {
   font-size: 13px;
   cursor: pointer;
-  color: #5d7953;
+  color: #536479;
 }
 .legacy-migration-access-settings > p {
   font-size: 13px;
-  color: #829478;
+  color: #788594;
   line-height: 1.8;
   margin: 16px 0;
 }
@@ -982,24 +982,24 @@
   margin-top: 18px;
 }
 .legacy-migration-settlement-settings {
-  background: #f6f7ed;
+  background: #edf2f7;
   padding: 18px 20px;
-  border: 1px solid #e2e7d6;
+  border: 1px solid #d6dee7;
   border-radius: 7px;
 }
 .legacy-migration-settlement-settings summary {
   cursor: pointer;
   font-size: 14px;
-  color: #5b764d;
+  color: #4d6076;
 }
 .legacy-migration-settlement-settings > p {
   font-size: 13px;
   line-height: 1.8;
-  color: #899479;
+  color: #798694;
   margin: 15px 0;
 }
 .legacy-migration-history-reuse {
-  border-top: 1px solid #e1e8da;
+  border-top: 1px solid #dae1e8;
   padding-top: 20px;
   display: grid;
   gap: 20px;
@@ -1021,7 +1021,7 @@
 .legacy-migration-learning-actions > span {
   margin-left: auto;
   font-size: 12px;
-  color: #849174;
+  color: #748291;
 }
 .legacy-migration-learning-columns {
   display: grid;
@@ -1041,7 +1041,7 @@
   display: grid;
 }
 .legacy-migration-learning-records article {
-  border-top: 1px solid #e4e9dc;
+  border-top: 1px solid #dce2e9;
   padding: 17px 0;
   display: grid;
   gap: 12px;
@@ -1057,7 +1057,7 @@
 }
 .legacy-migration-learning-records small {
   font-size: 11px;
-  color: #889675;
+  color: #758596;
 }
 .legacy-migration-learning-records .text-button {
   margin-left: auto;
@@ -1081,13 +1081,13 @@
   justify-content: space-between;
   text-align: left;
   padding: 15px;
-  border: 1px solid #e2e7d8;
+  border: 1px solid #d8dfe7;
   border-radius: 6px;
-  background: #f8f9f2;
+  background: #f2f6f9;
 }
 .legacy-migration-learning-candidates > button.selected {
-  background: #edf3e4;
-  border-color: #95b17f;
+  background: #e4ebf3;
+  border-color: #7f96b1;
 }
 .legacy-migration-learning-candidates strong {
   display: block;
@@ -1096,7 +1096,7 @@
 }
 .legacy-migration-learning-candidates small {
   display: block;
-  color: #849678;
+  color: #788696;
   font-size: 11px;
   margin-top: 6px;
 }
@@ -1104,7 +1104,7 @@
   display: grid;
   gap: 16px;
   padding: 20px;
-  background: #f4f6ed;
+  background: #edf1f6;
   border-radius: 7px;
 }
 .legacy-migration-learning-candidate-detail > strong {
@@ -1117,7 +1117,7 @@
 }
 .legacy-migration-learning-formula span {
   padding: 7px 9px;
-  background: #e4ebdb;
+  background: #dbe3eb;
   border-radius: 5px;
   font-size: 12px;
 }
@@ -1140,8 +1140,8 @@
   line-height: 1.8;
 }
 .legacy-migration-learning-shadow.passed {
-  background: #e5efdb;
-  color: #5f7f47;
+  background: #dbe4ef;
+  color: #47617f;
 }
 .legacy-migration-learning-shadow.failed {
   background: #fcf0df;
@@ -1151,9 +1151,9 @@
   display: grid;
   gap: 20px;
   padding: 24px;
-  border: 1px solid #bacdaf;
+  border: 1px solid #afbdcd;
   border-radius: 7px;
-  background: #f6f8ee;
+  background: #eef3f8;
 }
 .legacy-migration-learning-editor > div:first-child {
   display: flex;
@@ -1172,7 +1172,7 @@
   align-items: center;
   gap: 7px;
   font-size: 11px;
-  color: #8b967f;
+  color: #7f8a96;
 }
 .legacy-migration-pagefooter > div {
   display: flex;
@@ -1187,7 +1187,7 @@
   width: min(700px, 90vw);
   height: 100dvh;
   background: #fffefa;
-  box-shadow: -10px 0 45px #163c2a1a;
+  box-shadow: -10px 0 45px #16253c1a;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
@@ -1199,7 +1199,7 @@
   align-items: flex-start;
   gap: 20px;
   padding: 26px;
-  border-bottom: 1px solid #e4e9dd;
+  border-bottom: 1px solid #dde3e9;
 }
 .legacy-migration-evidence-dialog h2 {
   font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', serif;
@@ -1221,12 +1221,12 @@
 }
 .legacy-migration-evidence-dialog > main p {
   font-size: 13px;
-  color: #8a947e;
+  color: #7e8894;
   line-height: 1.8;
 }
 .legacy-migration-evidence-source {
   padding: 18px;
-  background: #f3f6ec;
+  background: #ecf1f6;
   display: grid;
   gap: 12px;
   border-radius: 6px;
@@ -1248,7 +1248,7 @@
 }
 .legacy-migration-evidence-fields dt {
   font-size: 12px;
-  color: #809273;
+  color: #738192;
   margin-bottom: 7px;
 }
 .legacy-migration-evidence-fields dd {
@@ -1261,7 +1261,7 @@
   font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
   font-size: 13px;
   line-height: 1.8;
-  background: #f7f8f2;
+  background: #f2f5f8;
   padding: 12px;
   border-radius: 5px;
   margin: 0;
@@ -1272,7 +1272,7 @@
   justify-content: flex-end;
   gap: 10px;
   flex-wrap: wrap;
-  border-top: 1px solid #e5eadd;
+  border-top: 1px solid #dde3ea;
   background: #fffefa;
 }
 @media (max-width: 1050px) {
@@ -1350,7 +1350,7 @@
   .legacy-migration-introsteps li {
     padding: 12px;
     border: 0;
-    border-bottom: 1px solid #e4e9e0;
+    border-bottom: 1px solid #e0e4e9;
     display: flex;
     align-items: center;
     gap: 20px;
@@ -1485,7 +1485,7 @@
     right: 0;
     background: #fffefa;
     padding: 12px 16px max(12px, env(safe-area-inset-bottom));
-    border-top: 1px solid #dfe7d6;
+    border-top: 1px solid #d6dee7;
     z-index: 15;
   }
   .legacy-migration-pagefooter > span {

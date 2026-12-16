@@ -125,109 +125,116 @@ class ManualReviewService:
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
-            book = self.access.book(conn, actor, request.book_id, "edit")
-            if (
-                book["period_status"] != "open"
-                or conn.execute(
-                    "SELECT 1 FROM internal_period_locks WHERE book_id=?", (book["id"],)
-                ).fetchone()
-            ):
-                raise AccountingError("当前期间已关闭或已锁期，不能提交手工凭证", 403)
-            if request.voucher_date[:7] != book["period"]:
-                raise AccountingError("凭证日期须属于当前期间", 422)
-            from .service import PostingService
+            return self.prepare_in_transaction(conn, actor, request)
 
-            posting = PostingService(self.db)
-            posting._binding(conn, book["id"])
-            lines, _ = posting._validate_lines(conn, [line.model_dump() for line in request.lines])
-            # Stable account IDs must belong to this ledger, not merely exist.
-            policy = self.policy.policy_in_transaction(conn, book["id"])
-            for line in lines:
-                if not conn.execute(
-                    "SELECT 1 FROM ledger_accounts WHERE id=? AND ledger_id=?",
-                    (line["account_id"], policy["ledger_id"]),
-                ).fetchone():
-                    raise AccountingError("分录科目不属于当前长期账套", 409)
-            if request.original_voucher_id or request.relation_kind:
-                original = conn.execute(
-                    "SELECT * FROM vouchers WHERE id=? AND book_id=?",
-                    (request.original_voucher_id, book["id"]),
-                ).fetchone()
-                if not original or not request.relation_kind:
-                    raise AccountingError("调整或冲销必须关联本账套原凭证", 409)
-                if request.relation_kind == "reversal":
-                    if conn.execute(
-                        "SELECT 1 FROM voucher_relations WHERE original_voucher_id=? AND kind='reversal'",
-                        (original["id"],),
-                    ).fetchone():
-                        raise AccountingError("该凭证已经全额冲销", 409)
-                    originals = conn.execute(
-                        "SELECT * FROM voucher_lines WHERE voucher_id=? ORDER BY line_no",
-                        (original["id"],),
-                    ).fetchall()
-                    wanted = [
-                        (
-                            r["account_id"],
-                            r["account_version"],
-                            r["credit_cents"],
-                            r["debit_cents"],
-                            json.loads(r["aux_json"]),
-                            r["source_ref"],
-                        )
-                        for r in originals
-                    ]
-                    actual = [
-                        (
-                            r["account_id"],
-                            r["account_version"],
-                            r["debit_cents"],
-                            r["credit_cents"],
-                            json.loads(r["aux_json"]),
-                            r["source_ref"],
-                        )
-                        for r in lines
-                    ]
-                    if wanted != actual:
-                        raise AccountingError("冲销分录必须与原凭证逐行相反", 409)
-            payload = canonical_manual(request)
-            digest = hashlib.sha256(payload.encode()).hexdigest()
-            existing = conn.execute(
-                "SELECT * FROM manual_review_requests WHERE book_id=? AND command_key=?",
-                (book["id"], request.command_key),
+    def prepare_in_transaction(self, conn, actor, request: ManualVoucher):
+        """Prepare on the caller's write transaction without opening another."""
+        if request.review_request_id:
+            raise AccountingError("新待审请求不能指定既有复核凭据", 422)
+        book = self.access.book(conn, actor, request.book_id, "edit")
+        if (
+            book["period_status"] != "open"
+            or conn.execute(
+                "SELECT 1 FROM internal_period_locks WHERE book_id=?", (book["id"],)
             ).fetchone()
-            if existing:
-                if (
-                    existing["content_fingerprint"] != digest
-                    or existing["prepared_by"] != actor.user_id
-                ):
-                    raise AccountingError("手工请求幂等键已绑定其他制单人或内容", 409)
-                return {"request": self._view(conn, actor, existing)}
-            identifier = uuid4().hex
-            conn.execute(
-                "INSERT INTO manual_review_requests(id,book_id,version,prepared_by,status,policy_version,"
-                "content_json,content_fingerprint,command_key,reason,independent,review_reason,created_at) "
-                "VALUES(?,?,1,?,'pending',?,?,?,?,?,0,'',?)",
-                (
-                    identifier,
-                    book["id"],
-                    actor.user_id,
-                    policy["version"],
-                    payload,
-                    digest,
-                    request.command_key,
-                    request.reason,
-                    stamp(),
-                ),
-            )
-            self.policy.audit(
-                conn,
-                actor,
-                book["id"],
-                "manual.prepare",
+        ):
+            raise AccountingError("当前期间已关闭或已锁期，不能提交手工凭证", 403)
+        if request.voucher_date[:7] != book["period"]:
+            raise AccountingError("凭证日期须属于当前期间", 422)
+        from .service import PostingService
+
+        posting = PostingService(self.db)
+        posting._binding(conn, book["id"])
+        lines, _ = posting._validate_lines(conn, [line.model_dump() for line in request.lines])
+        # Stable account IDs must belong to this ledger, not merely exist.
+        policy = self.policy.policy_in_transaction(conn, book["id"])
+        for line in lines:
+            if not conn.execute(
+                "SELECT 1 FROM ledger_accounts WHERE id=? AND ledger_id=?",
+                (line["account_id"], policy["ledger_id"]),
+            ).fetchone():
+                raise AccountingError("分录科目不属于当前长期账套", 409)
+        if request.original_voucher_id or request.relation_kind:
+            original = conn.execute(
+                "SELECT * FROM vouchers WHERE id=? AND book_id=?",
+                (request.original_voucher_id, book["id"]),
+            ).fetchone()
+            if not original or not request.relation_kind:
+                raise AccountingError("调整或冲销必须关联本账套原凭证", 409)
+            if request.relation_kind == "reversal":
+                if conn.execute(
+                    "SELECT 1 FROM voucher_relations WHERE original_voucher_id=? AND kind='reversal'",
+                    (original["id"],),
+                ).fetchone():
+                    raise AccountingError("该凭证已经全额冲销", 409)
+                originals = conn.execute(
+                    "SELECT * FROM voucher_lines WHERE voucher_id=? ORDER BY line_no",
+                    (original["id"],),
+                ).fetchall()
+                wanted = [
+                    (
+                        r["account_id"],
+                        r["account_version"],
+                        r["credit_cents"],
+                        r["debit_cents"],
+                        json.loads(r["aux_json"]),
+                        r["source_ref"],
+                    )
+                    for r in originals
+                ]
+                actual = [
+                    (
+                        r["account_id"],
+                        r["account_version"],
+                        r["debit_cents"],
+                        r["credit_cents"],
+                        json.loads(r["aux_json"]),
+                        r["source_ref"],
+                    )
+                    for r in lines
+                ]
+                if wanted != actual:
+                    raise AccountingError("冲销分录必须与原凭证逐行相反", 409)
+        payload = canonical_manual(request)
+        digest = hashlib.sha256(payload.encode()).hexdigest()
+        existing = conn.execute(
+            "SELECT * FROM manual_review_requests WHERE book_id=? AND command_key=?",
+            (book["id"], request.command_key),
+        ).fetchone()
+        if existing:
+            if (
+                existing["content_fingerprint"] != digest
+                or existing["prepared_by"] != actor.user_id
+            ):
+                raise AccountingError("手工请求幂等键已绑定其他制单人或内容", 409)
+            return {"request": self._view(conn, actor, existing)}
+        identifier = uuid4().hex
+        conn.execute(
+            "INSERT INTO manual_review_requests(id,book_id,version,prepared_by,status,policy_version,"
+            "content_json,content_fingerprint,command_key,reason,independent,review_reason,created_at) "
+            "VALUES(?,?,1,?,'pending',?,?,?,?,?,0,'',?)",
+            (
                 identifier,
-                {"content_fingerprint": digest, "policy_version": policy["version"]},
-            )
-            return {"request": self._view(conn, actor, self._request(conn, actor, identifier))}
+                book["id"],
+                actor.user_id,
+                policy["version"],
+                payload,
+                digest,
+                request.command_key,
+                request.reason,
+                stamp(),
+            ),
+        )
+        self.policy.audit(
+            conn,
+            actor,
+            book["id"],
+            "manual.prepare",
+            identifier,
+            {"content_fingerprint": digest, "policy_version": policy["version"]},
+        )
+        return {"request": self._view(conn, actor, self._request(conn, actor, identifier))}
+
 
     def approve(self, actor, identifier, request):
         with self.db.transaction(actor=actor) as conn:
@@ -236,54 +243,58 @@ class ManualReviewService:
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
-            row = self._request(conn, actor, identifier, "review")
-            book = self.access.book(conn, actor, row["book_id"], "review")
-            if (
-                book["period_status"] != "open"
-                or conn.execute(
-                    "SELECT 1 FROM internal_period_locks WHERE book_id=?", (book["id"],)
-                ).fetchone()
-            ):
-                raise AccountingError("当前期间已锁定，不能审核", 403)
-            policy = self.policy.policy_in_transaction(conn, row["book_id"])
-            if row["status"] != "pending" or row["version"] != request.expected_version:
-                raise AccountingError("手工凭证状态或版本已变化", 409)
-            if conn.execute(
-                "SELECT 1 FROM manual_review_withdrawals WHERE request_id=?", (identifier,)
-            ).fetchone():
-                raise AccountingError("该手工待审版本已撤回，不能审核", 409)
-            if (
-                row["policy_version"] != policy["version"]
-                or request.expected_policy_version != policy["version"]
-            ):
-                raise AccountingError("复核政策已变化，请按新政策重新提交", 409)
-            if policy["mode"] == "independent" and row["prepared_by"] == actor.user_id:
-                raise AccountingError("制单责任人不能独立复核本人手工凭证", 403)
-            conn.execute(
-                "UPDATE manual_review_requests SET status='approved',version=version+1,reviewed_by=?,reviewed_at=?,independent=?,review_reason=? WHERE id=? AND version=? AND status='pending'",
-                (
-                    actor.user_id,
-                    stamp(),
-                    int(policy["mode"] == "independent"),
-                    request.reason,
-                    identifier,
-                    request.expected_version,
-                ),
-            )
-            self.policy.audit(
-                conn,
-                actor,
-                row["book_id"],
-                "manual.review",
+            return self.approve_in_transaction(conn, actor, identifier, request)
+
+    def approve_in_transaction(self, conn, actor, identifier, request):
+        row = self._request(conn, actor, identifier, "review")
+        book = self.access.book(conn, actor, row["book_id"], "review")
+        if (
+            book["period_status"] != "open"
+            or conn.execute(
+                "SELECT 1 FROM internal_period_locks WHERE book_id=?", (book["id"],)
+            ).fetchone()
+        ):
+            raise AccountingError("当前期间已锁定，不能审核", 403)
+        policy = self.policy.policy_in_transaction(conn, row["book_id"])
+        if row["status"] != "pending" or row["version"] != request.expected_version:
+            raise AccountingError("手工凭证状态或版本已变化", 409)
+        if conn.execute(
+            "SELECT 1 FROM manual_review_withdrawals WHERE request_id=?", (identifier,)
+        ).fetchone():
+            raise AccountingError("该手工待审版本已撤回，不能审核", 409)
+        if (
+            row["policy_version"] != policy["version"]
+            or request.expected_policy_version != policy["version"]
+        ):
+            raise AccountingError("复核政策已变化，请按新政策重新提交", 409)
+        if policy["mode"] == "independent" and row["prepared_by"] == actor.user_id:
+            raise AccountingError("制单责任人不能独立复核本人手工凭证", 403)
+        conn.execute(
+            "UPDATE manual_review_requests SET status='approved',version=version+1,reviewed_by=?,reviewed_at=?,independent=?,review_reason=? WHERE id=? AND version=? AND status='pending'",
+            (
+                actor.user_id,
+                stamp(),
+                int(policy["mode"] == "independent"),
+                request.reason,
                 identifier,
-                {
-                    "mode": policy["mode"],
-                    "maker_user_id": row["prepared_by"],
-                    "policy_version": policy["version"],
-                    "review_reason": request.reason,
-                },
-            )
-            return {"request": self._view(conn, actor, self._request(conn, actor, identifier))}
+                request.expected_version,
+            ),
+        )
+        self.policy.audit(
+            conn,
+            actor,
+            row["book_id"],
+            "manual.review",
+            identifier,
+            {
+                "mode": policy["mode"],
+                "maker_user_id": row["prepared_by"],
+                "policy_version": policy["version"],
+                "review_reason": request.reason,
+            },
+        )
+        return {"request": self._view(conn, actor, self._request(conn, actor, identifier))}
+
 
     def withdraw(self, actor, identifier, request):
         with self.db.transaction(actor=actor) as conn:
@@ -366,3 +377,21 @@ class ManualReviewService:
         from .service import PostingService
 
         return PostingService(self.db).post_manual(actor, payload)
+
+    def post_in_transaction(self, conn, actor, identifier, request):
+        row = self._request(conn, actor, identifier, "review")
+        if (
+            row["version"] != request.expected_version
+            or row["command_key"] != request.command_key
+        ):
+            raise AccountingError("手工凭证版本或命令编号与审核内容不一致", 409)
+        payload = ManualVoucher(**json.loads(row["content_json"]), review_request_id=identifier)
+        from .service import PostingService
+
+        result = PostingService(self.db).post_manual_in_transaction(conn, actor, payload)
+        from ..documents.service import DocumentService
+
+        DocumentService(self.db).finalize_voucher_link_transaction(
+            conn, actor, identifier, result["voucher"]["id"]
+        )
+        return result

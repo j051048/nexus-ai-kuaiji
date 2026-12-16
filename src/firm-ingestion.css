@@ -17,7 +17,7 @@
 }
 .firm-ingestion > header p:not(.eyebrow) {
   margin: 0;
-  color: #6b776c;
+  color: #6b7077;
 }
 .ingestion-token {
   display: flex;
@@ -45,14 +45,14 @@
   align-items: start;
 }
 .ingestion-grid > section {
-  border: 1px solid #dce4d7;
+  border: 1px solid #d7dde4;
   border-radius: 11px;
   background: #fffefa;
   overflow: hidden;
 }
 .ingestion-grid > section > header {
   padding: 14px 16px;
-  border-bottom: 1px solid #e8ede4;
+  border-bottom: 1px solid #e4e8ed;
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -67,7 +67,7 @@
 }
 .ingestion-connections article {
   padding: 12px 16px;
-  border-bottom: 1px solid #edf1ea;
+  border-bottom: 1px solid #eaedf1;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 10px;
@@ -75,8 +75,8 @@
 }
 .ingestion-kind {
   border-radius: 6px;
-  background: #eef3eb;
-  color: #506351;
+  background: #ebeff3;
+  color: #505863;
   padding: 4px 7px;
   font-size: 10px;
 }
@@ -89,25 +89,25 @@
   padding: 14px 16px;
   display: grid;
   gap: 10px;
-  background: #f8faf5;
+  background: #f5f7fa;
 }
 .ingestion-create label {
   display: grid;
   gap: 4px;
-  color: #5e6b60;
+  color: #5e636b;
   font-size: 11px;
 }
 .ingestion-create input,
 .ingestion-create select {
   min-height: 36px;
-  border: 1px solid #cfd8ca;
+  border: 1px solid #cad0d8;
   border-radius: 7px;
   padding: 6px 9px;
   background: #fffefa;
 }
 .ingestion-runs article {
   padding: 12px 16px;
-  border-bottom: 1px solid #edf1ea;
+  border-bottom: 1px solid #eaedf1;
   display: grid;
   gap: 3px;
 }

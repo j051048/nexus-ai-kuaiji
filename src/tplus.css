@@ -1,0 +1,131 @@
+/* D1/D3 账务权威与 T+ 导出：复用 ep / lw / dw 样式，仅补充标签、摘要与代码块。 */
+.tp {
+  display: grid;
+  gap: 12px;
+}
+
+.tp-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.tp-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid var(--border, #d9dde3);
+  background: var(--surface-muted, #f3f5f8);
+  color: var(--text-muted, #55606e);
+  white-space: nowrap;
+}
+
+.tp-tag-ok {
+  border-color: #7cc7a0;
+  background: #e9f8f0;
+  color: #146b3a;
+}
+
+.tp-tag-pending {
+  border-color: #e2c06b;
+  background: #fdf6e3;
+  color: #7a5600;
+}
+
+.tp-tag-danger {
+  border-color: #e3a19b;
+  background: #fdeeec;
+  color: #9b2c22;
+}
+
+.tp-tag-muted {
+  border-color: var(--border, #d9dde3);
+  background: var(--surface-muted, #f3f5f8);
+  color: var(--text-muted, #55606e);
+}
+
+.tp-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.tp-summary > div {
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface, #fff);
+  display: grid;
+  gap: 4px;
+}
+
+.tp-summary span {
+  font-size: 0.78rem;
+  color: var(--text-muted, #55606e);
+}
+
+.tp-summary strong {
+  font-size: 0.92rem;
+  word-break: break-word;
+}
+
+.tp-hint {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-muted, #55606e);
+  line-height: 1.55;
+}
+
+.tp-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  word-break: break-all;
+}
+
+.tp-pre {
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface-muted, #f8f9fb);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.tp-receipt {
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+  margin-bottom: 10px;
+  background: var(--surface, #fff);
+}
+
+.tp-receipt-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tp-row-diff {
+  background: #fdf3f1;
+}
+
+@media (max-width: 720px) {
+  .tp-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .tp-pre {
+    max-height: 220px;
+  }
+}

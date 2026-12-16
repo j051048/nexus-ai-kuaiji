@@ -196,6 +196,7 @@ ORIGINAL_TABLES = (
     ("invoice_import_batches", "1=1", ("firm_id", "company_id")),
     ("tax_filing_attachments", "1=1", ("firm_id", "company_id")),
     ("source_originals", "1=1", ("firm_id", "company_id")),
+    ("accounting_document_attachments", "1=1", ("firm_id", "company_id")),
     # Upload intents are never deleted. Stored/consuming rows may hold an
     # original that has not yet been attached to a business record.
     ("upload_intents", "state IN ('stored','consuming','consumed')", ("firm_id", "user_id")),
@@ -223,6 +224,12 @@ CONSUMED_TARGETS = {
         "filing_id",
     ),
     "source_original": ("source", "sources", "source_originals", "source_id"),
+    "document_attachment": (
+        "accounting_document",
+        "accounting_documents",
+        "accounting_document_attachments",
+        "document_id",
+    ),
 }
 REFERENCE_COLUMNS = (
     "id",
@@ -540,7 +547,8 @@ def _validate_consumed_targets(conn, dialect, item):
             "book_id": binding["target_id"]
             if table == "books"
             else parent.get("book_id")
-            if upload["purpose"] in {"case_attachment", "material_attachment"}
+            if upload["purpose"]
+            in {"case_attachment", "material_attachment", "document_attachment"}
             else None,
             "response_id": attachment["links"].get("response_id")
             if upload["purpose"] == "case_attachment"

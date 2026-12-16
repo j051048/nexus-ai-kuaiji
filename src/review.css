@@ -111,7 +111,7 @@
   color: var(--status-warning-ink, #8a5a00);
 }
 .review-risk-summary .risk-low {
-  color: var(--status-success-ink, #28633f);
+  color: var(--status-success-ink, #284063);
 }
 .review-risk-summary .risk-rule {
   margin-left: auto;
@@ -206,8 +206,8 @@
 }
 .risk-badge.risk-low {
   border-color: var(--status-success);
-  color: var(--status-success-ink, #28633f);
-  background: var(--status-success-soft, #f1f8f3);
+  color: var(--status-success-ink, #284063);
+  background: var(--status-success-soft, #f1f4f8);
 }
 .review-amount-cell {
   text-align: right;

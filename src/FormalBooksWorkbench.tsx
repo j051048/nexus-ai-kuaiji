@@ -162,6 +162,21 @@ function FormalBooksContent({
     }
   }, [initialFinanceTab]);
   const [closeOpen, setCloseOpen] = useState(false);
+  const hashCloseHandled = useRef(false);
+  useEffect(() => {
+    if (hashCloseHandled.current || typeof window === 'undefined') return;
+    if (window.location.hash !== '#formal-close' || !period) return;
+    hashCloseHandled.current = true;
+    setCloseOpen(true);
+  }, [period]);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const openCloseFromHash = () => {
+      if (window.location.hash === '#formal-close') setCloseOpen(true);
+    };
+    window.addEventListener('hashchange', openCloseFromHash);
+    return () => window.removeEventListener('hashchange', openCloseFromHash);
+  }, []);
   const taskOpen = financeOpen || closeOpen || manualOpen || setupOpen || legacyOpen;
   function returnToBooks() {
     setFinanceOpen(false);

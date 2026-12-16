@@ -1,5 +1,5 @@
 .tax-cost-panel {
-  border: 1px solid #d8ddd5;
+  border: 1px solid #d5d9dd;
   border-radius: 18px;
   background: #fbfaf5;
   padding: 22px;
@@ -23,7 +23,7 @@
   text-transform: uppercase;
 }
 .tax-cost-note {
-  color: #5e665c;
+  color: #5c6066;
   line-height: 1.65;
   font-size: 13px;
 }
@@ -38,17 +38,17 @@
   flex-direction: column;
   gap: 5px;
   font-size: 12px;
-  color: #5e665c;
+  color: #5c6066;
 }
 .tax-cost-form input,
 .tax-cost-form select,
 .tax-cost-form textarea {
-  border: 1px solid #cfd6cb;
+  border: 1px solid #cbd0d6;
   border-radius: 9px;
   padding: 8px 10px;
   background: #fff;
   font: inherit;
-  color: #1d2a1f;
+  color: #1d222a;
 }
 .tax-cost-form textarea {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -58,7 +58,7 @@
   grid-column: span 2;
 }
 .tax-cost-panel button {
-  border: 1px solid #bec8bb;
+  border: 1px solid #bbc1c8;
   border-radius: 9px;
   background: #fff;
   padding: 8px 13px;
@@ -70,8 +70,8 @@
   cursor: not-allowed;
 }
 .tax-cost-panel .tax-cost-primary {
-  background: #1f4d35;
-  border-color: #1f4d35;
+  background: #1f314d;
+  border-color: #1f314d;
   color: #fff;
 }
 .tax-cost-sources {
@@ -79,7 +79,7 @@
   flex-direction: column;
   gap: 7px;
   padding: 12px;
-  border: 1px dashed #cfd6cb;
+  border: 1px dashed #cbd0d6;
   border-radius: 12px;
   margin: 12px 0;
   font-size: 13px;
@@ -97,8 +97,8 @@
   font-size: 13px;
 }
 .tax-cost-ok {
-  background: #edf6ef;
-  color: #1f4d35;
+  background: #edf1f6;
+  color: #1f314d;
 }
 .tax-cost-error {
   background: #fff0ed;
@@ -106,7 +106,7 @@
 }
 .tax-cost-batch {
   margin-top: 16px;
-  border-top: 1px solid #d8ddd5;
+  border-top: 1px solid #d5d9dd;
   padding-top: 14px;
 }
 .tax-cost-summary {
@@ -139,7 +139,7 @@
   display: grid;
   gap: 3px;
   padding: 10px;
-  border: 1px solid #e1e6df;
+  border: 1px solid #dfe2e6;
   border-radius: 10px;
   background: #fff;
 }
@@ -154,7 +154,7 @@
   margin-top: 12px;
 }
 .tax-cost-draft {
-  color: #5e665c;
+  color: #5c6066;
   font-size: 12px;
 }
 .tax-cost-history {
@@ -171,8 +171,8 @@
   margin-top: 6px;
 }
 .tax-cost-history .tax-cost-current {
-  border-color: #1f4d35;
-  background: #edf6ef;
+  border-color: #1f314d;
+  background: #edf1f6;
 }
 @media (max-width: 760px) {
   .tax-cost-panel {
@@ -197,18 +197,18 @@
 }
 .tax-cost-rates {
   margin: 12px 0;
-  border: 1px solid #e5ece8;
+  border: 1px solid #e5e8ec;
   border-radius: 10px;
   padding: 10px 12px;
 }
 .tax-cost-rates summary {
   cursor: pointer;
   font-weight: 700;
-  color: #243c32;
+  color: #242d3c;
 }
 .tax-cost-rates p {
   margin: 8px 0;
-  color: #607069;
+  color: #606670;
   font-size: 12px;
 }
 
@@ -216,7 +216,7 @@
   margin-left: 8px;
   font-size: 12px;
   font-weight: 500;
-  color: #5f6e68;
+  color: #5f656e;
 }
 .tax-rate-actions {
   display: flex;

@@ -16,6 +16,13 @@ FIRM_EDITORS = {"owner", "admin", "operator", "reviewer"}
 FIRM_REVIEWERS = {"owner", "admin", "reviewer"}
 COMPANY_LEDGER_ROLES = {"owner", "admin", "finance"}
 
+# Book-scoped duty roles separate preparation, review and archive work on the
+# same ledger. They never replace the base book grant: a duty still requires
+# the holder to be able to read the book.
+DUTY_MAKERS = {"accounting_operator", "funds_operator", "tax_operator"}
+DUTY_REVIEWERS = {"review_supervisor", "independent_reviewer"}
+DUTY_ROLES = DUTY_MAKERS | DUTY_REVIEWERS | {"archive_manager"}
+
 
 class AccessControl:
     @staticmethod
@@ -86,7 +93,34 @@ class AccessControl:
             "AND bpr.state='active') AS _access_pay_cashier,"
             "EXISTS(SELECT 1 FROM book_payment_roles bpr WHERE bpr.book_id=b.id "
             "AND bpr.firm_id=b.firm_id AND bpr.user_id=u.id AND bpr.role='treasury_approver' "
-            "AND bpr.state='active') AS _access_pay_approver "
+            "AND bpr.state='active') AS _access_pay_approver,"
+            "EXISTS(SELECT 1 FROM book_document_voucher_roles bvr WHERE bvr.book_id=b.id "
+            "AND bvr.firm_id=b.firm_id AND bvr.user_id=u.id AND bvr.role='voucher_maker' "
+            "AND bvr.state='active') AS _access_voucher_maker,"
+            "EXISTS(SELECT 1 FROM book_document_voucher_roles bvr WHERE bvr.book_id=b.id "
+            "AND bvr.firm_id=b.firm_id AND bvr.user_id=u.id AND bvr.role='voucher_reviewer' "
+            "AND bvr.state='active') AS _access_voucher_reviewer,"
+            "EXISTS(SELECT 1 FROM book_duty_roles bdr WHERE bdr.book_id=b.id "
+            "AND bdr.firm_id=b.firm_id AND bdr.user_id=u.id "
+            "AND bdr.role='accounting_operator' AND bdr.state='active') AS _access_duty_accounting_operator,"
+            "EXISTS(SELECT 1 FROM book_duty_roles bdr WHERE bdr.book_id=b.id "
+            "AND bdr.firm_id=b.firm_id AND bdr.user_id=u.id "
+            "AND bdr.role='funds_operator' AND bdr.state='active') AS _access_duty_funds_operator,"
+            "EXISTS(SELECT 1 FROM book_duty_roles bdr WHERE bdr.book_id=b.id "
+            "AND bdr.firm_id=b.firm_id AND bdr.user_id=u.id "
+            "AND bdr.role='tax_operator' AND bdr.state='active') AS _access_duty_tax_operator,"
+            "EXISTS(SELECT 1 FROM book_duty_roles bdr WHERE bdr.book_id=b.id "
+            "AND bdr.firm_id=b.firm_id AND bdr.user_id=u.id "
+            "AND bdr.role='review_supervisor' AND bdr.state='active') AS _access_duty_review_supervisor,"
+            "EXISTS(SELECT 1 FROM book_duty_roles bdr WHERE bdr.book_id=b.id "
+            "AND bdr.firm_id=b.firm_id AND bdr.user_id=u.id "
+            "AND bdr.role='independent_reviewer' AND bdr.state='active') AS _access_duty_independent_reviewer,"
+            "EXISTS(SELECT 1 FROM book_duty_roles bdr WHERE bdr.book_id=b.id "
+            "AND bdr.firm_id=b.firm_id AND bdr.user_id=u.id "
+            "AND bdr.role='archive_manager' AND bdr.state='active') AS _access_duty_archive_manager,"
+            "EXISTS(SELECT 1 FROM book_duty_roles bdr WHERE bdr.book_id=b.id "
+            "AND bdr.firm_id=b.firm_id AND bdr.role='archive_manager' "
+            "AND bdr.state='active') AS _access_archive_managed "
             "FROM users u "
             "LEFT JOIN memberships m ON m.user_id=u.id AND m.firm_id=? "
             "LEFT JOIN firm_review_controls frc ON frc.firm_id=m.firm_id "
@@ -115,6 +149,19 @@ class AccessControl:
             )
             if flag
         )
+        voucher_roles = tuple(
+            role
+            for role, flag in (
+                ("voucher_maker", book["_access_voucher_maker"]),
+                ("voucher_reviewer", book["_access_voucher_reviewer"]),
+            )
+            if flag
+        )
+        duty_roles = tuple(
+            role
+            for role in sorted(DUTY_ROLES)
+            if book[f"_access_duty_{role}"]
+        )
         permissions = self.permissions(
             book["_access_firm_role"],
             book["_access_book_role"],
@@ -122,6 +169,9 @@ class AccessControl:
             management_review_separation=bool(book["_access_separation"]),
             delegated_reviewer=delegated,
             payment_roles=payment_roles,
+            voucher_roles=voucher_roles,
+            duty_roles=duty_roles,
+            archive_managed=bool(book["_access_archive_managed"]),
         )
         if not permissions[capability]:
             if not permissions["read"] and capability != "manage":
@@ -186,46 +236,87 @@ class AccessControl:
         management_review_separation=False,
         delegated_reviewer=False,
         payment_roles=(),
+        voucher_roles=(),
+        duty_roles=(),
+        archive_managed=False,
     ):
         manager = firm_role in FIRM_MANAGERS
         auto_manage = manager and not management_review_separation
         principal = bool(firm_role) or company_role in COMPANY_LEDGER_ROLES
         read = manager or (principal and book_role is not None) or bool(delegated_reviewer)
-        edit = auto_manage or (
+        company_ledger = not firm_role and company_role in COMPANY_LEDGER_ROLES
+        editor_principal = firm_role in FIRM_EDITORS or company_ledger
+        duty = set(duty_roles or ())
+        maker_duty = bool(duty & DUTY_MAKERS)
+        review_duty = bool(duty & DUTY_REVIEWERS)
+        archive_role = "archive_manager" in duty
+        base_edit = auto_manage or (
             read
             and book_role in {"editor", "reviewer"}
-            and (
-                firm_role in FIRM_EDITORS
-                or (not firm_role and company_role in COMPANY_LEDGER_ROLES)
-            )
+            and editor_principal
         )
+        edit = base_edit or (read and maker_duty and editor_principal)
+        separated = manager and management_review_separation
         review = auto_manage or (
             read
-            and book_role == "reviewer"
-            and firm_role in FIRM_REVIEWERS
-            and not (manager and management_review_separation)
+            and (
+                (
+                    book_role == "reviewer"
+                    and firm_role in FIRM_REVIEWERS
+                    and not separated
+                )
+                or (
+                    review_duty
+                    and (firm_role in FIRM_REVIEWERS or company_ledger)
+                    and not separated
+                )
+            )
         )
         if delegated_reviewer:
             review = True
-        export = auto_manage or (
+        legacy_export = auto_manage or (
             principal
             and book_role == "reviewer"
             and firm_role in FIRM_REVIEWERS
             and not (manager and management_review_separation)
         )
+        # Once a book appoints an archive manager, ledger export is gated to that
+        # duty (and auto-managed managers); it is no longer a side effect of
+        # book-wide review access. Books that never appoint one keep the legacy
+        # rule so existing engagements are unaffected.
+        export = auto_manage or (
+            read
+            and archive_role
+            and (firm_role in FIRM_REVIEWERS or company_ledger)
+        )
+        if not archive_managed:
+            export = export or legacy_export
         # Payment duties are their own axis: an explicit grant is required, and it
         # never widens ledger rights. Cashiers initiate, approvers release; the
         # database still enforces maker ≠ approver.
         cashier = "cashier" in set(payment_roles or ())
         treasury = "treasury_approver" in set(payment_roles or ())
-        company_ledger = not firm_role and company_role in COMPANY_LEDGER_ROLES
-        pay = edit or (read and cashier and (firm_role in FIRM_EDITORS or company_ledger))
+        # Ledger editors historically keep payment initiation, but a maker duty
+        # alone does not widen into payment: only `funds_operator` (or the
+        # explicit cashier grant) adds that ability.
+        pay = base_edit or (
+            read
+            and (cashier or "funds_operator" in duty)
+            and (firm_role in FIRM_EDITORS or company_ledger)
+        )
         approve_payment = review or (
             read
             and treasury
             and (firm_role in FIRM_REVIEWERS or company_ledger)
             and not (manager and management_review_separation)
         )
+        # Document voucher duties are another explicit axis. The document chain
+        # itself keeps maker-reviewer independence; these capabilities only
+        # gate who may prepare and who may review document-generated vouchers.
+        voucher_maker = "voucher_maker" in set(voucher_roles or ())
+        voucher_reviewer = "voucher_reviewer" in set(voucher_roles or ())
+        voucher_prepare = auto_manage or (edit and voucher_maker)
+        voucher_review = auto_manage or (review and voucher_reviewer)
         return {
             "read": read,
             "edit": edit,
@@ -234,4 +325,33 @@ class AccessControl:
             "manage": manager or company_role in {"owner", "admin"},
             "pay": pay,
             "approve_payment": approve_payment,
+            "voucher_prepare": voucher_prepare,
+            "voucher_review": voucher_review,
         }
+
+    @staticmethod
+    def voucher_roles(conn, actor: Actor, book_id):
+        rows = conn.execute(
+            "SELECT role FROM book_document_voucher_roles WHERE book_id=? AND firm_id=? "
+            "AND user_id=? AND state='active'",
+            (book_id, actor.firm_id, actor.user_id),
+        ).fetchall()
+        return frozenset(row["role"] for row in rows)
+
+    @staticmethod
+    def duty_roles(conn, actor: Actor, book_id):
+        rows = conn.execute(
+            "SELECT role FROM book_duty_roles WHERE book_id=? AND firm_id=? "
+            "AND user_id=? AND state='active'",
+            (book_id, actor.firm_id, actor.user_id),
+        ).fetchall()
+        return frozenset(row["role"] for row in rows)
+
+    @staticmethod
+    def archive_managed(conn, book_id):
+        row = conn.execute(
+            "SELECT 1 FROM book_duty_roles WHERE book_id=? "
+            "AND role='archive_manager' AND state='active' LIMIT 1",
+            (book_id,),
+        ).fetchone()
+        return row is not None

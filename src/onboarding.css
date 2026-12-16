@@ -11,17 +11,17 @@
 .onboarding-heading h2 {
   margin: 5px 0 9px;
   font-size: 23px;
-  color: #20392e;
+  color: #202a39;
 }
 .onboarding-heading p {
-  color: #68776e;
+  color: #686e77;
   line-height: 1.65;
 }
 .onboarding-heading label {
   display: grid;
   gap: 7px;
   font-size: 12px;
-  color: #68776e;
+  color: #686e77;
 }
 .onboarding-heading input {
   min-width: 145px;
@@ -29,14 +29,14 @@
 }
 .onboarding-progress {
   padding: 18px 20px;
-  border-left: 3px solid #44664e;
-  background: #eef3ed;
+  border-left: 3px solid #445266;
+  background: #edf0f3;
   margin: 20px 0;
   display: grid;
   gap: 6px;
 }
 .onboarding-progress span {
-  color: #68776e;
+  color: #686e77;
   font-size: 13px;
 }
 .onboarding-steps {
@@ -49,7 +49,7 @@
   align-items: center;
   gap: 15px;
   padding: 20px 0;
-  border-bottom: 1px solid #e3e8df;
+  border-bottom: 1px solid #dfe3e8;
 }
 .onboarding-steps li > div {
   flex: 1;
@@ -57,13 +57,13 @@
 }
 .onboarding-steps li p {
   margin: 7px 0 0;
-  color: #68776e;
+  color: #686e77;
   line-height: 1.65;
   font-size: 13px;
 }
 .onboarding-steps li small {
   margin-left: 9px;
-  color: #68776e;
+  color: #686e77;
   font-weight: 400;
 }
 .onboarding-step-icon {
@@ -71,27 +71,27 @@
   place-items: center;
   width: 32px;
   height: 32px;
-  border: 1px solid #d6ded3;
+  border: 1px solid #d3d8de;
   border-radius: 50%;
-  color: #8a9488;
+  color: #888d94;
   flex-shrink: 0;
 }
 .onboarding-steps .complete .onboarding-step-icon {
-  background: #285943;
+  background: #283b59;
   color: white;
-  border-color: #285943;
+  border-color: #283b59;
 }
 .admin-setup-prompt {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  background: #edf3ec;
-  border: 1px solid #d4dfd0;
+  background: #eceff3;
+  border: 1px solid #d0d7df;
   border-radius: 9px;
   padding: 13px 17px;
   margin-bottom: 18px;
-  color: #3a5743;
+  color: #3a4657;
 }
 @media (max-width: 640px) {
   .onboarding-heading {

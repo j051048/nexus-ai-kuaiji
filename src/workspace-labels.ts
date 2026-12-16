@@ -2,7 +2,10 @@ import type { FirmRole } from './types';
 import type { WorkspaceView } from './workspace-route';
 
 export const workspaceViewLabels: Partial<Record<WorkspaceView, string>> = {
+  workbench: '岗位工作台',
   home: '待办收件箱',
+  documents: '单据工作台',
+  archive: '电子凭证档案中心',
   firm: '集团总览',
   insights: '集团经营驾驶舱',
   onboarding: '子公司开通',

@@ -1,0 +1,258 @@
+{
+  "schema_version": 1,
+  "industry_code": "advertising_service",
+  "industry_name": "广告服务",
+  "policy": {
+    "standard_kind": "small_enterprise",
+    "taxpayer_kind": "general",
+    "formal_book_system": "local",
+    "formal_book_system_name": "",
+    "fiscal_year_start_month": 1
+  },
+  "accounts": [
+    {
+      "code": "1002",
+      "name": "银行存款",
+      "category": "asset",
+      "normal_balance": "debit",
+      "auxiliary_requirements": []
+    },
+    {
+      "code": "1122",
+      "name": "应收账款",
+      "category": "asset",
+      "normal_balance": "debit",
+      "auxiliary_requirements": [
+        "counterparty"
+      ]
+    },
+    {
+      "code": "2202",
+      "name": "应付账款",
+      "category": "liability",
+      "normal_balance": "credit",
+      "auxiliary_requirements": [
+        "counterparty"
+      ]
+    },
+    {
+      "code": "2203",
+      "name": "预收账款",
+      "category": "liability",
+      "normal_balance": "credit",
+      "auxiliary_requirements": [
+        "counterparty"
+      ]
+    },
+    {
+      "code": "2221",
+      "name": "应交税费",
+      "category": "liability",
+      "normal_balance": "credit",
+      "auxiliary_requirements": []
+    },
+    {
+      "code": "6001",
+      "name": "主营业务收入",
+      "category": "income",
+      "normal_balance": "credit",
+      "auxiliary_requirements": []
+    },
+    {
+      "code": "6602",
+      "name": "管理费用",
+      "category": "expense",
+      "normal_balance": "debit",
+      "auxiliary_requirements": []
+    }
+  ],
+  "document_templates": [
+    {
+      "code": "ad_service_income",
+      "name": "广告服务收入确认",
+      "document_type": "income_confirmation",
+      "counterparty": "合成广告客户",
+      "summary": "广告服务收入确认（合成）",
+      "debit_account_code": "1122",
+      "credit_account_code": "6001",
+      "sample_amount": "3000.00",
+      "day": 12
+    },
+    {
+      "code": "ad_service_receipt",
+      "name": "广告服务收款结算",
+      "document_type": "receipt_settlement",
+      "counterparty": "合成广告客户",
+      "summary": "广告服务收款结算（合成）",
+      "debit_account_code": "1002",
+      "credit_account_code": "1122",
+      "sample_amount": "2500.00",
+      "day": 22
+    }
+  ],
+  "accrual_dictionaries": [
+    {
+      "code": "media_rent",
+      "name": "媒体点位租金摊销",
+      "category": "lease",
+      "method": "straight_line",
+      "total_amount": "2400.00",
+      "period_count": 12,
+      "debit_account_code": "6602",
+      "credit_account_code": "2202",
+      "description": "广告媒体点位租赁费按月摊销（合成示例）",
+      "note": "仅按账套期间直线摊销，不计算税额"
+    },
+    {
+      "code": "production_insurance",
+      "name": "广告制作保险摊销",
+      "category": "insurance",
+      "method": "straight_line",
+      "total_amount": "1200.00",
+      "period_count": 12,
+      "debit_account_code": "6602",
+      "credit_account_code": "2202",
+      "description": "广告制作活动保险费按月摊销（合成示例）",
+      "note": "金额为合成示例，不代表真实客户"
+    }
+  ],
+  "tax_basis": [
+    {
+      "tax_type": "vat_output",
+      "taxpayer_type": "general",
+      "selection": "latest_active_in_library",
+      "note": "仅登记税种口径引用，具体税率以政策库有效条目和会计确认为准"
+    },
+    {
+      "tax_type": "culture_fee",
+      "taxpayer_type": "general",
+      "selection": "latest_active_in_library",
+      "note": "仅登记税种口径引用，不计算税额"
+    },
+    {
+      "tax_type": "surtax",
+      "taxpayer_type": "general",
+      "selection": "latest_active_in_library",
+      "note": "仅登记税种口径引用"
+    },
+    {
+      "tax_type": "stamp_duty",
+      "taxpayer_type": "all",
+      "selection": "latest_active_in_library",
+      "note": "仅登记税种口径引用"
+    }
+  ],
+  "role_grants": [
+    {
+      "system": "document_voucher",
+      "base_role": "editor",
+      "role": "voucher_maker"
+    },
+    {
+      "system": "document_voucher",
+      "base_role": "reviewer",
+      "role": "voucher_reviewer"
+    },
+    {
+      "system": "payment",
+      "base_role": "editor",
+      "role": "cashier"
+    },
+    {
+      "system": "duty",
+      "base_role": "editor",
+      "role": "accounting_operator"
+    },
+    {
+      "system": "duty",
+      "base_role": "viewer",
+      "role": "independent_reviewer"
+    }
+  ],
+  "opening_migration": [
+    {
+      "account_code": "1002",
+      "year_opening": "0.00",
+      "ytd_debit": "0.00",
+      "ytd_credit": "0.00",
+      "opening": "0.00"
+    },
+    {
+      "account_code": "1122",
+      "year_opening": "0.00",
+      "ytd_debit": "0.00",
+      "ytd_credit": "0.00",
+      "opening": "0.00"
+    },
+    {
+      "account_code": "2202",
+      "year_opening": "0.00",
+      "ytd_debit": "0.00",
+      "ytd_credit": "0.00",
+      "opening": "0.00"
+    },
+    {
+      "account_code": "2203",
+      "year_opening": "0.00",
+      "ytd_debit": "0.00",
+      "ytd_credit": "0.00",
+      "opening": "0.00"
+    },
+    {
+      "account_code": "2221",
+      "year_opening": "0.00",
+      "ytd_debit": "0.00",
+      "ytd_credit": "0.00",
+      "opening": "0.00"
+    },
+    {
+      "account_code": "6001",
+      "year_opening": "0.00",
+      "ytd_debit": "0.00",
+      "ytd_credit": "0.00",
+      "opening": "0.00"
+    },
+    {
+      "account_code": "6602",
+      "year_opening": "0.00",
+      "ytd_debit": "0.00",
+      "ytd_credit": "0.00",
+      "opening": "0.00"
+    }
+  ],
+  "reconciliation_rules": [
+    {
+      "code": "bank_statement_unique",
+      "name": "银行流水五字段唯一匹配",
+      "engine": "bank_statement",
+      "match_fields": [
+        "账号",
+        "流水号",
+        "交易日期",
+        "发生金额"
+      ],
+      "description": "仅声明既有银行流水引擎的匹配字段，执行与复核仍由原引擎和人工完成"
+    },
+    {
+      "code": "bank_receipt_unique",
+      "name": "银行回单五字段唯一匹配",
+      "engine": "bank_receipt",
+      "match_fields": [
+        "账号",
+        "流水号",
+        "交易日期",
+        "回单金额"
+      ],
+      "description": "仅声明既有银行回单引擎的匹配字段"
+    },
+    {
+      "code": "oa_approval_unique",
+      "name": "OA 审批单号唯一匹配",
+      "engine": "weaver_oa_approval",
+      "match_fields": [
+        "审批单号"
+      ],
+      "description": "仅声明既有 OA 审批引擎的匹配字段"
+    }
+  ]
+}

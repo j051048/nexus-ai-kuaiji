@@ -108,6 +108,11 @@ test_openfang/
 
 # Temp / debug output
 tmp/
+.agent-teams/
+.tmp-e2e/
+.tmp-test-temp/
+e2e3-inspect-*/
+g2probe/
 *.log
 *_result.txt
 *_report.txt

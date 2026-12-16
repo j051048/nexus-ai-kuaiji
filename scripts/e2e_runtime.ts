@@ -98,6 +98,8 @@ function isolatedEnvironment(environ: RuntimeEnvironment): Record<string, string
     ACCOUNTING_MIGRATION_CONCURRENCY: '1',
     ACCOUNTING_PROJECTION_POLL_SECONDS: '5',
     ACCOUNTING_SEED: '1',
+    // A2: 隔离验收库同时补齐合成正式账套（政策/科目/冻结期初绑定）。
+    ACCOUNTING_SEED_FORMAL: '1',
     // The isolated suite exercises deterministic read-only analysis. Provider
     // endpoints and credentials remain empty; production defaults are untouched.
     ACCOUNTING_ASSISTANT_INVESTIGATION: '1',

@@ -6,7 +6,7 @@
 }
 .proposal-task-list > article {
   padding: 16px 0;
-  border-top: 1px solid #e9ede3;
+  border-top: 1px solid #e3e8ed;
 }
 .proposal-task-heading {
   display: flex;
@@ -19,10 +19,10 @@
   font-weight: 500;
 }
 .proposal-task-heading svg {
-  color: #78936b;
+  color: #6b7d93;
 }
 .proposal-task-meta {
-  color: #8b9981;
+  color: #818c99;
   font-size: 10px;
   margin-top: 9px;
   line-height: 1.8;
@@ -47,9 +47,9 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px 20px;
-  border-top: 1px solid #e9ede3;
+  border-top: 1px solid #e3e8ed;
   font-size: 10px;
-  color: #8c9984;
+  color: #848e99;
 }
 .proposal-task-pagination > div {
   display: flex;
@@ -60,7 +60,7 @@
   gap: 10px;
   text-align: center;
   padding: 28px 20px;
-  color: #8a9783;
+  color: #838c97;
   font-size: 12px;
 }
 .proposal-task-empty small {
@@ -71,9 +71,9 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  background: #f0f5e9;
+  background: #e9eff5;
   padding: 14px 20px;
-  color: #5d7750;
+  color: #506277;
   font-size: 11px;
 }
 .proposal-ready p {
@@ -82,9 +82,9 @@
 }
 .proposal-pause {
   padding: 10px 20px;
-  color: #8b967f;
+  color: #7f8a96;
   font-size: 10px;
-  background: #fafbf6;
+  background: #f6f8fb;
 }
 .proposal-task-notice {
   padding: 12px 20px;
@@ -94,8 +94,8 @@
 .proposal-operation {
   margin: 16px 20px;
   padding: 15px;
-  background: #f6f8f0;
-  border: 1px solid #e0e6d6;
+  background: #f0f4f8;
+  border: 1px solid #d6dee6;
   border-radius: 5px;
   font-size: 11px;
 }
@@ -110,17 +110,17 @@
   gap: 6px;
   margin-top: 13px;
   padding-top: 12px;
-  border-top: 1px solid #e4e9da;
+  border-top: 1px solid #dae1e9;
 }
 .proposal-attempts span {
-  color: #8c987f;
+  color: #7f8b98;
   font-size: 10px;
 }
 .proposal-attempts p,
 .proposal-operation p {
   margin-top: 10px;
   line-height: 1.8;
-  color: #87937a;
+  color: #7a8693;
 }
 .proposal-operation textarea {
   display: block;

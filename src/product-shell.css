@@ -1,0 +1,108 @@
+/* Blue product shell refinements layered over the inherited shell styles. */
+.agent-shell .sidebar {
+  background: linear-gradient(165deg, #14213d, #0f172a 62%, #0b1222);
+}
+
+.agent-shell .nav-item.active,
+.agent-shell .nav-item[aria-current='page'] {
+  background: var(--sidebar-active);
+  color: #fff;
+}
+
+.agent-shell .nav-item:hover:not(.active):not([aria-current='page']) {
+  background: #ffffff0f;
+  color: #fff;
+}
+
+.workbench-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid #ffffff1c;
+  border-radius: 10px;
+  background: #ffffff0a;
+  color: var(--sidebar-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.workbench-entry:hover:not(:disabled) {
+  background: #ffffff16;
+  border-color: #ffffff30;
+}
+.workbench-entry:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.workbench-entry span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+.workbench-entry small {
+  color: var(--sidebar-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workbench-entry.active {
+  background: var(--sidebar-active);
+  border-color: var(--sidebar-active);
+  color: #fff;
+}
+.workbench-entry.active small {
+  color: #dbeafe;
+}
+.workbench-entry:focus-visible {
+  outline: 2px solid var(--sidebar-focus-ring);
+  outline-offset: 2px;
+}
+
+.agent-topbar-workbench {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--brand) 30%, var(--line));
+  border-radius: 8px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.agent-topbar-workbench:hover:not(:disabled) {
+  background: var(--brand);
+  color: #fff;
+}
+.agent-topbar-workbench:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.agent-topbar-workbench:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (max-width: 740px) {
+  .agent-topbar-workbench > span {
+    display: none;
+  }
+  .agent-topbar-workbench {
+    padding: 7px;
+    min-height: 31px;
+  }
+  .workbench-entry {
+    margin: 8px 0;
+  }
+}

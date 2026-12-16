@@ -54,14 +54,14 @@
   font-variant-numeric: tabular-nums;
 }
 .monthly-matrix-cell.done {
-  background: var(--color-success-soft, #eaf7ee);
+  background: var(--color-success-soft, #eaeff7);
 }
 .monthly-matrix-cell.attention {
   border-color: var(--color-warning, #d98800);
 }
 .monthly-matrix-cell.current {
-  border-color: var(--color-accent, #1f6f4a);
-  box-shadow: inset 0 0 0 1px var(--color-accent, #1f6f4a);
+  border-color: var(--color-accent, #1f3e6f);
+  box-shadow: inset 0 0 0 1px var(--color-accent, #1f3e6f);
 }
 .monthly-matrix-cell:disabled {
   cursor: default;

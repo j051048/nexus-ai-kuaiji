@@ -733,6 +733,14 @@ class TaxWorkpaperService:
         ):
             raise AccountingError("底稿金额或明细与已绑定的来源不一致，请重新生成并复核", 409)
 
+    def assert_current(self, conn, book, row):
+        """Re-verify a reviewed workpaper against its bound source snapshot.
+
+        Only reads; callers own the transaction. Raises AccountingError(409)
+        when the workpaper is no longer the latest or its sources changed.
+        """
+        self._assert_current(conn, book, row)
+
     def _guard_period(self, conn, book, period):
         if period != book["period"]:
             raise AccountingError("底稿期间必须与当前账套月份一致，跨期处理请交人工核验", 409)

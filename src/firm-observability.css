@@ -26,7 +26,7 @@
 }
 .firm-observability-actions input {
   min-height: 38px;
-  border: 1px solid #ccd6c9;
+  border: 1px solid #c9cfd6;
   border-radius: 8px;
   padding: 6px 9px;
   background: #fffefa;
@@ -37,7 +37,7 @@
   gap: 12px;
 }
 .observability-cards article {
-  border: 1px solid #dce4d7;
+  border: 1px solid #d7dde4;
   border-radius: 11px;
   padding: 15px 17px;
   background: #fffefa;
@@ -45,7 +45,7 @@
   gap: 4px;
 }
 .observability-cards article > span {
-  color: #687468;
+  color: #686d74;
   font-size: 12px;
 }
 .observability-cards article > strong {
@@ -61,14 +61,14 @@
   gap: 16px;
 }
 .observability-panel {
-  border: 1px solid #dce4d7;
+  border: 1px solid #d7dde4;
   border-radius: 11px;
   background: #fffefa;
   overflow: hidden;
 }
 .observability-panel > header {
   padding: 14px 16px;
-  border-bottom: 1px solid #e8ede4;
+  border-bottom: 1px solid #e4e8ed;
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -82,7 +82,7 @@
 }
 .observability-queues article {
   padding: 12px 16px;
-  border-bottom: 1px solid #edf1ea;
+  border-bottom: 1px solid #eaedf1;
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -94,9 +94,9 @@
 }
 .observability-queues span {
   border-radius: 999px;
-  background: #f0f4ed;
+  background: #edf0f4;
   padding: 3px 8px;
-  color: #617061;
+  color: #616770;
   font-size: 10px;
 }
 .observability-health {
@@ -104,7 +104,7 @@
   display: grid;
   gap: 9px;
   font-size: 12px;
-  color: #5d695d;
+  color: #5d6269;
 }
 .observability-health p {
   margin: 0;
@@ -177,7 +177,7 @@
 }
 .fde-contract-fingerprint {
   margin: 0 0 8px;
-  color: #64736c;
+  color: #646a73;
   font-size: 12px;
 }
 .fde-contract-list {
@@ -186,23 +186,23 @@
   gap: 8px;
 }
 .fde-contract-list article {
-  border: 1px solid #edf1ee;
+  border: 1px solid #edeff1;
   border-radius: 10px;
   padding: 9px 10px;
   display: grid;
   gap: 3px;
 }
 .fde-contract-list strong {
-  color: #1f4d3e;
+  color: #1f304d;
   font-size: 13px;
 }
 .fde-contract-list span {
-  color: #64736c;
+  color: #646a73;
   font-size: 11px;
   overflow-wrap: anywhere;
 }
 .fde-contract-list code {
-  color: #3f6256;
+  color: #3f4c62;
   font-size: 11px;
 }
 .fde-contract-note {
@@ -216,7 +216,7 @@
   }
 }
 .fsc-profiles {
-  border: 1px solid #e5ebe7;
+  border: 1px solid #e5e7eb;
   border-radius: 14px;
   background: #fff;
   padding: 16px 18px;
@@ -235,7 +235,7 @@
 }
 .fsc-profiles p {
   margin: 0;
-  color: #5d6963;
+  color: #5d6269;
   font-size: 12px;
   line-height: 1.6;
 }
@@ -254,48 +254,48 @@
 .fsc-profiles th,
 .fsc-profiles td {
   text-align: left;
-  border-bottom: 1px solid #eef2ef;
+  border-bottom: 1px solid #eef0f2;
   padding: 8px;
   font-size: 12px;
   vertical-align: top;
 }
 .fsc-profiles th {
-  color: #6f7c75;
+  color: #6f747c;
   font-weight: 600;
 }
 .fsc-profile-status {
   display: inline-block;
   border-radius: 999px;
   padding: 2px 8px;
-  background: #f1f5f2;
+  background: #f1f3f5;
 }
 .fsc-profile-status.confirmed {
-  color: #155b38;
-  background: #e8f4ec;
+  color: #15315b;
+  background: #e8edf4;
 }
 .fsc-profile-status.draft {
   color: #8a5b14;
   background: #fbf1df;
 }
 .fsc-profile-status.missing {
-  color: #6f7c75;
+  color: #6f747c;
 }
 .fsc-profile-badge {
   display: inline-block;
   border-radius: 999px;
   padding: 2px 8px;
-  background: #f1f5f2;
+  background: #f1f3f5;
 }
 .fsc-profile-badge.confirmed {
-  color: #155b38;
-  background: #e8f4ec;
+  color: #15315b;
+  background: #e8edf4;
 }
 .fsc-profile-badge.draft {
   color: #8a5b14;
   background: #fbf1df;
 }
 .fsc-profile-badge.missing {
-  color: #6f7c75;
+  color: #6f747c;
 }
 .fsc-profile-error {
   color: #9b2c2c;
@@ -349,7 +349,7 @@
 }
 
 .fsc-org {
-  border: 1px solid #e5ebe7;
+  border: 1px solid #e5e7eb;
   border-radius: 14px;
   background: #fff;
   padding: 16px 18px;
@@ -368,7 +368,7 @@
 }
 .fsc-org p {
   margin: 0;
-  color: #5d6963;
+  color: #5d6269;
   font-size: 12px;
   line-height: 1.6;
 }
@@ -383,8 +383,8 @@
 }
 .fsc-org-summary span {
   border-radius: 999px;
-  background: #f1f6f2;
-  color: #3f5b49;
+  background: #f1f3f6;
+  color: #3f4a5b;
   padding: 4px 10px;
   font-size: 12px;
 }
@@ -393,7 +393,7 @@
   gap: 10px;
 }
 .fsc-org-company {
-  border: 1px solid #edf1ee;
+  border: 1px solid #edeff1;
   border-radius: 10px;
   padding: 10px 12px;
   display: grid;
@@ -406,11 +406,11 @@
   align-items: baseline;
 }
 .fsc-org-company-head span {
-  color: #6b7770;
+  color: #6b7077;
   font-size: 12px;
 }
 .fsc-org-book {
-  border-top: 1px dashed #e7ece8;
+  border-top: 1px dashed #e7e9ec;
   padding-top: 8px;
   display: grid;
   gap: 6px;
@@ -422,14 +422,14 @@
   font-size: 13px;
 }
 .fsc-org-book-head code {
-  color: #6b7770;
+  color: #6b7077;
   font-size: 12px;
 }
 .fsc-org-plan {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 14px;
-  color: #40564a;
+  color: #404956;
   font-size: 12px;
 }
 .fsc-org-roles {
@@ -439,9 +439,9 @@
 }
 .fsc-org-roles span {
   border-radius: 999px;
-  background: #f4f7f4;
+  background: #f4f5f7;
   padding: 3px 8px;
-  color: #556a5d;
+  color: #555d6a;
   font-size: 11px;
 }
 .fsc-org-warning {
@@ -457,7 +457,7 @@
   font-size: 12px;
 }
 .fsc-org-note {
-  border-top: 1px dashed #e7ece8;
+  border-top: 1px dashed #e7e9ec;
   padding-top: 8px;
 }
 @media (max-width: 640px) {
@@ -570,9 +570,9 @@
   border: 1px solid var(--line);
 }
 .fsc-capability-chips .on {
-  background: #e8f3ec;
-  border-color: #bcd8c6;
-  color: #1f5b39;
+  background: #e8ecf3;
+  border-color: #bcc7d8;
+  color: #1f375b;
 }
 .fsc-capability-chips .off {
   color: var(--muted);
@@ -708,7 +708,7 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 12px;
-  background: #fbfcfb;
+  background: #fbfbfc;
 }
 .fsc-evidence-grid article header {
   display: flex;

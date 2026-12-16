@@ -2,7 +2,7 @@
   max-width: 1480px;
   margin: 0 auto;
   padding: 20px 28px 40px;
-  color: var(--ink, #18231f);
+  color: var(--ink, #181c23);
 }
 .firm-insights-head {
   display: flex;
@@ -20,7 +20,7 @@
 .firm-insights-head p {
   margin: 4px 0 0;
   max-width: 720px;
-  color: var(--muted, #66736e);
+  color: var(--muted, #666b73);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -34,12 +34,12 @@
   display: grid;
   gap: 4px;
   font-size: 12px;
-  color: var(--muted, #66736e);
+  color: var(--muted, #666b73);
 }
 .firm-insights-controls input,
 .firm-insights-controls button {
   min-height: 36px;
-  border: 1px solid #d8dfda;
+  border: 1px solid #d8dbdf;
   border-radius: 9px;
   padding: 0 12px;
   background: #fff;
@@ -66,7 +66,7 @@
   margin-bottom: 16px;
 }
 .firm-insights-state {
-  background: #f3f7f4;
+  background: #f3f5f7;
 }
 .firm-insights-error {
   background: #fff2ef;
@@ -83,13 +83,13 @@
   display: grid;
   gap: 5px;
   padding: 14px 16px;
-  border: 1px solid #e0e6e1;
+  border: 1px solid #e0e3e6;
   border-radius: 12px;
   background: #fff;
   min-height: 116px;
 }
 .firm-insights-kpis article > span {
-  color: var(--muted, #66736e);
+  color: var(--muted, #666b73);
   font-size: 13px;
 }
 .firm-insights-kpis article > strong {
@@ -98,12 +98,12 @@
   overflow-wrap: anywhere;
 }
 .firm-insights-kpis article small {
-  color: var(--muted, #66736e);
+  color: var(--muted, #666b73);
   font-size: 12px;
   line-height: 1.4;
 }
 .firm-insights-kpis svg {
-  color: #2f6f5e;
+  color: #2f476f;
 }
 .firm-insights-grid {
   display: grid;
@@ -111,7 +111,7 @@
   gap: 14px;
 }
 .firm-insights-card {
-  border: 1px solid #e0e6e1;
+  border: 1px solid #e0e3e6;
   border-radius: 12px;
   background: #fff;
   padding: 16px;
@@ -132,7 +132,7 @@
   font-size: 17px;
 }
 .firm-insights-card-head span {
-  color: var(--muted, #66736e);
+  color: var(--muted, #666b73);
   font-size: 12px;
 }
 .firm-insights-stacked {
@@ -140,7 +140,7 @@
   height: 22px;
   overflow: hidden;
   border-radius: 999px;
-  background: #eef3ef;
+  background: #eef0f3;
 }
 .firm-insights-stacked span {
   display: block;
@@ -153,7 +153,7 @@
   gap: 8px 14px;
   margin-top: 12px;
   font-size: 12px;
-  color: #52605a;
+  color: #525760;
 }
 .firm-insights-stages span {
   display: inline-flex;
@@ -177,7 +177,7 @@
   display: block;
 }
 .firm-insights-grid-line {
-  stroke: #edf1ee;
+  stroke: #edeff1;
   stroke-width: 1;
 }
 .firm-insights-axis {
@@ -188,7 +188,7 @@
   display: flex;
   gap: 16px;
   font-size: 12px;
-  color: #52605a;
+  color: #525760;
 }
 .firm-insights-legend span {
   display: inline-flex;
@@ -225,7 +225,7 @@
 }
 .firm-insights-donut span {
   font-size: 11px;
-  color: var(--muted, #66736e);
+  color: var(--muted, #666b73);
 }
 .firm-insights-donut-list {
   list-style: none;
@@ -254,11 +254,11 @@
 .firm-insights td {
   text-align: left;
   padding: 8px 10px;
-  border-bottom: 1px solid #edf1ee;
+  border-bottom: 1px solid #edeff1;
   vertical-align: top;
 }
 .firm-insights th {
-  color: #6b7772;
+  color: #6b7077;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -274,7 +274,7 @@
 }
 .firm-insights-table-fallback summary {
   cursor: pointer;
-  color: #52605a;
+  color: #525760;
   font-size: 12px;
 }
 .firm-insights-staff {
@@ -296,22 +296,22 @@
 }
 .firm-insights-bar {
   height: 7px;
-  background: #edf1ee;
+  background: #edeff1;
   border-radius: 999px;
   overflow: hidden;
 }
 .firm-insights-bar i {
   display: block;
   height: 100%;
-  background: #4c8b76;
+  background: #4c648b;
   border-radius: inherit;
 }
 .firm-insights-staff small {
-  color: var(--muted, #66736e);
+  color: var(--muted, #666b73);
   font-size: 12px;
 }
 .firm-insights-empty {
-  color: var(--muted, #66736e);
+  color: var(--muted, #666b73);
   font-size: 13px;
   margin: 8px 0;
 }
@@ -320,23 +320,23 @@
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  color: #6b7772;
+  color: #6b7077;
   font-size: 12px;
   margin-top: 12px;
 }
 .firm-insights-footnote {
   margin-top: 14px;
   padding: 10px 14px;
-  border: 1px solid #e6ece8;
+  border: 1px solid #e6e8ec;
   border-radius: 10px;
-  background: #fafcfb;
-  color: #66736e;
+  background: #fafbfc;
+  color: #666b73;
   font-size: 12px;
   line-height: 1.55;
 }
 .firm-insights-footnote summary {
   cursor: pointer;
-  color: #52605a;
+  color: #525760;
   font-weight: 500;
 }
 .firm-insights-footnote p {
@@ -405,7 +405,7 @@
     gap: 8px;
   }
   .firm-insights-risk-cards article {
-    border: 1px solid #edf1ee;
+    border: 1px solid #edeff1;
     border-radius: 10px;
     padding: 10px 12px;
     display: grid;
@@ -428,8 +428,8 @@
     white-space: nowrap;
     padding: 2px 8px;
     border-radius: 999px;
-    background: #eef4f1;
-    color: #315a4c;
+    background: #eef0f4;
+    color: #31415a;
     font-size: 12px;
     font-weight: 500;
   }
@@ -441,7 +441,7 @@
     margin: 0;
     font-size: 12px;
     line-height: 1.5;
-    color: #52605a;
+    color: #525760;
     overflow-wrap: anywhere;
   }
   .firm-insights-risk-cards small {
@@ -450,7 +450,7 @@
   }
 }
 .firm-insights-finance {
-  border: 1px solid #e0e6e1;
+  border: 1px solid #e0e3e6;
   border-radius: 12px;
   background: #fff;
   padding: 16px;
@@ -469,10 +469,10 @@
   display: grid;
   gap: 3px;
   padding: 8px 10px;
-  border-left: 2px solid #dfe9e4;
+  border-left: 2px solid #dfe3e9;
 }
 .firm-insights-finance dt {
-  color: #6b7772;
+  color: #6b7077;
   font-size: 12px;
 }
 .firm-insights-finance dd {
@@ -496,14 +496,14 @@
   flex-wrap: wrap;
   margin: 0 0 14px;
   padding: 4px;
-  border: 1px solid #e0e6e1;
+  border: 1px solid #e0e3e6;
   border-radius: 10px;
   background: #fff;
 }
 .firm-insights-tabs button {
   border: 0;
   background: transparent;
-  color: #52605a;
+  color: #525760;
   padding: 7px 12px;
   border-radius: 7px;
   font-size: 13px;
@@ -512,8 +512,8 @@
   cursor: pointer;
 }
 .firm-insights-tabs button.is-active {
-  background: #eaf2ee;
-  color: #245a4c;
+  background: #eaedf2;
+  color: #24385a;
   font-weight: 600;
 }
 @media (max-width: 640px) {
@@ -543,12 +543,12 @@
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: #6b7772;
+  color: #6b7077;
 }
 .firm-insights-tabs select {
   max-width: 320px;
   padding: 7px 9px;
-  border: 1px solid #dbe3de;
+  border: 1px solid #dbdee3;
   border-radius: 7px;
   background: #fff;
   font-size: 12px;
@@ -574,12 +574,12 @@
 }
 .firm-insights-detail-head p {
   margin: 0;
-  color: #6b7772;
+  color: #6b7077;
   font-size: 13px;
 }
 .firm-insights-detail-head button {
   padding: 8px 12px;
-  border: 1px solid #dbe3de;
+  border: 1px solid #dbdee3;
   border-radius: 8px;
   background: #fff;
   cursor: pointer;
@@ -591,14 +591,14 @@
 }
 .firm-insights-detail-metrics > div {
   background: #fff;
-  border: 1px solid #e0e6e1;
+  border: 1px solid #e0e3e6;
   border-radius: 10px;
   padding: 12px;
   display: grid;
   gap: 4px;
 }
 .firm-insights-detail-metrics span {
-  color: #6b7772;
+  color: #6b7077;
   font-size: 12px;
 }
 .firm-insights-detail-metrics strong {
@@ -622,11 +622,11 @@
   display: grid;
   gap: 4px;
   padding: 9px;
-  border-left: 2px solid #dfe9e4;
+  border-left: 2px solid #dfe3e9;
 }
 .firm-insights-aging span {
   font-size: 12px;
-  color: #6b7772;
+  color: #6b7077;
 }
 .firm-insights-aging strong {
   font-size: 15px;
@@ -643,7 +643,7 @@
   justify-content: space-between;
   gap: 8px;
   font-size: 12px;
-  border-top: 1px solid #edf1ee;
+  border-top: 1px solid #edeff1;
   padding-top: 6px;
 }
 .firm-insights-aging-list small {
@@ -660,7 +660,7 @@
   gap: 5px;
   justify-items: center;
   font-size: 11px;
-  color: #6b7772;
+  color: #6b7077;
 }
 .firm-insights-history > div > div {
   height: 76px;
@@ -671,7 +671,7 @@
 .firm-insights-history i {
   display: block;
   width: 12px;
-  background: #4c8b76;
+  background: #4c648b;
   border-radius: 2px 2px 0 0;
 }
 .firm-insights-history i.is-loss {
@@ -702,13 +702,13 @@
 .firm-insights-gantt-row > div {
   position: relative;
   height: 22px;
-  background: #f0f4f1;
+  background: #f0f2f4;
   border-radius: 5px;
 }
 .firm-insights-gantt-row i {
   display: block;
   height: 100%;
-  background: #73a995;
+  background: #7388a9;
   border-radius: 5px;
 }
 .firm-insights-gantt-row i.is-overdue {
@@ -719,7 +719,7 @@
   right: 6px;
   top: 3px;
   font-size: 11px;
-  color: #3f4c46;
+  color: #3f444c;
 }
 @media (max-width: 760px) {
   .firm-insights-tabs label {
@@ -742,7 +742,7 @@
   }
 }
 .firm-insights-gantt-row i.is-unplanned {
-  background: #c8d4ce;
+  background: #c8cdd4;
 }
 .firm-insights-chart {
   position: relative;
@@ -751,9 +751,9 @@
   display: inline-flex;
   gap: 2px;
   padding: 2px;
-  border: 1px solid #dfe7e2;
+  border: 1px solid #dfe2e7;
   border-radius: 7px;
-  background: #f6f9f7;
+  background: #f6f7f9;
   margin-bottom: 6px;
 }
 .firm-insights-chart-toggle button {
@@ -762,13 +762,13 @@
   border-radius: 5px;
   padding: 3px 9px;
   font-size: 11px;
-  color: #64736c;
+  color: #646a73;
   cursor: pointer;
 }
 .firm-insights-chart-toggle button.is-active {
   background: #fff;
-  color: #1d4b3d;
-  box-shadow: 0 1px 2px rgba(20, 50, 40, 0.12);
+  color: #1d2e4b;
+  box-shadow: 0 1px 2px rgb(20, 31, 50, 0.12);
 }
 .firm-insights-legend-note {
   color: #78847f;
@@ -825,21 +825,21 @@
   align-items: center;
   gap: 4px;
   padding: 4px 10px;
-  border: 1px solid #cbd9ce;
+  border: 1px solid #cbd1d9;
   border-radius: 999px;
-  background: #f2f8f4;
-  color: #1c533e;
+  background: #f2f4f8;
+  color: #1c3153;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
 }
 .firm-insights-matrix-jump:hover {
-  background: #e3f1e9;
-  border-color: #246b4f;
+  background: #e3e9f1;
+  border-color: #243f6b;
 }
 .firm-close-matrix {
   background: #fff;
-  border: 1px solid #dfe6e1;
+  border: 1px solid #dfe2e6;
   border-radius: 12px;
   padding: 16px;
   display: grid;
@@ -855,12 +855,12 @@
 .firm-close-matrix-head h2 {
   margin: 0 0 4px;
   font-size: 18px;
-  color: #163326;
+  color: #162133;
 }
 .firm-close-matrix-head p {
   margin: 0;
   font-size: 13px;
-  color: #5c6d63;
+  color: #5c636d;
 }
 .firm-close-matrix-actions {
   display: flex;
@@ -871,7 +871,7 @@
 .firm-close-matrix-search {
   min-height: 34px;
   padding: 5px 10px;
-  border: 1px solid #d1dcd4;
+  border: 1px solid #d1d6dc;
   border-radius: 8px;
   font: inherit;
   font-size: 13px;
@@ -885,21 +885,21 @@
   min-height: 34px;
   padding: 5px 11px;
   border-radius: 8px;
-  border: 1px solid #cdd9d1;
-  background: #f8fbf9;
-  color: #1d4232;
+  border: 1px solid #cdd2d9;
+  background: #f8f9fb;
+  color: #1d2b42;
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
 }
 .firm-close-matrix-toggle.is-active {
-  background: #1f5c45;
-  border-color: #1f5c45;
+  background: #1f365c;
+  border-color: #1f365c;
   color: #fff;
 }
 .firm-close-matrix-export:hover:not(:disabled),
 .firm-close-matrix-toggle:hover:not(.is-active) {
-  background: #ebf3ee;
+  background: #ebeef3;
 }
 .firm-close-matrix-export:disabled {
   opacity: 0.5;
@@ -913,15 +913,15 @@
 .firm-close-matrix-table th,
 .firm-close-matrix-table td {
   padding: 10px 8px;
-  border-bottom: 1px solid #e9efe9;
+  border-bottom: 1px solid #e9ecef;
   text-align: left;
   vertical-align: middle;
   white-space: nowrap;
 }
 .firm-close-matrix-table th {
   font-size: 12px;
-  color: #54665c;
-  background: #f6f9f6;
+  color: #545b66;
+  background: #f6f7f9;
   font-weight: 600;
 }
 .firm-close-matrix-table tr.is-overdue {
@@ -933,11 +933,11 @@
 }
 .firm-close-matrix-company strong {
   display: block;
-  color: #163326;
+  color: #162133;
   font-size: 13.5px;
 }
 .firm-close-matrix-company small {
-  color: #697a70;
+  color: #69707a;
   font-size: 12px;
 }
 .fcm-pill {
@@ -949,8 +949,8 @@
   font-weight: 500;
 }
 .fcm-pill.is-done {
-  background: #e7f4ed;
-  color: #175c40;
+  background: #e7ecf4;
+  color: #17325c;
 }
 .fcm-pill.is-pending {
   background: #fef4e2;
@@ -961,8 +961,8 @@
   color: #a63421;
 }
 .fcm-pill.is-missing {
-  background: #eef1ef;
-  color: #5e6d65;
+  background: #eeeff1;
+  color: #5e646d;
 }
 .fcm-blocker-text {
   display: inline-flex;
@@ -975,7 +975,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #1f6448;
+  color: #1f3a64;
   font-size: 12.5px;
 }
 .fcm-action-btn {
@@ -983,20 +983,20 @@
   align-items: center;
   gap: 3px;
   padding: 5px 10px;
-  border: 1px solid #246b4f;
+  border: 1px solid #243f6b;
   border-radius: 7px;
-  background: #edf6f1;
-  color: #164b36;
+  background: #edf1f6;
+  color: #162a4b;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
 .fcm-action-btn:hover {
-  background: #246b4f;
+  background: #243f6b;
   color: #fff;
 }
 .fcm-unopened-hint {
-  color: #77857d;
+  color: #777d85;
   font-size: 12px;
 }
 .firm-insights-risk-lead {
@@ -1019,7 +1019,7 @@
   gap: 6px 10px;
   min-width: 0;
   font-size: 13px;
-  color: #24352c;
+  color: #242b35;
 }
 .firm-insights-risk-lead-badge {
   display: inline-flex;
@@ -1034,7 +1034,7 @@
   white-space: nowrap;
 }
 .firm-insights-risk-lead-meta {
-  color: #55665d;
+  color: #555c66;
   font-size: 12.5px;
 }
 .firm-insights-risk-lead-reason {

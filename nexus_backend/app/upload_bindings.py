@@ -23,6 +23,12 @@ BINDINGS = {
         "filing_id",
     ),
     "source_original": ("source", "sources", "source_originals", "source_id"),
+    "document_attachment": (
+        "accounting_document",
+        "accounting_documents",
+        "accounting_document_attachments",
+        "document_id",
+    ),
 }
 
 
@@ -84,7 +90,13 @@ def reference(conn, actor, intent, target_id):
         "book_id": target_id
         if kind == "book"
         else target.get("book_id")
-        if purpose in {"case_attachment", "material_attachment", "source_original"}
+        if purpose
+        in {
+            "case_attachment",
+            "material_attachment",
+            "source_original",
+            "document_attachment",
+        }
         else None,
         "response_id": item.get("response_id") if purpose == "case_attachment" else None,
         "storage": {key: intent[key] for key in ("storage_key", "sha256", "size_bytes")},

@@ -213,8 +213,8 @@
   white-space: nowrap;
 }
 .setup-wizard-badge.done {
-  border-color: var(--success, #15803d);
-  color: var(--success, #15803d);
+  border-color: var(--success, #154080);
+  color: var(--success, #154080);
 }
 .setup-wizard-steps p {
   margin: 0;

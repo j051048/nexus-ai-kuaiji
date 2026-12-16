@@ -8,6 +8,7 @@ from ..accounting.close_dependencies import close_dependencies
 from ..accounting.domain import AccountingError
 from ..accounting.service import AccountingService, now
 from ..posting.service import PostingService
+from ..tplus.authority import authority_summary
 from .mapping import mapping_fingerprint
 from .models import ReportCommand, ReportNote
 from .xlsx import render_report_xlsx
@@ -762,6 +763,7 @@ class ReportService:
             ).fetchall()
             # 同一账套的导出能力只算一次；只读/编辑人员能看报表但不能下载。
             can_export = self._can_export(conn, actor, book["id"])
+            ledger_authority = authority_summary(conn, actor.firm_id, book["company_id"])
             reports = []
             for row in rows:
                 report = dict(row)
@@ -770,6 +772,7 @@ class ReportService:
                 report["mode"] = eff_mode
                 report["mode_label"] = mode_label
                 report["can_export"] = can_export
+                report["ledger_authority"] = ledger_authority
                 reports.append(report)
             return reports
 
@@ -827,6 +830,13 @@ class ReportService:
         eff_mode, mode_label = self.effective_mode(row)
         report["mode"] = eff_mode
         report["mode_label"] = mode_label
+        book = conn.execute(
+            "SELECT firm_id, company_id FROM books WHERE id=?", (row["book_id"],)
+        ).fetchone()
+        if book is not None:
+            report["ledger_authority"] = authority_summary(
+                conn, book["firm_id"], book["company_id"]
+            )
         return {"report": report, "content": json.loads(row["content_json"])}
 
     @staticmethod

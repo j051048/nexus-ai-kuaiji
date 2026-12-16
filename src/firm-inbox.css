@@ -17,7 +17,7 @@
 }
 .firm-inbox-heading p:not(.eyebrow) {
   margin: 0;
-  color: #687368;
+  color: #686d73;
 }
 .firm-inbox-tabs {
   display: flex;
@@ -25,17 +25,17 @@
   overflow-x: auto;
 }
 .firm-inbox-tabs button {
-  border: 1px solid #d5ded1;
+  border: 1px solid #d1d7de;
   background: #fffefa;
-  color: #566356;
+  color: #565c63;
   border-radius: 999px;
   padding: 8px 13px;
   white-space: nowrap;
 }
 .firm-inbox-tabs button.active {
-  border-color: #42634e;
-  background: #edf4e9;
-  color: #25472f;
+  border-color: #424f63;
+  background: #e9eef4;
+  color: #253347;
 }
 .firm-inbox-tabs span {
   margin-left: 6px;
@@ -48,24 +48,24 @@
   gap: 10px;
   align-items: end;
   padding: 14px 16px;
-  border: 1px solid #cbd9c7;
+  border: 1px solid #c7cfd9;
   border-radius: 11px;
-  background: #f4f8f0;
+  background: #f0f4f8;
 }
 .firm-inbox-bulk > strong {
   align-self: center;
-  color: #38533d;
+  color: #384353;
 }
 .firm-inbox-bulk label {
   display: grid;
   gap: 4px;
-  color: #5f6c5f;
+  color: #5f656c;
   font-size: 11px;
 }
 .firm-inbox-bulk input,
 .firm-inbox-bulk select {
   min-height: 36px;
-  border: 1px solid #cfd8ca;
+  border: 1px solid #cad0d8;
   border-radius: 7px;
   padding: 6px 9px;
   background: #fffefa;
@@ -83,8 +83,8 @@
   grid-template-columns: 24px minmax(0, 1fr) minmax(180px, 0.4fr);
   gap: 12px;
   align-items: center;
-  border: 1px solid #dfe6db;
-  border-left: 4px solid #97ad94;
+  border: 1px solid #dbe0e6;
+  border-left: 4px solid #949fad;
   border-radius: 10px;
   padding: 13px 15px;
   background: #fffefa;
@@ -97,7 +97,7 @@
   border-left-color: #b58545;
 }
 .firm-inbox-row.today {
-  border-left-color: #527c64;
+  border-left-color: #52637c;
 }
 .firm-inbox-row h2 {
   margin: 4px 0;
@@ -112,8 +112,8 @@
   display: inline-flex;
   border-radius: 999px;
   padding: 2px 7px;
-  background: #eef3eb;
-  color: #506150;
+  background: #ebeff3;
+  color: #505761;
   font-size: 10px;
 }
 .firm-inbox-badge.overdue,
@@ -129,11 +129,11 @@
   display: grid;
   justify-items: end;
   gap: 3px;
-  color: #657165;
+  color: #656a71;
   font-size: 12px;
 }
 .firm-inbox-meta strong {
-  color: #344d39;
+  color: #343e4d;
 }
 @media (max-width: 760px) {
   .firm-inbox {
@@ -153,7 +153,7 @@
 }
 
 .firm-inbox-delivery {
-  border: 1px solid var(--line, #d9dfda);
+  border: 1px solid var(--line, #d9dcdf);
   border-radius: 10px;
   background: var(--paper, #fffdf8);
   padding: 14px 16px;
@@ -171,12 +171,12 @@
 }
 .firm-inbox-delivery-heading p {
   margin: 0;
-  color: var(--muted, #5c6b62);
+  color: var(--muted, #5c626b);
   font-size: 12px;
 }
 .firm-inbox-delivery-count {
   font-size: 12px;
-  color: var(--muted, #5c6b62);
+  color: var(--muted, #5c626b);
   white-space: nowrap;
 }
 .firm-inbox-delivery-list {
@@ -193,7 +193,7 @@
   align-items: baseline;
   padding: 8px 10px;
   border-radius: 8px;
-  background: var(--wash, #f4f6f2);
+  background: var(--wash, #f2f4f6);
   font-size: 13px;
 }
 .firm-inbox-delivery-row > button {
@@ -220,21 +220,21 @@
   gap: 6px;
 }
 .firm-inbox-delivery-row.waiting {
-  background: #eef3ec;
+  background: #eceff3;
 }
 .firm-inbox-delivery-period {
   font-variant-numeric: tabular-nums;
-  color: var(--muted, #5c6b62);
+  color: var(--muted, #5c626b);
 }
 .firm-inbox-delivery-step {
-  color: var(--ink, #22302a);
+  color: var(--ink, #222730);
   font-weight: 600;
 }
 .firm-inbox-delivery-empty,
 .firm-inbox-delivery-error {
   margin: 10px 0 0;
   font-size: 13px;
-  color: var(--muted, #5c6b62);
+  color: var(--muted, #5c626b);
 }
 @media (max-width: 720px) {
   .firm-inbox-delivery-heading {

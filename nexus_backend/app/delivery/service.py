@@ -18,6 +18,7 @@ from ..accounting.domain import AccountingError
 from ..accounting.models import cents_to_money
 from ..accounting.queries import page_bounds
 from ..accounting.service import fingerprint, now, safe_csv_text
+from ..tplus.authority import authority_summary
 from .models import ReceiptCreate, ReceiptFacts
 
 MAX_CONTENT_BYTES = 2_000_000
@@ -404,6 +405,9 @@ class DeliveryService:
                 "period": book["period"],
                 "period_status": book["period_status"],
                 "can_import": book["permissions"]["review"],
+                "ledger_authority": authority_summary(
+                    conn, actor.firm_id, book["company_id"]
+                ),
                 "exports": exports,
                 "pagination": {
                     "limit": limit,

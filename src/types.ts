@@ -68,6 +68,10 @@ export interface BookPermissions {
   review: boolean;
   export: boolean;
   manage: boolean;
+  pay?: boolean;
+  approve_payment?: boolean;
+  voucher_prepare?: boolean;
+  voucher_review?: boolean;
 }
 
 export interface Book {

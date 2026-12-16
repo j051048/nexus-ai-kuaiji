@@ -426,9 +426,9 @@
   display: none;
 }
 .business-next-step {
-  background: #f1f6ef;
+  background: #eff2f6;
   padding: 12px 14px;
-  color: #355b43;
+  color: #35445b;
   font-size: var(--font-size-xs);
   line-height: 1.65;
   border-radius: 8px;

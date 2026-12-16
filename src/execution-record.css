@@ -1,7 +1,7 @@
 .execution-record {
-  --er-ink: #254a39;
-  --er-muted: #69786c;
-  --er-line: #dce3d8;
+  --er-ink: #25334a;
+  --er-muted: #696f78;
+  --er-line: #d8dde3;
   margin-top: 10px;
   color: var(--er-ink);
   font-size: 12px;
@@ -30,9 +30,9 @@
   margin-top: 7px;
   padding: 14px;
   border: 1px solid var(--er-line);
-  border-left: 3px solid #8ca784;
+  border-left: 3px solid #8494a7;
   border-radius: 4px;
-  background: #f8faf5;
+  background: #f5f7fa;
   overflow-wrap: anywhere;
 }
 .execution-record-heading {
@@ -83,7 +83,7 @@
   padding: 0 0 0 12px;
   margin: 14px 0;
   list-style: none;
-  border-left: 1px solid #b9c9b2;
+  border-left: 1px solid #b2bdc9;
 }
 .execution-record-timeline li {
   display: flex;
@@ -116,7 +116,7 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  border: 1px solid #c9d4c2;
+  border: 1px solid #c2cad4;
   background: #fff;
   color: var(--er-ink);
   border-radius: 4px;
@@ -136,11 +136,11 @@
 .execution-record button:focus-visible,
 .execution-record textarea:focus-visible,
 .execution-record summary:focus-visible {
-  outline: 2px solid #52784b;
+  outline: 2px solid #4b5f78;
   outline-offset: 3px;
 }
 .execution-record-receipt {
-  color: #315c3a;
+  color: #31435c;
   font-weight: 600;
 }
 .execution-record-receipt span {

@@ -10,11 +10,11 @@
 }
 .settlement-scope {
   border-left: 3px solid var(--green);
-  background: #edf4ec;
+  background: #ecf0f4;
   padding: 13px 18px;
   margin-bottom: 22px;
   font-size: 12px;
-  color: #577150;
+  color: #505f71;
 }
 .settlement-registration,
 .settlement-allocation,
@@ -35,7 +35,7 @@
   flex-direction: column;
   gap: 7px;
   font-size: 12px;
-  color: #6d7a67;
+  color: #67707a;
 }
 .settlement-registration > label {
   margin: 16px 0;
@@ -53,7 +53,7 @@
 .settlement-candidate p,
 .settlement-history-row p {
   font-size: 11px;
-  color: #7e8877;
+  color: #777f88;
   margin-top: 7px;
 }
 .settlement-candidate small {
@@ -62,27 +62,27 @@
   margin-top: 6px;
 }
 .settlement-muted {
-  color: #85917a;
+  color: #7a8591;
   font-size: 12px;
   padding: 20px 0;
 }
 .settlement-allocation > div > p {
   font-size: 12px;
-  color: #7a8673;
+  color: #737c86;
   margin-bottom: 18px;
 }
 .settlement-bank-fact {
   padding: 15px;
   margin-top: 18px;
   border: 1px solid var(--line);
-  background: #f8faf4;
+  background: #f4f7fa;
   display: flex;
   flex-direction: column;
   gap: 8px;
   font-size: 12px;
 }
 .settlement-bank-fact span {
-  color: #7b8772;
+  color: #727c87;
 }
 .settlement-bank-fact small {
   color: var(--orange);
@@ -99,9 +99,9 @@
   text-align: left;
 }
 .settlement-table th {
-  background: #f6f9f2;
+  background: #f2f5f9;
   font-weight: 500;
-  color: #778370;
+  color: #707983;
 }
 .settlement-table td,
 .settlement-table th {
@@ -120,11 +120,11 @@
   background: #fff;
   padding: 28px;
   border-radius: 12px;
-  box-shadow: 0 18px 70px #173d3033;
+  box-shadow: 0 18px 70px #17253d33;
 }
 .settlement-dialog p {
   font-size: 12px;
-  color: #798473;
+  color: #737b84;
   line-height: 1.8;
   margin-bottom: 18px;
 }

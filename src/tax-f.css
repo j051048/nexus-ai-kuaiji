@@ -1,9 +1,9 @@
 .tax-f-panel {
   margin-top: 18px;
   padding: 20px;
-  border: 1px solid #dbe5d9;
+  border: 1px solid #d9dee5;
   border-radius: 16px;
-  background: #fbfdf9;
+  background: #f9fbfd;
 }
 .tax-f-head {
   display: flex;
@@ -14,7 +14,7 @@
 }
 .tax-f-eyebrow {
   margin: 0 0 4px;
-  color: #5b7a68;
+  color: #5b677a;
   font-size: 12px;
   letter-spacing: 0.08em;
 }
@@ -24,17 +24,17 @@
 }
 .tax-f-head p {
   margin: 0;
-  color: #5f6f63;
+  color: #5f666f;
   line-height: 1.55;
 }
 .tax-f-ghost,
 .tax-f-panel button {
   min-height: 34px;
   padding: 6px 12px;
-  border: 1px solid #b9cbb8;
+  border: 1px solid #b8c0cb;
   border-radius: 8px;
   background: #fff;
-  color: #254d36;
+  color: #25354d;
   cursor: pointer;
 }
 .tax-f-panel button:disabled {
@@ -48,7 +48,7 @@
 }
 .tax-f-card {
   padding: 14px;
-  border: 1px solid #e0e9dd;
+  border: 1px solid #dde2e9;
   border-radius: 12px;
   background: #fff;
 }
@@ -67,7 +67,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  color: #526357;
+  color: #525963;
   font-size: 12px;
 }
 .tax-f-fields input,
@@ -75,10 +75,10 @@
   width: 100%;
   min-height: 34px;
   padding: 6px 8px;
-  border: 1px solid #cad8c8;
+  border: 1px solid #c8cfd8;
   border-radius: 7px;
   font: inherit;
-  color: #1f3126;
+  color: #1f2631;
   background: #fff;
 }
 .tax-f-wide {
@@ -100,7 +100,7 @@
 }
 .tax-f-list > button span {
   grid-column: 1;
-  color: #5d6e61;
+  color: #5d646e;
   font-size: 12px;
 }
 .tax-f-list > button em {
@@ -109,8 +109,8 @@
   font-style: normal;
 }
 .tax-f-list > button.active {
-  border-color: #2d6a4f;
-  background: #eef7ef;
+  border-color: #2d456a;
+  background: #eef2f7;
 }
 .tax-f-detail {
   margin-top: 12px;
@@ -126,7 +126,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px;
-  border: 1px solid #e1e9df;
+  border: 1px solid #dfe3e9;
   border-radius: 9px;
 }
 .tax-f-basis div {
@@ -135,7 +135,7 @@
 }
 .tax-f-basis span,
 .tax-f-basis small {
-  color: #5d6e61;
+  color: #5d646e;
   font-size: 12px;
 }
 .tax-f-table-wrap {
@@ -149,19 +149,19 @@
 }
 .tax-f-panel caption {
   padding: 6px 0;
-  color: #526357;
+  color: #525963;
   text-align: left;
   font-weight: 600;
 }
 .tax-f-panel th,
 .tax-f-panel td {
   padding: 6px 8px;
-  border-bottom: 1px solid #edf1eb;
+  border-bottom: 1px solid #ebeef1;
   text-align: left;
   white-space: nowrap;
 }
 .tax-f-panel th {
-  color: #607064;
+  color: #606770;
   font-weight: 500;
 }
 .tax-f-notice,
@@ -172,8 +172,8 @@
   font-size: 13px;
 }
 .tax-f-notice {
-  background: #edf7ef;
-  color: #245b3c;
+  background: #edf1f7;
+  color: #243a5b;
 }
 .tax-f-failure {
   background: #fff1ee;
@@ -181,12 +181,12 @@
 }
 .tax-f-hint {
   margin: 10px 0 0;
-  color: #5d6e61;
+  color: #5d646e;
   font-size: 12px;
   line-height: 1.55;
 }
 .tax-f-empty {
-  color: #6b7b6e;
+  color: #6b727b;
   font-size: 13px;
 }
 .tax-f-profit {
@@ -201,13 +201,13 @@
 .tax-f-totals span {
   padding: 6px 10px;
   border-radius: 8px;
-  background: #f2f7f1;
-  color: #5b6b5e;
+  background: #f1f4f7;
+  color: #5b626b;
   font-size: 12px;
 }
 .tax-f-totals strong {
   margin-left: 5px;
-  color: #1f3126;
+  color: #1f2631;
 }
 .tax-f-profit-grid {
   display: grid;
@@ -239,7 +239,7 @@
   border: 0;
   background: none;
   padding: 0;
-  color: #1f6b4f;
+  color: #1f3c6b;
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
@@ -266,8 +266,8 @@
   grid-template-columns: 44px 72px 90px 1fr;
   gap: 8px;
   font-size: 12px;
-  color: #52605a;
-  border-top: 1px solid #edf1ee;
+  color: #525760;
+  border-top: 1px solid #edeff1;
   padding-top: 4px;
 }
 @media (max-width: 640px) {
@@ -316,13 +316,13 @@
 }
 .tax-f-events {
   margin: 8px 0 10px;
-  border-top: 1px dashed #e3e9e5;
+  border-top: 1px dashed #e3e5e9;
   padding-top: 8px;
 }
 .tax-f-events summary {
   cursor: pointer;
   font-size: 12px;
-  color: #52605a;
+  color: #525760;
 }
 .tax-f-events ul {
   list-style: none;
@@ -336,10 +336,10 @@
   grid-template-columns: 76px 66px 86px minmax(120px, 1fr) 128px;
   gap: 8px;
   font-size: 12px;
-  color: #52605a;
+  color: #525760;
 }
 .tax-f-events li strong {
-  color: #1f4a3a;
+  color: #1f2f4a;
   font-weight: 600;
 }
 @media (max-width: 640px) {
@@ -369,14 +369,14 @@
 .tax-f-profit-scope label {
   display: grid;
   gap: 4px;
-  color: #5b6b5e;
+  color: #5b626b;
   font-size: 12px;
 }
 .tax-f-profit-scope select {
   min-height: 36px;
   max-width: 100%;
   padding: 6px 9px;
-  border: 1px solid #d8e0d6;
+  border: 1px solid #d6dae0;
   border-radius: 8px;
   background: #fff;
   font-size: 13px;
@@ -395,13 +395,13 @@
   align-items: center;
   margin-bottom: 10px;
   padding: 8px 10px;
-  border: 1px solid #e2e9df;
+  border: 1px solid #dfe4e9;
   border-radius: 8px;
-  background: #f8fbf6;
+  background: #f6f8fb;
   font-size: 12px;
 }
 .tax-f-account-summary-label {
-  color: #5b6b5e;
+  color: #5b626b;
   font-weight: 650;
 }
 .tax-f-account-summary span[role='listitem'] {
@@ -413,15 +413,15 @@
   background: #fff;
 }
 .tax-f-account-summary strong {
-  color: #1f3126;
+  color: #1f2631;
 }
 .tax-f-account-summary small {
-  color: #6b7b6e;
+  color: #6b727b;
 }
 .tax-original-upload {
   display: inline-flex;
   margin-left: 10px;
-  color: #245c3b;
+  color: #243a5c;
   font-size: 12px;
   font-weight: 650;
   cursor: pointer;
@@ -437,7 +437,7 @@
   white-space: nowrap;
 }
 .tax-original-upload:focus-within {
-  outline: 2px solid #245c3b;
+  outline: 2px solid #243a5c;
   outline-offset: 3px;
   border-radius: 3px;
 }

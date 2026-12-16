@@ -127,9 +127,9 @@
 .monthly-matrix-heading {
   font-size: 11px;
   letter-spacing: 0.03em;
-  background: #f3f5ef;
+  background: #eff2f5;
   padding: 14px 0;
-  color: #697970;
+  color: #696f79;
 }
 .monthly-matrix-heading > span {
   padding: 0 16px;
@@ -157,7 +157,7 @@
 .monthly-client p {
   font-size: 11px;
   margin: 0 0 4px;
-  color: #63716a;
+  color: #636971;
   overflow-wrap: anywhere;
 }
 .monthly-client small {
@@ -191,13 +191,13 @@
   padding: 19px 16px;
   text-align: left;
   border: 0;
-  border-left: 1px solid #f0f2eb;
+  border-left: 1px solid #ebeef2;
   border-radius: 0;
   background: transparent;
   min-width: 0;
 }
 button.monthly-progress-cell:hover {
-  background: #f0f5ed;
+  background: #edf1f5;
 }
 .monthly-progress-cell strong {
   font-size: 12px;
@@ -205,12 +205,12 @@ button.monthly-progress-cell:hover {
   font-variant-numeric: tabular-nums;
 }
 .monthly-progress-cell small {
-  color: #87938a;
+  color: #878c93;
   font-size: 10px;
   line-height: 1.7;
 }
 .monthly-progress-cell > svg {
-  color: #83958a;
+  color: #838a95;
   position: absolute;
   right: 7px;
   top: 12px;
@@ -228,7 +228,7 @@ button.monthly-progress-cell:hover {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  border-left: 1px solid #f0f2eb;
+  border-left: 1px solid #ebeef2;
 }
 .monthly-close-cell .monthly-progress-cell {
   border-left: 0;
@@ -241,14 +241,14 @@ button.monthly-progress-cell:hover {
   gap: 4px;
 }
 .monthly-boundary {
-  color: #748277;
+  color: #747a82;
   font-size: 11px;
   line-height: 1.8;
   margin: 0;
 }
 .monthly-empty {
   padding: 50px 22px;
-  color: #758477;
+  color: #757b84;
   font-size: 13px;
   text-align: center;
 }
@@ -257,7 +257,7 @@ button.monthly-progress-cell:hover {
   display: flex;
   gap: 14px;
   align-items: center;
-  background: #eef3eb;
+  background: #ebeff3;
   border-left: 3px solid var(--green);
 }
 .monthly-period-banner h2 {
@@ -267,7 +267,7 @@ button.monthly-progress-cell:hover {
 .monthly-period-banner p {
   margin: 0;
   font-size: 12px;
-  color: #6a7a6e;
+  color: #6a717a;
 }
 .monthly-actions {
   display: flex;
@@ -288,7 +288,7 @@ button.monthly-progress-cell:hover {
 .monthly-panel > p {
   font-size: 12px;
   line-height: 1.8;
-  color: #748277;
+  color: #747a82;
 }
 .monthly-panel summary {
   cursor: pointer;
@@ -312,7 +312,7 @@ button.monthly-progress-cell:hover {
 .monthly-table input,
 .monthly-table select {
   padding: 9px 11px;
-  border: 1px solid #dce2d6;
+  border: 1px solid #d6dce2;
   background: #fffefa;
   min-width: 0;
   width: 100%;
@@ -334,8 +334,8 @@ button.monthly-progress-cell:hover {
 .monthly-table th {
   font-size: 11px;
   font-weight: 500;
-  color: #718073;
-  background: #f3f5ef;
+  color: #717780;
+  background: #eff2f5;
   white-space: nowrap;
 }
 .monthly-table th,
@@ -387,7 +387,7 @@ button.monthly-progress-cell:hover {
 .monthly-record-heading small {
   margin: 0;
   font-size: 11px;
-  color: #819087;
+  color: #818790;
   line-height: 1.7;
 }
 .monthly-record-reason {
@@ -399,7 +399,7 @@ button.monthly-progress-cell:hover {
 .monthly-record-reason input {
   flex: 1;
   min-width: 170px;
-  border: 1px solid #dce2d6;
+  border: 1px solid #d6dce2;
   padding: 9px 12px;
   background: #fffefa;
 }
@@ -409,8 +409,8 @@ button.monthly-progress-cell:hover {
   align-items: center;
   gap: 5px;
   padding: 5px 8px;
-  background: #eef3eb;
-  color: #446754;
+  background: #ebeff3;
+  color: #445267;
   white-space: nowrap;
 }
 .monthly-chip.attention {
@@ -430,13 +430,13 @@ button.monthly-progress-cell:hover {
 }
 .monthly-inline-note {
   font-size: 12px;
-  color: #677b6b;
+  color: #676f7b;
   line-height: 1.8;
 }
 .monthly-baseline-import {
   margin: 16px 0 22px;
   padding: 16px;
-  background: #f3f5ef;
+  background: #eff2f5;
   border: 1px solid var(--line);
 }
 .monthly-confirm {
@@ -485,12 +485,12 @@ button.monthly-progress-cell:hover {
   .monthly-client {
     grid-column: 1 / -1;
     padding: 18px;
-    background: #f3f5ef;
+    background: #eff2f5;
   }
   .monthly-mobile-label {
     display: block;
     font-size: 10px;
-    color: #87938a;
+    color: #878c93;
   }
   .monthly-progress-cell {
     border-top: 1px solid var(--line);
@@ -574,13 +574,13 @@ button.monthly-progress-cell:hover {
   display: grid;
   gap: 6px;
   font-size: 13px;
-  color: #46584a;
+  color: #464d58;
 }
 .batch-dialog input,
 .batch-dialog textarea {
   font: inherit;
   padding: 9px 11px;
-  border: 1px solid #d7dcd1;
+  border: 1px solid #d1d6dc;
   border-radius: 7px;
   background: #fffefa;
   min-height: 36px;
@@ -604,8 +604,8 @@ button.monthly-progress-cell:hover {
   margin: 0;
   padding: 12px 14px;
   border-radius: 7px;
-  background: #f4f7ef;
-  color: #3c4c3c;
+  background: #eff3f7;
+  color: #3c434c;
   font-size: 13px;
   line-height: 1.7;
 }
@@ -618,20 +618,20 @@ button.monthly-progress-cell:hover {
 .batch-summary {
   margin: 0 0 12px;
   font-weight: 600;
-  color: #2f4a33;
+  color: #2f3a4a;
 }
 .batch-progress {
   height: 7px;
   border-radius: 999px;
   overflow: hidden;
-  background: #e8ede4;
+  background: #e4e8ed;
   margin: 0 0 14px;
 }
 .batch-progress > span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: #496a4e;
+  background: #49576a;
   transition: width 220ms ease;
 }
 .batch-rows {
@@ -642,7 +642,7 @@ button.monthly-progress-cell:hover {
   padding-right: 2px;
 }
 .batch-row {
-  border: 1px solid #e0e6da;
+  border: 1px solid #dae0e6;
   border-radius: 8px;
   padding: 12px 14px;
   background: #fffefa;
@@ -655,7 +655,7 @@ button.monthly-progress-cell:hover {
 }
 .batch-row.running {
   border-color: #b8c9d0;
-  background: #f5fafb;
+  background: #f5f7fb;
 }
 .batch-row header {
   display: flex;
@@ -666,22 +666,22 @@ button.monthly-progress-cell:hover {
 .batch-row p {
   margin: 6px 0 0;
   font-size: 13px;
-  color: #4d5b4d;
+  color: #4d535b;
   line-height: 1.6;
 }
 .batch-badge {
   font-size: 12px;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid #cfd8c8;
-  color: #3f5942;
-  background: #eef5ea;
+  border: 1px solid #c8cfd8;
+  color: #3f4a59;
+  background: #eaeff5;
   white-space: nowrap;
 }
 .batch-badge.skipped {
-  background: #f2f3ef;
-  color: #5c665c;
-  border-color: #dcdfd8;
+  background: #eff1f3;
+  color: #5c6066;
+  border-color: #d8dbdf;
 }
 .batch-badge.blocked,
 .batch-badge.failed,
@@ -691,8 +691,8 @@ button.monthly-progress-cell:hover {
   border-color: #e7dece;
 }
 .batch-badge.running {
-  background: #edf5f7;
-  color: #416773;
+  background: #edf0f7;
+  color: #415273;
   border-color: #c7d9df;
 }
 .batch-message {
@@ -704,7 +704,7 @@ button.monthly-progress-cell:hover {
 .batch-notes {
   margin: 12px 0 0;
   padding-left: 18px;
-  color: #5a675a;
+  color: #5a6067;
   font-size: 12px;
   line-height: 1.7;
 }
@@ -726,7 +726,7 @@ button.monthly-progress-cell:hover {
   display: grid;
   gap: 22px;
   padding: 26px 28px 30px;
-  border: 1px solid #e0e6da;
+  border: 1px solid #dae0e6;
   border-radius: 12px;
   background: #fffefa;
 }
@@ -747,9 +747,9 @@ button.monthly-progress-cell:hover {
   gap: 6px;
   padding: 5px 12px;
   border-radius: 999px;
-  border: 1px solid #cfe0c8;
-  background: #eef5ea;
-  color: #2f5b39;
+  border: 1px solid #c8d3e0;
+  background: #eaeff5;
+  color: #2f415b;
   font-size: 12px;
   white-space: nowrap;
 }
@@ -763,23 +763,23 @@ button.monthly-progress-cell:hover {
   gap: 6px;
   padding: 16px 18px;
   border-radius: 9px;
-  border: 1px solid #e0e6da;
-  background: #fbfcf9;
+  border: 1px solid #dae0e6;
+  background: #f9fafc;
 }
 .briefing-flow span {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #6c7d70;
+  color: #6c737d;
   font-size: 12px;
 }
 .briefing-flow strong {
   font-size: 20px;
   font-variant-numeric: tabular-nums;
-  color: #2f4a33;
+  color: #2f3a4a;
 }
 .briefing-flow.income strong {
-  color: #2f6b3f;
+  color: #2f486b;
 }
 .briefing-flow.expense strong {
   color: #8d5b38;
@@ -787,14 +787,14 @@ button.monthly-progress-cell:hover {
 .briefing-basis {
   grid-column: 1 / -1;
   margin: 0;
-  color: #77836f;
+  color: #6f7883;
   font-size: 12px;
 }
 .briefing-top h2,
 .briefing-risks h2 {
   font-size: 15px;
   margin: 0 0 10px;
-  color: #33402f;
+  color: #2f3740;
 }
 .briefing-top ol {
   list-style: none;
@@ -808,21 +808,21 @@ button.monthly-progress-cell:hover {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 12px;
-  border: 1px solid #e8ece3;
+  border: 1px solid #e3e7ec;
   border-radius: 8px;
-  background: #fbfcf9;
+  background: #f9fafc;
 }
 .briefing-top li span {
   display: grid;
   gap: 2px;
-  color: #33402f;
+  color: #2f3740;
 }
 .briefing-top li small {
-  color: #7c8778;
+  color: #787f87;
 }
 .briefing-top li strong {
   font-variant-numeric: tabular-nums;
-  color: #2f4a33;
+  color: #2f3a4a;
 }
 .briefing-balances {
   display: grid;
@@ -833,17 +833,17 @@ button.monthly-progress-cell:hover {
   display: grid;
   gap: 6px;
   padding: 14px 16px;
-  border: 1px solid #e8ece3;
+  border: 1px solid #e3e7ec;
   border-radius: 9px;
 }
 .briefing-balances span {
-  color: #6c7d70;
+  color: #6c737d;
   font-size: 12px;
 }
 .briefing-balances strong {
   font-size: 17px;
   font-variant-numeric: tabular-nums;
-  color: #2f4a33;
+  color: #2f3a4a;
 }
 .briefing-balances small {
   color: #8d6d38;
@@ -858,7 +858,7 @@ button.monthly-progress-cell:hover {
 }
 .briefing-notes p {
   margin: 4px 0;
-  color: #77836f;
+  color: #6f7883;
   font-size: 12px;
   line-height: 1.7;
 }
@@ -938,7 +938,7 @@ button.monthly-progress-cell:hover {
   gap: 12px;
   padding: 6px 8px;
   border-radius: 6px;
-  background: var(--wash, #f4f6f2);
+  background: var(--wash, #f2f4f6);
   font-size: 12px;
 }
 .batch-preview-row.blocked {
@@ -1004,19 +1004,19 @@ button.monthly-progress-cell:hover {
   line-height: 1.7;
 }
 .monthly-stage-cell.current {
-  background: #edf4ea;
-  box-shadow: inset 3px 0 0 var(--green, #28543b);
+  background: #eaeff4;
+  box-shadow: inset 3px 0 0 var(--green, #283a54);
 }
 .monthly-stage-cell.done strong {
-  color: var(--green, #28543b);
+  color: var(--green, #283a54);
 }
 .monthly-stage-state {
-  color: var(--text-tertiary, #6f7c73);
+  color: var(--text-tertiary, #6f747c);
   font-size: 10px;
   font-weight: 600;
 }
 .monthly-stage-cell.current .monthly-stage-state {
-  color: var(--green, #28543b);
+  color: var(--green, #283a54);
 }
 .monthly-stage-cell:disabled {
   opacity: 1;
@@ -1027,7 +1027,7 @@ button.monthly-progress-cell:hover {
   flex-wrap: wrap;
   gap: 8px 16px;
   padding: 4px 16px 14px;
-  border-top: 1px solid #f0f2eb;
+  border-top: 1px solid #ebeef2;
 }
 .monthly-stage-actions .text-button {
   display: inline-flex;
@@ -1044,7 +1044,7 @@ button.monthly-progress-cell:hover {
   margin: 16px;
   min-height: 74px;
   border-radius: 8px;
-  background: linear-gradient(90deg, #eef2ea 25%, #f7f9f5 37%, #eef2ea 63%);
+  background: linear-gradient(90deg, #eaeef2 25%, #f5f7f9 37%, #eaeef2 63%);
   background-size: 400% 100%;
   animation: monthly-skeleton-sweep 1.4s ease infinite;
 }

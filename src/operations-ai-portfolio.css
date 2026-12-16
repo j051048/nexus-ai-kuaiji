@@ -16,12 +16,12 @@
   gap: 7px;
   margin: 0 0 4px;
   font-size: 16px;
-  color: #163326;
+  color: #162133;
 }
 .ops-portfolio-head p {
   margin: 0;
   font-size: 13px;
-  color: #5b6d63;
+  color: #5b626d;
 }
 .ops-portfolio-refresh {
   display: inline-flex;
@@ -41,7 +41,7 @@
 .ops-portfolio-table th,
 .ops-portfolio-table td {
   padding: 9px 8px;
-  border-bottom: 1px solid #e7eee8;
+  border-bottom: 1px solid #e7eaee;
   text-align: left;
   vertical-align: middle;
   white-space: nowrap;
@@ -49,26 +49,26 @@
 .ops-portfolio-table th {
   font-size: 12px;
   font-weight: 600;
-  color: #55675d;
-  background: #f6f9f6;
+  color: #555c67;
+  background: #f6f7f9;
 }
 .ops-portfolio-table tr.is-selected {
-  background: #f2f8f4;
+  background: #f2f4f8;
 }
 .ops-portfolio-name {
   white-space: normal !important;
   min-width: 160px;
 }
 .ops-portfolio-name strong {
-  color: #173427;
+  color: #172234;
   margin-right: 6px;
 }
 .ops-portfolio-current {
   display: inline-block;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #dfeee5;
-  color: #1b5941;
+  background: #dfe5ee;
+  color: #1b3359;
   font-size: 11px;
   font-weight: 600;
 }
@@ -78,7 +78,7 @@
   font-variant-numeric: tabular-nums;
 }
 .ops-portfolio-num small {
-  color: #6b7b72;
+  color: #6b717b;
   font-size: 11.5px;
 }
 .ops-portfolio-num small.is-warn-text {
@@ -96,8 +96,8 @@
 }
 .ops-tag.is-on,
 .ops-tag.is-clear {
-  background: #e7f4ed;
-  color: #175c40;
+  background: #e7ecf4;
+  color: #17325c;
 }
 .ops-tag.is-paused,
 .ops-tag.is-warn {
@@ -109,8 +109,8 @@
   color: #a63421;
 }
 .ops-tag.is-muted {
-  background: #eef1ef;
-  color: #5e6d65;
+  background: #eeeff1;
+  color: #5e646d;
 }
 .ops-portfolio-ops {
   display: flex;
@@ -124,9 +124,9 @@
   gap: 4px;
   padding: 4px 9px;
   border-radius: 7px;
-  border: 1px solid #cbd7ce;
+  border: 1px solid #cbd0d7;
   background: #fff;
-  color: #1f4434;
+  color: #1f2d44;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -137,14 +137,14 @@
   color: #9e3821;
 }
 .ops-switch-btn.is-resume {
-  border-color: #246b4f;
-  background: #edf6f1;
-  color: #164b36;
+  border-color: #243f6b;
+  background: #edf1f6;
+  color: #162a4b;
 }
 .ops-switch-btn.is-resume:hover,
 .ops-detail-btn:hover {
-  background: #246b4f;
-  border-color: #246b4f;
+  background: #243f6b;
+  border-color: #243f6b;
   color: #fff;
 }
 .ops-portfolio-confirm {
@@ -155,7 +155,7 @@
   margin: 0;
   font-size: 13.5px;
   line-height: 1.6;
-  color: #36493f;
+  color: #363e49;
 }
 .ops-confirm-field {
   display: grid;
@@ -165,7 +165,7 @@
 .ops-confirm-field textarea {
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid #cbd6ce;
+  border: 1px solid #cbd0d6;
   border-radius: 8px;
   font: inherit;
   resize: vertical;
@@ -175,7 +175,7 @@
   align-items: flex-start;
   gap: 8px;
   font-size: 13px;
-  color: #253b30;
+  color: #252e3b;
   cursor: pointer;
 }
 .ops-confirm-actions {

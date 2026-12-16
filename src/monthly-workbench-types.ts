@@ -1,4 +1,5 @@
 import type { Pagination } from './types';
+import type { DocumentChainType } from './documents-types';
 
 export const monthlyFocusLabels = {
   all: '全部客户',
@@ -27,11 +28,14 @@ export type MonthlyDestination = {
     | 'efficiency'
     | 'balances'
     | 'recurring'
-    | 'briefing';
+    | 'briefing'
+    | 'documents';
   companyId: string;
   period: string;
   bookId?: string;
   filter?: 'all' | 'pending' | 'exception' | 'approved';
+  documentType?: DocumentChainType;
+  section?: 'tax';
 };
 export interface MonthlyClientRow {
   row_key: string;

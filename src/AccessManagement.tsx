@@ -13,6 +13,7 @@ import { api, errorMessage } from './api';
 import { AccessPolicyPanel, ContactAccessPanel } from './AccessPolicyPanel';
 import './access-policy.css';
 import { BusinessOrganization } from './BusinessOrganization';
+import { DutyRolePanel } from './DutyRolePanel';
 import type { Department } from './business-types';
 import type { Book, BookRole, Company, CompanyRole, FirmRole, Member, Session } from './types';
 
@@ -270,6 +271,9 @@ export function AccessManagement({
             bookId={bookId}
             members={companyMembers}
           />
+        )}
+        {tab === 'book' && bookId && (
+          <DutyRolePanel key={`${session.scope_key}:${bookId}`} session={session} bookId={bookId} />
         )}
         {tab === 'departments' ? (
           <BusinessOrganization

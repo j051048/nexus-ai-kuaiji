@@ -3,7 +3,7 @@
   min-height: 100vh;
   display: grid;
   grid-template-columns: minmax(390px, 46%) minmax(0, 1fr);
-  background: #f6f7f3;
+  background: #f3f5f7;
 }
 .auth-story {
   position: relative;
@@ -11,7 +11,7 @@
   flex-direction: column;
   overflow: hidden;
   padding: 55px 62px 36px;
-  color: #d8e4d8;
+  color: #d8dde4;
   background: var(--green-dark);
 }
 .auth-story::after {
@@ -19,13 +19,13 @@
   width: 450px;
   height: 450px;
   position: absolute;
-  border: 1px solid #a4bc9024;
+  border: 1px solid #90a5bc24;
   border-radius: 50%;
   right: -170px;
   bottom: -180px;
   box-shadow:
-    0 0 0 45px #a4bc9008,
-    0 0 0 90px #a4bc9005;
+    0 0 0 45px #90a5bc08,
+    0 0 0 90px #90a5bc05;
   pointer-events: none;
 }
 .auth-brand {
@@ -38,19 +38,19 @@
   z-index: 1;
 }
 .auth-story-copy .eyebrow {
-  color: #a0bba4;
+  color: #a0abbb;
   margin-bottom: 27px;
   font-size: 9px;
 }
 .auth-story-copy h1 {
-  color: #ecf1dd;
+  color: #dde7f1;
   font-size: clamp(32px, 3.6vw, 52px);
   line-height: 1.6;
   letter-spacing: 3px;
   font-weight: 500;
 }
 .auth-story-copy > p:last-child {
-  color: #a8bfab;
+  color: #a8b2bf;
   font-size: 13px;
   line-height: 2.1;
   margin-top: 24px;
@@ -60,7 +60,7 @@
   align-items: center;
   gap: 10px;
   font-size: 10px;
-  color: #8da88f;
+  color: #8d99a8;
   position: relative;
   z-index: 1;
 }
@@ -76,12 +76,12 @@
 .auth-symbol {
   display: grid;
   place-items: center;
-  color: #56704a;
+  color: #4a5b70;
   width: 52px;
   height: 52px;
-  border: 1px solid #dce4d4;
+  border: 1px solid #d4dce4;
   border-radius: 14px;
-  background: #eef2e8;
+  background: #e8edf2;
   margin-bottom: 33px;
 }
 .auth-card .eyebrow {
@@ -96,7 +96,7 @@
 .auth-intro {
   font-size: 12px;
   line-height: 1.9;
-  color: #869080;
+  color: #808790;
   margin-top: 16px;
   margin-bottom: 31px;
 }
@@ -117,13 +117,13 @@
 }
 .auth-account-help {
   margin-top: 20px;
-  color: #949c8d;
+  color: #8d949c;
   line-height: 1.9;
   font-size: 10px;
 }
 .auth-footer {
   margin-top: 51px;
-  color: #abb3a5;
+  color: #a5acb3;
   font-size: 9px;
   letter-spacing: 0.5px;
 }

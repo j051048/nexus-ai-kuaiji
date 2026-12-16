@@ -64,6 +64,7 @@ from .accounting.models import (
     DepartmentCreate,
 )
 from .accounting.seed import FIRM_NAME, LOCAL_ACTOR, USER_NAME, bootstrap
+from .accounting.formal_seed import bootstrap_formal_demo
 from .accounting.service import AccountingError, AccountingService, Actor
 from .accounting.catalog import CatalogService
 from .accounting.catalog_router import build_catalog_router
@@ -75,6 +76,28 @@ from .accounting.bank_imports import BankImportService
 from .accounting.bank_import_router import build_bank_import_router
 from .cases.service import CaseService
 from .cases.router import build_cases_router
+from .exception_pool.metrics import AutomationMetricsService
+from .exception_pool.router import (
+    build_automation_metrics_router,
+    build_exception_pool_router,
+)
+from .exception_pool.service import ExceptionPoolService
+from .automation.router import build_automation_router
+from .automation.service import AutomationService
+from .agent.router import build_agent_router
+from .agent.service import AgentOrchestratorService
+from .agent_eval.router import build_agent_eval_router
+from .agent_eval.service import AgentEvaluationService
+from .connectors.router import build_connectors_router
+from .connectors.service import ConnectorService
+from .tplus.router import build_tplus_router
+from .tplus.service import TplusService
+from .tplus_opening.router import build_tplus_opening_router
+from .tplus_opening.service import TplusOpeningService
+from .tplus_recon.router import build_tplus_recon_router
+from .tplus_recon.service import TplusReconService
+from .group_consolidation.router import build_group_consolidation_router
+from .group_consolidation.service import GroupConsolidationService
 from .cases.oa_snapshots import OASnapshotService
 from .cases.oa_router import build_oa_router
 from .cases.middleware import CaseAttachmentBodyLimitMiddleware
@@ -93,6 +116,9 @@ from .delivery.router import build_delivery_router
 from .delivery.callback_router import build_delivery_callback_router
 from .delivery.receipts import ProviderReceiptService
 from .delivery.middleware import DeliveryBodyLimitMiddleware
+from .archive.service import ArchiveService
+from .archive.compliance import ArchiveComplianceService
+from .archive.router import build_archive_router
 from .tools.accounting_tools import AccountingSuggestionTool
 from .business.api import build_business_router
 from .business.demo import PERSONAS, bootstrap_business_demo
@@ -176,6 +202,17 @@ from .tax.costs import RepairRateService, TaxCostService
 from .tax.packages import RepairPackageService
 from .tax.leases import LeaseService
 from .tax.basis import TaxBasisService
+from .tax_policy.library import TaxPolicyLibraryService
+from .tax_policy.qa import TaxPolicyQaService
+from .tax_policy.router import build_tax_policy_router
+from .tax_workbench.router import build_tax_workbench_router
+from .tax_workbench.service import TaxWorkbenchService
+from .stamp_duty.router import build_stamp_duty_router
+from .stamp_duty.service import StampDutyService
+from .analytics.router import build_analytics_router
+from .analytics.service import AnalyticsService
+from .payroll.router import build_payroll_router
+from .payroll.service import PayrollService
 from .reports.profit import ProfitDrilldownService
 from .reports.fleet import FleetMetricsService
 from .tax.pilot import PilotBoundaryService
@@ -184,6 +221,15 @@ from .b04_close.service import CloseService
 from .integrations.service import FinancialBridgeService
 from .settlements.service import SettlementService
 from .settlements.router import build_settlement_router
+from .documents.service import DocumentService
+from .documents.router import build_document_router, build_document_todos_router
+from .documents.attachments import DocumentAttachmentService
+from .documents.roles_router import build_document_roles_router
+from .documents.arrears import ArrearsService, build_arrears_router
+from .documents.payment_ledger import PaymentLedgerService, build_payment_ledger_router
+from .documents.accrual_ledger import AccrualLedgerService, build_accrual_ledger_router
+from .industry_templates.router import build_industry_template_router
+from .industry_templates.service import IndustryTemplateService
 from .integrations.router import build_integrations_router
 from .integrations.sync_stub import SyncStubService
 from .integrations.fde import FdeAdapterService
@@ -407,12 +453,22 @@ def create_app(
             application.state.repair_packages = RepairPackageService(database)
             application.state.tax_leases = LeaseService(database)
             application.state.tax_basis = TaxBasisService(database)
+            application.state.tax_policy = TaxPolicyLibraryService(database)
+            application.state.tax_policy_qa = TaxPolicyQaService(database)
+            application.state.tax_workbench = TaxWorkbenchService(
+                database, application.state.tax
+            )
+            application.state.stamp_duty = StampDutyService(database)
+            application.state.analytics = AnalyticsService(database)
+            application.state.payroll = PayrollService(database)
             application.state.b04_close = CloseService(database)
             application.state.integrations = FinancialBridgeService(database)
             application.state.sync_stub = SyncStubService(database)
             application.state.fde_adapters = FdeAdapterService(database)
             application.state.settlements = SettlementService(database)
             application.state.service.settlements = application.state.settlements
+            application.state.documents = DocumentService(database)
+            application.state.service.documents = application.state.documents
             application.state.service.ledgers = application.state.ledgers
             application.state.catalog = CatalogService(database)
             application.state.directory = DirectoryService(database)
@@ -431,6 +487,21 @@ def create_app(
             application.state.quality = QualityService(database)
             application.state.cases = CaseService(database, application.state.business)
             application.state.oa_snapshots = OASnapshotService(database)
+            application.state.arrears = ArrearsService(
+                database,
+                application.state.documents,
+                application.state.subledger,
+                application.state.tax_fees,
+            )
+            application.state.payment_ledger = PaymentLedgerService(
+                database,
+                application.state.documents,
+                application.state.oa_snapshots,
+                application.state.payments,
+            )
+            application.state.accrual_ledger = AccrualLedgerService(
+                database, application.state.documents
+            )
             application.state.service.learning = application.state.learning
             application.state.service.cases = application.state.cases
             application.state.review = ReviewService(database, application.state.service)
@@ -448,6 +519,9 @@ def create_app(
             application.state.subledger.storage = application.state.attachment_store
             application.state.uploads = UploadIntentService(
                 database, application.state.attachment_store
+            )
+            application.state.documents.attachments = DocumentAttachmentService(
+                application.state.documents, application.state.attachment_store
             )
             application.state.invoice_imports = InvoiceImportService(
                 database, application.state.attachment_store, application.state.uploads
@@ -471,6 +545,33 @@ def create_app(
                 bank_import=application.state.bank_import,
             )
             application.state.business.intelligence = application.state.intelligence
+            application.state.exception_pool = ExceptionPoolService(
+                database, application.state.intelligence
+            )
+            application.state.automation = AutomationService(
+                database,
+                documents=application.state.documents,
+                invoices=application.state.invoice_imports,
+                exception_pool=application.state.exception_pool,
+            )
+            application.state.automation_metrics = AutomationMetricsService(database)
+            application.state.agent = AgentOrchestratorService(
+                database,
+                automation=application.state.automation,
+                analytics=application.state.analytics,
+                close=application.state.b04_close,
+                tax_qa=application.state.tax_policy_qa,
+                exception_pool=application.state.exception_pool,
+            )
+            application.state.agent_eval = AgentEvaluationService(
+                database,
+                orchestrator=application.state.agent,
+            )
+            application.state.connectors = ConnectorService(database)
+            application.state.tplus = TplusService(database)
+            application.state.tplus_recon = TplusReconService(database)
+            application.state.group_consolidation = GroupConsolidationService(database)
+            application.state.industry_templates = IndustryTemplateService(database)
             application.state.queue = QueueService(database, application.state.intelligence)
             application.state.business.proposal_queue = application.state.queue.proposal_queue
             application.state.intake = IntakeService(
@@ -505,6 +606,8 @@ def create_app(
             application.state.monthly_packages = MonthlyPackageService(
                 database, application.state.service_plans
             )
+            application.state.archive = ArchiveService(database)
+            application.state.archive_compliance = ArchiveComplianceService(database)
             application.state.external_evidence = MonthlyExternalEvidenceService(database)
             application.state.delivery_followups = DeliveryFollowupService(
                 database,
@@ -579,6 +682,9 @@ def create_app(
             application.state.legacy_migration = LegacyMigrationService(
                 database, application.state.attachment_store
             )
+            application.state.tplus_opening = TplusOpeningService(
+                database, application.state.attachment_store
+            )
             application.state.legacy_learning = LegacyLearningService(
                 database, application.state.legacy_migration
             )
@@ -629,6 +735,8 @@ def create_app(
                 )
                 bootstrap(application.state.service, seed_examples=seed_enabled)
                 bootstrap_business_demo(database, seed_enabled)
+                if seed_enabled and os.getenv("ACCOUNTING_SEED_FORMAL", "0") == "1":
+                    bootstrap_formal_demo(database)
             embedded = (
                 queue_worker_enabled
                 if queue_worker_enabled is not None
@@ -1274,6 +1382,9 @@ def create_app(
     from .accounting.access_policy_router import build_access_policy_router
 
     app.include_router(build_access_policy_router(actor))
+    from .accounting.duty_roles_router import build_duty_roles_router
+
+    app.include_router(build_duty_roles_router(actor))
     from .accounting.review_delegation_router import build_review_delegation_router
 
     from .alias_router import build_alias_router
@@ -1319,6 +1430,17 @@ def create_app(
 
     app.include_router(build_legacy_review_router(actor))
     app.include_router(build_cases_router(actor))
+    app.include_router(build_exception_pool_router(actor))
+    app.include_router(build_automation_metrics_router(actor))
+    app.include_router(build_automation_router(actor))
+    app.include_router(build_agent_router(actor))
+    app.include_router(build_agent_eval_router(actor))
+    app.include_router(build_connectors_router(actor))
+    app.include_router(build_tplus_router(actor))
+    app.include_router(build_tplus_opening_router(actor))
+    app.include_router(build_industry_template_router(actor))
+    app.include_router(build_tplus_recon_router(actor))
+    app.include_router(build_group_consolidation_router(actor))
     oa_router, oa_accessible_router = build_oa_router(actor)
     app.include_router(oa_router)
     app.include_router(oa_accessible_router)
@@ -1329,6 +1451,7 @@ def create_app(
     app.include_router(build_delivery_router(actor))
     app.include_router(build_delivery_callback_router())
     app.include_router(build_delivery_followup_router(actor))
+    app.include_router(build_archive_router(actor))
     app.include_router(build_ledgers_router(actor))
     app.include_router(build_opening_router(actor))
     app.include_router(build_posting_router(actor))
@@ -1337,12 +1460,23 @@ def create_app(
     app.include_router(build_report_router(actor))
     app.include_router(build_consolidation_router(actor))
     app.include_router(build_tax_router(actor))
+    app.include_router(build_tax_policy_router(actor))
+    app.include_router(build_tax_workbench_router(actor))
+    app.include_router(build_stamp_duty_router(actor))
+    app.include_router(build_analytics_router(actor))
+    app.include_router(build_payroll_router(actor))
     app.include_router(build_treasury_router(actor))
+    app.include_router(build_document_roles_router(actor))
     app.include_router(build_close_router(actor))
     app.include_router(build_integrations_router(actor))
     app.include_router(build_sync_stub_router(actor))
     app.include_router(build_fde_router(actor))
     app.include_router(build_settlement_router(actor))
+    app.include_router(build_document_router(actor))
+    app.include_router(build_document_todos_router(actor))
+    app.include_router(build_arrears_router(actor))
+    app.include_router(build_payment_ledger_router(actor))
+    app.include_router(build_accrual_ledger_router(actor))
     app.include_router(build_revisions_router(actor))
     app.include_router(build_dispositions_router(actor))
     app.include_router(build_efficiency_router(actor))

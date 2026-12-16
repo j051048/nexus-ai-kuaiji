@@ -9,12 +9,17 @@ from ..accounting.domain import AccountingError
 from ..accounting.queries import health_cte, inactive_source_sql, page_bounds
 from ..accounting.service import now
 from ..closing.queries import _json, receipt_valid_sql
+from .cockpit import CloseCockpitService
 
 
 class MonthlyWorkbenchService:
     def __init__(self, db, accounting, business, cases):
         self.db, self.accounting, self.business, self.cases = db, accounting, business, cases
         self.access = accounting.access
+        self.close_cockpit = CloseCockpitService(db, accounting, cases)
+
+    def cockpit(self, actor, period, company_id=None, status="all"):
+        return self.close_cockpit.cockpit(actor, period, company_id, status)
 
     @staticmethod
     def _groups(conn, sql, values):
@@ -43,7 +48,7 @@ class MonthlyWorkbenchService:
             values.append(period)
             no_book = """SELECT NULL AS id,NULL AS name,? AS period,c.id AS company_id,
                 c.name AS company_name,'no_book' AS period_status,NULL AS book_role,
-                cm.role AS company_role FROM companies c
+                cm.role AS company_role,0 AS voucher_maker,0 AS voucher_reviewer FROM companies c
                 JOIN firm_clients fc ON fc.company_id=c.id AND fc.firm_id=? AND fc.status='active'
                 LEFT JOIN company_memberships cm ON cm.company_id=c.id AND cm.user_id=?
                 WHERE ?=1 AND NOT EXISTS(SELECT 1 FROM books b

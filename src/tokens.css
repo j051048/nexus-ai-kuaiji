@@ -1,5 +1,6 @@
 /* Shared visual contract. Keep public aliases at the root so lazy-loaded
-   workspaces and dialogs do not depend on another page's DOM or stylesheet. */
+   workspaces and dialogs do not depend on another page's DOM or stylesheet.
+   P0 产品外壳：蓝色系“智能会计工作台”主题（对齐客户演示形态）。 */
 :root {
   --font-sans:
     'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC',
@@ -20,36 +21,40 @@
   --weight-medium: 500;
   --weight-strong: 600;
 
-  --canvas: #f5f6f3;
+  /* Blue product palette */
+  --canvas: #f4f7fb;
   --surface: #ffffff;
-  --surface-soft: #f2f5f1;
-  --surface-subtle: #f7f8f5;
-  --surface-hover: #eaf0e8;
-  --text-primary: #20342b;
-  --text-secondary: #4b5e53;
-  --text-muted: #586b5f;
-  --text-disabled: #748176;
-  --line: #d9e1d8;
+  --surface-soft: #f1f5fb;
+  --surface-subtle: #f8fafd;
+  --surface-hover: #eaf1fd;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #5b6b82;
+  --text-disabled: #94a3b8;
+  --line: #e2e8f0;
   --border: var(--line);
-  --control-border: #7e8f83;
-  --brand: #245441;
-  --brand-hover: #173d30;
-  --brand-soft: #eaf2ec;
-  --focus-ring: #285943;
+  --control-border: #94a3b8;
+  --brand: #2563eb;
+  --brand-hover: #1d4ed8;
+  --brand-soft: #e8f0fe;
+  --focus-ring: #2563eb;
   --on-brand: #ffffff;
-  --sidebar-text: #eef4ee;
-  --sidebar-muted: #bdcfc2;
-  --sidebar-line: #476655;
-  --sidebar-focus-ring: #d1e9b9;
+  --sidebar-text: #e2e8f0;
+  --sidebar-muted: #94a3b8;
+  --sidebar-line: #1e293b;
+  --sidebar-focus-ring: #93c5fd;
+  --sidebar-bg: #0f172a;
+  --sidebar-bg-deep: #111c33;
+  --sidebar-active: #2563eb;
 
-  --status-success: #276344;
-  --status-success-soft: #eaf4ee;
-  --status-warning: #805415;
-  --status-warning-soft: #fbf3e3;
-  --status-danger: #9c342d;
-  --status-danger-soft: #fbedeb;
-  --status-info: #285672;
-  --status-info-soft: #eaf1f6;
+  --status-success: #047857;
+  --status-success-soft: #ecfdf5;
+  --status-warning: #b45309;
+  --status-warning-soft: #fffbeb;
+  --status-danger: #b91c1c;
+  --status-danger-soft: #fef2f2;
+  --status-info: #1d4ed8;
+  --status-info-soft: #eff6ff;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -58,13 +63,14 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
   --radius-pill: 999px;
-  --shadow-low: 0 1px 3px rgb(20 32 26 / 6%);
-  --shadow-menu: 0 8px 24px rgb(20 32 26 / 12%);
-  --shadow-dialog: 0 20px 64px rgb(20 32 26 / 18%);
+  --shadow-low: 0 1px 2px rgb(15 23 42 / 6%);
+  --shadow-card: 0 1px 3px rgb(15 23 42 / 6%), 0 8px 24px rgb(15 23 42 / 4%);
+  --shadow-menu: 0 8px 24px rgb(15 23 42 / 12%);
+  --shadow-dialog: 0 20px 64px rgb(15 23 42 / 22%);
   --control-height: 40px;
   --control-height-small: 34px;
   --control-height-touch: 44px;

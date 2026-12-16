@@ -233,7 +233,7 @@
   grid-column: 1 / -1;
 }
 .external-evidence-ok {
-  color: #1b6b45;
+  color: #1b3a6b;
 }
 .external-evidence-error {
   color: #9a2f23;
@@ -276,8 +276,8 @@
   background: #eee9dc;
 }
 .external-evidence-status.is-verified {
-  background: #dcefe2;
-  color: #1b6b45;
+  background: #dce4ef;
+  color: #1b3a6b;
 }
 .external-evidence-status.is-rejected {
   background: #f6ddd8;

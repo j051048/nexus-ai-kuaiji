@@ -1,0 +1,107 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { AgentNavigation } from './AgentNavigation';
+import { RoleWorkbench } from './RoleWorkbench';
+import { workspaceUsesBook, workspaceViews } from './workspace-route';
+import { navigationCurrent, navigationParents } from './workspace-navigation';
+import { primaryNav } from './workspace-presentation';
+import type { WorkspaceProfile } from './workspace-types';
+
+const profile: WorkspaceProfile = {
+  role: 'accountant',
+  display_role: 'firm_owner',
+  can_submit: true,
+  can_approve: false,
+  can_finance: false,
+  can_review: true,
+  can_accounting: true,
+  can_manage: true,
+  can_firm_operations: true,
+  companies: [{ id: 'company-a', name: '虚构甲企业' }],
+  book_count: 1,
+};
+
+const session = {
+  token: 'offline',
+  mode: 'local',
+  firm_name: '虚构所',
+  user_name: '虚构管理员',
+  firm_id: 'firm-a',
+  user_id: 'user-a',
+  role: 'owner',
+  scope_key: 'offline-a',
+};
+
+function renderWorkbench(overrides: Partial<Parameters<typeof RoleWorkbench>[0]> = {}) {
+  return renderToStaticMarkup(
+    createElement(RoleWorkbench, {
+      session: session as never,
+      profile,
+      profileError: '',
+      onRetryProfile: () => {},
+      onOpenTask: () => {},
+      onNavigate: () => {},
+      revision: 0,
+      ...overrides,
+    }),
+  );
+}
+
+describe('P0 岗位工作台与蓝色外壳入口', () => {
+  it('工作台路由独立于账套，导航注册表与路由表对应', () => {
+    expect(workspaceViews).toContain('workbench');
+    expect(workspaceUsesBook('workbench')).toBe(false);
+    expect(navigationCurrent('workbench')).toBe('workbench');
+    expect(navigationParents.workbench).toBe('workbench');
+  });
+
+  it('共享中心负责人看到岗位标题、指标与三个工作视图', () => {
+    const html = renderWorkbench();
+    expect(html).toContain('岗位工作台 · 共享中心负责人');
+    expect(html).toContain('集团共享中心总览');
+    expect(html).toContain('待我处理');
+    expect(html).toContain('我的工作队列');
+    expect(html).toContain('智能体作业');
+    expect(html).toContain('流程与职责');
+    expect(html).toContain('智能体协作');
+    expect(html).toContain('待我处理');
+  });
+
+  it('权限读取失败时给出重试，而不是空白或假数据', () => {
+    const html = renderWorkbench({ profile: null, profileError: '网络不可用' });
+    expect(html).toContain('岗位权限尚未读取');
+    expect(html).toContain('网络不可用');
+    expect(html).toContain('重试');
+  });
+
+  it('侧栏工作台入口在激活时标记当前页面', () => {
+    const html = renderToStaticMarkup(
+      createElement(AgentNavigation, {
+        session: session as never,
+        current: navigationCurrent('workbench'),
+        capabilities: {
+          accounting: true,
+          monthly: true,
+          review: true,
+          operations: true,
+          quality: true,
+          processing: true,
+          business: true,
+          admin: true,
+          access: true,
+        },
+        locked: false,
+        firmSelector: null,
+        footer: null,
+        presentationNav: primaryNav('firm_owner'),
+        workbenchActive: true,
+        onAdmin: () => {},
+        onNavigate: () => {},
+        onAccountingFilter: () => {},
+      }),
+    );
+    expect(html).toContain('aria-label="岗位工作台"');
+    expect(html).toContain('aria-current="page"');
+  });
+});

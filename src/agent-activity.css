@@ -2,7 +2,7 @@
   max-width: 1540px;
   margin: 0 auto;
   padding: 28px 32px 36px;
-  color: #263e32;
+  color: #262f3e;
 }
 .agent-activity-heading {
   display: flex;
@@ -20,7 +20,7 @@
 .agent-activity-heading p:last-child {
   font-size: 14px;
   line-height: 1.6;
-  color: #697970;
+  color: #696f79;
   margin: 0;
 }
 .agent-activity-back {
@@ -31,8 +31,8 @@
   display: grid;
   grid-template-columns: 1.5fr repeat(3, minmax(0, 1fr));
   gap: 0;
-  border: 1px solid #d9e1d4;
-  background: #f6f9f1;
+  border: 1px solid #d4dae1;
+  background: #f1f5f9;
   border-radius: 10px;
   overflow: hidden;
   margin-bottom: 24px;
@@ -48,9 +48,9 @@
   place-items: center;
   width: 40px;
   height: 40px;
-  background: #e3ecda;
-  color: #44643b;
-  border: 1px solid #d6e2cc;
+  background: #dae3ec;
+  color: #3b4d64;
+  border: 1px solid #ccd6e2;
   border-radius: 10px;
   flex-shrink: 0;
 }
@@ -65,24 +65,24 @@
 }
 .agent-runtime-identity > div > span {
   font-size: 11px;
-  color: #7a8970;
+  color: #707c89;
 }
 .agent-runtime-overview > button {
   border: 0;
-  border-left: 1px solid #dfe6d8;
+  border-left: 1px solid #d8dfe6;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 10px;
   background: transparent;
   padding: 20px;
-  color: #526b4c;
+  color: #4c5a6b;
   text-align: left;
   cursor: pointer;
 }
 .agent-runtime-overview > button.active {
-  background: #eaf1e2;
-  box-shadow: inset 0 -3px #547744;
+  background: #e2e9f1;
+  box-shadow: inset 0 -3px #445b77;
 }
 .agent-runtime-overview > button > span {
   font-size: 12px;
@@ -101,7 +101,7 @@
 }
 .agent-run-toolbar {
   padding: 18px 22px;
-  border-bottom: 1px solid #e5ebde;
+  border-bottom: 1px solid #dee4eb;
   display: flex;
   gap: 16px;
   flex-wrap: wrap;
@@ -111,8 +111,8 @@
 .agent-run-tabs {
   display: flex;
   gap: 3px;
-  background: #f4f7ef;
-  border: 1px solid #e5ebdc;
+  background: #eff3f7;
+  border: 1px solid #dce3eb;
   border-radius: 7px;
   padding: 4px;
   flex-wrap: wrap;
@@ -120,7 +120,7 @@
 .agent-run-tabs > button {
   border: 0;
   background: transparent;
-  color: #7b8a73;
+  color: #737e8a;
   font-size: 12px;
   padding: 8px 11px;
   min-height: 32px;
@@ -129,8 +129,8 @@
   white-space: nowrap;
 }
 .agent-run-tabs > button.active {
-  background: #e3ecd9;
-  color: #3d5b33;
+  background: #d9e2ec;
+  color: #33455b;
   font-weight: 550;
 }
 .agent-run-filters {
@@ -150,12 +150,12 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  color: #7a8b71;
+  color: #717d8b;
   font-size: 13px;
 }
 .agent-run-card {
   padding: 22px;
-  border-bottom: 1px solid #e7edde;
+  border-bottom: 1px solid #dee5ed;
   background: #fffefa;
 }
 .agent-run-card:last-child {
@@ -174,9 +174,9 @@
   width: 36px;
   height: 36px;
   border-radius: 8px;
-  background: #eff4e8;
-  border: 1px solid #e1e9d9;
-  color: #5d7c4e;
+  background: #e8eef4;
+  border: 1px solid #d9e1e9;
+  color: #4e637c;
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -192,13 +192,13 @@
   flex-wrap: wrap;
   font-size: 12px;
   line-height: 1.5;
-  color: #7d8d72;
+  color: #727f8d;
 }
 .agent-run-kind {
   font-size: 10px;
   padding: 2px 5px;
-  background: #edf3e5;
-  color: #5a774a;
+  background: #e5ecf3;
+  color: #4a5f77;
   border-radius: 3px;
 }
 .agent-run-company {
@@ -209,7 +209,7 @@
   font-weight: 550;
   margin: 5px 0 0;
   line-height: 1.5;
-  color: #30482d;
+  color: #2d3948;
   overflow-wrap: anywhere;
 }
 .agent-run-status {
@@ -219,8 +219,8 @@
   padding: 4px 7px;
   font-size: 11px;
   border-radius: 4px;
-  color: #77896b;
-  background: #f0f4e8;
+  color: #6b7989;
+  background: #e8eef4;
   white-space: nowrap;
   line-height: 1.5;
 }
@@ -229,8 +229,8 @@
   background: #f8edda;
 }
 .agent-run-status.running {
-  color: #496e3e;
-  background: #e9f3df;
+  color: #3e546e;
+  background: #e0e9f2;
 }
 .agent-run-body {
   display: grid;
@@ -248,23 +248,23 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  border: 1px solid #e2e8da;
-  background: #f5f8ef;
-  color: #7b8b72;
+  border: 1px solid #dae1e8;
+  background: #eff3f8;
+  color: #727e8b;
   border-radius: 4px;
   padding: 5px 7px;
   font-size: 11px;
   line-height: 1.4;
 }
 .agent-run-trace > .complete {
-  color: #557247;
-  background: #eff6e7;
-  border-color: #dce8cf;
+  color: #475b72;
+  background: #e8eef5;
+  border-color: #cfdbe8;
 }
 .agent-run-trace > .current {
-  color: #406330;
-  background: #e9f4db;
-  border-color: #ccdeb9;
+  color: #304763;
+  background: #dee7f1;
+  border-color: #b9cbde;
 }
 .agent-run-trace > .attention {
   color: #9a713b;
@@ -274,18 +274,18 @@
 .agent-run-trace > .unknown {
   border-style: dashed;
   background: transparent;
-  color: #96a38b;
+  color: #8b96a3;
 }
 .agent-run-trace small {
   font-size: 9px;
-  color: #a0ab94;
+  color: #949fab;
   margin-left: 2px;
 }
 .agent-unknown-dot {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  border: 1px solid #a0ae93;
+  border: 1px solid #93a0ae;
   display: inline-block;
   margin-right: 3px;
 }
@@ -298,28 +298,28 @@
 }
 .agent-run-progress > span {
   font-size: 12px;
-  color: #607853;
+  color: #536478;
   font-variant-numeric: tabular-nums;
 }
 .agent-run-progress > progress {
   height: 4px;
   max-width: 145px;
   width: 100%;
-  accent-color: #709b51;
+  accent-color: #51749b;
   border: 0;
   border-radius: 4px;
   overflow: hidden;
 }
 .agent-run-progress > progress::-webkit-progress-bar {
-  background: #e5eddb;
+  background: #dbe4ed;
   border-radius: 4px;
 }
 .agent-run-progress > progress::-webkit-progress-value {
-  background: #7b9f60;
+  background: #607d9f;
   border-radius: 4px;
 }
 .agent-run-progress > small {
-  color: #96a28c;
+  color: #8c96a2;
   font-size: 11px;
 }
 .agent-run-next {
@@ -327,20 +327,20 @@
   grid-template-columns: 1fr auto;
   gap: 6px 12px;
   padding-left: 18px;
-  border-left: 1px solid #e4eadc;
+  border-left: 1px solid #dce3ea;
   align-items: start;
 }
 .agent-run-next > span {
   grid-column: span 2;
   font-size: 11px;
-  color: #7b8b71;
+  color: #717d8b;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .agent-run-next > strong {
   font-size: 12px;
   line-height: 1.6;
-  color: #5c774c;
+  color: #4c6077;
   font-weight: 450;
   grid-column: span 2;
   overflow-wrap: anywhere;
@@ -373,7 +373,7 @@
   gap: 13px;
   min-height: 270px;
   padding: 40px 20px;
-  color: #697e5b;
+  color: #5b6b7e;
   text-align: center;
 }
 .agent-runtime-empty strong {
@@ -382,7 +382,7 @@
 }
 .agent-runtime-empty p {
   font-size: 12px;
-  color: #8a987e;
+  color: #7e8a98;
   margin: 0;
   line-height: 1.6;
 }
@@ -391,25 +391,25 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  color: #88977b;
+  color: #7b8897;
   font-size: 12px;
   margin: 20px 0 0;
   line-height: 1.6;
 }
 .agent-activity-workspace .pagination-controls {
-  border-top: 1px solid #e5ecdb;
+  border-top: 1px solid #dbe3ec;
 }
 .agent-activity-workspace .pagination-controls > span {
-  color: #819274;
+  color: #748292;
   font-size: 12px;
 }
 .agent-activity-workspace button:focus-visible {
-  outline: 2px solid #7ba571;
+  outline: 2px solid #7188a5;
   outline-offset: 3px;
 }
 .agent-activity-workspace .agent-search:focus-within {
-  border-color: #6f9968;
-  box-shadow: 0 0 0 2px #89ad7220;
+  border-color: #687e99;
+  box-shadow: 0 0 0 2px #728dad20;
 }
 @media (max-width: 1100px) {
   .agent-activity-workspace {
@@ -477,7 +477,7 @@
     grid-column: span 3;
     padding: 13px 15px;
     gap: 10px;
-    border-bottom: 1px solid #e0e7d7;
+    border-bottom: 1px solid #d7dfe7;
   }
   .agent-runtime-identity > div {
     gap: 4px;
@@ -502,7 +502,7 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 7px;
-    border-left: 1px solid #e0e7d7;
+    border-left: 1px solid #d7dfe7;
   }
   .agent-runtime-overview > button:nth-child(2) {
     border-left: 0;
@@ -617,7 +617,7 @@
   .agent-run-next {
     padding: 12px 0 0;
     border-left: 0;
-    border-top: 1px dashed #e1e8d8;
+    border-top: 1px dashed #d8e0e8;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 4px 12px;

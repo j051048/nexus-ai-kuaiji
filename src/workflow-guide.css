@@ -1,10 +1,10 @@
 .workflow-guide {
   margin: 16px 0;
   padding: 16px 18px;
-  border: 1px solid #d6e2d2;
-  border-left: 3px solid #5a7b60;
+  border: 1px solid #d2d9e2;
+  border-left: 3px solid #5a687b;
   border-radius: 10px;
-  background: #f7faf4;
+  background: #f4f7fa;
   color: var(--text-secondary);
   min-width: 0;
   font-size: var(--font-size-base);
@@ -36,7 +36,7 @@
   flex-shrink: 0;
   width: 22px;
   height: 22px;
-  border: 1px solid #d4dfcf;
+  border: 1px solid #cfd6df;
   border-radius: 50%;
   background: #fff;
   font-size: var(--font-size-xs);
@@ -45,17 +45,17 @@
 }
 .workflow-guide-step--current,
 .workflow-guide-step--blocked {
-  color: #244e37;
+  color: #24354e;
   font-weight: 650;
 }
 .workflow-guide-step--current .workflow-guide-number,
 .workflow-guide-step--blocked .workflow-guide-number {
-  background: #285943;
-  border-color: #285943;
+  background: #283b59;
+  border-color: #283b59;
   color: #fff;
 }
 .workflow-guide-step--done {
-  color: #55734f;
+  color: #4f5f73;
 }
 .workflow-guide-message p {
   margin: 4px 0;
@@ -64,7 +64,7 @@
 .workflow-guide-message strong {
   display: inline-block;
   margin-right: 10px;
-  color: #3e5941;
+  color: #3e4959;
   font-weight: 600;
 }
 .workflow-guide--warning {
@@ -78,7 +78,7 @@
 }
 .workflow-guide details {
   margin-top: 10px;
-  border-top: 1px solid #dce5d6;
+  border-top: 1px solid #d6dde5;
   padding-top: 8px;
 }
 .workflow-guide summary {
@@ -87,13 +87,13 @@
   min-height: 24px;
 }
 .workflow-guide summary:focus-visible {
-  outline: 2px solid #285943;
+  outline: 2px solid #283b59;
   outline-offset: 3px;
 }
 .workflow-guide details ul {
   margin: 8px 0 0;
   padding-left: 20px;
-  color: #64755e;
+  color: #5e6875;
 }
 .workflow-guide .sr-only {
   position: absolute;

@@ -38,13 +38,13 @@
   gap: 12px;
   align-items: start;
   padding: 14px 16px;
-  border: 1px solid #dfe5dc;
+  border: 1px solid #dce0e5;
   border-radius: 10px;
   background: #fffefa;
 }
 .client-messages article.unread {
-  border-left: 3px solid #4f775a;
-  background: #fbfdf8;
+  border-left: 3px solid #4f5f77;
+  background: #f9fafc;
 }
 .client-message-icon {
   width: 30px;
@@ -52,8 +52,8 @@
   display: grid;
   place-items: center;
   border-radius: 999px;
-  background: #edf3eb;
-  color: #4b6a52;
+  background: #ebeff3;
+  color: #4b586a;
 }
 .client-messages article header {
   display: flex;
@@ -62,7 +62,7 @@
 }
 .client-messages article p {
   margin: 5px 0;
-  color: #596559;
+  color: #595e65;
   font-size: 13px;
 }
 .client-messages article time,

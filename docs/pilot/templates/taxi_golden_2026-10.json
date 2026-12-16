@@ -1,0 +1,452 @@
+{
+  "schema": "nexus.taxi.golden/1",
+  "synthetic": true,
+  "period": "2026-10",
+  "company": "合成出租车有限公司",
+  "opening": {
+    "accounts": [
+      "1002",
+      "1122",
+      "2202",
+      "2221",
+      "6001",
+      "6602"
+    ],
+    "all_zero": true
+  },
+  "connectors": {
+    "contract": {
+      "records": 1,
+      "amount_cents": 160000
+    },
+    "receivable": {
+      "records": 2,
+      "amount_cents": 80000,
+      "corrected_rows": 1
+    },
+    "receipt": {
+      "records": 2,
+      "amount_cents": 72000
+    },
+    "bank_statement": {
+      "records": 4,
+      "inflow_cents": 72000,
+      "outflow_cents": 20000,
+      "net_cents": 52000
+    },
+    "bank_receipt_matched": 2,
+    "oa_approval": {
+      "records": 2
+    },
+    "oa_paid": {
+      "records": 2,
+      "duplicate_rows": 2
+    }
+  },
+  "isolation": {
+    "second_company_paid_records": 0,
+    "second_company_documents": 0
+  },
+  "documents": [
+    {
+      "document_no": "记-202610-0001",
+      "document_type": "income_confirmation",
+      "document_date": "2026-10-15",
+      "summary": "确认 2026-10 出租车承包经营收入",
+      "status": "approved",
+      "amount_cents": 80000,
+      "lines": [
+        {
+          "account_code": "1122",
+          "direction": "debit",
+          "amount_cents": 80000
+        },
+        {
+          "account_code": "6001",
+          "direction": "credit",
+          "amount_cents": 80000
+        }
+      ],
+      "voucher": {
+        "voucher_no_label": "记字1号",
+        "voucher_date": "2026-10-15",
+        "status": "posted",
+        "amount_cents": 80000,
+        "lines": [
+          {
+            "account_code": "1122",
+            "direction": "debit",
+            "amount_cents": 80000
+          },
+          {
+            "account_code": "6001",
+            "direction": "credit",
+            "amount_cents": 80000
+          }
+        ]
+      },
+      "events": [
+        {
+          "action": "created",
+          "from": null,
+          "to": "draft"
+        },
+        {
+          "action": "submitted",
+          "from": "draft",
+          "to": "submitted"
+        },
+        {
+          "action": "approved",
+          "from": "submitted",
+          "to": "approved"
+        }
+      ]
+    },
+    {
+      "document_no": "记-202610-0002",
+      "document_type": "receipt_settlement",
+      "document_date": "2026-10-20",
+      "summary": "收到 2026-10 出租车承包经营款",
+      "status": "approved",
+      "amount_cents": 72000,
+      "lines": [
+        {
+          "account_code": "1002",
+          "direction": "debit",
+          "amount_cents": 72000
+        },
+        {
+          "account_code": "1122",
+          "direction": "credit",
+          "amount_cents": 72000
+        }
+      ],
+      "voucher": {
+        "voucher_no_label": "记字2号",
+        "voucher_date": "2026-10-20",
+        "status": "posted",
+        "amount_cents": 72000,
+        "lines": [
+          {
+            "account_code": "1002",
+            "direction": "debit",
+            "amount_cents": 72000
+          },
+          {
+            "account_code": "1122",
+            "direction": "credit",
+            "amount_cents": 72000
+          }
+        ]
+      },
+      "events": [
+        {
+          "action": "created",
+          "from": null,
+          "to": "draft"
+        },
+        {
+          "action": "submitted",
+          "from": "draft",
+          "to": "submitted"
+        },
+        {
+          "action": "approved",
+          "from": "submitted",
+          "to": "approved"
+        }
+      ]
+    },
+    {
+      "document_no": "记-202610-0003",
+      "document_type": "arrears_settlement",
+      "document_date": "2026-10-15",
+      "summary": "结算 2026-10 欠费 合成出租车客户甲",
+      "status": "approved",
+      "amount_cents": 8000,
+      "lines": [
+        {
+          "account_code": "1122",
+          "direction": "debit",
+          "amount_cents": 8000
+        },
+        {
+          "account_code": "6001",
+          "direction": "credit",
+          "amount_cents": 8000
+        }
+      ],
+      "voucher": {
+        "voucher_no_label": "记字3号",
+        "voucher_date": "2026-10-15",
+        "status": "posted",
+        "amount_cents": 8000,
+        "lines": [
+          {
+            "account_code": "1122",
+            "direction": "debit",
+            "amount_cents": 8000
+          },
+          {
+            "account_code": "6001",
+            "direction": "credit",
+            "amount_cents": 8000
+          }
+        ]
+      },
+      "events": [
+        {
+          "action": "created",
+          "from": null,
+          "to": "draft"
+        },
+        {
+          "action": "submitted",
+          "from": "draft",
+          "to": "submitted"
+        },
+        {
+          "action": "approved",
+          "from": "submitted",
+          "to": "approved"
+        }
+      ]
+    },
+    {
+      "document_no": "记-202610-0004",
+      "document_type": "payment_ledger",
+      "document_date": "2026-10-18",
+      "summary": "付款 合成维修厂",
+      "status": "approved",
+      "amount_cents": 12000,
+      "lines": [
+        {
+          "account_code": "6602",
+          "direction": "debit",
+          "amount_cents": 12000
+        },
+        {
+          "account_code": "1002",
+          "direction": "credit",
+          "amount_cents": 12000
+        }
+      ],
+      "voucher": {
+        "voucher_no_label": "记字4号",
+        "voucher_date": "2026-10-18",
+        "status": "posted",
+        "amount_cents": 12000,
+        "lines": [
+          {
+            "account_code": "6602",
+            "direction": "debit",
+            "amount_cents": 12000
+          },
+          {
+            "account_code": "1002",
+            "direction": "credit",
+            "amount_cents": 12000
+          }
+        ]
+      },
+      "events": [
+        {
+          "action": "created",
+          "from": null,
+          "to": "draft"
+        },
+        {
+          "action": "submitted",
+          "from": "draft",
+          "to": "submitted"
+        },
+        {
+          "action": "approved",
+          "from": "submitted",
+          "to": "approved"
+        }
+      ]
+    },
+    {
+      "document_no": "记-202610-0005",
+      "document_type": "payment_ledger",
+      "document_date": "2026-10-22",
+      "summary": "付款 合成保险公司",
+      "status": "approved",
+      "amount_cents": 8000,
+      "lines": [
+        {
+          "account_code": "6602",
+          "direction": "debit",
+          "amount_cents": 8000
+        },
+        {
+          "account_code": "1002",
+          "direction": "credit",
+          "amount_cents": 8000
+        }
+      ],
+      "voucher": {
+        "voucher_no_label": "记字5号",
+        "voucher_date": "2026-10-22",
+        "status": "posted",
+        "amount_cents": 8000,
+        "lines": [
+          {
+            "account_code": "6602",
+            "direction": "debit",
+            "amount_cents": 8000
+          },
+          {
+            "account_code": "1002",
+            "direction": "credit",
+            "amount_cents": 8000
+          }
+        ]
+      },
+      "events": [
+        {
+          "action": "created",
+          "from": null,
+          "to": "draft"
+        },
+        {
+          "action": "submitted",
+          "from": "draft",
+          "to": "submitted"
+        },
+        {
+          "action": "approved",
+          "from": "submitted",
+          "to": "approved"
+        }
+      ]
+    },
+    {
+      "document_no": "记-202610-0006",
+      "document_type": "accrual_amortization",
+      "document_date": "2026-10-31",
+      "summary": "计提摊销 合成车辆保险摊销 2026-10",
+      "status": "approved",
+      "amount_cents": 10000,
+      "lines": [
+        {
+          "account_code": "6602",
+          "direction": "debit",
+          "amount_cents": 10000
+        },
+        {
+          "account_code": "2202",
+          "direction": "credit",
+          "amount_cents": 10000
+        }
+      ],
+      "voucher": {
+        "voucher_no_label": "记字6号",
+        "voucher_date": "2026-10-31",
+        "status": "posted",
+        "amount_cents": 10000,
+        "lines": [
+          {
+            "account_code": "6602",
+            "direction": "debit",
+            "amount_cents": 10000
+          },
+          {
+            "account_code": "2202",
+            "direction": "credit",
+            "amount_cents": 10000
+          }
+        ]
+      },
+      "events": [
+        {
+          "action": "created",
+          "from": null,
+          "to": "draft"
+        },
+        {
+          "action": "submitted",
+          "from": "draft",
+          "to": "submitted"
+        },
+        {
+          "action": "approved",
+          "from": "submitted",
+          "to": "approved"
+        }
+      ]
+    }
+  ],
+  "payments": {
+    "orders": 2,
+    "approved_orders": 2,
+    "amount_cents": 20000
+  },
+  "trial_balance": {
+    "1002": {
+      "opening_cents": 0,
+      "debit_cents": 72000,
+      "credit_cents": 20000,
+      "closing_cents": 52000,
+      "direction": "debit"
+    },
+    "1122": {
+      "opening_cents": 0,
+      "debit_cents": 88000,
+      "credit_cents": 72000,
+      "closing_cents": 16000,
+      "direction": "debit"
+    },
+    "2202": {
+      "opening_cents": 0,
+      "debit_cents": 0,
+      "credit_cents": 10000,
+      "closing_cents": -10000,
+      "direction": "credit"
+    },
+    "6001": {
+      "opening_cents": 0,
+      "debit_cents": 0,
+      "credit_cents": 88000,
+      "closing_cents": -88000,
+      "direction": "credit"
+    },
+    "6602": {
+      "opening_cents": 0,
+      "debit_cents": 30000,
+      "credit_cents": 0,
+      "closing_cents": 30000,
+      "direction": "debit"
+    }
+  },
+  "trial_balance_totals": {
+    "debit_cents": 190000,
+    "credit_cents": 190000
+  },
+  "report": {
+    "status": "reviewed",
+    "mode": "formal",
+    "revenue_cents": 88000,
+    "expense_cents": 30000,
+    "profit_cents": 58000,
+    "assets_cents": 68000,
+    "liabilities_cents": 10000,
+    "equity_cents": 0,
+    "unclosed_profit_cents": 58000,
+    "operating_cents": 52000,
+    "closing_cash_cents": 52000,
+    "unclassified_cash_cents": 0,
+    "checks_passed": true
+  },
+  "guards": {
+    "readonly_document_create": 403,
+    "maker_self_approve": 403,
+    "maker_review_own_voucher": 403,
+    "readonly_payment_order": 403,
+    "cashier_approve_payment": 403,
+    "maker_second_book": 404,
+    "outsider_book": 404
+  }
+}

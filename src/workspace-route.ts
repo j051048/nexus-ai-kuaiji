@@ -1,5 +1,8 @@
 export const workspaceViews = [
+  'workbench',
   'home',
+  'documents',
+  'archive',
   'firm',
   'insights',
   'onboarding',
@@ -41,7 +44,10 @@ export type WorkspaceView = (typeof workspaceViews)[number];
  * Independent task, business and review screens fetch their own current scope. */
 export function workspaceUsesBook(view: WorkspaceView): boolean {
   return ![
+    'workbench',
     'home',
+    'documents',
+    'archive',
     'firm',
     'insights',
     'onboarding',

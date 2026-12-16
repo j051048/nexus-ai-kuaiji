@@ -1,0 +1,1632 @@
+.dw {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px 28px 40px;
+  color: var(--text-primary);
+}
+
+.dw-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.dw-eyebrow {
+  margin: 0 0 4px;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.dw-header h1 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.25;
+}
+
+.dw-sub {
+  max-width: 760px;
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.dw-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.dw-button,
+.dw-chip,
+.dw-row-button,
+.dw-icon-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast),
+    border-color var(--motion-fast);
+}
+
+.dw-button:hover:not(:disabled),
+.dw-chip:hover,
+.dw-row-button:hover,
+.dw-icon-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--brand);
+}
+
+.dw-button:disabled,
+.dw-row-button:disabled,
+.dw-icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.dw-button:focus-visible,
+.dw-chip:focus-visible,
+.dw-row-button:focus-visible,
+.dw-icon-button:focus-visible,
+.dw select:focus-visible,
+.dw input:focus-visible,
+.dw textarea:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.dw-primary {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+.dw-primary:hover:not(:disabled) {
+  border-color: var(--brand-hover);
+  background: var(--brand-hover);
+}
+
+.dw-approve {
+  border-color: var(--status-success);
+  background: var(--status-success);
+  color: #fff;
+}
+
+.dw-approve:hover:not(:disabled) {
+  border-color: var(--status-success);
+  background: #065f46;
+}
+
+.dw-danger {
+  border-color: var(--status-danger);
+  color: var(--status-danger);
+}
+
+.dw-danger:hover:not(:disabled) {
+  background: var(--status-danger-soft);
+  border-color: var(--status-danger);
+}
+
+.dw-icon-button {
+  justify-content: center;
+  width: 34px;
+  padding: 0;
+}
+
+.dw-alert,
+.dw-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.dw-alert {
+  border: 1px solid #fecaca;
+  background: var(--status-danger-soft);
+  color: var(--status-danger);
+}
+
+.dw-notice {
+  border: 1px solid #bfdbfe;
+  background: var(--brand-soft);
+  color: var(--status-info);
+}
+
+.dw-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-low);
+}
+
+.dw-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.dw-field > span {
+  font-weight: 600;
+}
+
+.dw-field select,
+.dw-field input,
+.dw-field textarea,
+.dw-line-row input,
+.dw-line-row select {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.dw-field textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.dw-field small {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.dw-book {
+  flex: 1 1 260px;
+}
+
+.dw-status {
+  flex: 0 1 150px;
+}
+
+.dw-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dw-chip {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+}
+
+.dw-chip.is-active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-hover);
+  font-weight: 600;
+}
+
+.dw-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.dw-list-panel,
+.dw-panel {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.dw-list-panel {
+  min-width: 0;
+  padding: 16px;
+}
+
+.dw-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.dw-list-head strong {
+  font-size: 16px;
+}
+
+.dw-count {
+  margin-left: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.dw-hint {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.dw-table-wrap {
+  overflow-x: auto;
+}
+
+.dw-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.dw-table th {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.dw-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--surface-soft);
+  vertical-align: middle;
+}
+
+.dw-table td[data-label='日期'],
+.dw-table td[data-label='操作'] {
+  white-space: nowrap;
+}
+
+.dw-table td[data-label='摘要'] {
+  min-width: 96px;
+}
+
+.dw-table tbody tr:hover {
+  background: var(--surface-subtle);
+}
+
+.dw-table tbody tr.is-selected {
+  background: var(--brand-soft);
+}
+
+.dw-table td strong {
+  display: block;
+  font-weight: 600;
+}
+
+.dw-table td small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.dw-no {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--brand-hover);
+}
+
+.dw-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dw-type-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.dw-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dw-status.is-draft {
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+}
+
+.dw-status.is-pending {
+  background: var(--status-warning-soft);
+  color: var(--status-warning);
+}
+
+.dw-status.is-ok {
+  background: var(--status-success-soft);
+  color: var(--status-success);
+}
+
+.dw-status.is-danger {
+  background: var(--status-danger-soft);
+  color: var(--status-danger);
+}
+
+.dw-status.is-muted {
+  background: var(--surface-soft);
+  color: var(--text-muted);
+}
+
+.dw-row-button {
+  min-height: 30px;
+  padding: 0 10px;
+  color: var(--brand-hover);
+  border-color: transparent;
+  background: transparent;
+  white-space: nowrap;
+}
+
+.dw-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 180px;
+  padding: 24px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  color: var(--text-muted);
+  text-align: center;
+  font-size: 13px;
+}
+
+.dw-empty p {
+  margin: 0;
+  max-width: 420px;
+}
+
+.dw-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.dw-demo {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.dw-demo summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  list-style: none;
+}
+
+.dw-demo summary::-webkit-details-marker {
+  display: none;
+}
+
+.dw-demo summary small {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.dw-demo ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dw-demo li button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dw-demo li button:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.dw-demo li button:disabled {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+.dw-demo-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dw-demo li small {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.dw-demo li em {
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--brand-soft);
+  color: var(--brand-hover);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.dw-demo li button:disabled em {
+  background: var(--surface-soft);
+  color: var(--text-muted);
+}
+
+.dw-demo li em.dw-demo-state {
+  background: var(--surface-soft);
+  color: var(--text-muted);
+}
+
+.dw-demo li em.dw-demo-state-implemented {
+  background: var(--success-soft, #e8f5ec);
+  color: var(--success, #1c6b3a);
+}
+
+.dw-demo li em.dw-demo-state-partial {
+  background: var(--warning-soft, #fff4e0);
+  color: var(--warning, #8a5200);
+}
+
+.dw-demo-empty {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.dw-demo-empty p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+}
+
+.dw-demo-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.dw-side {
+  min-width: 0;
+  position: sticky;
+  top: 16px;
+}
+
+.dw-panel {
+  padding: 18px;
+}
+
+.dw-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.dw-panel-head h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.dw-panel-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+
+.dw-panel-empty h2 {
+  margin: 0;
+  font-size: 18px;
+  color: var(--text-primary);
+}
+
+.dw-panel-empty p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.dw-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.dw-editor .dw-field {
+  margin-bottom: 12px;
+}
+
+.dw-lines-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 14px 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.dw-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dw-line-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1.3fr) 56px minmax(0, 0.9fr) minmax(0, 0.8fr) 34px;
+  align-items: center;
+  gap: 6px;
+}
+
+.dw-line-no {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dw-line-total {
+  margin: 10px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-align: right;
+}
+
+.dw-line-total strong {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dw-balance {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--status-warning-soft);
+  color: var(--status-warning);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dw-balance.is-balanced {
+  background: var(--status-success-soft);
+  color: var(--status-success);
+}
+
+.dw-form-error {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--status-danger-soft);
+  color: var(--status-danger);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dw-form-actions,
+.dw-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.dw-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 0 0 14px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+
+.dw-meta div {
+  min-width: 0;
+}
+
+.dw-meta-wide {
+  grid-column: 1 / -1;
+}
+
+.dw-meta dt {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.dw-meta dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.dw-detail-lines h3,
+.dw-events h3 {
+  margin: 14px 0 8px;
+  font-size: 13px;
+}
+
+.dw-detail-lines table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.dw-detail-lines th,
+.dw-detail-lines td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.dw-detail-lines th {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.dw-note {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.dw-events ol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dw-events li {
+  padding: 8px 10px;
+  border-left: 2px solid var(--brand-soft);
+  background: var(--surface-subtle);
+  border-radius: 0 8px 8px 0;
+}
+
+.dw-events li div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.dw-events time {
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.dw-events small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dw-vouchers {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.dw-vouchers h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.dw-voucher-hint,
+.dw-voucher-empty,
+.dw-voucher-wait {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.dw-voucher-card {
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  font-size: 12px;
+}
+
+.dw-voucher-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dw-voucher-head strong {
+  font-size: 12px;
+}
+
+.dw-voucher-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dw-voucher-status.is-pending {
+  background: var(--status-warning-soft);
+  color: var(--status-warning);
+}
+
+.dw-voucher-status.is-approved {
+  background: var(--status-info-soft);
+  color: var(--status-info);
+}
+
+.dw-voucher-status.is-posted {
+  background: var(--status-success-soft);
+  color: var(--status-success);
+}
+
+.dw-voucher-status.is-withdrawn {
+  background: var(--surface-soft);
+  color: var(--text-muted);
+}
+
+.dw-voucher-no {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 4px;
+  color: var(--brand-hover);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.dw-voucher-no span {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.dw-voucher-preview p {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dw-voucher-preview .dw-voucher-origin {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.dw-voucher-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dw-voucher-lines li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.dw-voucher-lines li > span:last-child {
+  font-variant-numeric: tabular-nums;
+}
+
+.dw-voucher-side {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.dw-voucher-side.is-debit {
+  background: var(--brand-soft);
+  color: var(--brand-hover);
+}
+
+.dw-voucher-side.is-credit {
+  background: var(--status-warning-soft);
+  color: var(--status-warning);
+}
+
+.dw-voucher-meta {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dw-roles {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-low);
+}
+
+.dw-roles summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dw-roles summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+
+.dw-roles-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dw-roles-body {
+  padding: 0 14px 14px;
+}
+
+.dw-roles-body .dw-hint {
+  margin: 0 0 8px;
+}
+
+.dw-role-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr) minmax(0, 1.4fr) auto;
+  align-items: end;
+  gap: 10px;
+  margin: 10px 0 12px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+
+.dw-role-form .dw-field {
+  margin-bottom: 0;
+}
+
+.dw-role-form .dw-button {
+  align-self: end;
+}
+
+.dw-role-reason {
+  margin-top: 10px;
+}
+
+.dw-role-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dw-role {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-subtle);
+  font-size: 12px;
+}
+
+.dw-role.is-revoked {
+  background: var(--surface-soft);
+}
+
+.dw-role-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dw-role-main strong {
+  overflow-wrap: anywhere;
+}
+
+.dw-role > small {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dw-role > .dw-button {
+  grid-column: 2;
+  grid-row: 1;
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.dw-role-badge,
+.dw-role-state {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.dw-role-badge {
+  background: var(--brand-soft);
+  color: var(--brand-hover);
+}
+
+.dw-role-state.is-active {
+  background: var(--status-success-soft);
+  color: var(--status-success);
+}
+
+.dw-role-state.is-revoked {
+  background: var(--surface-soft);
+  color: var(--text-muted);
+}
+
+.dw-attachments {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.dw-attachments-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dw-attachments-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.dw-attachment-hint {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.dw-attachment-empty {
+  margin: 8px 0 0;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.dw-attachment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dw-attachment-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-subtle);
+}
+
+.dw-attachment-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dw-attachment-main strong {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.dw-attachment-main small {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.dw-attachment-row .dw-icon-button {
+  flex: 0 0 auto;
+  width: 30px;
+  min-height: 30px;
+}
+
+.dw-attachment-upload {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.dw-attachment-picker {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.dw-attachment-upload .dw-button {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 1100px) {
+  .dw-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .dw-side {
+    position: static;
+  }
+}
+
+@media (max-width: 760px) {
+  .dw {
+    padding: 16px 14px 96px;
+  }
+
+  .dw-header {
+    flex-direction: column;
+  }
+
+  .dw-header h1 {
+    font-size: 22px;
+  }
+
+  .dw-header-actions {
+    justify-content: flex-start;
+  }
+
+  .dw-table thead {
+    display: none;
+  }
+
+  .dw-table,
+  .dw-table tbody,
+  .dw-table tr,
+  .dw-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .dw-table tr {
+    padding: 10px;
+    margin-bottom: 8px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface-subtle);
+  }
+
+  .dw-table td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 0;
+    border: 0;
+    text-align: right;
+  }
+
+  .dw-table td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    text-align: left;
+  }
+
+  .dw-table td > strong,
+  .dw-table td > small {
+    display: inline;
+  }
+
+  .dw-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dw-line-row {
+    grid-template-columns: 22px minmax(0, 1fr) 64px 34px;
+  }
+
+  .dw-line-row input:nth-of-type(1) {
+    grid-column: 2;
+  }
+
+  .dw-line-row select {
+    grid-column: 3;
+  }
+
+  .dw-line-row input:nth-of-type(2),
+  .dw-line-row input:nth-of-type(3) {
+    grid-column: 2 / -1;
+  }
+
+  .dw-line-row .dw-icon-button {
+    grid-column: 4;
+    grid-row: 1;
+  }
+
+  .dw-role-form {
+    grid-template-columns: 1fr;
+  }
+
+  .dw-role-form .dw-button {
+    justify-self: start;
+  }
+
+  .dw-role {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dw-role > .dw-button {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+  }
+
+  .dw-attachment-upload {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .dw-attachment-upload .dw-button {
+    align-self: flex-start;
+  }
+}
+
+/* P2 B4：我的待办、批量复核、异常登记与来源跳转 */
+.dw-mode-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.dw-todo-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line, #d8dee8);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+
+.dw-batch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line, #d8dee8);
+  border-radius: 12px;
+  background: var(--surface-muted, #f6f8fb);
+}
+
+.dw-batch-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dw-batch-actions,
+.dw-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dw-batch-result {
+  padding: 10px 12px;
+  border: 1px solid var(--line, #d8dee8);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+}
+
+.dw-batch-result p {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+
+.dw-batch-result ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.dw-batch-result .is-ok {
+  color: var(--success, #1b6e3c);
+}
+
+.dw-batch-result .is-fail {
+  color: var(--danger, #b42318);
+}
+
+.dw-link-button {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand, #1f5fbf);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.dw-link-button:hover {
+  text-decoration: none;
+}
+
+.dw-source,
+.dw-exceptions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.dw-source h3,
+.dw-exceptions h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.dw-exception-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.dw-exception-list small {
+  display: block;
+  color: var(--text-secondary, #5b6676);
+}
+
+.dw-exception-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--line, #d8dee8);
+  border-radius: 10px;
+}
+
+.dw-panel-empty .dw-form-error {
+  max-width: 420px;
+  margin: 0;
+}
+
+/* P2 B5：批量凭证申请、撤回凭证申请与凭证对账清单 */
+.dw-voucher-batch-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dw-voucher-withdraw {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+.dw-voucher-withdraw-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dw-reconcile-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dw-reconcile {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dw-reconcile-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-muted);
+  font-size: 13px;
+}
+
+.dw-reconcile-summary p {
+  margin: 0;
+}
+
+.dw-reconcile-summary small {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.dw-reconcile-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0;
+}
+
+.dw-reconcile-stage,
+.dw-reconcile-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.dw-reconcile-stage.is-posted,
+.dw-reconcile-stage.is-reversed,
+.dw-reconcile-badge.is-posted,
+.dw-reconcile-badge.is-reversed {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.dw-reconcile-stage.is-pending,
+.dw-reconcile-stage.is-approved,
+.dw-reconcile-badge.is-pending,
+.dw-reconcile-badge.is-approved {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.dw-reconcile-stage.is-withdrawn,
+.dw-reconcile-badge.is-withdrawn,
+.dw-reconcile-stage.is-not_requested,
+.dw-reconcile-badge.is-not_requested {
+  color: var(--text-secondary);
+}
+
+.dw-reconcile-badge.is-reversed {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.dw-voucher-cell {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.dw-voucher-cell small {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.dw-voucher-cell.is-muted {
+  color: var(--text-secondary);
+}
+
+.dw-reconcile-table tr.is-attention {
+  background: var(--danger-soft, transparent);
+}
+
+.dw-reconcile-anomalies {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.dw-reconcile-table td small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.dw-withdrawn {
+  margin-top: 10px;
+}
+
+.dw-withdrawn-title {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dw-withdrawal-row {
+  background: var(--surface-subtle);
+}
+
+.dw-withdraw-panel {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+}
+
+.dw-withdraw-title {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.dw-withdraw-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.dw-upload-receipts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dw-upload-receipt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.dw-upload-receipt strong {
+  font-size: 12px;
+}
+
+.dw-upload-receipt.is-success {
+  border-color: color-mix(in srgb, var(--ok, #1a7f37) 40%, var(--line));
+}
+
+.dw-upload-receipt.is-duplicate {
+  border-color: color-mix(in srgb, var(--warn, #9a6700) 40%, var(--line));
+}
+
+.dw-upload-receipt.is-failed {
+  border-color: color-mix(in srgb, var(--danger, #cf222e) 40%, var(--line));
+}

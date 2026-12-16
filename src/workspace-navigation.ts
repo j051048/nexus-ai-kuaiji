@@ -20,12 +20,14 @@ type Definition = { label: string; hint: string; gate: Gate };
 
 /** Shared menu vocabulary. Gates only project existing capabilities; they never authorize an API. */
 const definitions = {
+  workbench: { label: '岗位工作台', hint: '我的岗位任务、智能体作业与流程', gate: 'always' },
   home: { label: '待办收件箱', hint: '需要我优先处理的事项', gate: 'always' },
   firm: { label: '集团总览', hint: '各子公司进度与分工协同', gate: 'operations' },
   insights: { label: '经营驾驶舱', hint: '全集团收支图表与大屏', gate: 'operations' },
   onboarding: { label: '子公司开通', hint: '新公司建档与业态检查', gate: 'operations' },
   inbox: { label: '异常分派箱', hint: '拦截事项分派和催办', gate: 'operations' },
   accounting: { label: '总账与凭证', hint: '子公司账套、凭证与对账', gate: 'accounting' },
+  documents: { label: '单据工作台', hint: '收入确认、收款核销与计提摊销', gate: 'accounting' },
   monthly: { label: '报税与月结', hint: '月度报税底稿与结账锁期', gate: 'monthly' },
   materials: { label: '资料清单', hint: '每月应交票据与对账单', gate: 'always' },
   business: { label: '报销与收支', hint: '核对原办公审批并移交', gate: 'business' },
@@ -124,6 +126,7 @@ export function roleNavigation(role: PresentationRole): PresentationNavItem[] {
 
 /** Every route has an explicit navigation owner; adding a route requires choosing its owner. */
 export const navigationParents = {
+  workbench: 'workbench',
   home: 'home',
   firm: 'firm',
   insights: 'insights',
@@ -138,6 +141,8 @@ export const navigationParents = {
   learning: 'accounting',
   reconciliation: 'accounting',
   delivery: 'accounting',
+  documents: 'documents',
+  archive: 'documents',
   briefing: 'briefing',
   ledger: 'accounting',
   'formal-books': 'accounting',

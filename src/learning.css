@@ -17,10 +17,10 @@
   display: flex;
   gap: 10px;
   align-items: center;
-  color: #314530;
+  color: #303945;
 }
 .learning-boundary p {
-  color: #677060;
+  color: #606770;
   font-size: 13px;
   line-height: 1.6;
   margin: 9px 0 0;
@@ -53,20 +53,20 @@
   font-size: 14px;
 }
 .learning-sample p {
-  color: #657062;
+  color: #626870;
   font-size: 13px;
   display: flex;
   gap: 6px;
 }
 .learning-sample p b {
   margin-left: auto;
-  color: #27392b;
+  color: #272e39;
   font-family: Georgia, serif;
   font-size: 16px;
 }
 .learning-sample small,
 .learning-rule-detail > small {
-  color: #818879;
+  color: #798088;
   font-size: 11px;
 }
 .learning-sample-actions {
@@ -85,12 +85,12 @@
   align-items: center;
   margin-top: 15px;
   font-size: 12px;
-  color: #666e5c;
+  color: #5c656e;
 }
 .learning-counterexample input {
   width: 15px;
   height: 15px;
-  accent-color: #425c35;
+  accent-color: #35475c;
 }
 .learning-pagination {
   display: flex;
@@ -100,7 +100,7 @@
 }
 .learning-pagination > span {
   font-size: 12px;
-  color: #77806e;
+  color: #6e7780;
   margin-right: auto;
 }
 .learning-rule-list {
@@ -113,17 +113,17 @@
   justify-content: space-between;
   gap: 12px;
   background: #fff;
-  border: 1px solid #e4e5db;
+  border: 1px solid #dbe0e5;
   border-left: 3px solid transparent;
   padding: 14px;
   text-align: left;
   cursor: pointer;
-  color: #354335;
+  color: #353b43;
 }
 .learning-rule-choice.selected {
-  background: #f1f4ec;
-  border-color: #b7c5ac;
-  border-left-color: #49673b;
+  background: #ecf0f4;
+  border-color: #acb8c5;
+  border-left-color: #3b4f67;
 }
 .learning-rule-choice span:first-child {
   display: grid;
@@ -133,11 +133,11 @@
   font-size: 14px;
 }
 .learning-rule-choice small {
-  color: #737e69;
+  color: #69737e;
   font-size: 11px;
 }
 .learning-rule-detail {
-  border-top: 1px solid #dce1d2;
+  border-top: 1px solid #d2d9e1;
   margin-top: 24px;
   padding-top: 20px;
 }
@@ -148,20 +148,20 @@
 }
 .learning-rule-facts > span {
   font-size: 11px;
-  color: #57694d;
-  background: #eff1e8;
+  color: #4d5a69;
+  background: #e8ecf1;
   padding: 4px 8px;
 }
 .learning-formula {
   margin: 14px 0;
-  border: 1px solid #e1e4da;
+  border: 1px solid #dadfe4;
 }
 .learning-formula p {
   display: flex;
   justify-content: space-between;
   margin: 0;
   padding: 10px 13px;
-  border-bottom: 1px solid #edf0e7;
+  border-bottom: 1px solid #e7ebf0;
   font-size: 13px;
 }
 .learning-formula p:last-child {
@@ -172,11 +172,11 @@
 }
 .learning-formula span {
   font-size: 12px;
-  color: #7c8774;
+  color: #747d87;
 }
 .learning-reason {
   font-size: 13px;
-  color: #61735a;
+  color: #5a6573;
   line-height: 1.7;
   white-space: pre-wrap;
 }
@@ -210,8 +210,8 @@
   line-height: 1.7;
 }
 .learning-evaluation-result.passed {
-  background: #eaf0df;
-  color: #41603c;
+  background: #dfe7f0;
+  color: #3c4c60;
 }
 .learning-evaluation-result.failed {
   background: #f7e7dd;
@@ -219,11 +219,11 @@
 }
 .learning-empty {
   padding: 35px 12px;
-  color: #8a907e;
+  color: #7e8790;
   text-align: center;
 }
 .learning-empty p {
-  color: #536447;
+  color: #475564;
 }
 .learning-empty small {
   font-size: 12px;
@@ -241,17 +241,17 @@
 .learning-comparison > svg {
   margin-top: 52px;
   transform: rotate(-90deg);
-  color: #91a083;
+  color: #8391a0;
 }
 .learning-comparison h3,
 .learning-lineage h3 {
   font-size: 14px;
-  color: #44583a;
+  color: #3a4858;
   margin: 0 0 12px;
 }
 .learning-comparison p {
   font-size: 12px;
-  color: #79836e;
+  color: #6e7883;
   line-height: 1.6;
 }
 .learning-journal-lines {
@@ -261,33 +261,33 @@
 .learning-journal-lines > div {
   display: grid;
   gap: 6px;
-  border: 1px solid #e0e6d7;
+  border: 1px solid #d7dee6;
   padding: 12px;
 }
 .learning-journal-lines strong {
   font-size: 13px;
-  color: #43593b;
+  color: #3b4959;
 }
 .learning-journal-lines span,
 .learning-journal-lines small {
   font-size: 12px;
-  color: #7a8570;
+  color: #707a85;
   overflow-wrap: anywhere;
 }
 .learning-lineage {
-  border-top: 1px solid #e4e8dc;
+  border-top: 1px solid #dce2e8;
   margin-top: 24px;
   padding-top: 20px;
 }
 .learning-lineage p {
   font-size: 12px;
   line-height: 1.8;
-  color: #6b785f;
+  color: #5f6b78;
   white-space: pre-wrap;
 }
 .learning-lineage small {
   display: block;
-  color: #89917e;
+  color: #7e8791;
   font-size: 10px;
   overflow-wrap: anywhere;
 }
@@ -301,11 +301,11 @@
   gap: 7px;
 }
 .learning-editor-scope {
-  background: #f0f2e9;
+  background: #e9edf2;
   margin: 0;
   padding: 11px;
   font-size: 12px;
-  color: #6b775e;
+  color: #5e6a77;
 }
 .learning-editor-lines {
   display: grid;
@@ -327,7 +327,7 @@
 .learning-modal .form-content > p {
   font-size: 13px;
   line-height: 1.7;
-  color: #6d785f;
+  color: #5f6b78;
 }
 @media (max-width: 1080px) {
   .learning-workbench {
@@ -367,7 +367,7 @@
 .learning-governance {
   padding: 22px 24px;
   margin-bottom: 20px;
-  border: 1px solid #dedfd3;
+  border: 1px solid #d3d9df;
   background: #fffdf7;
   border-radius: 12px;
 }
@@ -384,13 +384,13 @@
 .learning-governance-metrics strong {
   font-size: 27px;
   font-variant-numeric: tabular-nums;
-  color: #314530;
+  color: #303945;
 }
 .learning-governance-metrics span,
 .learning-governance p,
 .learning-usage small {
   font-size: 12px;
-  color: #677060;
+  color: #606770;
 }
 .learning-governance-conflict {
   display: flex;
@@ -404,7 +404,7 @@
   font-size: 13px;
 }
 .learning-usage {
-  border-top: 1px solid #dedfd3;
+  border-top: 1px solid #d3d9df;
   padding-top: 14px;
   margin-top: 14px;
 }

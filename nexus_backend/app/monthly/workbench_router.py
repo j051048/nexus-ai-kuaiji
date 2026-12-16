@@ -37,6 +37,18 @@ def build_monthly_workbench_router(actor_dependency):
     ):
         return monthly.annual(current, year)
 
+    @router.get("/cockpit")
+    def cockpit(
+        period: str = Query(pattern=r"^20[0-9]{2}-(?:0[1-9]|1[0-2])$"),
+        company_id: str | None = Query(default=None, max_length=200),
+        status: str = Query(
+            default="all", pattern="^(all|not_started|in_progress|blocked|complete)$"
+        ),
+        current=Depends(actor_dependency),
+        monthly=Depends(service),
+    ):
+        return monthly.cockpit(current, period, company_id, status)
+
     @router.post("/batch/open", status_code=202)
     def batch_open(
         payload: BatchOpen,

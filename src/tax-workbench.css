@@ -1,0 +1,329 @@
+/* E1 税务工作台 / E4 税务政策库与确定性问答（只读登记界面，服务端为最终边界） */
+.tw-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px 28px;
+  color: #1f2937;
+}
+
+.tw-boundary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 12px;
+  border: 1px solid #d8e0ea;
+  border-radius: 8px;
+  background: #f5f8fc;
+  font-size: 12px;
+  color: #475569;
+}
+
+.tw-boundary span {
+  white-space: normal;
+}
+
+.tw-boundary span + span::before {
+  content: '·';
+  margin-right: 8px;
+  color: #94a3b8;
+}
+
+.tw-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tw-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+}
+
+.tw-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid #d8e0ea;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.tw-stat strong {
+  font-size: 20px;
+  color: #0f172a;
+}
+
+.tw-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 18px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.tw-tag-ok {
+  color: #166534;
+  background: #ecfdf3;
+  border-color: #bbf7d0;
+}
+
+.tw-tag-danger {
+  color: #991b1b;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.tw-tag-pending {
+  color: #92400e;
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.tw-tag-muted {
+  color: #475569;
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+}
+
+.tw-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tw-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 13px;
+}
+
+.tw-row-block {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.tw-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.tw-row code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: #475569;
+}
+
+.tw-lines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tw-line-chip {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  font-size: 12px;
+  color: #334155;
+}
+
+.tw-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.tw-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px 14px;
+  margin-bottom: 8px;
+}
+
+.tw-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.tw-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  color: #334155;
+  margin: 6px 0;
+}
+
+.tw-check input {
+  margin-top: 3px;
+}
+
+.tw-empty {
+  color: #64748b;
+  font-size: 13px;
+  margin: 4px 0;
+}
+
+.tw-danger {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.tw-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  margin: 8px 0;
+}
+
+.tw-table th,
+.tw-table td {
+  border: 1px solid #e2e8f0;
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.tw-table th {
+  background: #f8fafc;
+  font-weight: 600;
+  color: #334155;
+}
+
+.tw-total td {
+  font-weight: 600;
+  background: #f8fafc;
+}
+
+.tw-boundary-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: #475569;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tw-error-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: #991b1b;
+}
+
+.tw-diff-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tw-diff {
+  padding: 8px 10px;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fffafa;
+  font-size: 13px;
+}
+
+.tw-diff code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.tw-clean {
+  margin: 4px 0;
+  padding: 8px 10px;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  background: #ecfdf3;
+  color: #166534;
+  font-size: 13px;
+}
+
+.tw-answer {
+  margin: 4px 0;
+  padding: 10px 12px;
+  border-left: 3px solid #2563eb;
+  background: #f8fafc;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #0f172a;
+  white-space: pre-wrap;
+}
+
+.tw-citations {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tw-citation {
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 13px;
+}
+
+.tw-panel .ep-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.tw-panel .ep-book-select {
+  min-width: 220px;
+  margin: 0;
+}
+
+.tw-panel .dw-mode-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (max-width: 720px) {
+  .tw-panel {
+    padding: 12px;
+  }
+
+  .tw-row {
+    font-size: 12px;
+  }
+
+  .tw-table {
+    display: block;
+    overflow-x: auto;
+  }
+}

@@ -10,7 +10,7 @@ import json
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from ..accounting.access import AccessControl
+from ..accounting.access import DUTY_MAKERS, DUTY_REVIEWERS, AccessControl
 from ..accounting.domain import AccountingError, Actor
 from ..accounting.database import Database
 
@@ -92,6 +92,7 @@ class PaymentRoleService:
             ).fetchone()
             if existing is not None and existing["state"] == "active":
                 return self._one(conn, existing["id"], replayed=True)
+            self._check_duty_conflicts(conn, actor, book, book_id, user_id, role)
             if existing is not None:
                 # 同一 (账套, 人, 岗位) 只能有一条：撤销后再授权是「恢复同一条」，
                 # 不是插入第二条，否则历史会出现两个互相矛盾的有效授权。
@@ -120,6 +121,30 @@ class PaymentRoleService:
             )
             self._audit(conn, actor, book, "payment_role.grant", identifier, role, reason)
             return self._one(conn, identifier, replayed=False)
+
+    def _check_duty_conflicts(self, conn, actor, book, book_id: str, user_id: str, role: str):
+        """出纳/资金审批人与经办、复核、档案岗位必须分离。"""
+        duties = self.access.duty_roles(
+            conn, Actor(user_id, actor.firm_id), book_id
+        )
+        other_roles = {
+            row["role"]
+            for row in conn.execute(
+                "SELECT role FROM book_payment_roles WHERE book_id=? AND firm_id=? "
+                "AND user_id=? AND state='active' AND role<>?",
+                (book_id, book["firm_id"], user_id, role),
+            ).fetchall()
+        }
+        if role == "treasury_approver":
+            if duties & DUTY_MAKERS:
+                raise AccountingError("资金审批人不得兼任经办职责岗位", 409)
+            if "cashier" in other_roles:
+                raise AccountingError("出纳与资金审批人必须由不同的人担任", 409)
+        elif role == "cashier":
+            if "treasury_approver" in other_roles:
+                raise AccountingError("出纳与资金审批人必须由不同的人担任", 409)
+            if duties & (DUTY_REVIEWERS | {"archive_manager"}):
+                raise AccountingError("出纳不得兼任复核或档案管理职责岗位", 409)
 
     def revoke(self, actor: Actor, book_id: str, role_id: str, *, reason: str) -> dict:
         if not str(reason or "").strip():

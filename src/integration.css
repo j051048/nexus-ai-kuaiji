@@ -108,7 +108,7 @@
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: #5b5b46;
+  color: #46515b;
 }
 .integration-file {
   max-width: 300px;
@@ -134,7 +134,7 @@
   background: #f4f2eb;
   padding: 18px;
   margin: 20px 0;
-  border-left: 3px solid #5e7160;
+  border-left: 3px solid #5e6671;
 }
 .integration-preview h3 {
   font-size: 15px;
@@ -145,9 +145,9 @@
 }
 .integration-message {
   padding: 14px 18px;
-  background: #eef2e8;
-  color: #405a36;
-  border-left: 3px solid #698354;
+  background: #e8edf2;
+  color: #36465a;
+  border-left: 3px solid #546a83;
 }
 @media (max-width: 700px) {
   .integration-section {
@@ -194,8 +194,8 @@
   font-variant-numeric: tabular-nums;
 }
 .integration-state.done {
-  color: #1f5b45;
-  background: #e6efe7;
+  color: #1f365b;
+  background: #e6eaef;
 }
 .integration-state.pending {
   color: #81796d;
@@ -210,7 +210,7 @@
 }
 .integration-returns {
   margin-top: 18px;
-  border-top: 1px solid var(--line, #d9ded8);
+  border-top: 1px solid var(--line, #d8dbde);
   padding-top: 14px;
 }
 .integration-returns h3 {
@@ -233,7 +233,7 @@
 }
 .integration-return-rows summary {
   cursor: pointer;
-  color: var(--ink-2, #3f4a43);
+  color: var(--ink-2, #3f434a);
 }
 .integration-return-rows table {
   width: 100%;
@@ -244,7 +244,7 @@
 .integration-return-rows th,
 .integration-return-rows td {
   padding: 6px 8px;
-  border-bottom: 1px solid var(--line, #d9ded8);
+  border-bottom: 1px solid var(--line, #d8dbde);
   text-align: left;
   vertical-align: top;
 }
@@ -266,7 +266,7 @@
   .integration-return-rows tr {
     margin-top: 8px;
     padding: 8px;
-    border: 1px solid var(--line, #d9ded8);
+    border: 1px solid var(--line, #d8dbde);
   }
   .integration-return-rows td {
     display: block;
@@ -294,28 +294,28 @@
   gap: 8px;
   margin-top: 10px;
   padding: 10px;
-  border: 1px solid var(--line, #d9ded8);
-  background: var(--surface-2, #f7f8f4);
+  border: 1px solid var(--line, #d8dbde);
+  background: var(--surface-2, #f4f6f8);
 }
 .integration-manual-return {
   margin-top: 10px;
   padding: 10px;
-  border: 1px dashed var(--line, #d9ded8);
+  border: 1px dashed var(--line, #d8dbde);
 }
 .integration-manual-return summary {
   cursor: pointer;
-  color: var(--ink-2, #35433a);
+  color: var(--ink-2, #353b43);
 }
 .integration-receipt-tier {
   display: inline-block;
   padding: 0 6px;
-  border: 1px solid var(--line, #d9ded8);
+  border: 1px solid var(--line, #d8dbde);
   font-weight: 600;
   white-space: nowrap;
 }
 .integration-receipt-tier[data-tier='posted'] {
-  border-color: #2f7d4f;
-  color: #2f7d4f;
+  border-color: #2f4e7d;
+  color: #2f4e7d;
 }
 .integration-receipt-tier[data-tier='pending'] {
   border-color: #a5731c;

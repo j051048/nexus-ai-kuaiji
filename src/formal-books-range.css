@@ -69,8 +69,8 @@
   margin: 0;
   padding: 10px 12px;
   border-radius: 8px;
-  background: #eef6ec;
-  color: #25602a;
+  background: #ecf0f6;
+  color: #253e60;
   font-size: 14px;
 }
 .range-books-state {
@@ -80,8 +80,8 @@
   font-size: 14px;
 }
 .range-books-state.ok {
-  background: #f2f8f1;
-  border-color: #bcd9b8;
+  background: #f1f4f8;
+  border-color: #b8c7d9;
 }
 .range-books-state.warn {
   background: #fdf6e7;

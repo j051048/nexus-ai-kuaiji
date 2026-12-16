@@ -1,0 +1,380 @@
+/* E6 印花税闭环：复用 ep / dw 样式，仅补充按钮、提示、统计、表格与标签。 */
+.sd {
+  display: grid;
+  gap: 12px;
+}
+
+.sd-panel,
+.sd-block {
+  display: grid;
+  gap: 10px;
+}
+
+.sd-block h4 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.sd-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sd-toolbar h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.sd-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.sd-notice {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 8px;
+  background: var(--surface-muted, #f3f5f8);
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: var(--text-muted, #55606e);
+}
+
+.sd-caption {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--text-muted, #55606e);
+}
+
+.sd-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.sd-stat {
+  display: grid;
+  gap: 4px;
+  padding: 8px 11px;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+}
+
+.sd-stat dt {
+  font-size: 0.78rem;
+  color: var(--text-muted, #55606e);
+}
+
+.sd-stat dd {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sd-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.sd-check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 6px 10px;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 8px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.sd-check-ok span {
+  color: #146b3a;
+  font-weight: 700;
+}
+
+.sd-check-fail {
+  border-color: #e2c06b;
+  background: #fdf9ec;
+}
+
+.sd-check-fail span {
+  color: #7a5600;
+  font-weight: 700;
+}
+
+.sd-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+}
+
+.sd-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.sd-table th,
+.sd-table td {
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--border, #e6e9ee);
+  text-align: left;
+  vertical-align: top;
+}
+
+.sd-table th {
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--surface-muted, #f6f8fa);
+  color: var(--text-muted, #55606e);
+}
+
+.sd-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.sd-table tbody tr:hover {
+  background: #f9fbfd;
+}
+
+.sd-row-selected {
+  background: #eef6ff;
+}
+
+.sd-num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sd-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.sd-digest {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.sd-tag {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid var(--border, #d9dde3);
+  background: var(--surface-muted, #f3f5f8);
+  color: var(--text-muted, #55606e);
+}
+
+.sd-tag-ok {
+  border-color: #7cc7a0;
+  background: #e9f8f0;
+  color: #146b3a;
+}
+
+.sd-tag-pending {
+  border-color: #e2c06b;
+  background: #fdf6e3;
+  color: #7a5600;
+}
+
+.sd-tag-danger {
+  border-color: #e3a19b;
+  background: #fdeeec;
+  color: #9b2c22;
+}
+
+.sd-tag-muted {
+  border-color: var(--border, #d9dde3);
+  background: var(--surface-muted, #f3f5f8);
+  color: var(--text-muted, #55606e);
+}
+
+.sd-error {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #e3a19b;
+  border-radius: 8px;
+  background: #fdeeec;
+  color: #9b2c22;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.sd-ok {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #7cc7a0;
+  border-radius: 8px;
+  background: #e9f8f0;
+  color: #146b3a;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.sd-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.sd-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.sd-inline-form input,
+.sd-inline-form select {
+  min-width: 220px;
+  flex: 1 1 220px;
+  padding: 7px 9px;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 8px;
+  font: inherit;
+  background: var(--surface, #fff);
+}
+
+.sd-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sd .dw-btn {
+  padding: 7px 13px;
+  border: 1px solid var(--border, #cfd6df);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  color: inherit;
+  font: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sd .dw-btn:hover:not(:disabled) {
+  border-color: #9fb3c8;
+  background: #f6f9fc;
+}
+
+.sd .dw-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.sd .dw-btn-primary {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #fff;
+}
+
+.sd .dw-btn-primary:hover:not(:disabled) {
+  border-color: #1d4ed8;
+  background: #1d4ed8;
+}
+
+.sd .dw-btn-danger {
+  border-color: #b83a2f;
+  background: #b83a2f;
+  color: #fff;
+}
+
+.sd .dw-btn-danger:hover:not(:disabled) {
+  border-color: #9b2c22;
+  background: #9b2c22;
+}
+
+.sd-card {
+  display: grid;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+}
+
+.sd-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sd-details summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: var(--text-muted, #55606e);
+}
+
+.sd-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.sd-review-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px dashed var(--border, #cfd6df);
+  border-radius: 10px;
+}
+
+.sd-review-form h5 {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.sd-check-line {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.sd-check-line input {
+  margin-top: 3px;
+}
+
+.sd-flow {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.sd .ep-head {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .sd-form {
+    grid-template-columns: 1fr;
+  }
+}

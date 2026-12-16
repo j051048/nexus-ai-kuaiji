@@ -127,7 +127,8 @@ def health_cte(scope_sql, dialect="sqlite"):
         COALESCE(SUM(CASE WHEN h.status IN ('approved','exported') THEN 1 ELSE 0 END),0) AS approved_count,
         COALESCE(SUM(CASE WHEN h.status='draft' AND h.source_inactive=0 THEN h.basic_exception ELSE 0 END),0) AS exception_count
       FROM visible_books v LEFT JOIN health h ON h.book_id=v.id
-      GROUP BY v.id,v.name,v.period,v.company_id,v.company_name,v.period_status,v.book_role,v.company_role
+      GROUP BY v.id,v.name,v.period,v.company_id,v.company_name,v.period_status,v.book_role,v.company_role,
+        v.voucher_maker,v.voucher_reviewer
     ) """
 
 

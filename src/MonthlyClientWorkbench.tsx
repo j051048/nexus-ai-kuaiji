@@ -28,6 +28,7 @@ import type {
 import { monthlyStages } from './monthly-stage-guide';
 import { MonthlyBatchDialog } from './MonthlyBatchDialog';
 import { AnnualMatrixPanel } from './AnnualMatrixPanel';
+import { CloseCockpit } from './CloseCockpit';
 import { BatchOperationsDialog } from './BatchOperationsDialog';
 import { HandoffDialog } from './HandoffDialog';
 import { HandoffSourcePanel } from './HandoffSourcePanel';
@@ -38,6 +39,8 @@ import type { MonthlyProgress } from './workspace-progress';
 import './monthly.css';
 import './service-plan.css';
 import './workbench-focus.css';
+
+export type MonthlyWorkbenchView = 'list' | 'matrix' | 'annual' | 'cockpit';
 
 function ProgressCell({
   label,
@@ -86,6 +89,8 @@ export function MonthlyClientWorkbench({
   canBatchOpen = false,
   progress,
   onProgressChange,
+  view: viewProp,
+  onViewChange,
 }: {
   session: Session;
   period: string;
@@ -103,6 +108,8 @@ export function MonthlyClientWorkbench({
   canBatchOpen?: boolean;
   progress?: MonthlyProgress;
   onProgressChange?: (value: MonthlyProgress) => void;
+  view?: MonthlyWorkbenchView;
+  onViewChange?: (view: MonthlyWorkbenchView) => void;
 }) {
   const initial = useRef(progress?.period === period ? progress : undefined);
   const seededSearch = initialCompanyName?.trim() || initial.current?.search || '';
@@ -113,7 +120,13 @@ export function MonthlyClientWorkbench({
   const [focus, setFocus] = useState<MonthlyFocus>(initial.current?.focus ?? 'all');
   const [expandedRows, setExpandedRows] = useState<string[]>(initial.current?.expandedRows ?? []);
   const [batchOpen, setBatchOpen] = useState(false);
-  const [view, setView] = useState<'list' | 'matrix' | 'annual'>('list');
+  const [localView, setLocalView] = useState<MonthlyWorkbenchView>('list');
+  const view = viewProp ?? localView;
+  const changeView = (next: MonthlyWorkbenchView) => {
+    setLocalView(next);
+    onViewChange?.(next);
+  };
+  const setView = changeView;
   const [operationsOpen, setOperationsOpen] = useState(false);
   const [initialBatchId, setInitialBatchId] = useState<string | undefined>();
   const [handoffOpen, setHandoffOpen] = useState(false);
@@ -248,8 +261,19 @@ export function MonthlyClientWorkbench({
         <button type="button" aria-pressed={view === 'annual'} onClick={() => setView('annual')}>
           年度矩阵
         </button>
+        <button type="button" aria-pressed={view === 'cockpit'} onClick={() => setView('cockpit')}>
+          月结驾驶舱
+        </button>
       </nav>
-      {view === 'annual' ? (
+      {view === 'cockpit' ? (
+        <CloseCockpit
+          session={session}
+          period={selectedPeriod}
+          revision={revision}
+          onPeriodChange={onPeriodChange}
+          onOpen={onOpen}
+        />
+      ) : view === 'annual' ? (
         <AnnualMatrixPanel
           session={session}
           year={Number(selectedPeriod.slice(0, 4))}

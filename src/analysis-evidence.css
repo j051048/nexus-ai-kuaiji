@@ -1,6 +1,6 @@
 .analysis-evidence {
   margin: 12px 0;
-  border: 1px solid var(--line, #d9e0d8);
+  border: 1px solid var(--line, #d8dce0);
   border-radius: 10px;
   background: #fff;
   padding: 10px 12px;
@@ -8,11 +8,11 @@
 .analysis-evidence > summary {
   cursor: pointer;
   font-weight: 700;
-  color: #1f3b2d;
+  color: #1f2a3b;
 }
 .analysis-evidence > p {
   margin: 8px 0;
-  color: #4f6254;
+  color: #4f5762;
   font-size: 13px;
 }
 .analysis-evidence-controls {
@@ -25,7 +25,7 @@
   display: grid;
   gap: 4px;
   font-size: 12px;
-  color: #46584a;
+  color: #464d58;
 }
 .analysis-evidence-controls input,
 .analysis-evidence-controls select {
@@ -34,7 +34,7 @@
 }
 .analysis-evidence-result {
   margin-top: 10px;
-  border-top: 1px dashed #d9e0d8;
+  border-top: 1px dashed #d8dce0;
   padding-top: 8px;
 }
 .analysis-evidence-result p {
@@ -42,7 +42,7 @@
   font-size: 13px;
 }
 .analysis-evidence-fingerprint {
-  color: #66766a;
+  color: #666d76;
   font-size: 12px;
   overflow-wrap: anywhere;
 }

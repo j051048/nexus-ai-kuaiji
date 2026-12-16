@@ -17,6 +17,7 @@ from .review_policy import ReviewPolicyService
 from .account_roles import AccountRoleService
 from .queries import health_cte, book_filter, page_bounds, inactive_source_sql
 from ..security.quotas import QuotaService
+from ..tplus.authority import authority_summary
 from .models import (
     ApprovalRequest,
     BookCreate,
@@ -523,14 +524,20 @@ class AccountingService:
         # SQLite and PostgreSQL both enforce current application permissions;
         # PostgreSQL additionally applies FORCE RLS before aggregation/paging.
         scope = """SELECT b.id,b.name,b.period,b.company_id,c.name AS company_name,
-            p.status AS period_status,a.role AS book_role,cm.role AS company_role
+            p.status AS period_status,a.role AS book_role,cm.role AS company_role,
+            EXISTS(SELECT 1 FROM book_document_voucher_roles r WHERE r.book_id=b.id
+                AND r.firm_id=b.firm_id AND r.user_id=? AND r.role='voucher_maker'
+                AND r.state='active') AS voucher_maker,
+            EXISTS(SELECT 1 FROM book_document_voucher_roles r WHERE r.book_id=b.id
+                AND r.firm_id=b.firm_id AND r.user_id=? AND r.role='voucher_reviewer'
+                AND r.state='active') AS voucher_reviewer
             FROM books b JOIN companies c ON c.id=b.company_id
             JOIN firm_clients fc ON fc.company_id=b.company_id AND fc.firm_id=b.firm_id AND fc.status='active'
             JOIN periods p ON p.book_id=b.id AND p.period=b.period
             LEFT JOIN effective_book_access a ON a.book_id=b.id AND a.firm_id=b.firm_id AND a.user_id=?
             LEFT JOIN company_memberships cm ON cm.company_id=b.company_id AND cm.user_id=?
             WHERE b.firm_id=?"""
-        values = [actor.user_id, actor.user_id, actor.firm_id]
+        values = [actor.user_id, actor.user_id, actor.user_id, actor.user_id, actor.firm_id]
         if book_id is not None:
             scope += " AND b.id=?"
             values.append(book_id)
@@ -563,6 +570,7 @@ class AccountingService:
         condition, filters = book_filter(filter, search)
         with self.db.transaction(actor=actor) as conn:
             firm_role = self.access.firm_role(conn, actor)
+            separation = self.access.separation_required(conn, actor.firm_id)
             scope, values = self._summary_scope(actor)
             if firm_role not in {"owner", "admin"}:
                 scope += (
@@ -602,8 +610,20 @@ class AccountingService:
             rows = [row for row in rows if row["id"] is not None]
             result = []
             for row in rows:
+                voucher_roles = tuple(
+                    role
+                    for role, flag in (
+                        ("voucher_maker", row["voucher_maker"]),
+                        ("voucher_reviewer", row["voucher_reviewer"]),
+                    )
+                    if flag
+                )
                 permissions = self.access.permissions(
-                    firm_role, row["book_role"], row["company_role"]
+                    firm_role,
+                    row["book_role"],
+                    row["company_role"],
+                    management_review_separation=separation,
+                    voucher_roles=voucher_roles,
                 )
                 result.append(
                     {
@@ -641,6 +661,7 @@ class AccountingService:
         with self.db.transaction(actor=actor) as conn:
             self.access.company(conn, actor, company_id)
             role = self.access.firm_role(conn, actor)
+            separation = self.access.separation_required(conn, actor.firm_id)
             scope, values = self._summary_scope(actor)
             scope += " AND b.company_id=?"
             values.append(company_id)
@@ -674,7 +695,18 @@ class AccountingService:
                     "permissions": {
                         k: v
                         for k, v in self.access.permissions(
-                            role, row["book_role"], row["company_role"]
+                            role,
+                            row["book_role"],
+                            row["company_role"],
+                            management_review_separation=separation,
+                            voucher_roles=tuple(
+                                duty
+                                for duty, flag in (
+                                    ("voucher_maker", row["voucher_maker"]),
+                                    ("voucher_reviewer", row["voucher_reviewer"]),
+                                )
+                                if flag
+                            ),
                         ).items()
                         if k != "read"
                     }
@@ -1531,20 +1563,29 @@ class AccountingService:
 
     def list_exports(self, actor: Actor, book_id: str):
         with self.db.transaction(actor=actor) as conn:
-            self._book(conn, actor, book_id)
+            book = self._book(conn, actor, book_id)
             records = conn.execute(
                 "SELECT id,count,filename,created_at FROM exports WHERE book_id=? ORDER BY created_at DESC,id DESC",
                 (book_id,),
             ).fetchall()
-            return {"exports": [dict(record) for record in records]}
+            return {
+                "exports": [dict(record) for record in records],
+                "ledger_authority": authority_summary(
+                    conn, actor.firm_id, book["company_id"]
+                ),
+            }
 
     def get_export(self, actor: Actor, book_id: str, export_id: str):
         with self.db.transaction(actor=actor) as conn:
-            self._book(conn, actor, book_id, reviewer=True)
+            book = self._book(conn, actor, book_id, reviewer=True)
             record = conn.execute(
                 "SELECT id,csv,count,filename FROM exports WHERE id=? AND book_id=?",
                 (export_id, book_id),
             ).fetchone()
             if not record:
                 raise AccountingError("导出记录不存在或无权访问", 404)
-            return dict(record)
+            data = dict(record)
+            data["ledger_authority"] = authority_summary(
+                conn, actor.firm_id, book["company_id"]
+            )
+            return data

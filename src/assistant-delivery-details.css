@@ -1,7 +1,7 @@
 .ga-delivery-details {
   margin-block: var(--space-3, 12px);
   padding: var(--space-3, 12px);
-  border: 1px solid var(--border-color, #dce3df);
+  border: 1px solid var(--border-color, #dcdfe3);
   border-radius: var(--radius-md, 8px);
   min-width: 0;
 }
@@ -26,7 +26,7 @@
   gap: var(--space-3, 12px);
 }
 .ga-detail-rows li {
-  border-block-start: 1px solid var(--border-color, #dce3df);
+  border-block-start: 1px solid var(--border-color, #dcdfe3);
   padding-block-start: var(--space-3, 12px);
 }
 .ga-detail-rows li > span {

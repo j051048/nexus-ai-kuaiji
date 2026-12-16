@@ -31,6 +31,13 @@ import { useAccountingAuth } from './useAccountingAuth';
 import type { AgentNavigationView } from './AgentNavigation';
 import { navigationCurrent } from './workspace-navigation';
 import { projectNavigationCapabilities } from './navigation-capabilities';
+import {
+  defaultWorkPerspective,
+  isWorkPerspectiveId,
+  perspectiveById,
+  perspectiveNav,
+  type WorkPerspectiveId,
+} from './work-perspectives';
 import type { AgentCommand } from './AgentCommandPalette';
 import { buildQuickCommands } from './quick-commands';
 import type { AgentRoute } from './agent-workspace-types';
@@ -104,6 +111,7 @@ import {
   type WorkspaceView,
 } from './workspace-route';
 import type { MonthlyDestination } from './monthly-workbench-types';
+import type { DocumentsJumpTarget } from './documents-types';
 import type { ServiceJourneyTarget } from './service-journey';
 import { workspaceViewLabels } from './workspace-labels';
 import {
@@ -187,6 +195,7 @@ export default function App() {
   const [taskVersion, setTaskVersion] = useState('');
   const [queueTarget, setQueueTarget] = useState('');
   const [queueJobTarget, setQueueJobTarget] = useState('');
+  const [documentsTarget, setDocumentsTarget] = useState<DocumentsJumpTarget | undefined>();
   const [businessTarget, setBusinessTarget] = useState('');
   const [migrationTarget, setMigrationTarget] = useState('');
   const [businessBusy, setBusinessBusy] = useState(false);
@@ -236,6 +245,7 @@ export default function App() {
     bookResetRef.current();
     setQueueTarget('');
     setQueueJobTarget('');
+    setDocumentsTarget(undefined);
     setOperationsCompanies([]);
     setBusinessTarget('');
     setBusinessBusy(false);
@@ -262,6 +272,34 @@ export default function App() {
   const homeBootstrap =
     session && auth.homeBootstrap?.scope_key === session.scope_key ? auth.homeBootstrap : null;
   const profile = storedProfile ?? homeBootstrap?.profile ?? null;
+  const [workPerspective, setWorkPerspective] = useState<WorkPerspectiveId | null>(null);
+  useEffect(() => {
+    if (!session || !profile) {
+      setWorkPerspective(null);
+      return;
+    }
+    const role = presentationRole(profile);
+    const fallback = defaultWorkPerspective(role);
+    let stored: string | null = null;
+    try {
+      stored = window.localStorage.getItem(`nexus:work-perspective:${session.scope_key}`);
+    } catch {
+      stored = null;
+    }
+    setWorkPerspective(isWorkPerspectiveId(stored) ? stored : fallback);
+  }, [session?.scope_key, profile?.role, profile?.display_role]);
+  const changeWorkPerspective = useCallback(
+    (id: WorkPerspectiveId) => {
+      setWorkPerspective(id);
+      if (!session) return;
+      try {
+        window.localStorage.setItem(`nexus:work-perspective:${session.scope_key}`, id);
+      } catch {
+        /* storage may be unavailable in private browsing; perspective still applies */
+      }
+    },
+    [session],
+  );
   const defaultLandingFor = useRef('');
   const entryPath = useRef(location.pathname);
   // 代账包干制：模型费用与运行监控是事务所内部的生产资料，客户企业侧不展示；
@@ -594,6 +632,7 @@ export default function App() {
       setMaterialTarget(route.materialId);
       setQueueTarget(route.batchId);
       setQueueJobTarget(route.jobId);
+      setDocumentsTarget(undefined);
       setMigrationTarget(route.migrationId);
       setDeliveryTarget(route.deliveryId);
       setProposalTarget(route.proposalId);
@@ -658,7 +697,9 @@ export default function App() {
       return;
     }
     const role = presentationRole(profile);
-    const target = roleHome(role, profile).defaultView;
+    const target = defaultWorkPerspective(role) && role !== 'admin'
+      ? 'workbench'
+      : roleHome(role, profile).defaultView;
     defaultLandingFor.current = key;
     if (target === 'admin') {
       if (me?.permissions.manage_admin || me?.permissions.manage_firm)
@@ -799,6 +840,12 @@ export default function App() {
     manageAdmin: !!me?.permissions.manage_admin,
     manageFirm: !!me?.permissions.manage_firm,
   });
+  const activeWorkPerspective =
+    profile && workPerspective && isWorkPerspectiveId(workPerspective)
+      ? workPerspective
+      : profile
+        ? defaultWorkPerspective(presentationRole(profile))
+        : null;
   const navigationLocked =
     !!busy ||
     businessBusy ||
@@ -830,7 +877,10 @@ export default function App() {
     if (!keepJourney) progress.clearTrail();
     setRouteView(
       [
+        'workbench',
         'home',
+        'documents',
+        'archive',
         'firm',
         'insights',
         'onboarding',
@@ -866,6 +916,7 @@ export default function App() {
     setIntakeTemplate(undefined);
     setQueueTarget('');
     setQueueJobTarget('');
+    setDocumentsTarget(undefined);
     setCaseTarget(undefined);
     setInitialCaseId('');
     setMaterialTarget('');
@@ -999,6 +1050,29 @@ export default function App() {
   function openMonthlyTarget(target: MonthlyDestination) {
     if (navigationLocked) return;
     progress.capture(workspaceRoute);
+    if (target.view === 'documents') {
+      navigate('documents', false, true);
+      setWorkCompany(target.companyId);
+      setWorkPeriod(target.period);
+      setWorkBook(target.bookId ?? '');
+      setDocumentsTarget({
+        bookId: target.bookId,
+        companyId: target.companyId,
+        period: target.period,
+        documentType: target.documentType,
+      });
+      return;
+    }
+    if (target.view === 'delivery' && target.section === 'tax' && target.bookId) {
+      const query = new URLSearchParams({
+        book: target.bookId,
+        company: target.companyId,
+        period: target.period,
+        section: 'tax',
+      });
+      void routerNavigate(`/workspace/delivery?${query.toString()}`);
+      return;
+    }
     navigate(
       target.view === 'business' || target.view === 'review' || target.view === 'cases'
         ? target.view
@@ -1059,6 +1133,18 @@ export default function App() {
     setWorkCompany(target.companyId);
     setWorkPeriod(target.period);
     setRouteView('materials');
+  }
+  function openFormalBooks(
+    target: { bookId: string; companyId?: string; period?: string },
+    panel: 'statements' | 'trial-balance',
+  ) {
+    if (navigationLocked || monthlyDirty || !target.bookId) return;
+    progress.capture(workspaceRoute);
+    const query = new URLSearchParams({ book: target.bookId });
+    if (target.companyId) query.set('company', target.companyId);
+    if (target.period) query.set('period', target.period);
+    const hash = panel === 'statements' ? '#formal-close' : '';
+    void routerNavigate(`/workspace/formal-books?${query.toString()}${hash}`);
   }
   function returnToWork(discarded = false) {
     if (busy || businessBusy || (!discarded && (reviewDirty || drawerDirty || monthlyDirty)))
@@ -1423,8 +1509,11 @@ export default function App() {
     loadProfile: () => void loadProfile(),
     workspaceRevision,
     setWorkspaceRevision,
+    workPerspective: activeWorkPerspective,
+    onWorkPerspectiveChange: changeWorkPerspective,
     navigationLocked,
     showBusiness,
+    canSeeAccounting,
     canFirmOperations,
     businessBusy,
     monthlyDirty,
@@ -1447,6 +1536,7 @@ export default function App() {
     operationsCompanies,
     queueTarget,
     queueJobTarget,
+    documentsTarget,
     initialCaseId,
     setInitialCaseId,
     caseTarget,
@@ -1469,6 +1559,7 @@ export default function App() {
     openMonthlyTarget,
     openServicePlan,
     openServiceStage,
+    openFormalBooks,
     openRecordRevision,
     openRecordDraft,
     returnToWork,
@@ -1909,9 +2000,20 @@ export default function App() {
           session={session}
           current={navigationCurrent(routeView, showBusiness)}
           presentationNav={
-            profile ? primaryNav(presentationRole(profile), navigationCapabilities) : undefined
+            profile
+              ? activeWorkPerspective
+            ? perspectiveNav(activeWorkPerspective, navigationCapabilities, activeRole)
+                : primaryNav(presentationRole(profile), navigationCapabilities)
+              : undefined
           }
-          presentationLabel={profile ? roleHome(presentationRole(profile)).name : undefined}
+          presentationLabel={
+            profile
+              ? activeWorkPerspective
+                ? perspectiveById(activeWorkPerspective).title
+                : roleHome(presentationRole(profile)).name
+              : undefined
+          }
+          workbenchActive={routeView === 'workbench'}
           onAdmin={
             me?.permissions.manage_admin || me?.permissions.manage_firm
               ? () => {
@@ -2035,6 +2137,15 @@ export default function App() {
             </span>
           </div>
           <div className="agent-topbar-actions">
+            <button
+              className="agent-topbar-workbench"
+              aria-label="打开岗位工作台"
+              disabled={navigationLocked || !!modal}
+              onClick={() => navigate('workbench')}
+            >
+              <LayoutDashboard size={15} />
+              <span>岗位工作台</span>
+            </button>
             <button
               className="agent-topbar-assistant"
               aria-label="打开智能财税副驾"

@@ -10,6 +10,8 @@
    采购、物流、水电、差旅、招待、税费等），生成草稿，并审核/导出其中一部分。
 4. 每家补 8 条业务事项（员工报销、采购付款、日常收支），覆盖草稿、已提交、部门已批、
    财务已批、已退回五种状态，带真实图片附件。
+5. 为所有演示账套补齐合成正式账套：核算政策、演示科目、全零期初（核验→提交→独立复核→
+   冻结→绑定），使单据生成凭证与红冲全链路可在界面走通（A2）。
 
 用法（在仓库根目录）：
     .venv/Scripts/python.exe scripts/seed_smoke_demo.py --db nexus_backend/data/accounting.db
@@ -36,6 +38,7 @@ from app.accounting.models import (  # noqa: E402
     SourceRow,
 )
 from app.accounting.seed import LOCAL_ACTOR, bootstrap  # noqa: E402
+from app.accounting.formal_seed import bootstrap_formal_demo  # noqa: E402
 from app.accounting.models import cents_to_money  # noqa: E402
 from app.accounting.service import AccountingService  # noqa: E402
 from app.business.models import (  # noqa: E402
@@ -800,6 +803,8 @@ def main() -> int:
         if not args.skip_events:
             created = seed_events(business, store, company_id, args.period, departments)
             print(f"  业务事项 {created} 条（含退回、已批、待批）")
+    formal = bootstrap_formal_demo(db)
+    print(f"\n正式账套：{len(formal)} 个演示账套已补齐政策、科目与冻结期初并完成绑定。")
     print("\n完成。所有名称与金额均为合成数据，仅用于本地冒烟。")
     return 0
 

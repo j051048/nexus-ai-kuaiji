@@ -241,7 +241,7 @@
   border: 1px solid currentColor;
 }
 .tax-readiness-tone.tone-ok {
-  color: var(--ok, #146c43);
+  color: var(--ok, #14366c);
 }
 .tax-readiness-tone.tone-warn {
   color: var(--warn, #8a5a00);
@@ -326,7 +326,7 @@
 }
 .tax-pilot {
   margin: 12px 0;
-  border: 1px solid var(--line, #d9dfd2);
+  border: 1px solid var(--line, #d2d8df);
   border-radius: 10px;
   padding: 0 14px 12px;
   background: #fff;
@@ -344,7 +344,7 @@
 .tax-pilot-table th,
 .tax-pilot-table td {
   text-align: left;
-  border-bottom: 1px solid #edf0e9;
+  border-bottom: 1px solid #e9ecf0;
   padding: 5px 4px;
   vertical-align: top;
 }
@@ -399,8 +399,8 @@
   margin-top: 12px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: #f1f7f3;
-  border: 1px solid #cfe1d7;
+  background: #f1f3f7;
+  border: 1px solid #cfd6e1;
 }
 .closing-authority-banner.warn {
   background: #fff7e8;
@@ -441,7 +441,7 @@
   padding: 2px 7px;
   border-radius: 99px;
   font-size: 11px;
-  background: #eef3f0;
+  background: #eef0f3;
 }
 .evidence-status.conflict {
   background: #fde8e6;
@@ -452,8 +452,8 @@
   color: #7a5a11;
 }
 .evidence-status.matched {
-  background: #e6f3ea;
-  color: #235b38;
+  background: #e6ebf3;
+  color: #233a5b;
 }
 .closing-evidence-form {
   display: grid;

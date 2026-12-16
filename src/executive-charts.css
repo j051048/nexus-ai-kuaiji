@@ -283,7 +283,7 @@
 }
 .exec-chart-hit:focus-visible,
 .exec-bar-group:focus-visible {
-  outline: 2px solid var(--brand, #246b4f);
+  outline: 2px solid var(--brand, #243f6b);
   outline-offset: 2px;
 }
 .exec-chart-tools {
@@ -294,22 +294,22 @@
 }
 .exec-chart-tool-btn {
   padding: 3px 8px;
-  border: 1px solid var(--border, #d2dcd5);
+  border: 1px solid var(--border, #d2d6dc);
   border-radius: 6px;
   background: var(--surface, #fff);
-  color: var(--text-primary, #1b382a);
+  color: var(--text-primary, #1b2638);
   font: inherit;
   font-size: 11.5px;
   cursor: pointer;
 }
 .exec-chart-tool-btn:hover {
-  background: var(--surface-hover, #edf5f0);
-  border-color: var(--brand, #246b4f);
+  background: var(--surface-hover, #edf0f5);
+  border-color: var(--brand, #243f6b);
 }
 .exec-chart-table-wrap {
   margin-top: 10px;
   overflow-x: auto;
-  border: 1px solid var(--border, #dce4de);
+  border: 1px solid var(--border, #dcdfe4);
   border-radius: 8px;
   background: var(--surface, #fff);
 }
@@ -321,13 +321,13 @@
 .exec-chart-data-table th,
 .exec-chart-data-table td {
   padding: 6px 8px;
-  border-bottom: 1px solid var(--border, #e7eee8);
+  border-bottom: 1px solid var(--border, #e7eaee);
   text-align: left;
   white-space: nowrap;
 }
 .exec-chart-data-table th {
-  background: var(--surface-subtle, #f5f8f5);
-  color: var(--text-secondary, #4d6055);
+  background: var(--surface-subtle, #f5f6f8);
+  color: var(--text-secondary, #4d5560);
   font-weight: 600;
 }
 .exec-chart-data-table td.is-num {
@@ -335,5 +335,5 @@
   font-variant-numeric: tabular-nums;
 }
 .exec-chart-data-table tr.is-pinned {
-  background: var(--brand-soft, #eaf4ee);
+  background: var(--brand-soft, #eaeef4);
 }

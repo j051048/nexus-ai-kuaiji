@@ -17,7 +17,7 @@
   gap: 18px;
   align-items: center;
   background: var(--paper, #f6f3eb);
-  border-left: 4px solid var(--accent, #286359);
+  border-left: 4px solid var(--accent, #283e63);
   padding: 24px;
 }
 .closing-period strong {
@@ -52,14 +52,14 @@
   gap: 8px;
   padding: 16px;
   background: var(--paper, #fffefa);
-  border: 1px solid var(--border, #dbdfd5);
+  border: 1px solid var(--border, #d5dadf);
   text-align: left;
   color: inherit;
   border-radius: 4px;
 }
 .closing-snapshot.selected {
-  border-color: var(--accent, #286359);
-  box-shadow: inset 3px 0 var(--accent, #286359);
+  border-color: var(--accent, #283e63);
+  box-shadow: inset 3px 0 var(--accent, #283e63);
 }
 .closing-snapshot small {
   width: 100%;
@@ -76,12 +76,12 @@
   display: flex;
   gap: 18px;
   padding: 12px 0;
-  border-bottom: 1px solid var(--border, #dbdfd5);
+  border-bottom: 1px solid var(--border, #d5dadf);
   justify-content: space-between;
   font-size: 13px;
 }
 .closing-clear {
-  color: #286359;
+  color: #283e63;
   display: flex;
   gap: 6px;
   align-items: center;
@@ -96,7 +96,7 @@
 }
 .closing-issues article {
   padding: 16px 0;
-  border-bottom: 1px solid var(--border, #dbdfd5);
+  border-bottom: 1px solid var(--border, #d5dadf);
 }
 .closing-issues article > span {
   font-size: 11px;
@@ -141,7 +141,7 @@
 .closing-confirm textarea {
   width: 100%;
   padding: 12px;
-  border: 1px solid var(--border, #dbdfd5);
+  border: 1px solid var(--border, #d5dadf);
   background: var(--paper, #fffefa);
   border-radius: 4px;
   color: inherit;
@@ -151,8 +151,8 @@
   padding: 24px;
   display: flex;
   gap: 18px;
-  background: #edf4ef;
-  color: #286359;
+  background: #edf0f4;
+  color: #283e63;
 }
 .closing-receipt small {
   overflow-wrap: anywhere;

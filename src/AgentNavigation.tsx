@@ -25,7 +25,10 @@ import {
 } from './workspace-navigation';
 
 export type AgentNavigationView =
+  | 'workbench'
   | 'home'
+  | 'documents'
+  | 'archive'
   | 'firm'
   | 'insights'
   | 'onboarding'
@@ -59,6 +62,7 @@ export function AgentNavigation({
   footer,
   presentationNav,
   presentationLabel,
+  workbenchActive = false,
   onAdmin,
   onAccess,
   onNavigate,
@@ -68,6 +72,7 @@ export function AgentNavigation({
   current: NavigationId | null;
   presentationNav?: PresentationNavItem[];
   presentationLabel?: string;
+  workbenchActive?: boolean;
   onAdmin?: () => void;
   onAccess?: () => void;
   capabilities: NavigationCapabilities;
@@ -234,6 +239,24 @@ export function AgentNavigation({
             <span>共享财务中台</span>
           </div>
         </div>
+        <button
+          type="button"
+          className={'workbench-entry' + (workbenchActive ? ' active' : '')}
+          aria-label="岗位工作台"
+          aria-current={workbenchActive ? 'page' : undefined}
+          disabled={locked}
+          onClick={() => {
+            if (locked) return;
+            onNavigate('workbench');
+            setMobileOpen(false);
+          }}
+        >
+          <LayoutDashboard size={18} />
+          <span>
+            岗位工作台
+            <small>{presentationLabel ?? '我的岗位任务'}</small>
+          </span>
+        </button>
         <nav aria-label="主导航" className="agent-primary-nav">
           {presentationLabel && (
             <p className="agent-nav-context" aria-label="当前工作视角">
@@ -320,5 +343,6 @@ function navigationIcon(id: string) {
   if (id === 'ingestion') return Cable;
   if (id === 'admin' || id === 'quality') return ShieldCheck;
   if (id === 'messages') return FileText;
+  if (id === 'documents') return FileText;
   return LayoutDashboard;
 }
