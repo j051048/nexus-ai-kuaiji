@@ -29,6 +29,7 @@ export const workspaceViewLabels: Partial<Record<WorkspaceView, string>> = {
   migration: '历史旧账迁移',
   quality: '规则效果评测',
   settlement: '出纳收付款核销',
+  writeoff: '回单与往来核销',
   closing: '月末结账预检',
   efficiency: '人员效率',
   integration: '外部软件导出',

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, errorMessage } from './api';
 import type { DemoBusinessSection } from './documents-types';
+import { parseYuanToCents } from './money';
 import {
   accrualCategories,
   accrualCategoryLabels,
@@ -82,6 +83,130 @@ function money(cents: number): string {
   return (cents / 100).toFixed(2);
 }
 
+export type FundingPolicyView = {
+  book_id: string;
+  mode: 'legacy' | 'explicit' | string;
+  reason?: string;
+  updated_by?: string;
+  updated_at?: string;
+  explicit?: boolean;
+};
+
+export type FundingSourceView = {
+  id: string;
+  book_id: string;
+  source_key: string;
+  source_type: string;
+  source_ref: string;
+  approval_status: string;
+  source_status: string;
+  settlement_status: string;
+  approved_amount_cents: number;
+  paid_amount_cents: number;
+  reserved_cents: number;
+  available_cents: number;
+  supplier_name: string;
+  payee_account: string;
+  oa_event_id?: string | null;
+  oa_snapshot_id?: string | null;
+  review_reason?: string;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  payable: boolean;
+};
+
+export type FundingSourceListResponse = {
+  book_id: string;
+  mode: string;
+  items: FundingSourceView[];
+  total: number;
+};
+
+export const fundingSourceStatusLabels: Record<string, string> = {
+  payable: '可付款',
+  already_paid: '已付款',
+  manual_review: '人工核查',
+  closed: '已关闭',
+};
+
+export const fundingSettlementLabels: Record<string, string> = {
+  unpaid: '未付',
+  partial: '部分付款',
+  paid: '已付清',
+  refunded: '已退款',
+  unknown: '结算未知',
+};
+
+export type PaymentOrderFundingGate = {
+  blockedReason: string;
+  sourceBlocked: boolean;
+};
+
+export function paymentOrderFundingGate(
+  entry: { funding_source_id?: string | null },
+  mode: string,
+  source: FundingSourceView | null | undefined,
+): PaymentOrderFundingGate {
+  const sourceId = entry.funding_source_id ?? null;
+  if (!sourceId) {
+    if (mode === 'explicit') {
+      return {
+        blockedReason: '显式资金授权账套必须关联可付款来源后才能制单付款。',
+        sourceBlocked: false,
+      };
+    }
+    return { blockedReason: '', sourceBlocked: false };
+  }
+  if (!source) {
+    return {
+      blockedReason: '未找到关联的付款来源，暂不可制单付款，请刷新或联系管理员核查。',
+      sourceBlocked: true,
+    };
+  }
+  if (source.source_status === 'already_paid') {
+    return {
+      blockedReason: '该来源已付款，不得重新发起第二次付款，只能关联回单、核销或记账。',
+      sourceBlocked: true,
+    };
+  }
+  if (source.source_status === 'manual_review') {
+    return {
+      blockedReason: '关联来源处于人工核查中，须经人工核查处理后再制单付款。',
+      sourceBlocked: true,
+    };
+  }
+  if (source.source_status === 'closed') {
+    return {
+      blockedReason: '关联来源已关闭，不可发起付款。',
+      sourceBlocked: true,
+    };
+  }
+  if (source.approval_status !== 'approved') {
+    return {
+      blockedReason: '关联来源尚未取得有效审批，不得发起付款。',
+      sourceBlocked: true,
+    };
+  }
+  if (
+    source.settlement_status === 'paid' ||
+    source.settlement_status === 'refunded' ||
+    source.settlement_status === 'unknown'
+  ) {
+    return {
+      blockedReason: '关联来源的结算状态不允许继续付款。',
+      sourceBlocked: true,
+    };
+  }
+  if (!source.payable || source.available_cents <= 0) {
+    return {
+      blockedReason: '关联来源无可用余额，不可发起付款。',
+      sourceBlocked: true,
+    };
+  }
+  return { blockedReason: '', sourceBlocked: false };
+}
+
 function bookTitle(book: Book): string {
   return `${book.company_name ? `${book.company_name} · ` : ''}${book.name} · ${book.period}`;
 }
@@ -158,7 +283,8 @@ export function LedgersWorkbench({
         <div>
           <h2>{info?.label ?? '台账'}</h2>
           <p className="dw-sub">
-            {info?.hint ?? ''} · 草稿、提交、独立复核、作废、证据附件、凭证生成与红冲统一在“单据链”处理。
+            {info?.hint ?? ''} ·
+            草稿、提交、独立复核、作废、证据附件、凭证生成与红冲统一在“单据链”处理。
           </p>
         </div>
         <label className="dw-field lw-book-select">
@@ -283,7 +409,8 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
   }, [book.id, listCustomer, listBucket, listStatus, revision, session]);
 
   const selectedFeesItems = useMemo(
-    () => (sources?.fee_receivables ?? []).filter((fee) => selectedFees.includes(fee.receivable_id)),
+    () =>
+      (sources?.fee_receivables ?? []).filter((fee) => selectedFees.includes(fee.receivable_id)),
     [sources, selectedFees],
   );
   const customerConflict = selectedItems.some(
@@ -294,7 +421,8 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
   const selectedSubledgerCents = selectedItems.reduce((sum, item) => sum + item.remaining_cents, 0);
   const selectedFeeCents = selectedFeesItems.reduce((sum, fee) => sum + fee.amount_cents, 0);
   const selectedTotalCents = selectedSubledgerCents + selectedFeeCents;
-  const selectedCustomerName = selectedItems[0]?.customer_name ?? selectedFeesItems[0]?.driver_name ?? '';
+  const selectedCustomerName =
+    selectedItems[0]?.customer_name ?? selectedFeesItems[0]?.driver_name ?? '';
 
   function toggleItem(item: ArrearsAgingItem) {
     setSelectedItems((prev) =>
@@ -341,21 +469,25 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
       if (!selectedCustomerName) {
         throw new Error('无法确定客户名称，请先勾选带客户信息的欠费事项。');
       }
-      const data = await api<ArrearsDocumentDetail>(`/books/${book.id}/arrears/documents`, session, {
-        method: 'POST',
-        body: {
-          as_of_date: asOf,
-          customer_external_id: selectedItems[0]?.customer_external_id ?? '',
-          customer_name: selectedCustomerName,
-          contract_ref: contractRef.trim(),
-          subledger_item_ids: selectedItems.map((item) => item.item_id),
-          fee_receivable_ids: selectedFees,
-          collection_records: [],
-          debit_account_code: debitCode.trim(),
-          credit_account_code: creditCode.trim(),
-          summary: summary.trim() || undefined,
+      const data = await api<ArrearsDocumentDetail>(
+        `/books/${book.id}/arrears/documents`,
+        session,
+        {
+          method: 'POST',
+          body: {
+            as_of_date: asOf,
+            customer_external_id: selectedItems[0]?.customer_external_id ?? '',
+            customer_name: selectedCustomerName,
+            contract_ref: contractRef.trim(),
+            subledger_item_ids: selectedItems.map((item) => item.item_id),
+            fee_receivable_ids: selectedFees,
+            collection_records: [],
+            debit_account_code: debitCode.trim(),
+            credit_account_code: creditCode.trim(),
+            summary: summary.trim() || undefined,
+          },
         },
-      });
+      );
       setSelectedItems([]);
       setSelectedFees([]);
       setContractRef('');
@@ -396,7 +528,13 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
         },
       );
       setDetail(data);
-      setCollection((prev) => ({ ...prev, contact: '', note: '', promise_date: '', promise_amount: '' }));
+      setCollection((prev) => ({
+        ...prev,
+        contact: '',
+        note: '',
+        promise_date: '',
+        promise_amount: '',
+      }));
       setRevision((value) => value + 1);
       return '已登记催收记录（草稿阶段可登记，生成凭证前请确认账龄快照与催收证据）。';
     });
@@ -424,13 +562,20 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
           <h3>账龄与欠费来源</h3>
           <div className="lw-filters">
             <Field label="账龄截止日" value={asOf} onChange={setAsOf} placeholder="YYYY-MM-DD" />
-            <Field label="客户名称/编码" value={customer} onChange={setCustomer} placeholder="留空查看全部" />
+            <Field
+              label="客户名称/编码"
+              value={customer}
+              onChange={setCustomer}
+              placeholder="留空查看全部"
+            />
             <label className="dw-field">
               <span>账龄区间</span>
               <select
                 value={bucket}
                 onChange={(event) =>
-                  setBucket(event.target.value === 'all' ? 'all' : (event.target.value as AgingBucket))
+                  setBucket(
+                    event.target.value === 'all' ? 'all' : (event.target.value as AgingBucket),
+                  )
                 }
               >
                 <option value="all">全部区间</option>
@@ -485,7 +630,9 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
                       <input
                         type="checkbox"
                         aria-label={`选择子账事项 ${item.item_id}`}
-                        checked={selectedItems.some((existing) => existing.item_id === item.item_id)}
+                        checked={selectedItems.some(
+                          (existing) => existing.item_id === item.item_id,
+                        )}
                         onChange={() => toggleItem(item)}
                       />
                     </td>
@@ -500,7 +647,10 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
                     <td className="lw-num">{item.remaining}</td>
                     <td className="lw-num">{item.age_days}</td>
                     <td>
-                      <StatusBadge tone={item.bucket === 'current' ? 'ok' : 'pending'} text={item.bucket_label} />
+                      <StatusBadge
+                        tone={item.bucket === 'current' ? 'ok' : 'pending'}
+                        text={item.bucket_label}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -516,7 +666,9 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
             </div>
           ) : null}
           {feeReceivables.length === 0 ? (
-            <p className="lw-muted">当前账套没有未复核的费用应收；费用应收按所属期间列示，不推断账龄区间。</p>
+            <p className="lw-muted">
+              当前账套没有未复核的费用应收；费用应收按所属期间列示，不推断账龄区间。
+            </p>
           ) : (
             <div className="lw-table-wrap">
               <table className="dw-table lw-table">
@@ -594,7 +746,13 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
             <button
               type="submit"
               className="dw-primary"
-              disabled={busy || selectedTotalCents <= 0 || customerConflict || !debitCode.trim() || !creditCode.trim()}
+              disabled={
+                busy ||
+                selectedTotalCents <= 0 ||
+                customerConflict ||
+                !debitCode.trim() ||
+                !creditCode.trim()
+              }
             >
               生成欠费结算单草稿
             </button>
@@ -616,13 +774,20 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
         <div className="lw-section-head">
           <h3>欠费结算单</h3>
           <div className="lw-filters">
-            <Field label="客户名称/编码" value={listCustomer} onChange={setListCustomer} placeholder="按客户查询" />
+            <Field
+              label="客户名称/编码"
+              value={listCustomer}
+              onChange={setListCustomer}
+              placeholder="按客户查询"
+            />
             <label className="dw-field">
               <span>账龄区间</span>
               <select
                 value={listBucket}
                 onChange={(event) =>
-                  setListBucket(event.target.value === 'all' ? 'all' : (event.target.value as AgingBucket))
+                  setListBucket(
+                    event.target.value === 'all' ? 'all' : (event.target.value as AgingBucket),
+                  )
                 }
               >
                 <option value="all">全部区间</option>
@@ -669,7 +834,9 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
                     <td>{row.document_no}</td>
                     <td>
                       {row.customer_name}
-                      {row.contract_ref ? <small className="lw-sub">（{row.contract_ref}）</small> : null}
+                      {row.contract_ref ? (
+                        <small className="lw-sub">（{row.contract_ref}）</small>
+                      ) : null}
                     </td>
                     <td>{row.as_of_date}</td>
                     <td>
@@ -686,11 +853,18 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
                     <td className="lw-num">{row.total_amount}</td>
                     <td className="lw-num">{row.collection_count}</td>
                     <td>
-                      <StatusBadge tone={entryStatusTone(row.status)} text={row.status_label ?? row.status} />
+                      <StatusBadge
+                        tone={entryStatusTone(row.status)}
+                        text={row.status_label ?? row.status}
+                      />
                     </td>
                     <td>
                       <div className="lw-actions">
-                        <button type="button" disabled={busy} onClick={() => void openDetail(row.document_id)}>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void openDetail(row.document_id)}
+                        >
                           查看
                         </button>
                         <button type="button" onClick={() => onOpenDocument(row.document_id)}>
@@ -716,7 +890,10 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
           <div className="lw-section-head">
             <h3>
               欠费结算单详情 · {detail.document_no}{' '}
-              <StatusBadge tone={entryStatusTone(detail.status)} text={detail.status_label ?? detail.status} />
+              <StatusBadge
+                tone={entryStatusTone(detail.status)}
+                text={detail.status_label ?? detail.status}
+              />
             </h3>
             <div className="lw-actions">
               <button type="button" onClick={() => onOpenDocument(detail.id)}>
@@ -757,7 +934,8 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
             <div className="lw-bucket-tags">
               {agingBuckets.map((item) => (
                 <span key={item} className="lw-tag">
-                  {agingBucketLabels[item]} {money(detail.arrears?.aging_snapshot?.buckets?.[item] ?? 0)}
+                  {agingBucketLabels[item]}{' '}
+                  {money(detail.arrears?.aging_snapshot?.buckets?.[item] ?? 0)}
                 </span>
               ))}
             </div>
@@ -773,7 +951,8 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
               <ul className="lw-list">
                 {collectionRecords.map((record, index) => (
                   <li key={`${record.record_date}-${index}`}>
-                    <strong>{record.record_date}</strong> · {collectionChannelLabels[record.channel] ?? record.channel}
+                    <strong>{record.record_date}</strong> ·{' '}
+                    {collectionChannelLabels[record.channel] ?? record.channel}
                     {record.contact ? ` · 联系人 ${record.contact}` : ''}
                     {record.note ? ` · ${record.note}` : ''}
                     {record.promise_date
@@ -797,7 +976,10 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
                     <select
                       value={collection.channel}
                       onChange={(event) =>
-                        setCollection((prev) => ({ ...prev, channel: event.target.value as CollectionChannel }))
+                        setCollection((prev) => ({
+                          ...prev,
+                          channel: event.target.value as CollectionChannel,
+                        }))
                       }
                     >
                       {collectionChannels.map((item) => (
@@ -820,13 +1002,17 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
                   <Field
                     label="承诺回款日（可选）"
                     value={collection.promise_date}
-                    onChange={(value) => setCollection((prev) => ({ ...prev, promise_date: value }))}
+                    onChange={(value) =>
+                      setCollection((prev) => ({ ...prev, promise_date: value }))
+                    }
                     placeholder="YYYY-MM-DD"
                   />
                   <Field
                     label="承诺金额（可选）"
                     value={collection.promise_amount}
-                    onChange={(value) => setCollection((prev) => ({ ...prev, promise_amount: value }))}
+                    onChange={(value) =>
+                      setCollection((prev) => ({ ...prev, promise_amount: value }))
+                    }
                     placeholder="0.00"
                   />
                 </div>
@@ -914,6 +1100,290 @@ function rowPayload(row: PaymentLedgerRowDraft) {
   };
 }
 
+function PaymentFundingPanel({
+  book,
+  session,
+  policy,
+  sources,
+  loaded,
+  loadError,
+  onRefresh,
+}: {
+  book: Book;
+  session: Session;
+  policy: FundingPolicyView | null;
+  sources: FundingSourceView[];
+  loaded: boolean;
+  loadError: string;
+  onRefresh: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [reviewAction, setReviewAction] = useState<Record<string, 'payable' | 'closed'>>({});
+  const [reviewReason, setReviewReason] = useState<Record<string, string>>({});
+  const [settleAmount, setSettleAmount] = useState<Record<string, string>>({});
+  const [settleNote, setSettleNote] = useState<Record<string, string>>({});
+  const mode = policy?.mode ?? 'legacy';
+  const canReview = Boolean(book.permissions.review || book.permissions.manage);
+  const canSettle = Boolean(book.permissions.pay || book.permissions.edit);
+
+  async function run(action: () => Promise<string>) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const message = await action();
+      setNotice(message);
+      onRefresh();
+    } catch (problem) {
+      setError(errorMessage(problem));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submitReview(source: FundingSourceView) {
+    const reason = (reviewReason[source.id] ?? '').trim();
+    if (reason.length < 3) {
+      setError('处理人工核查来源必须写明理由（至少 3 个字）。');
+      return;
+    }
+    const action = reviewAction[source.id] ?? 'payable';
+    void run(async () => {
+      await api(
+        `/treasury/funding/sources/${encodeURIComponent(source.id)}/review?book_id=${encodeURIComponent(book.id)}`,
+        session,
+        { method: 'POST', body: { action, reason } },
+      );
+      setReviewReason((prev) => ({ ...prev, [source.id]: '' }));
+      return `来源 ${source.source_key} 人工核查已处理为「${action === 'payable' ? '可付款' : '已关闭'}」。`;
+    });
+  }
+
+  function submitSettlement(source: FundingSourceView, kind: 'paid' | 'refund') {
+    const raw = (settleAmount[source.id] ?? '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(raw) || Number(raw) <= 0) {
+      setError('结算金额应为大于 0 的金额，最多两位小数，例如 120.00。');
+      return;
+    }
+    const parsedCents = parseYuanToCents(raw);
+    if (parsedCents === null) {
+      setError('结算金额应为大于 0 的金额，最多两位小数，例如 120.00。');
+      return;
+    }
+    const amountCents = Number(parsedCents);
+    const note = (settleNote[source.id] ?? '').trim();
+    void run(async () => {
+      await api(
+        `/treasury/funding/sources/${encodeURIComponent(source.id)}/settlement?book_id=${encodeURIComponent(book.id)}`,
+        session,
+        { method: 'POST', body: { kind, amount_cents: amountCents, note } },
+      );
+      setSettleAmount((prev) => ({ ...prev, [source.id]: '' }));
+      setSettleNote((prev) => ({ ...prev, [source.id]: '' }));
+      return `来源 ${source.source_key} 已登记${kind === 'paid' ? '付款' : '退款'} ${money(amountCents)} 元。`;
+    });
+  }
+
+  return (
+    <section className="dw-panel lw-section" aria-label="资金来源与结算">
+      <div className="lw-section-head">
+        <h3>资金来源与结算</h3>
+        <span className="lw-muted">
+          当前资金策略：{mode === 'explicit' ? '显式资金授权' : '历史兼容（legacy）'}。
+          {mode === 'explicit'
+            ? '显式账套制单付款必须关联可付款来源并取得显式资金授权。'
+            : '历史兼容账套保留原付款流程；来源已付款时不得重复发起付款。'}
+        </span>
+      </div>
+      {loadError ? (
+        <div className="dw-alert" role="alert">
+          {loadError}
+        </div>
+      ) : null}
+      {error ? (
+        <div className="dw-alert" role="alert">
+          {error}
+        </div>
+      ) : null}
+      {notice ? (
+        <div className="dw-notice" role="status">
+          {notice}
+        </div>
+      ) : null}
+      {!loaded ? (
+        <p className="dw-empty">正在加载资金来源…</p>
+      ) : sources.length === 0 ? (
+        <p className="dw-empty">本账套尚无付款来源登记。</p>
+      ) : (
+        <div className="lw-table-wrap">
+          <table className="dw-table lw-table lw-table-wide">
+            <thead>
+              <tr>
+                <th>来源引用</th>
+                <th>供应商 / 收款账号</th>
+                <th>核准金额</th>
+                <th>已付 / 在途占用 / 可用</th>
+                <th>审批</th>
+                <th>来源 / 结算状态</th>
+                <th>人工核查与结算登记</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sources.map((source) => {
+                const payableEnabled =
+                  source.source_status !== 'already_paid' && source.source_status !== 'closed';
+                const refundEnabled = source.paid_amount_cents > 0;
+                const reasonValue = reviewReason[source.id] ?? '';
+                return (
+                  <tr key={source.id}>
+                    <td>
+                      <div>{source.source_ref || source.source_key}</div>
+                      <small className="lw-sub">{source.source_key}</small>
+                    </td>
+                    <td>
+                      <div>{source.supplier_name || '—'}</div>
+                      {source.payee_account ? (
+                        <small className="lw-sub">{source.payee_account}</small>
+                      ) : (
+                        <span className="lw-warn">缺少收款账号</span>
+                      )}
+                    </td>
+                    <td className="lw-num">{money(source.approved_amount_cents)}</td>
+                    <td className="lw-num">
+                      {money(source.paid_amount_cents)} / {money(source.reserved_cents)} /{' '}
+                      {money(source.available_cents)}
+                    </td>
+                    <td>
+                      {source.approval_status === 'approved' ? '已批准' : source.approval_status}
+                    </td>
+                    <td>
+                      <StatusBadge
+                        tone={
+                          source.source_status === 'payable'
+                            ? 'ok'
+                            : source.source_status === 'already_paid'
+                              ? 'info'
+                              : source.source_status === 'manual_review'
+                                ? 'warn'
+                                : 'muted'
+                        }
+                        text={
+                          fundingSourceStatusLabels[source.source_status] ?? source.source_status
+                        }
+                      />
+                      <small className="lw-sub">
+                        {fundingSettlementLabels[source.settlement_status] ??
+                          source.settlement_status}
+                      </small>
+                      {source.review_reason ? (
+                        <div className="lw-warn lw-reason">{source.review_reason}</div>
+                      ) : null}
+                    </td>
+                    <td>
+                      {canReview && source.source_status === 'manual_review' ? (
+                        <div className="lw-actions">
+                          <select
+                            aria-label={`人工核查处理-${source.source_key}`}
+                            value={reviewAction[source.id] ?? 'payable'}
+                            disabled={busy}
+                            onChange={(event) =>
+                              setReviewAction((prev) => ({
+                                ...prev,
+                                [source.id]: event.target.value === 'closed' ? 'closed' : 'payable',
+                              }))
+                            }
+                          >
+                            <option value="payable">核准为可付款</option>
+                            <option value="closed">关闭来源</option>
+                          </select>
+                          <input
+                            aria-label={`人工核查理由-${source.source_key}`}
+                            placeholder="处理理由（至少 3 字）"
+                            value={reasonValue}
+                            disabled={busy}
+                            onChange={(event) =>
+                              setReviewReason((prev) => ({
+                                ...prev,
+                                [source.id]: event.target.value,
+                              }))
+                            }
+                          />
+                          <button
+                            type="button"
+                            disabled={busy || reasonValue.trim().length < 3}
+                            onClick={() => submitReview(source)}
+                          >
+                            处理人工核查
+                          </button>
+                        </div>
+                      ) : null}
+                      {canSettle ? (
+                        <div className="lw-actions">
+                          <input
+                            aria-label={`结算金额-${source.source_key}`}
+                            placeholder="金额（元）"
+                            value={settleAmount[source.id] ?? ''}
+                            disabled={busy}
+                            onChange={(event) =>
+                              setSettleAmount((prev) => ({
+                                ...prev,
+                                [source.id]: event.target.value,
+                              }))
+                            }
+                          />
+                          <input
+                            aria-label={`结算备注-${source.source_key}`}
+                            placeholder="备注（可选）"
+                            value={settleNote[source.id] ?? ''}
+                            disabled={busy}
+                            onChange={(event) =>
+                              setSettleNote((prev) => ({
+                                ...prev,
+                                [source.id]: event.target.value,
+                              }))
+                            }
+                          />
+                          <button
+                            type="button"
+                            disabled={
+                              busy || !payableEnabled || !(settleAmount[source.id] ?? '').trim()
+                            }
+                            onClick={() => submitSettlement(source, 'paid')}
+                          >
+                            登记已付
+                          </button>
+                          <button
+                            type="button"
+                            disabled={
+                              busy || !refundEnabled || !(settleAmount[source.id] ?? '').trim()
+                            }
+                            onClick={() => submitSettlement(source, 'refund')}
+                          >
+                            登记退款
+                          </button>
+                        </div>
+                      ) : null}
+                      {!canReview && !canSettle ? (
+                        <small className="lw-sub">当前账号只读，无人工核查或结算登记权限。</small>
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="lw-muted">
+        已付款来源不可重新开放或再次发起付款；退款登记后来源转入人工复核；来源核准、结算与冲突规则由后端最终校验。
+      </p>
+    </section>
+  );
+}
+
 function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
   const [period, setPeriod] = useState(book.period);
   const [supplier, setSupplier] = useState('');
@@ -928,10 +1398,19 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
   const [revision, setRevision] = useState(0);
   const [detail, setDetail] = useState<PaymentLedgerDetail | null>(null);
   const [editForm, setEditForm] = useState<PaymentEditState | null>(null);
-  const [lastDocument, setLastDocument] = useState<{ id: string; document_no: string } | null>(null);
+  const [fundingPolicy, setFundingPolicy] = useState<FundingPolicyView | null>(null);
+  const [fundingSources, setFundingSources] = useState<FundingSourceView[]>([]);
+  const [fundingLoaded, setFundingLoaded] = useState(false);
+  const [fundingError, setFundingError] = useState('');
+  const [fundingRevision, setFundingRevision] = useState(0);
+  const [lastDocument, setLastDocument] = useState<{ id: string; document_no: string } | null>(
+    null,
+  );
 
   const [importSource, setImportSource] = useState<PaymentSourceType>('oa_paid_list');
-  const [draft, setDraft] = useState<PaymentLedgerRowDraft>(() => emptyPaymentRowDraft(book.period));
+  const [draft, setDraft] = useState<PaymentLedgerRowDraft>(() =>
+    emptyPaymentRowDraft(book.period),
+  );
   const [rows, setRows] = useState<PaymentLedgerRowDraft[]>([]);
   const [checkResult, setCheckResult] = useState<{
     items: {
@@ -971,9 +1450,7 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
             limit: 50,
           });
     const path =
-      scope === 'book'
-        ? `/books/${book.id}/payment-ledger?${query}`
-        : `/payment-ledger?${query}`;
+      scope === 'book' ? `/books/${book.id}/payment-ledger?${query}` : `/payment-ledger?${query}`;
     api<PaymentLedgerListResponse>(path, session, { signal: controller.signal })
       .then((data) => setList(data))
       .catch((err) => {
@@ -985,6 +1462,34 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
       });
     return () => controller.abort();
   }, [scope, book.id, book.company_id, period, supplier, status, exceptionOnly, revision, session]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([
+      api<FundingPolicyView>(
+        `/treasury/funding/policy?book_id=${encodeURIComponent(book.id)}`,
+        session,
+        { signal: controller.signal },
+      ),
+      api<FundingSourceListResponse>(
+        `/treasury/funding/sources?book_id=${encodeURIComponent(book.id)}&limit=100`,
+        session,
+        { signal: controller.signal },
+      ),
+    ])
+      .then(([policy, sourceList]) => {
+        setFundingPolicy(policy);
+        setFundingSources(sourceList.items ?? []);
+        setFundingError('');
+        setFundingLoaded(true);
+      })
+      .catch((err) => {
+        if (isAbort(err)) return;
+        setFundingError(errorMessage(err));
+        setFundingLoaded(true);
+      });
+    return () => controller.abort();
+  }, [book.id, fundingRevision, session]);
 
   async function run(action: () => Promise<string | void>) {
     setBusy(true);
@@ -1116,7 +1621,8 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
       );
       setDetail({ entry: data.entry, events: data.events });
       setEditForm(formFromEntry(data.entry));
-      if (data.document) setLastDocument({ id: data.document.id, document_no: data.document.document_no });
+      if (data.document)
+        setLastDocument({ id: data.document.id, document_no: data.document.document_no });
       setRevision((value) => value + 1);
       return `已生成付款台账单据${data.document ? ` ${data.document.document_no}` : ''}（草稿），请到“单据链”提交并完成独立复核；复核批准后才能制单付款。`;
     });
@@ -1162,6 +1668,30 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
   const detailBookMatches = detailEntry ? (detailEntry.book_id || book.id) === book.id : false;
   const actionState = detailEntry ? paymentEntryActionState(detailEntry, permissions) : null;
   const order = detailEntry?.payment_order ?? null;
+  const fundingMode = fundingPolicy?.mode ?? 'legacy';
+  const detailFundingSource =
+    detailEntry &&
+    (detailEntry as PaymentLedgerEntry & { funding_source_id?: string | null }).funding_source_id
+      ? (fundingSources.find(
+          (source) =>
+            source.id ===
+            (detailEntry as PaymentLedgerEntry & { funding_source_id?: string | null })
+              .funding_source_id,
+        ) ?? null)
+      : null;
+  const detailFundingId =
+    (detailEntry as (PaymentLedgerEntry & { funding_source_id?: string | null }) | undefined)
+      ?.funding_source_id ?? null;
+  const fundingGate = detailEntry
+    ? paymentOrderFundingGate(
+        { funding_source_id: detailFundingId },
+        fundingMode,
+        detailFundingSource,
+      )
+    : null;
+  const orderFundingBlocked = Boolean(
+    fundingGate?.blockedReason && (detailFundingId || fundingMode === 'explicit'),
+  );
 
   return (
     <div className="lw-panel">
@@ -1190,13 +1720,21 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
           <div className="lw-filters">
             <label className="dw-field">
               <span>查询范围</span>
-              <select value={scope} onChange={(event) => setScope(event.target.value === 'firm' ? 'firm' : 'book')}>
+              <select
+                value={scope}
+                onChange={(event) => setScope(event.target.value === 'firm' ? 'firm' : 'book')}
+              >
                 <option value="book">当前账套</option>
                 <option value="firm">按公司（跨账套只读）</option>
               </select>
             </label>
             <Field label="期间" value={period} onChange={setPeriod} placeholder="YYYY-MM" />
-            <Field label="供应商" value={supplier} onChange={setSupplier} placeholder="名称关键字" />
+            <Field
+              label="供应商"
+              value={supplier}
+              onChange={setSupplier}
+              placeholder="名称关键字"
+            />
             <label className="dw-field">
               <span>台账状态</span>
               <select value={status} onChange={(event) => setStatus(event.target.value)}>
@@ -1243,23 +1781,52 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
                 {entries.map((entry) => {
                   const isCurrentBook = (entry.book_id || book.id) === book.id;
                   const sourceUrl = safeSourceUrl(entry.source_url ?? entry.oa_link?.source_url);
+                  const rowFundingId =
+                    (entry as PaymentLedgerEntry & { funding_source_id?: string | null })
+                      .funding_source_id ?? null;
+                  const rowFundingSource = rowFundingId
+                    ? (fundingSources.find((source) => source.id === rowFundingId) ?? null)
+                    : null;
                   return (
                     <tr key={entry.id}>
                       <td>{entry.payment_date}</td>
                       <td>
                         {entry.supplier_name}
-                        {entry.supplier_code ? <small className="lw-sub">（{entry.supplier_code}）</small> : null}
+                        {entry.supplier_code ? (
+                          <small className="lw-sub">（{entry.supplier_code}）</small>
+                        ) : null}
                       </td>
                       <td className="lw-num">{entry.amount}</td>
                       <td>
-                        <div>{paymentSourceTypeLabels[entry.source_type as PaymentSourceType] ?? entry.source_type}</div>
-                        {entry.source_ref ? <small className="lw-sub">{entry.source_ref}</small> : null}
+                        <div>
+                          {paymentSourceTypeLabels[entry.source_type as PaymentSourceType] ??
+                            entry.source_type}
+                        </div>
+                        {entry.source_ref ? (
+                          <small className="lw-sub">{entry.source_ref}</small>
+                        ) : null}
                         {entry.oa_event_id || entry.oa_snapshot_id ? (
                           <small className="lw-sub">
                             OA {entry.oa_event_id || entry.oa_snapshot_id}
                             {entry.oa_line_no ? ` · 行 ${entry.oa_line_no}` : ''}
                           </small>
                         ) : null}
+                        {rowFundingId ? (
+                          <small className="lw-sub">
+                            资金来源：
+                            {rowFundingSource
+                              ? `${rowFundingSource.source_ref || rowFundingSource.source_key} · ${
+                                  fundingSourceStatusLabels[rowFundingSource.source_status] ??
+                                  rowFundingSource.source_status
+                                } / ${
+                                  fundingSettlementLabels[rowFundingSource.settlement_status] ??
+                                  rowFundingSource.settlement_status
+                                }`
+                              : rowFundingId}
+                          </small>
+                        ) : (
+                          <small className="lw-sub">未关联资金来源</small>
+                        )}
                         {sourceUrl ? (
                           <a className="lw-link" href={sourceUrl} target="_blank" rel="noreferrer">
                             跳转原 OA 记录
@@ -1270,10 +1837,14 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
                       </td>
                       <td>
                         <div>
-                          {invoiceStatusLabels[entry.invoice_status as InvoiceStatus] ?? entry.invoice_status ?? '—'}
+                          {invoiceStatusLabels[entry.invoice_status as InvoiceStatus] ??
+                            entry.invoice_status ??
+                            '—'}
                           {entry.invoice_no ? ` · ${entry.invoice_no}` : ''}
                         </div>
-                        {entry.invoice_amount ? <small className="lw-sub">票面 {entry.invoice_amount}</small> : null}
+                        {entry.invoice_amount ? (
+                          <small className="lw-sub">票面 {entry.invoice_amount}</small>
+                        ) : null}
                         {entry.budget_code ? (
                           <small className="lw-sub">
                             预算 {entry.budget_code}
@@ -1293,9 +1864,17 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
                       <td>
                         <StatusBadge
                           tone={entryStatusTone(entry.status)}
-                          text={entry.status_label ?? paymentEntryStatusLabels[entry.status as keyof typeof paymentEntryStatusLabels] ?? entry.status}
+                          text={
+                            entry.status_label ??
+                            paymentEntryStatusLabels[
+                              entry.status as keyof typeof paymentEntryStatusLabels
+                            ] ??
+                            entry.status
+                          }
                         />
-                        {entry.exception_reason ? <div className="lw-warn lw-reason">{entry.exception_reason}</div> : null}
+                        {entry.exception_reason ? (
+                          <div className="lw-warn lw-reason">{entry.exception_reason}</div>
+                        ) : null}
                         {entry.duplicate_of ? (
                           <small className="lw-sub">重复于 {entry.duplicate_of}</small>
                         ) : null}
@@ -1304,7 +1883,9 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
                         {entry.document ? (
                           <div>
                             {entry.document.document_no}{' '}
-                            <small className="lw-sub">{entry.document.status_label ?? entry.document.status}</small>
+                            <small className="lw-sub">
+                              {entry.document.status_label ?? entry.document.status}
+                            </small>
                           </div>
                         ) : (
                           <small className="lw-sub">未生成单据</small>
@@ -1318,12 +1899,19 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => void run(async () => loadDetail(entry.id, entry.book_id || book.id))}
+                            onClick={() =>
+                              void run(async () => loadDetail(entry.id, entry.book_id || book.id))
+                            }
                           >
                             查看
                           </button>
-                          {isCurrentBook && entry.document && entry.document.status === 'approved' ? (
-                            <button type="button" onClick={() => onOpenDocument(entry.document!.id)}>
+                          {isCurrentBook &&
+                          entry.document &&
+                          entry.document.status === 'approved' ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenDocument(entry.document!.id)}
+                            >
                               在单据链查看
                             </button>
                           ) : null}
@@ -1349,7 +1937,9 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
       <section className="dw-panel lw-section">
         <div className="lw-section-head">
           <h3>承接 OA 已付款清单 / 付款申请</h3>
-          <span className="lw-muted">逐行导入、自动查重、异常行可见；预算、核算科目与发票状态挂接到台账行。</span>
+          <span className="lw-muted">
+            逐行导入、自动查重、异常行可见；预算、核算科目与发票状态挂接到台账行。
+          </span>
         </div>
         <details className="lw-details">
           <summary>新增导入行（{rows.length} 行待导入）</summary>
@@ -1425,7 +2015,9 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
                 onChange={(event) =>
                   setDraft((prev) => ({
                     ...prev,
-                    invoice_status: isInvoiceStatus(event.target.value) ? event.target.value : 'none',
+                    invoice_status: isInvoiceStatus(event.target.value)
+                      ? event.target.value
+                      : 'none',
                   }))
                 }
               >
@@ -1527,20 +2119,31 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
             </table>
           </div>
         ) : (
-          <p className="lw-muted">尚未添加待导入行。单次最多 200 行，金额与日期由服务端逐分校验。</p>
+          <p className="lw-muted">
+            尚未添加待导入行。单次最多 200 行，金额与日期由服务端逐分校验。
+          </p>
         )}
         <div className="lw-actions">
-          <button type="button" className="dw-primary" disabled={busy || rows.length === 0} onClick={() => void importRows()}>
+          <button
+            type="button"
+            className="dw-primary"
+            disabled={busy || rows.length === 0}
+            onClick={() => void importRows()}
+          >
             导入并查重
           </button>
-          <button type="button" disabled={busy || rows.length === 0} onClick={() => void checkDuplicates()}>
+          <button
+            type="button"
+            disabled={busy || rows.length === 0}
+            onClick={() => void checkDuplicates()}
+          >
             仅查重预览
           </button>
         </div>
         {importResult ? (
           <p className="lw-muted">
-            最近一次导入：导入 {importResult.imported} 行、异常 {importResult.exception} 行、查重命中{' '}
-            {importResult.duplicates} 行，合计 {money(importResult.total_cents)} 元。
+            最近一次导入：导入 {importResult.imported} 行、异常 {importResult.exception}{' '}
+            行、查重命中 {importResult.duplicates} 行，合计 {money(importResult.total_cents)} 元。
           </p>
         ) : null}
         {checkResult ? (
@@ -1549,7 +2152,8 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
             <ul className="lw-list">
               {checkResult.items.map((item) => (
                 <li key={item.row}>
-                  第 {item.row} 行 · {item.supplier_name} · {money(item.amount_cents)} · {item.payment_date} ·{' '}
+                  第 {item.row} 行 · {item.supplier_name} · {money(item.amount_cents)} ·{' '}
+                  {item.payment_date} ·{' '}
                   {item.duplicate
                     ? `重复${item.duplicate_in_batch ? '（本次批次内）' : ''}${item.duplicate_of ? `（已存在 ${item.duplicate_of}）` : ''}`
                     : '未重复'}
@@ -1560,6 +2164,19 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
           </div>
         ) : null}
       </section>
+
+      <PaymentFundingPanel
+        book={book}
+        session={session}
+        policy={fundingPolicy}
+        sources={fundingSources}
+        loaded={fundingLoaded}
+        loadError={fundingError}
+        onRefresh={() => {
+          setFundingRevision((value) => value + 1);
+          setRevision((value) => value + 1);
+        }}
+      />
 
       {detail && detailEntry ? (
         <section className="dw-panel lw-section">
@@ -1596,7 +2213,8 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
             <div>
               <span>来源</span>
               <strong>
-                {paymentSourceTypeLabels[detailEntry.source_type as PaymentSourceType] ?? detailEntry.source_type}
+                {paymentSourceTypeLabels[detailEntry.source_type as PaymentSourceType] ??
+                  detailEntry.source_type}
                 {detailEntry.source_ref ? ` · ${detailEntry.source_ref}` : ''}
               </strong>
             </div>
@@ -1610,6 +2228,22 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
             <div>
               <span>异常原因</span>
               <strong>{detailEntry.exception_reason || '无'}</strong>
+            </div>
+            <div>
+              <span>资金来源</span>
+              <strong>
+                {detailFundingId
+                  ? detailFundingSource
+                    ? `${detailFundingSource.source_key} · ${
+                        fundingSourceStatusLabels[detailFundingSource.source_status] ??
+                        detailFundingSource.source_status
+                      } / ${
+                        fundingSettlementLabels[detailFundingSource.settlement_status] ??
+                        detailFundingSource.settlement_status
+                      }`
+                    : detailFundingId
+                  : '未关联来源（历史兼容）'}
+              </strong>
             </div>
             <div>
               <span>版本</span>
@@ -1629,7 +2263,12 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
           {detailEntry.exception_reason && detailEntry.status === 'exception' ? (
             <p className="lw-warn lw-reason">{detailEntry.exception_reason}</p>
           ) : null}
-          {actionState?.blockedReason ? <p className="lw-muted">{actionState.blockedReason}</p> : null}
+          {actionState?.blockedReason ? (
+            <p className="lw-muted">{actionState.blockedReason}</p>
+          ) : null}
+          {fundingGate?.blockedReason && orderFundingBlocked ? (
+            <p className="lw-warn lw-reason">{fundingGate.blockedReason}</p>
+          ) : null}
           {editForm && detailBookMatches ? (
             <div className="lw-subsection">
               <h4>预算 / 核算科目与发票状态</h4>
@@ -1637,12 +2276,16 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
                 <Field
                   label="供应商编码"
                   value={editForm.supplier_code}
-                  onChange={(value) => setEditForm((prev) => (prev ? { ...prev, supplier_code: value } : prev))}
+                  onChange={(value) =>
+                    setEditForm((prev) => (prev ? { ...prev, supplier_code: value } : prev))
+                  }
                 />
                 <Field
                   label="收款账号"
                   value={editForm.payee_account}
-                  onChange={(value) => setEditForm((prev) => (prev ? { ...prev, payee_account: value } : prev))}
+                  onChange={(value) =>
+                    setEditForm((prev) => (prev ? { ...prev, payee_account: value } : prev))
+                  }
                 />
                 <label className="dw-field">
                   <span>发票状态</span>
@@ -1653,7 +2296,9 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
                         prev
                           ? {
                               ...prev,
-                              invoice_status: isInvoiceStatus(event.target.value) ? event.target.value : 'none',
+                              invoice_status: isInvoiceStatus(event.target.value)
+                                ? event.target.value
+                                : 'none',
                             }
                           : prev,
                       )
@@ -1669,29 +2314,39 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
                 <Field
                   label="发票号"
                   value={editForm.invoice_no}
-                  onChange={(value) => setEditForm((prev) => (prev ? { ...prev, invoice_no: value } : prev))}
+                  onChange={(value) =>
+                    setEditForm((prev) => (prev ? { ...prev, invoice_no: value } : prev))
+                  }
                 />
                 <Field
                   label="发票金额"
                   value={editForm.invoice_amount}
-                  onChange={(value) => setEditForm((prev) => (prev ? { ...prev, invoice_amount: value } : prev))}
+                  onChange={(value) =>
+                    setEditForm((prev) => (prev ? { ...prev, invoice_amount: value } : prev))
+                  }
                   placeholder="0.00"
                 />
                 <Field
                   label="预算编号"
                   value={editForm.budget_code}
-                  onChange={(value) => setEditForm((prev) => (prev ? { ...prev, budget_code: value } : prev))}
+                  onChange={(value) =>
+                    setEditForm((prev) => (prev ? { ...prev, budget_code: value } : prev))
+                  }
                 />
                 <Field
                   label="预算金额"
                   value={editForm.budget_amount}
-                  onChange={(value) => setEditForm((prev) => (prev ? { ...prev, budget_amount: value } : prev))}
+                  onChange={(value) =>
+                    setEditForm((prev) => (prev ? { ...prev, budget_amount: value } : prev))
+                  }
                   placeholder="0.00"
                 />
                 <Field
                   label="借方核算科目"
                   value={editForm.account_code}
-                  onChange={(value) => setEditForm((prev) => (prev ? { ...prev, account_code: value } : prev))}
+                  onChange={(value) =>
+                    setEditForm((prev) => (prev ? { ...prev, account_code: value } : prev))
+                  }
                 />
                 <Field
                   label="贷方核算科目"
@@ -1703,7 +2358,9 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
                 <Field
                   label="辅助核算（JSON 对象）"
                   value={editForm.auxiliaryText}
-                  onChange={(value) => setEditForm((prev) => (prev ? { ...prev, auxiliaryText: value } : prev))}
+                  onChange={(value) =>
+                    setEditForm((prev) => (prev ? { ...prev, auxiliaryText: value } : prev))
+                  }
                   placeholder='{"dept":"运营"}'
                 />
               </div>
@@ -1725,7 +2382,7 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
                 </button>
                 <button
                   type="button"
-                  disabled={busy || !actionState?.canCreatePaymentOrder}
+                  disabled={busy || !actionState?.canCreatePaymentOrder || orderFundingBlocked}
                   onClick={() => void createPaymentOrder()}
                 >
                   制单付款（生成付款指令）
@@ -1734,7 +2391,11 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
                   <button
                     type="button"
                     className="dw-primary"
-                    disabled={busy || !actionState?.canApprovePayment}
+                    disabled={
+                      busy ||
+                      !actionState?.canApprovePayment ||
+                      Boolean(detailFundingId && fundingGate?.sourceBlocked)
+                    }
                     onClick={() => void approvePayment()}
                   >
                     批准付款指令（独立复核）
@@ -1742,17 +2403,25 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
                 ) : null}
               </div>
               {!book.permissions.edit ? (
-                <p className="lw-muted">当前账号对账套只有只读权限，可查看但不能修改台账行或生成单据。</p>
+                <p className="lw-muted">
+                  当前账号对账套只有只读权限，可查看但不能修改台账行或生成单据。
+                </p>
               ) : !book.permissions.pay ? (
-                <p className="lw-muted">当前账号没有付款制单权限，需由管理员授予收银/付款岗位。</p>
+                <p className="lw-muted">
+                  当前账号没有付款制单权限，需由管理员授予付款岗位
+                  {fundingMode === 'explicit' ? '（显式账套为显式资金授权制单权限）' : ''}。
+                </p>
               ) : null}
               {order && order.status === 'pending_approval' ? (
                 <p className="lw-muted">
-                  付款指令 {order.id} 由 {order.maker_user_id ?? '制单人'} 制单，待具有付款审批岗位的独立用户批准。
+                  付款指令 {order.id} 由 {order.maker_user_id ?? '制单人'}{' '}
+                  制单，待具有付款审批岗位的独立用户批准。
                 </p>
               ) : null}
               {order && order.status === 'approved' ? (
-                <p className="lw-muted">付款指令 {order.id} 已由 {order.approver_user_id ?? '审批人'} 批准。</p>
+                <p className="lw-muted">
+                  付款指令 {order.id} 已由 {order.approver_user_id ?? '审批人'} 批准。
+                </p>
               ) : null}
             </div>
           ) : detailEntry && !detailBookMatches ? (
@@ -1820,12 +2489,20 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [lastDocument, setLastDocument] = useState<{ id: string; document_no: string } | null>(null);
+  const [lastDocument, setLastDocument] = useState<{ id: string; document_no: string } | null>(
+    null,
+  );
 
-  const [dictDraft, setDictDraft] = useState<AccrualDictionaryDraft>(() => emptyDictionaryDraft(book.period));
-  const [templateDraft, setTemplateDraft] = useState<AccrualTemplateDraft>(() => emptyTemplateDraft());
+  const [dictDraft, setDictDraft] = useState<AccrualDictionaryDraft>(() =>
+    emptyDictionaryDraft(book.period),
+  );
+  const [templateDraft, setTemplateDraft] = useState<AccrualTemplateDraft>(() =>
+    emptyTemplateDraft(),
+  );
   const [versionFor, setVersionFor] = useState('');
-  const [dictVersion, setDictVersion] = useState<DictionaryVersionDraft>(() => emptyDictionaryVersionDraft());
+  const [dictVersion, setDictVersion] = useState<DictionaryVersionDraft>(() =>
+    emptyDictionaryVersionDraft(),
+  );
   const [templateVersionFor, setTemplateVersionFor] = useState('');
   const [templateVersionDraft, setTemplateVersionDraft] = useState({
     debit_account_code: '',
@@ -1951,21 +2628,25 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
       const auxiliary = parseAuxiliaryText(dictVersion.auxiliaryText);
       if (!auxiliary.ok) throw new Error(auxiliary.message);
       if (!dictVersion.total_amount.trim()) throw new Error('请填写新版本计提总额。');
-      await api(`/books/${book.id}/accrual-ledger/dictionaries/${dictionary.id}/versions`, session, {
-        method: 'POST',
-        body: {
-          method: dictVersion.method,
-          total_amount: dictVersion.total_amount.trim(),
-          period_count: dictVersion.period_count,
-          effective_from: dictVersion.effective_from.trim(),
-          effective_to: dictVersion.effective_to.trim(),
-          debit_account_code: dictVersion.debit_account_code.trim(),
-          credit_account_code: dictVersion.credit_account_code.trim(),
-          mapping_template_code: dictVersion.mapping_template_code.trim(),
-          auxiliary: auxiliary.value,
-          note: dictVersion.note.trim(),
+      await api(
+        `/books/${book.id}/accrual-ledger/dictionaries/${dictionary.id}/versions`,
+        session,
+        {
+          method: 'POST',
+          body: {
+            method: dictVersion.method,
+            total_amount: dictVersion.total_amount.trim(),
+            period_count: dictVersion.period_count,
+            effective_from: dictVersion.effective_from.trim(),
+            effective_to: dictVersion.effective_to.trim(),
+            debit_account_code: dictVersion.debit_account_code.trim(),
+            credit_account_code: dictVersion.credit_account_code.trim(),
+            mapping_template_code: dictVersion.mapping_template_code.trim(),
+            auxiliary: auxiliary.value,
+            note: dictVersion.note.trim(),
+          },
         },
-      });
+      );
       setDictVersion(emptyDictionaryVersionDraft());
       setVersionFor('');
       setRevision((value) => value + 1);
@@ -1973,11 +2654,18 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
     });
   }
 
-  async function changeDictionaryStatus(dictionary: AccrualDictionary, action: 'activate' | 'retire') {
+  async function changeDictionaryStatus(
+    dictionary: AccrualDictionary,
+    action: 'activate' | 'retire',
+  ) {
     await run(async () => {
-      await api(`/books/${book.id}/accrual-ledger/dictionaries/${dictionary.id}/${action}`, session, {
-        method: 'POST',
-      });
+      await api(
+        `/books/${book.id}/accrual-ledger/dictionaries/${dictionary.id}/${action}`,
+        session,
+        {
+          method: 'POST',
+        },
+      );
       setRevision((value) => value + 1);
       return action === 'activate'
         ? `计提字典 ${dictionary.code} 已启用，可生成计提及摊销计划。`
@@ -2038,18 +2726,25 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
     await run(async () => {
       const auxiliary = parseAuxiliaryText(templateVersionDraft.auxiliaryText);
       if (!auxiliary.ok) throw new Error(auxiliary.message);
-      if (!templateVersionDraft.debit_account_code.trim() || !templateVersionDraft.credit_account_code.trim()) {
+      if (
+        !templateVersionDraft.debit_account_code.trim() ||
+        !templateVersionDraft.credit_account_code.trim()
+      ) {
         throw new Error('请填写新版本借贷科目代码。');
       }
-      await api(`/books/${book.id}/accrual-ledger/mapping-templates/${template.id}/versions`, session, {
-        method: 'POST',
-        body: {
-          debit_account_code: templateVersionDraft.debit_account_code.trim(),
-          credit_account_code: templateVersionDraft.credit_account_code.trim(),
-          auxiliary: auxiliary.value,
-          note: templateVersionDraft.note.trim(),
+      await api(
+        `/books/${book.id}/accrual-ledger/mapping-templates/${template.id}/versions`,
+        session,
+        {
+          method: 'POST',
+          body: {
+            debit_account_code: templateVersionDraft.debit_account_code.trim(),
+            credit_account_code: templateVersionDraft.credit_account_code.trim(),
+            auxiliary: auxiliary.value,
+            note: templateVersionDraft.note.trim(),
+          },
         },
-      });
+      );
       setTemplateVersionDraft({
         debit_account_code: '',
         credit_account_code: '',
@@ -2064,9 +2759,13 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
 
   async function retireTemplate(template: AccrualMappingTemplate) {
     await run(async () => {
-      await api(`/books/${book.id}/accrual-ledger/mapping-templates/${template.id}/retire`, session, {
-        method: 'POST',
-      });
+      await api(
+        `/books/${book.id}/accrual-ledger/mapping-templates/${template.id}/retire`,
+        session,
+        {
+          method: 'POST',
+        },
+      );
       setRevision((value) => value + 1);
       return `映射模板 ${template.code} 已停用。`;
     });
@@ -2088,7 +2787,10 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
             source_kind: importSourceKind,
             source_id: importSourceId.trim(),
             dictionary_id: importDictionaryId,
-            version: Number.isFinite(versionNumber) && versionNumber > 0 ? Math.trunc(versionNumber) : undefined,
+            version:
+              Number.isFinite(versionNumber) && versionNumber > 0
+                ? Math.trunc(versionNumber)
+                : undefined,
           },
         },
       );
@@ -2109,7 +2811,8 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
         session,
         { method: 'POST', body },
       );
-      if (data.document) setLastDocument({ id: data.document.id, document_no: data.document.document_no });
+      if (data.document)
+        setLastDocument({ id: data.document.id, document_no: data.document.document_no });
       setRevision((value) => value + 1);
       return `已按计划生成计提摊销单${data.document ? ` ${data.document.document_no}` : ''}（草稿），请到“单据链”提交并完成独立复核、生成凭证。`;
     });
@@ -2182,7 +2885,9 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
       <section className="dw-panel lw-section">
         <div className="lw-section-head">
           <h3>计提摊销字典</h3>
-          <span className="lw-muted">租赁 / 保险 / 维修 / 充电等通用计提规则，按版本生效，历史版本不可修改。</span>
+          <span className="lw-muted">
+            租赁 / 保险 / 维修 / 充电等通用计提规则，按版本生效，历史版本不可修改。
+          </span>
         </div>
         {dictionaries.length === 0 ? (
           <p className="dw-empty">暂无计提字典，请在下方新建。</p>
@@ -2211,7 +2916,11 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
                         <strong>{dictionary.code}</strong>
                         <div>{dictionary.name}</div>
                       </td>
-                      <td>{accrualCategoryLabels[dictionary.category as AccrualCategory] ?? dictionary.category_label ?? dictionary.category}</td>
+                      <td>
+                        {accrualCategoryLabels[dictionary.category as AccrualCategory] ??
+                          dictionary.category_label ??
+                          dictionary.category}
+                      </td>
                       <td>
                         <StatusBadge
                           tone={
@@ -2221,15 +2930,21 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
                                 ? 'pending'
                                 : 'muted'
                           }
-                          text={dictionary.status_label ?? dictionaryStatusLabels[dictionary.status] ?? dictionary.status}
+                          text={
+                            dictionary.status_label ??
+                            dictionaryStatusLabels[dictionary.status] ??
+                            dictionary.status
+                          }
                         />
                       </td>
                       <td>v{dictionary.current_version}</td>
                       <td>
                         {current ? (
                           <>
-                            {accrualMethodLabels[current.method as AccrualMethod] ?? current.method_label ?? current.method} ·{' '}
-                            {current.total_amount} 元 / {current.period_count} 期
+                            {accrualMethodLabels[current.method as AccrualMethod] ??
+                              current.method_label ??
+                              current.method}{' '}
+                            · {current.total_amount} 元 / {current.period_count} 期
                           </>
                         ) : (
                           '—'
@@ -2278,7 +2993,9 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
                               <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() => setVersionFor(versionFor === dictionary.id ? '' : dictionary.id)}
+                                onClick={() =>
+                                  setVersionFor(versionFor === dictionary.id ? '' : dictionary.id)
+                                }
                               >
                                 {versionFor === dictionary.id ? '收起版本' : '新增版本'}
                               </button>
@@ -2302,7 +3019,9 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
                                   onChange={(event) =>
                                     setDictVersion((prev) => ({
                                       ...prev,
-                                      method: accrualMethods.includes(event.target.value as AccrualMethod)
+                                      method: accrualMethods.includes(
+                                        event.target.value as AccrualMethod,
+                                      )
                                         ? (event.target.value as AccrualMethod)
                                         : 'straight_line',
                                     }))
@@ -2318,24 +3037,32 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
                               <Field
                                 label="新版本总额"
                                 value={dictVersion.total_amount}
-                                onChange={(value) => setDictVersion((prev) => ({ ...prev, total_amount: value }))}
+                                onChange={(value) =>
+                                  setDictVersion((prev) => ({ ...prev, total_amount: value }))
+                                }
                                 placeholder="0.00"
                               />
                               <NumberField
                                 label="期数"
                                 value={dictVersion.period_count}
-                                onChange={(value) => setDictVersion((prev) => ({ ...prev, period_count: value }))}
+                                onChange={(value) =>
+                                  setDictVersion((prev) => ({ ...prev, period_count: value }))
+                                }
                               />
                               <Field
                                 label="生效起期"
                                 value={dictVersion.effective_from}
-                                onChange={(value) => setDictVersion((prev) => ({ ...prev, effective_from: value }))}
+                                onChange={(value) =>
+                                  setDictVersion((prev) => ({ ...prev, effective_from: value }))
+                                }
                                 placeholder="YYYY-MM"
                               />
                               <Field
                                 label="生效止期"
                                 value={dictVersion.effective_to}
-                                onChange={(value) => setDictVersion((prev) => ({ ...prev, effective_to: value }))}
+                                onChange={(value) =>
+                                  setDictVersion((prev) => ({ ...prev, effective_to: value }))
+                                }
                                 placeholder="YYYY-MM"
                               />
                               <Field
@@ -2349,30 +3076,42 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
                                 label="贷方科目"
                                 value={dictVersion.credit_account_code}
                                 onChange={(value) =>
-                                  setDictVersion((prev) => ({ ...prev, credit_account_code: value }))
+                                  setDictVersion((prev) => ({
+                                    ...prev,
+                                    credit_account_code: value,
+                                  }))
                                 }
                               />
                               <Field
                                 label="映射模板编码（可选）"
                                 value={dictVersion.mapping_template_code}
                                 onChange={(value) =>
-                                  setDictVersion((prev) => ({ ...prev, mapping_template_code: value }))
+                                  setDictVersion((prev) => ({
+                                    ...prev,
+                                    mapping_template_code: value,
+                                  }))
                                 }
                               />
                               <Field
                                 label="辅助核算（JSON）"
                                 value={dictVersion.auxiliaryText}
-                                onChange={(value) => setDictVersion((prev) => ({ ...prev, auxiliaryText: value }))}
+                                onChange={(value) =>
+                                  setDictVersion((prev) => ({ ...prev, auxiliaryText: value }))
+                                }
                               />
                               <Field
                                 label="版本说明"
                                 value={dictVersion.note}
-                                onChange={(value) => setDictVersion((prev) => ({ ...prev, note: value }))}
+                                onChange={(value) =>
+                                  setDictVersion((prev) => ({ ...prev, note: value }))
+                                }
                               />
                             </div>
                             <p className="lw-muted">
                               新版本开始期间必须晚于上一版本结束期间（当前为{' '}
-                              {dictionary.versions[dictionary.versions.length - 1]?.effective_to ?? '—'}），历史版本与已生成计划不受影响。
+                              {dictionary.versions[dictionary.versions.length - 1]?.effective_to ??
+                                '—'}
+                              ），历史版本与已生成计划不受影响。
                             </p>
                             <div className="lw-actions">
                               <button
@@ -2475,17 +3214,23 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
               <Field
                 label="借方科目"
                 value={dictDraft.debit_account_code}
-                onChange={(value) => setDictDraft((prev) => ({ ...prev, debit_account_code: value }))}
+                onChange={(value) =>
+                  setDictDraft((prev) => ({ ...prev, debit_account_code: value }))
+                }
               />
               <Field
                 label="贷方科目"
                 value={dictDraft.credit_account_code}
-                onChange={(value) => setDictDraft((prev) => ({ ...prev, credit_account_code: value }))}
+                onChange={(value) =>
+                  setDictDraft((prev) => ({ ...prev, credit_account_code: value }))
+                }
               />
               <Field
                 label="映射模板编码（可选）"
                 value={dictDraft.mapping_template_code}
-                onChange={(value) => setDictDraft((prev) => ({ ...prev, mapping_template_code: value }))}
+                onChange={(value) =>
+                  setDictDraft((prev) => ({ ...prev, mapping_template_code: value }))
+                }
               />
               <Field
                 label="辅助核算（JSON）"
@@ -2515,7 +3260,9 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
       <section className="dw-panel lw-section">
         <div className="lw-section-head">
           <h3>映射模板（科目 / 辅助核算）</h3>
-          <span className="lw-muted">版本化模板可被计提字典引用，在生成单据时按模板版本映射借贷科目与辅助核算。</span>
+          <span className="lw-muted">
+            版本化模板可被计提字典引用，在生成单据时按模板版本映射借贷科目与辅助核算。
+          </span>
         </div>
         {templates.length === 0 ? (
           <p className="dw-empty">暂无映射模板。</p>
@@ -2550,7 +3297,11 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
                       <td>
                         <StatusBadge
                           tone={template.status === 'active' ? 'ok' : 'muted'}
-                          text={template.status_label ?? templateStatusLabels[template.status] ?? template.status}
+                          text={
+                            template.status_label ??
+                            templateStatusLabels[template.status] ??
+                            template.status
+                          }
                         />
                       </td>
                       <td>v{template.current_version}</td>
@@ -2572,7 +3323,9 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
                                 type="button"
                                 disabled={busy}
                                 onClick={() =>
-                                  setTemplateVersionFor(templateVersionFor === template.id ? '' : template.id)
+                                  setTemplateVersionFor(
+                                    templateVersionFor === template.id ? '' : template.id,
+                                  )
                                 }
                               >
                                 {templateVersionFor === template.id ? '收起版本' : '新增版本'}
@@ -2596,21 +3349,30 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
                                 label="新版本借方科目"
                                 value={templateVersionDraft.debit_account_code}
                                 onChange={(value) =>
-                                  setTemplateVersionDraft((prev) => ({ ...prev, debit_account_code: value }))
+                                  setTemplateVersionDraft((prev) => ({
+                                    ...prev,
+                                    debit_account_code: value,
+                                  }))
                                 }
                               />
                               <Field
                                 label="新版本贷方科目"
                                 value={templateVersionDraft.credit_account_code}
                                 onChange={(value) =>
-                                  setTemplateVersionDraft((prev) => ({ ...prev, credit_account_code: value }))
+                                  setTemplateVersionDraft((prev) => ({
+                                    ...prev,
+                                    credit_account_code: value,
+                                  }))
                                 }
                               />
                               <Field
                                 label="辅助核算（JSON）"
                                 value={templateVersionDraft.auxiliaryText}
                                 onChange={(value) =>
-                                  setTemplateVersionDraft((prev) => ({ ...prev, auxiliaryText: value }))
+                                  setTemplateVersionDraft((prev) => ({
+                                    ...prev,
+                                    auxiliaryText: value,
+                                  }))
                                 }
                               />
                               <Field
@@ -2679,17 +3441,23 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
               <Field
                 label="借方科目"
                 value={templateDraft.debit_account_code}
-                onChange={(value) => setTemplateDraft((prev) => ({ ...prev, debit_account_code: value }))}
+                onChange={(value) =>
+                  setTemplateDraft((prev) => ({ ...prev, debit_account_code: value }))
+                }
               />
               <Field
                 label="贷方科目"
                 value={templateDraft.credit_account_code}
-                onChange={(value) => setTemplateDraft((prev) => ({ ...prev, credit_account_code: value }))}
+                onChange={(value) =>
+                  setTemplateDraft((prev) => ({ ...prev, credit_account_code: value }))
+                }
               />
               <Field
                 label="辅助核算（JSON）"
                 value={templateDraft.auxiliaryText}
-                onChange={(value) => setTemplateDraft((prev) => ({ ...prev, auxiliaryText: value }))}
+                onChange={(value) =>
+                  setTemplateDraft((prev) => ({ ...prev, auxiliaryText: value }))
+                }
               />
               <Field
                 label="说明"
@@ -2715,7 +3483,12 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
         <div className="lw-section-head">
           <h3>计提计划与单据生成</h3>
           <div className="lw-filters">
-            <Field label="计划期间" value={plansPeriod} onChange={setPlansPeriod} placeholder="YYYY-MM（留空全部）" />
+            <Field
+              label="计划期间"
+              value={plansPeriod}
+              onChange={setPlansPeriod}
+              placeholder="YYYY-MM（留空全部）"
+            />
             <label className="dw-field">
               <span>计划状态</span>
               <select value={planStatus} onChange={(event) => setPlanStatus(event.target.value)}>
@@ -2740,7 +3513,10 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
             </label>
             <label className="dw-field">
               <span>所属字典</span>
-              <select value={plansDictionary} onChange={(event) => setPlansDictionary(event.target.value)}>
+              <select
+                value={plansDictionary}
+                onChange={(event) => setPlansDictionary(event.target.value)}
+              >
                 <option value="">全部字典</option>
                 {dictionaries.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -2758,7 +3534,9 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
           </div>
         </div>
         {planItems.length === 0 ? (
-          <p className="dw-empty">当前筛选条件下暂无计提计划；请启用字典后生成计划，或从租赁/资产引擎对接计划。</p>
+          <p className="dw-empty">
+            当前筛选条件下暂无计提计划；请启用字典后生成计划，或从租赁/资产引擎对接计划。
+          </p>
         ) : (
           <div className="lw-table-wrap">
             <table className="dw-table lw-table lw-table-wide">
@@ -2785,8 +3563,12 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
                     <td className="lw-num">{plan.seq}</td>
                     <td className="lw-num">{plan.amount}</td>
                     <td>
-                      {plan.source_kind_label ?? planSourceLabels[plan.source_kind] ?? plan.source_kind}
-                      {plan.source_ref ? <small className="lw-sub"> {plan.source_ref}</small> : null}
+                      {plan.source_kind_label ??
+                        planSourceLabels[plan.source_kind] ??
+                        plan.source_kind}
+                      {plan.source_ref ? (
+                        <small className="lw-sub"> {plan.source_ref}</small>
+                      ) : null}
                     </td>
                     <td>
                       <StatusBadge
@@ -2798,7 +3580,9 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
                       {plan.document ? (
                         <>
                           {plan.document.document_no}{' '}
-                          <small className="lw-sub">{plan.document.status_label ?? plan.document.status}</small>
+                          <small className="lw-sub">
+                            {plan.document.status_label ?? plan.document.status}
+                          </small>
                         </>
                       ) : (
                         <small className="lw-sub">—</small>
@@ -2856,7 +3640,10 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
               />
               <label className="dw-field">
                 <span>目标计提字典（已启用）</span>
-                <select value={importDictionaryId} onChange={(event) => setImportDictionaryId(event.target.value)}>
+                <select
+                  value={importDictionaryId}
+                  onChange={(event) => setImportDictionaryId(event.target.value)}
+                >
                   <option value="">请选择</option>
                   {activeDictionaries.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -2876,7 +3663,11 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
               这里只读取租赁引擎或资产引擎已生成的计划/草稿金额，并写入对应期间的计划；不会重复计算或改动来源引擎的计划与凭证。
             </p>
             <div className="lw-actions">
-              <button type="submit" className="dw-primary" disabled={busy || activeDictionaries.length === 0}>
+              <button
+                type="submit"
+                className="dw-primary"
+                disabled={busy || activeDictionaries.length === 0}
+              >
                 对接来源计划
               </button>
               {activeDictionaries.length === 0 ? (

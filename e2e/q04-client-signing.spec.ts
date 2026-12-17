@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { checked, monthlyFixture } from './formal-fixtures';
 
 test.setTimeout(120_000);
@@ -8,6 +8,32 @@ const viewports = [
   { name: '桌面', width: 1280, height: 900 },
   { name: '手机', width: 390, height: 844 },
 ];
+
+/**
+ * 全所交付待办是分页流：共享 E2E 库里前置用例会留下大量待办，单页 50 条会漏掉
+ * 本用例的账套；按服务端 next_offset 完整翻页，不改变“待客户签收”事实。
+ */
+async function allFollowups(
+  request: APIRequestContext,
+  headers: { Authorization: string },
+): Promise<any[]> {
+  const items: any[] = [];
+  let offset = 0;
+  for (;;) {
+    const page = await checked(
+      await request.get(`/api/delivery/followups?limit=200&offset=${offset}`, { headers }),
+      200,
+    );
+    items.push(...page.items);
+    const nextOffset = page.pagination?.next_offset;
+    if (nextOffset === null || nextOffset === undefined) break;
+    if (typeof nextOffset !== 'number' || nextOffset <= offset) {
+      throw new Error(`交付待办分页未前进：offset=${offset} next_offset=${String(nextOffset)}`);
+    }
+    offset = nextOffset;
+  }
+  return items;
+}
 
 async function clientSession(page: Page) {
   // Local demonstration sessions reset to accountant on reload; pin the real session
@@ -52,11 +78,8 @@ for (const viewport of viewports) {
 
     // The frozen package has the service plan's eligible contact. N03 binds this
     // pending signature to that customer, even without a separate notification grant.
-    const pending = await checked(
-      await request.get('/api/delivery/followups?limit=50', { headers: f.headers }),
-      200,
-    );
-    const before = pending.items.find(
+    const pending = await allFollowups(request, f.headers);
+    const before = pending.find(
       (item: { book_id: string; period: string }) =>
         item.book_id === f.book.id && item.period === '2026-10',
     );
@@ -174,12 +197,9 @@ for (const viewport of viewports) {
     ).toBe(403);
 
     // Signing satisfies the month, so the firm feed stops listing it.
-    const settled = await checked(
-      await request.get('/api/delivery/followups?limit=50', { headers: f.headers }),
-      200,
-    );
+    const settled = await allFollowups(request, f.headers);
     expect(
-      settled.items.some(
+      settled.some(
         (item: { book_id: string; period: string }) =>
           item.book_id === f.book.id && item.period === '2026-10',
       ),

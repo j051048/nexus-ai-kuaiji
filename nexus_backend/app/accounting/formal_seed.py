@@ -107,7 +107,8 @@ def _ensure_policy(opening: OpeningService, ledger_id: str, year: int) -> dict:
     policies = opening.list_policies(LOCAL_ACTOR, ledger_id)
     active = next((p for p in policies if p["status"] == "active"), None)
     if active is None or not (
-        str(active["effective_from"]) <= start and (not active["effective_to"] or active["effective_to"] >= end)
+        str(active["effective_from"]) <= start
+        and (not active["effective_to"] or active["effective_to"] >= end)
     ):
         active = opening.create_policy(
             LOCAL_ACTOR,
@@ -166,9 +167,7 @@ def _latest_version(database: Database, package_id: str) -> dict | None:
     return dict(row) if row else None
 
 
-def _drive_version(
-    opening: OpeningService, version: dict
-) -> tuple[str, str]:
+def _drive_version(opening: OpeningService, version: dict) -> tuple[str, str]:
     """把最新期初版本推进到 frozen；返回 (version_id, status)。"""
     version_id = version["id"]
     status = version["status"]
@@ -200,14 +199,14 @@ def _ensure_opening_for_book(
     policy = _ensure_policy(opening, ledger_id, year)
     accounts = _ensure_accounts(opening, ledger_id, year)
 
-    packages = [p for p in opening.list_packages(LOCAL_ACTOR, ledger_id) if p["target_period"] == period]
+    packages = [
+        p for p in opening.list_packages(LOCAL_ACTOR, ledger_id) if p["target_period"] == period
+    ]
     package = packages[0] if packages else None
     if package is None:
         created = opening.create_package(
             LOCAL_ACTOR,
-            OpeningPackageCreate(
-                ledger_id=ledger_id, target_period=period, policy_id=policy["id"]
-            ),
+            OpeningPackageCreate(ledger_id=ledger_id, target_period=period, policy_id=policy["id"]),
         )
         package = created["package"]
         opening.import_version(
@@ -252,9 +251,7 @@ def _ensure_opening_for_book(
     }
 
 
-def bootstrap_formal_demo(
-    database: Database, book_ids: Iterable[str] | None = None
-) -> list[dict]:
+def bootstrap_formal_demo(database: Database, book_ids: Iterable[str] | None = None) -> list[dict]:
     """为合成演示账套补齐正式账套与冻结期初（仅 SQLite 本地演示）。"""
     if database.is_postgres:
         return []

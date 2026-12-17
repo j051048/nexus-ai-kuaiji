@@ -31,9 +31,7 @@ def _money(values, field, label, options, *, default=None, signed=False):
         if default is not None:
             return default
         raise ValueError(f"{label}不能为空")
-    cents = convert_money(
-        raw, bool(options.get("allow_grouping", False)), signed=signed
-    )
+    cents = convert_money(raw, bool(options.get("allow_grouping", False)), signed=signed)
     if cents > MAX_CENTS:
         raise ValueError(f"{label}超过支持范围")
     return cents
@@ -497,13 +495,9 @@ class _PaymentLedgerBaseAdapter(ConnectorAdapter):
         if invoice_status is None:
             raise ValueError("发票状态须为无、待收、已收、已核验或异常")
         invoice_no = _bounded(values, "invoice_no", "发票号码", max_length=80)
-        invoice_amount = _money(
-            values, "invoice_amount", "发票金额", options, default=0
-        )
+        invoice_amount = _money(values, "invoice_amount", "发票金额", options, default=0)
         budget_code = _bounded(values, "budget_code", "预算编码", max_length=80)
-        budget_amount = _money(
-            values, "budget_amount", "预算金额", options, default=0
-        )
+        budget_amount = _money(values, "budget_amount", "预算金额", options, default=0)
         account_code = _text(values, "account_code")
         if account_code and not ACCOUNT_CODE.fullmatch(account_code):
             raise ValueError("核算科目编码须为数字科目编码（可含最多 4 级小数点）")
@@ -646,9 +640,7 @@ def _parse_bank(values, options, defaults, *, receipt):
     if amount <= 0:
         raise ValueError("发生金额须大于 0，方向由收付方向表达")
     signed = amount if direction == "credit" else -amount
-    counterparty = _bounded(
-        values, "counterparty_name", "对方户名", max_length=160, required=True
-    )
+    counterparty = _bounded(values, "counterparty_name", "对方户名", max_length=160, required=True)
     record = {
         "account_no": account_no,
         "serial_no": serial_no,
@@ -746,9 +738,7 @@ class WeaverOaApprovalAdapter(ConnectorAdapter):
         if amount <= 0:
             raise ValueError("审批金额须大于 0")
         submit_date = _date(values, "submit_date", "提交日期", options, optional=True)
-        approved_date = _date(
-            values, "approved_date", "审批日期", options, optional=True
-        )
+        approved_date = _date(values, "approved_date", "审批日期", options, optional=True)
         status = self.STATUS.get(_text(values, "status").lower())
         if status is None:
             raise ValueError("审批状态须为已通过、已驳回或审批中")
@@ -826,9 +816,7 @@ def adapter_contract() -> list[dict]:
             "description": adapter.description,
             "template_name": adapter.template_name,
             "required_fields": list(adapter.required),
-            "optional_fields": [
-                field for field in adapter.fields if field not in adapter.required
-            ],
+            "optional_fields": [field for field in adapter.fields if field not in adapter.required],
             "fields": [
                 {
                     "field": field,

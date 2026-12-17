@@ -30,6 +30,7 @@ from ..automation.service import AutomationService, _NullIntelligence
 from ..b04_close.service import CloseService
 from ..exception_pool.service import ExceptionPoolService
 from ..tax_policy.qa import TaxPolicyQaService
+from . import investigation as business_investigation
 from . import tools as tool_registry
 from .baseline import synthetic_baseline_report
 from .model_gateway import ModelGateway
@@ -76,9 +77,9 @@ def _json(value) -> str:
 
 
 def _canonical(value) -> bytes:
-    return json.dumps(
-        value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-    ).encode("utf-8")
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
+        "utf-8"
+    )
 
 
 def _sha256(value) -> str:
@@ -95,6 +96,12 @@ def _parse_dt(value):
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed
+
+
+class _InvestigationPermissionRevoked(Exception):
+    def __init__(self, error):
+        super().__init__(str(error))
+        self.error = error
 
 
 class AgentOrchestratorService:
@@ -117,6 +124,8 @@ class AgentOrchestratorService:
         self.tax_qa = tax_qa or TaxPolicyQaService(db)
         self.pool = exception_pool or ExceptionPoolService(db, intelligence=_NullIntelligence())
         self.model_gateway = model_gateway or ModelGateway()
+        # Optional test/ops seam invoked at each investigation guard point.
+        self._investigation_hook = None
 
     def _cost_summary(self):
         usage = self.model_gateway.usage()
@@ -304,9 +313,7 @@ class AgentOrchestratorService:
             "reviewed_at": row["reviewed_at"],
             "review_decision": row["review_decision"],
             "review_note": row["review_note"],
-            "correction": json.loads(row["correction_json"])
-            if row["correction_json"]
-            else None,
+            "correction": json.loads(row["correction_json"]) if row["correction_json"] else None,
             "created_by": row["created_by"],
             "created_at": row["created_at"],
             "updated_by": row["updated_by"],
@@ -376,9 +383,7 @@ class AgentOrchestratorService:
             "decision": row["decision"],
             "decision_label": REVIEW_DECISIONS.get(row["decision"], row["decision"]),
             "note": row["note"],
-            "correction": json.loads(row["correction_json"])
-            if row["correction_json"]
-            else None,
+            "correction": json.loads(row["correction_json"]) if row["correction_json"] else None,
             "reviewer_id": row["reviewer_id"],
             "created_at": row["created_at"],
         }
@@ -452,15 +457,22 @@ class AgentOrchestratorService:
             first = errors[0] if errors else {}
             loc = ".".join(str(part) for part in first.get("loc", ())) or "input"
             message = str(first.get("msg", "格式不正确"))
-            raise AccountingError(
-                f"任务输入校验失败（{loc}）：{message}", 422
-            ) from None
+            raise AccountingError(f"任务输入校验失败（{loc}）：{message}", 422) from None
 
     def run(self, actor, payload: AgentRunCreate):
         task_type = payload.task_type
         parsed = self._parse_input(task_type, payload.input)
         request_data = parsed.model_dump()
-        capability = "edit" if tool_registry.requires_edit(task_type) else "read"
+        investigation_input = getattr(parsed, "investigation", None)
+        if investigation_input is not None:
+            if (
+                task_type not in business_investigation.TASK_KINDS
+                or investigation_input.kind not in business_investigation.TASK_KINDS[task_type]
+            ):
+                raise AccountingError("调查类型与任务类型不匹配", 422)
+            capability = "edit" if investigation_input.kind == "bank_unmatched" else "read"
+        else:
+            capability = "edit" if tool_registry.requires_edit(task_type) else "read"
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, payload.book_id, capability)
         company_id = book["company_id"]
@@ -499,15 +511,9 @@ class AgentOrchestratorService:
                             "该任务上次执行失败，不会自动重发；请更换幂等键重新发起或人工接管",
                             409,
                         )
-                    stored = (
-                        json.loads(existing["result_json"])
-                        if existing["result_json"]
-                        else {}
-                    )
+                    stored = json.loads(existing["result_json"]) if existing["result_json"] else {}
                     if not stored:
-                        raise AccountingError(
-                            "该任务已结束但结果不可回放，请查看运行记录", 409
-                        )
+                        raise AccountingError("该任务已结束但结果不可回放，请查看运行记录", 409)
                     response = dict(stored)
                     response["idempotent_replay"] = True
                     return response
@@ -576,6 +582,8 @@ class AgentOrchestratorService:
         # reserves the idempotency key, so an interrupted run is never resent.
         try:
             outcome = self._execute(actor, book, task_type, parsed, run_id)
+        except business_investigation.InvestigationLeaseLost:
+            outcome = None
         except AccountingError as error:
             outcome = self._degraded_outcome(task_type, str(error.detail))
         except Exception as error:  # noqa: BLE001
@@ -584,10 +592,89 @@ class AgentOrchestratorService:
                 f"执行工具时发生内部错误：{type(error).__name__}：{str(error)[:300]}",
             )
         policy = self._policy_snapshot(actor, payload.book_id)
+        lease_lost = outcome is None
+        if outcome is None:
+            outcome = self._degraded_outcome(
+                task_type, "任务租约已失效，迟到结果已丢弃，不写入任何发现"
+            )
+        return self._finalize_run_work(
+            actor,
+            payload,
+            task_type,
+            capability,
+            company_id,
+            policy,
+            outcome,
+            run_id,
+            investigation_input,
+            lease_lost=lease_lost,
+        )
+
+    def _finalize_run_work(
+        self,
+        actor,
+        payload,
+        task_type,
+        capability,
+        company_id,
+        policy,
+        outcome,
+        run_id,
+        investigation_input,
+        *,
+        lease_lost=False,
+    ):
+        try:
+            return self._finalize_run_tx(
+                actor,
+                payload,
+                task_type,
+                capability,
+                company_id,
+                policy,
+                outcome,
+                run_id,
+                investigation_input,
+                lease_lost=lease_lost,
+            )
+        except _InvestigationPermissionRevoked as revoked:
+            return self._finalize_revoked_investigation(
+                run_id, task_type, company_id, revoked.error
+            )
+
+    def _finalize_run_tx(
+        self,
+        actor,
+        payload,
+        task_type,
+        capability,
+        company_id,
+        policy,
+        outcome,
+        run_id,
+        investigation_input,
+        *,
+        lease_lost=False,
+    ):
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
-            book = self.access.book(conn, actor, payload.book_id, capability)
+            try:
+                book = self.access.book(conn, actor, payload.book_id, capability)
+            except AccountingError as error:
+                if investigation_input is not None:
+                    raise _InvestigationPermissionRevoked(error) from error
+                raise
+            current = conn.execute("SELECT * FROM agent_runs WHERE id=?", (run_id,)).fetchone()
+            if (
+                investigation_input is not None
+                and current is not None
+                and current["status"] == "taken_over"
+            ):
+                detail = self._run_detail(conn, book, current)
+                detail["late_worker_discarded"] = True
+                detail["idempotent_replay"] = False
+                return detail
             at = now()
             sequence = 2
             for step in outcome["steps"]:
@@ -623,9 +710,7 @@ class AgentOrchestratorService:
                 "finished_at=? WHERE id=?",
                 (status, _json(summary), degraded_reason, at, run_id),
             )
-            run_row = conn.execute(
-                "SELECT * FROM agent_runs WHERE id=?", (run_id,)
-            ).fetchone()
+            run_row = conn.execute("SELECT * FROM agent_runs WHERE id=?", (run_id,)).fetchone()
             run_view = self._run_view(conn, run_row)
             steps_view = [
                 self._step_view(row)
@@ -687,8 +772,95 @@ class AgentOrchestratorService:
             )
             return response
 
+    def _finalize_revoked_investigation(self, run_id, task_type, company_id, error):
+        at = now()
+        detail = getattr(error, "detail", str(error))
+        reason = f"调查过程中权限已撤销，未写入发现或写动作：{detail}"[:1000]
+        with self.db.transaction(write=False, system=True) as pre_conn:
+            pre = pre_conn.execute(
+                "SELECT firm_id FROM agent_runs WHERE id=?", (run_id,)
+            ).fetchone()
+        if pre is None:
+            raise error
+        with self.db.transaction(
+            write=True,
+            system=True,
+            firm_id=pre["firm_id"],
+            company_id=company_id,
+            write_scope="company",
+        ) as conn:
+            row = conn.execute("SELECT * FROM agent_runs WHERE id=?", (run_id,)).fetchone()
+            if row is None:
+                raise error
+            if row["status"] == "running":
+                summary = {
+                    "tool": task_type,
+                    "status": "degraded",
+                    "degraded_reason": reason,
+                    "permission_revoked": True,
+                    "read_only": True,
+                    "auto_retry": False,
+                    "auto_execution": False,
+                    "model_used": False,
+                    "findings_created": 0,
+                    "findings_reused": 0,
+                    "exceptions_escalated": 0,
+                    "findings_total": 0,
+                }
+                conn.execute(
+                    "UPDATE agent_runs SET status='degraded', summary_json=?, "
+                    "degraded_reason=?, finished_at=? WHERE id=? AND status='running'",
+                    (_json(summary), reason, at, run_id),
+                )
+                fresh = conn.execute("SELECT * FROM agent_runs WHERE id=?", (run_id,)).fetchone()
+                steps_view = [
+                    self._step_view(item)
+                    for item in conn.execute(
+                        "SELECT * FROM agent_run_steps WHERE run_id=? ORDER BY sequence",
+                        (run_id,),
+                    ).fetchall()
+                ]
+                response = {
+                    "run": self._run_view(conn, fresh),
+                    "findings": [],
+                    "steps": steps_view,
+                    "summary": summary,
+                    "policy": None,
+                    "idempotent_replay": False,
+                    "permission_revoked": True,
+                }
+                conn.execute(
+                    "UPDATE agent_runs SET result_json=? WHERE id=?",
+                    (_json(response), run_id),
+                )
+                return response
+            if row["status"] == "taken_over":
+                return {
+                    "run": self._run_view(conn, row),
+                    "findings": [],
+                    "steps": [],
+                    "summary": json.loads(row["summary_json"]) if row["summary_json"] else {},
+                    "result": None,
+                    "policy": None,
+                    "idempotent_replay": False,
+                    "permission_revoked": True,
+                    "late_worker_discarded": True,
+                }
+            return {
+                "run": self._run_view(conn, row),
+                "findings": [],
+                "steps": [],
+                "summary": json.loads(row["summary_json"]) if row["summary_json"] else {},
+                "result": None,
+                "policy": None,
+                "idempotent_replay": False,
+                "permission_revoked": True,
+            }
+
     # ----------------------------------------------------------- task router
     def _execute(self, actor, book, task_type, parsed, run_id):
+        if getattr(parsed, "investigation", None) is not None:
+            return business_investigation.investigate(self, actor, book, task_type, parsed, run_id)
         if task_type == "document_classification":
             request = DocumentClassificationRequest(
                 book_id=book["id"], idempotency_key=f"agent:{run_id}", **parsed.model_dump()
@@ -883,9 +1055,7 @@ class AgentOrchestratorService:
                     "automation_task_type": "bank_match"
                     if task_type == "bank_match"
                     else "document_classification",
-                    "automation_document_type": result.get("summary", {}).get(
-                        "document_type"
-                    )
+                    "automation_document_type": result.get("summary", {}).get("document_type")
                     if isinstance(result.get("summary"), dict)
                     else None,
                     "suggestion_count": len(suggestions),
@@ -1562,9 +1732,7 @@ class AgentOrchestratorService:
                     at,
                 ),
             )
-            row = conn.execute(
-                "SELECT * FROM agent_findings WHERE id=?", (finding_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM agent_findings WHERE id=?", (finding_id,)).fetchone()
             conn.execute(
                 "INSERT OR IGNORE INTO agent_run_findings(firm_id,company_id,book_id,"
                 "run_id,finding_id,created_at) VALUES(?,?,?,?,?,?)",
@@ -1646,9 +1814,7 @@ class AgentOrchestratorService:
 
     def get_run(self, actor, run_id):
         with self.db.transaction(actor=actor) as conn:
-            row = conn.execute(
-                "SELECT * FROM agent_runs WHERE id=?", (run_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM agent_runs WHERE id=?", (run_id,)).fetchone()
             if row is None:
                 raise AccountingError("运行记录不存在或无权访问", 404)
             book = self.access.book(conn, actor, row["book_id"], "read")
@@ -1722,9 +1888,7 @@ class AgentOrchestratorService:
 
     def get_finding(self, actor, finding_id):
         with self.db.transaction(actor=actor) as conn:
-            row = conn.execute(
-                "SELECT * FROM agent_findings WHERE id=?", (finding_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM agent_findings WHERE id=?", (finding_id,)).fetchone()
             if row is None:
                 raise AccountingError("发现不存在或无权访问", 404)
             self.access.book(conn, actor, row["book_id"], "read")
@@ -1747,8 +1911,7 @@ class AgentOrchestratorService:
             view["runs"] = [
                 run["run_id"]
                 for run in conn.execute(
-                    "SELECT run_id FROM agent_run_findings WHERE finding_id=? "
-                    "ORDER BY created_at",
+                    "SELECT run_id FROM agent_run_findings WHERE finding_id=? ORDER BY created_at",
                     (finding_id,),
                 ).fetchall()
             ]
@@ -1756,9 +1919,7 @@ class AgentOrchestratorService:
 
     def get_action(self, actor, action_id):
         with self.db.transaction(actor=actor) as conn:
-            row = conn.execute(
-                "SELECT * FROM agent_actions WHERE id=?", (action_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM agent_actions WHERE id=?", (action_id,)).fetchone()
             if row is None:
                 raise AccountingError("写动作不存在或无权访问", 404)
             self.access.book(conn, actor, row["book_id"], "read")
@@ -1781,12 +1942,38 @@ class AgentOrchestratorService:
             book = self.access.book(conn, actor, finding["book_id"], "edit")
         company_id = book["company_id"]
         suggestion_id = finding["automation_suggestion_id"]
-        if not suggestion_id:
-            raise AccountingError("该发现没有关联自动化建议，不能预览写动作", 409)
-        suggestion = self.automation.get_suggestion(actor, suggestion_id)
-        if suggestion["status"] != "suggested":
-            raise AccountingError("对应的自动化建议已处理，不能预览写动作", 409)
-        suggestion_version = int(suggestion["version"])
+        probe_payload = json.loads(finding["payload_json"]) if finding["payload_json"] else {}
+        investigation_probe = (
+            probe_payload.get("investigation") if isinstance(probe_payload, dict) else None
+        )
+        investigation_action = (
+            investigation_probe.get("action")
+            if isinstance(investigation_probe, dict)
+            and isinstance(investigation_probe.get("action"), dict)
+            else None
+        )
+        if investigation_action is not None:
+            current_source = business_investigation.current_source_version(
+                self,
+                actor,
+                book,
+                investigation_probe.get("kind"),
+                investigation_probe.get("target_id"),
+                investigation_probe.get("period"),
+            )
+            if current_source != investigation_probe.get(
+                "source_version"
+            ) or current_source != investigation_action.get("source_version"):
+                raise AccountingError("来源已变化，请重新调查后再预览写动作", 409)
+            suggestion_version = 1
+            suggestion_id = None
+        else:
+            if not suggestion_id:
+                raise AccountingError("该发现没有关联自动化建议，不能预览写动作", 409)
+            suggestion = self.automation.get_suggestion(actor, suggestion_id)
+            if suggestion["status"] != "suggested":
+                raise AccountingError("对应的自动化建议已处理，不能预览写动作", 409)
+            suggestion_version = int(suggestion["version"])
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
@@ -1798,17 +1985,54 @@ class AgentOrchestratorService:
                 raise AccountingError(
                     "当前发现不可预览写动作（仅待确认的自动建议可预览写动作）", 409
                 )
-            payload_data = (
-                json.loads(finding["payload_json"]) if finding["payload_json"] else {}
-            )
+            payload_data = json.loads(finding["payload_json"]) if finding["payload_json"] else {}
             action_kind = finding["action_kind"]
             task_type = finding["task_type"]
-            if action_kind == "create_draft":
+            action_kind_label = ACTION_KINDS.get(action_kind, action_kind)
+            live_investigation = (
+                payload_data.get("investigation") if isinstance(payload_data, dict) else None
+            )
+            live_action = (
+                live_investigation.get("action")
+                if isinstance(live_investigation, dict)
+                and isinstance(live_investigation.get("action"), dict)
+                else None
+            )
+            if action_kind == "create_draft" and live_action is not None:
+                order_create = live_action.get("order_create")
+                if live_action.get("kind") != "writeoff_order_create" or not isinstance(
+                    order_create, dict
+                ):
+                    raise AccountingError("该调查发现没有可执行写动作，不能预览", 409)
+                if live_investigation.get("source_version") != investigation_probe.get(
+                    "source_version"
+                ):
+                    raise AccountingError("来源已变化，请重新调查后再预览写动作", 409)
+                suggestion_id = None
+                suggestion_version = 1
+                preview_payload = {
+                    "investigation": {
+                        "kind": live_investigation.get("kind"),
+                        "kind_label": live_investigation.get("kind_label"),
+                        "target_id": live_investigation.get("target_id"),
+                        "period": live_investigation.get("period"),
+                        "source_version": live_investigation.get("source_version"),
+                    },
+                    "target": live_action.get("target"),
+                    "order_create": order_create,
+                    "write_off": False,
+                }
+                action_kind_label = "生成核销草稿单（核销服务既有幂等路径）"
+                description = (
+                    "经人工确认后，调用既有核销服务幂等创建一张核销草稿单"
+                    "（建议待接受、核销未确认、不过账），不自动确认建议或核销。"
+                )
+                what = "调用既有核销服务 create_order 幂等创建一张核销草稿单"
+                not_do = "不自动确认核销建议、不核销、不生成或过账凭证、不修改既有单据"
+            elif action_kind == "create_draft":
                 document = payload_data.get("document")
                 if not isinstance(document, dict) or not document.get("lines"):
-                    raise AccountingError(
-                        "该发现缺少可生成的草稿内容，不能预览写动作", 409
-                    )
+                    raise AccountingError("该发现缺少可生成的草稿内容，不能预览写动作", 409)
                 preview_payload = {
                     "document": document,
                     "document_type": document.get("document_type"),
@@ -1825,9 +2049,7 @@ class AgentOrchestratorService:
                 receipt_record_id = payload_data.get("receipt_record_id")
                 statement_line_id = payload_data.get("statement_line_id")
                 if not receipt_record_id or not statement_line_id:
-                    raise AccountingError(
-                        "该发现缺少匹配依据（回单或流水行），不能预览写动作", 409
-                    )
+                    raise AccountingError("该发现缺少匹配依据（回单或流水行），不能预览写动作", 409)
                 preview_payload = {
                     "receipt_record_id": receipt_record_id,
                     "statement_line_id": statement_line_id,
@@ -1842,9 +2064,7 @@ class AgentOrchestratorService:
                     "不写连接器匹配表、不改流水状态、不自动核销或过账。"
                 )
                 what = "记录一次人工接受匹配建议的回执（仅审计与建议状态）"
-                not_do = (
-                    "不自动核销、不生成凭证、不修改银行流水/回单/连接器匹配表、不过账"
-                )
+                not_do = "不自动核销、不生成凭证、不修改银行流水/回单/连接器匹配表、不过账"
             else:
                 raise AccountingError("不支持的写动作类型", 409)
             for old in conn.execute(
@@ -1870,9 +2090,7 @@ class AgentOrchestratorService:
             at = now()
             at_dt = _parse_dt(at)
             expires_at = (
-                (at_dt + timedelta(seconds=ACTION_TTL_SECONDS)).isoformat(
-                    timespec="microseconds"
-                )
+                (at_dt + timedelta(seconds=ACTION_TTL_SECONDS)).isoformat(timespec="microseconds")
                 if at_dt
                 else at
             )
@@ -1884,7 +2102,7 @@ class AgentOrchestratorService:
                 "task_type": task_type,
                 "task_type_label": TASK_TYPES.get(task_type, task_type),
                 "action_kind": action_kind,
-                "action_kind_label": ACTION_KINDS.get(action_kind, action_kind),
+                "action_kind_label": action_kind_label,
                 "automation_suggestion_id": suggestion_id,
                 "expected_suggestion_version": suggestion_version,
                 "title": f"写动作预览：{finding['title']}"[:200],
@@ -1962,23 +2180,111 @@ class AgentOrchestratorService:
                     "expires_at": expires_at,
                 },
             )
-            row = conn.execute(
-                "SELECT * FROM agent_actions WHERE id=?", (action_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM agent_actions WHERE id=?", (action_id,)).fetchone()
             return self._action_view(row)
+
+    def _expire_investigation_action(self, actor, action_id, book_id, error_text):
+        with self.db.transaction(actor=actor) as conn:
+            action = conn.execute("SELECT * FROM agent_actions WHERE id=?", (action_id,)).fetchone()
+            if action is None:
+                raise AccountingError("写动作不存在或无权访问", 404)
+            book = self.access.book(conn, actor, book_id, "edit")
+            company_id = book["company_id"]
+        with self.db.transaction(
+            write=True, actor=actor, company_id=company_id, write_scope="company"
+        ) as conn:
+            book = self.access.book(conn, actor, book_id, "edit")
+            action = conn.execute("SELECT * FROM agent_actions WHERE id=?", (action_id,)).fetchone()
+            if action["status"] == "confirming":
+                conn.execute(
+                    "UPDATE agent_actions SET status='expired', error=?, "
+                    "version=version+1 WHERE id=? AND status='confirming'",
+                    (error_text, action_id),
+                )
+                self._event(
+                    conn,
+                    actor,
+                    book,
+                    "action_expired",
+                    finding_id=action["finding_id"],
+                    action_id=action_id,
+                    note="来源已变化，原写动作预览失效，未执行写动作",
+                    payload={"reason": "source_changed"},
+                )
+        raise AccountingError(error_text, 409)
+
+    def _confirm_investigation_action(self, actor, action_id, action, finding, inv, payload):
+        action_data = inv.get("action") or {}
+        order_create = dict(action_data.get("order_create") or {})
+        try:
+            with self.db.transaction(write=False, actor=actor) as conn:
+                book = self.access.book(conn, actor, action["book_id"], "edit")
+            current = business_investigation.current_source_version(
+                self,
+                actor,
+                book,
+                inv.get("kind"),
+                inv.get("target_id"),
+                inv.get("period"),
+            )
+        except AccountingError as error:
+            return self._finalize_action_failure(
+                actor,
+                action_id,
+                action["book_id"],
+                f"来源复核失败，未执行写动作：{error.detail}",
+            )
+        if current != action_data.get("source_version") or current != inv.get("source_version"):
+            self._expire_investigation_action(
+                actor, action_id, action["book_id"], "来源已变化，请重新调查并预览确认"
+            )
+        order_create["book_id"] = action["book_id"]
+        try:
+            from ..writeoff.models import WriteoffOrderCreate
+            from ..writeoff.service import WriteoffService
+
+            result = WriteoffService(self.db).create_order(
+                actor, WriteoffOrderCreate(**order_create)
+            )
+        except AccountingError as error:
+            return self._finalize_action_failure(
+                actor,
+                action_id,
+                action["book_id"],
+                f"核销草稿单创建失败：{error.detail}",
+            )
+        except Exception as error:  # noqa: BLE001
+            return self._finalize_action_failure(
+                actor,
+                action_id,
+                action["book_id"],
+                f"写动作结果未知（{type(error).__name__}），不会自动重试；"
+                f"请回查原核销单，幂等键 {order_create.get('idempotency_key')}",
+            )
+        normalized = result
+        if isinstance(result, dict) and isinstance(result.get("order"), dict):
+            normalized = {
+                "order": result["order"],
+                "replayed": bool(result.get("replay")),
+                "path": "writeoff.create_order",
+                "idempotency_key": order_create.get("idempotency_key"),
+                "write_off": False,
+                "auto_posting": False,
+                "auto_approval": False,
+            }
+        return self._finalize_action_success(
+            actor, action_id, action["book_id"], normalized, payload
+        )
 
     def _confirm_replay(self, actor, action_id, receipt_row):
         with self.db.transaction(actor=actor) as conn:
-            action = conn.execute(
-                "SELECT * FROM agent_actions WHERE id=?", (action_id,)
-            ).fetchone()
+            action = conn.execute("SELECT * FROM agent_actions WHERE id=?", (action_id,)).fetchone()
             finding = conn.execute(
                 "SELECT * FROM agent_findings WHERE id=?", (action["finding_id"],)
             ).fetchone()
             result = (
                 json.loads(receipt_row["result_json"])
-                if receipt_row["status"] != "failed"
-                and receipt_row["result_json"]
+                if receipt_row["status"] != "failed" and receipt_row["result_json"]
                 else None
             )
             return {
@@ -1995,9 +2301,7 @@ class AgentOrchestratorService:
         if payload.confirmed is not True:
             raise AccountingError("必须明确确认（confirmed=true）后才能执行写动作", 409)
         with self.db.transaction(actor=actor) as conn:
-            action = conn.execute(
-                "SELECT * FROM agent_actions WHERE id=?", (action_id,)
-            ).fetchone()
+            action = conn.execute("SELECT * FROM agent_actions WHERE id=?", (action_id,)).fetchone()
             if action is None:
                 raise AccountingError("写动作不存在或无权访问", 404)
             book = self.access.book(conn, actor, action["book_id"], "edit")
@@ -2015,35 +2319,23 @@ class AgentOrchestratorService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, action["book_id"], "edit")
-            action = conn.execute(
-                "SELECT * FROM agent_actions WHERE id=?", (action_id,)
-            ).fetchone()
+            action = conn.execute("SELECT * FROM agent_actions WHERE id=?", (action_id,)).fetchone()
             finding = conn.execute(
                 "SELECT * FROM agent_findings WHERE id=?", (action["finding_id"],)
             ).fetchone()
             if action["fingerprint"] != payload.fingerprint:
-                raise AccountingError(
-                    "写动作指纹不一致，预览内容可能已变化，请重新预览", 409
-                )
+                raise AccountingError("写动作指纹不一致，预览内容可能已变化，请重新预览", 409)
             if action["status"] == "confirmed":
-                raise AccountingError(
-                    "该动作已执行完成，不会重复执行；请查询原执行回执", 409
-                )
+                raise AccountingError("该动作已执行完成，不会重复执行；请查询原执行回执", 409)
             if action["status"] == "confirm_failed":
-                raise AccountingError(
-                    "该动作上次执行失败，不会自动重试；请重新预览并确认", 409
-                )
+                raise AccountingError("该动作上次执行失败，不会自动重试；请重新预览并确认", 409)
             if action["status"] == "confirming":
-                raise AccountingError(
-                    "该动作正在执行中，请稍后查询执行回执，不会重复执行", 409
-                )
+                raise AccountingError("该动作正在执行中，请稍后查询执行回执，不会重复执行", 409)
             at = now()
             now_dt = _parse_dt(at)
             expires_dt = _parse_dt(action["expires_at"])
             pending_error = None
-            if action["status"] != "prepared" or (
-                expires_dt and now_dt and now_dt > expires_dt
-            ):
+            if action["status"] != "prepared" or (expires_dt and now_dt and now_dt > expires_dt):
                 conn.execute(
                     "UPDATE agent_actions SET status='expired', error=?, "
                     "version=version+1 WHERE id=?",
@@ -2059,9 +2351,7 @@ class AgentOrchestratorService:
                     note="写动作预览已过期，需重新预览",
                     payload={"reason": "expired"},
                 )
-                pending_error = AccountingError(
-                    "写动作预览已过期，请重新预览并确认", 409
-                )
+                pending_error = AccountingError("写动作预览已过期，请重新预览并确认", 409)
             elif (
                 finding["status"] != "suggested"
                 or finding["version"] != action["expected_finding_version"]
@@ -2081,9 +2371,7 @@ class AgentOrchestratorService:
                     note="建议状态或版本已变化，原预览失效",
                     payload={"reason": "stale_finding"},
                 )
-                pending_error = AccountingError(
-                    "建议状态或版本已变化，请重新预览并确认", 409
-                )
+                pending_error = AccountingError("建议状态或版本已变化，请重新预览并确认", 409)
             else:
                 cursor = conn.execute(
                     "UPDATE agent_actions SET status='confirming', idempotency_key=?, "
@@ -2107,6 +2395,16 @@ class AgentOrchestratorService:
                 ).fetchone()
         if pending_error is not None:
             raise pending_error
+        confirm_payload = json.loads(finding["payload_json"]) if finding["payload_json"] else {}
+        confirm_investigation = (
+            confirm_payload.get("investigation") if isinstance(confirm_payload, dict) else None
+        )
+        if isinstance(confirm_investigation, dict) and isinstance(
+            confirm_investigation.get("action"), dict
+        ):
+            return self._confirm_investigation_action(
+                actor, action_id, action, finding, confirm_investigation, payload
+            )
         if not finding["automation_suggestion_id"]:
             return self._finalize_action_failure(
                 actor,
@@ -2133,9 +2431,7 @@ class AgentOrchestratorService:
             )
         if isinstance(result, dict) and isinstance(result.get("result"), dict):
             result = result["result"]
-        return self._finalize_action_success(
-            actor, action_id, action["book_id"], result, payload
-        )
+        return self._finalize_action_success(actor, action_id, action["book_id"], result, payload)
 
     def _finalize_action_failure(self, actor, action_id, book_id, error_text):
         error_text = str(error_text)[:1000]
@@ -2149,9 +2445,7 @@ class AgentOrchestratorService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, book_id, "edit")
-            action = conn.execute(
-                "SELECT * FROM agent_actions WHERE id=?", (action_id,)
-            ).fetchone()
+            action = conn.execute("SELECT * FROM agent_actions WHERE id=?", (action_id,)).fetchone()
             at = now()
             conn.execute(
                 "UPDATE agent_actions SET status='confirm_failed', error=?, "
@@ -2208,9 +2502,7 @@ class AgentOrchestratorService:
                     "idempotency_key": action["idempotency_key"],
                 },
             )
-        raise AccountingError(
-            f"写动作执行失败并已记录失败回执，不会自动重发：{error_text}", 409
-        )
+        raise AccountingError(f"写动作执行失败并已记录失败回执，不会自动重发：{error_text}", 409)
 
     def _finalize_action_success(self, actor, action_id, book_id, result, payload):
         result_json = _json(result)
@@ -2224,9 +2516,7 @@ class AgentOrchestratorService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, book_id, "edit")
-            action = conn.execute(
-                "SELECT * FROM agent_actions WHERE id=?", (action_id,)
-            ).fetchone()
+            action = conn.execute("SELECT * FROM agent_actions WHERE id=?", (action_id,)).fetchone()
             at = now()
             conn.execute(
                 "UPDATE agent_actions SET status='confirmed', result_json=?, error='', "
@@ -2315,9 +2605,7 @@ class AgentOrchestratorService:
         if payload.correction is not None and len(_json(payload.correction)) > 20000:
             raise AccountingError("修正内容过大（最多 20000 字符）", 422)
         with self.db.transaction(actor=actor) as conn:
-            row = conn.execute(
-                "SELECT * FROM agent_findings WHERE id=?", (finding_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM agent_findings WHERE id=?", (finding_id,)).fetchone()
             if row is None:
                 raise AccountingError("发现不存在或无权访问", 404)
             book = self._book_for_review(conn, actor, row["book_id"])
@@ -2330,14 +2618,10 @@ class AgentOrchestratorService:
                     "该发现带写动作，请使用动作预览确认或驳回，不能仅确认知悉", 409
                 )
             if payload.decision == "corrected" and row["action_kind"]:
-                raise AccountingError(
-                    "该发现带写动作，请使用动作预览确认或驳回，不能直接修正", 409
-                )
+                raise AccountingError("该发现带写动作，请使用动作预览确认或驳回，不能直接修正", 409)
             suggestion = None
             if row["automation_suggestion_id"] and payload.decision == "rejected":
-                suggestion = self.automation.get_suggestion(
-                    actor, row["automation_suggestion_id"]
-                )
+                suggestion = self.automation.get_suggestion(actor, row["automation_suggestion_id"])
                 if suggestion["status"] not in (
                     "suggested",
                     "manual_review",
@@ -2349,10 +2633,7 @@ class AgentOrchestratorService:
                         409,
                     )
         company_id = book["company_id"]
-        if (
-            suggestion is not None
-            and suggestion["status"] in ("suggested", "manual_review")
-        ):
+        if suggestion is not None and suggestion["status"] in ("suggested", "manual_review"):
             self.automation.reject(
                 actor,
                 suggestion["id"],
@@ -2362,17 +2643,13 @@ class AgentOrchestratorService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book = self._book_for_review(conn, actor, row["book_id"])
-            row = conn.execute(
-                "SELECT * FROM agent_findings WHERE id=?", (finding_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM agent_findings WHERE id=?", (finding_id,)).fetchone()
             if row["status"] not in ("suggested", "manual_review"):
                 raise AccountingError("该发现已处理结束，不能重复复核", 409)
             if row["version"] != payload.expected_version:
                 raise AccountingError("发现版本已变化，请刷新后重试", 409)
             at = now()
-            correction_json = (
-                _json(payload.correction) if payload.correction is not None else ""
-            )
+            correction_json = _json(payload.correction) if payload.correction is not None else ""
             conn.execute(
                 "UPDATE agent_findings SET status=?, reviewed_by=?, reviewed_at=?, "
                 "review_decision=?, review_note=?, correction_json=?, "
@@ -2448,9 +2725,7 @@ class AgentOrchestratorService:
     # -------------------------------------------------------------- takeover
     def takeover_run(self, actor, run_id, payload: RunTakeoverRequest):
         with self.db.transaction(actor=actor) as conn:
-            run = conn.execute(
-                "SELECT * FROM agent_runs WHERE id=?", (run_id,)
-            ).fetchone()
+            run = conn.execute("SELECT * FROM agent_runs WHERE id=?", (run_id,)).fetchone()
             if run is None:
                 raise AccountingError("运行记录不存在或无权访问", 404)
             book = self.access.book(conn, actor, run["book_id"], "edit")
@@ -2459,18 +2734,28 @@ class AgentOrchestratorService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, run["book_id"], "edit")
-            row = conn.execute(
-                "SELECT * FROM agent_runs WHERE id=?", (run_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM agent_runs WHERE id=?", (run_id,)).fetchone()
             if row["status"] == "running":
-                raise AccountingError("任务仍在执行中，无法接管", 409)
+                try:
+                    request_data = json.loads(row["request_json"] or "{}")
+                except ValueError:
+                    request_data = {}
+                request_input = (
+                    request_data.get("input") if isinstance(request_data, dict) else None
+                )
+                investigation_input = (
+                    request_input.get("investigation") if isinstance(request_input, dict) else None
+                )
+                if not isinstance(investigation_input, dict):
+                    raise AccountingError("任务仍在执行中，无法接管", 409)
             if row["status"] == "taken_over":
                 raise AccountingError("该运行已由人工接管，不能重复接管", 409)
             at = now()
             conn.execute(
                 "UPDATE agent_runs SET status='taken_over', taken_over_by=?, "
-                "taken_over_at=?, takeover_reason=? WHERE id=?",
-                (actor.user_id, at, payload.reason, run_id),
+                "taken_over_at=?, takeover_reason=?, finished_at=COALESCE(finished_at, ?) "
+                "WHERE id=?",
+                (actor.user_id, at, payload.reason, at, run_id),
             )
             self._event(
                 conn,
@@ -2489,9 +2774,7 @@ class AgentOrchestratorService:
                 run_id,
                 {"reason": payload.reason, "previous_status": row["status"]},
             )
-            fresh = conn.execute(
-                "SELECT * FROM agent_runs WHERE id=?", (run_id,)
-            ).fetchone()
+            fresh = conn.execute("SELECT * FROM agent_runs WHERE id=?", (run_id,)).fetchone()
             return self._run_detail(conn, book, fresh)
 
     # ------------------------------------------------------ evaluation/overview
@@ -2510,13 +2793,11 @@ class AgentOrchestratorService:
                 scope,
             ).fetchall()
             review_rows = conn.execute(
-                "SELECT decision FROM agent_reviews WHERE firm_id=? AND company_id=? "
-                "AND book_id=?",
+                "SELECT decision FROM agent_reviews WHERE firm_id=? AND company_id=? AND book_id=?",
                 scope,
             ).fetchall()
             action_rows = conn.execute(
-                "SELECT status FROM agent_actions WHERE firm_id=? AND company_id=? "
-                "AND book_id=?",
+                "SELECT status FROM agent_actions WHERE firm_id=? AND company_id=? AND book_id=?",
                 scope,
             ).fetchall()
         runs_by_status = {status: 0 for status in TASK_STATUSES}
@@ -2527,18 +2808,12 @@ class AgentOrchestratorService:
         findings_by_status = {status: 0 for status in FINDING_STATUSES}
         findings_by_task = {task: 0 for task in TASK_TYPES}
         for row in finding_rows:
-            findings_by_status[row["status"]] = (
-                findings_by_status.get(row["status"], 0) + 1
-            )
-            findings_by_task[row["task_type"]] = (
-                findings_by_task.get(row["task_type"], 0) + 1
-            )
+            findings_by_status[row["status"]] = findings_by_status.get(row["status"], 0) + 1
+            findings_by_task[row["task_type"]] = findings_by_task.get(row["task_type"], 0) + 1
         finding_total = len(finding_rows)
         auto_count = sum(1 for row in finding_rows if row["action_kind"])
         manual_count = finding_total - auto_count
-        exception_linked = sum(
-            1 for row in finding_rows if row["exception_item_id"]
-        )
+        exception_linked = sum(1 for row in finding_rows if row["exception_item_id"])
         decisions = [row["decision"] for row in review_rows]
         reviews = {
             "total": len(decisions),
@@ -2553,20 +2828,12 @@ class AgentOrchestratorService:
             if reviewed
             else None
         )
-        reviews["corrected_rate"] = (
-            round(reviews["corrected"] / reviewed, 4) if reviewed else None
-        )
-        reviews["rejection_rate"] = (
-            round(reviews["rejected"] / reviewed, 4) if reviewed else None
-        )
+        reviews["corrected_rate"] = round(reviews["corrected"] / reviewed, 4) if reviewed else None
+        reviews["rejection_rate"] = round(reviews["rejected"] / reviewed, 4) if reviewed else None
         action_by_status = {status: 0 for status in ACTION_STATUSES}
         for row in action_rows:
-            action_by_status[row["status"]] = (
-                action_by_status.get(row["status"], 0) + 1
-            )
-        terminal_actions = (
-            action_by_status["confirmed"] + action_by_status["confirm_failed"]
-        )
+            action_by_status[row["status"]] = action_by_status.get(row["status"], 0) + 1
+        terminal_actions = action_by_status["confirmed"] + action_by_status["confirm_failed"]
         actions = {
             "total": len(action_rows),
             "prepared": action_by_status["prepared"],

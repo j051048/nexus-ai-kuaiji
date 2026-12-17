@@ -4586,3 +4586,36 @@ dd,
     padding: 20px 16px 24px;
   }
 }
+
+/* OPT10: queue continuation and keyboard hints (shared by home and inbox). */
+.task-key-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+.task-key-hint kbd {
+  min-width: 18px;
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  text-align: center;
+}
+.workspace-continue-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+@media (max-width: 720px) {
+  .task-key-hint {
+    display: none;
+  }
+}

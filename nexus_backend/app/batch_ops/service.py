@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from ..accounting.domain import Actor, AccountingError
 from ..accounting.models import ExportRequest
+from ..accounting.purpose import book_has_payroll_lineage, book_is_rehearsal
 from ..accounting.service import AccountingService, fingerprint, export_matches_versions
 from ..delivery.monthly_models import MonthlyPackageCreate
 from ..delivery.monthly_package import MonthlyPackageService
@@ -138,7 +139,7 @@ class BatchOperationsService:
             with self.db.transaction(actor=actor) as conn:
                 self.access.require_manager(conn, actor)
                 book = conn.execute(
-                    "SELECT id,name FROM books WHERE company_id=? AND period=?",
+                    "SELECT id,name,purpose FROM books WHERE company_id=? AND period=?",
                     (company_id, period),
                 ).fetchone()
                 if not book:
@@ -148,6 +149,28 @@ class BatchOperationsService:
                     self.access.book(conn, actor, book["id"], "review")
                 except AccountingError:
                     companies.append({"company_id": company_id, "blocked": "no_access"})
+                    continue
+                if book_is_rehearsal(book):
+                    companies.append(
+                        {
+                            "company_id": company_id,
+                            "book_id": book["id"],
+                            "book_name": book["name"],
+                            "blocked": "rehearsal_book",
+                            "drafts": [],
+                        }
+                    )
+                    continue
+                if book_has_payroll_lineage(conn, book["id"]):
+                    companies.append(
+                        {
+                            "company_id": company_id,
+                            "book_id": book["id"],
+                            "book_name": book["name"],
+                            "blocked": "synthetic_payroll_lineage",
+                            "drafts": [],
+                        }
+                    )
                     continue
                 rows = conn.execute(
                     "SELECT id,version FROM drafts WHERE book_id=? AND status='approved' "
@@ -309,7 +332,7 @@ class BatchOperationsService:
             with self.db.transaction(actor=actor) as conn:
                 self.access.require_manager(conn, actor)
                 book = conn.execute(
-                    "SELECT id,name FROM books WHERE company_id=? AND period=?",
+                    "SELECT id,name,purpose FROM books WHERE company_id=? AND period=?",
                     (company_id, period),
                 ).fetchone()
                 if not book:
@@ -319,6 +342,26 @@ class BatchOperationsService:
                     self.access.book(conn, actor, book["id"], "review")
                 except AccountingError:
                     companies.append({"company_id": company_id, "blocked": "no_access"})
+                    continue
+                if book_is_rehearsal(book):
+                    companies.append(
+                        {
+                            "company_id": company_id,
+                            "book_id": book["id"],
+                            "book_name": book["name"],
+                            "blocked": "rehearsal_book",
+                        }
+                    )
+                    continue
+                if book_has_payroll_lineage(conn, book["id"]):
+                    companies.append(
+                        {
+                            "company_id": company_id,
+                            "book_id": book["id"],
+                            "book_name": book["name"],
+                            "blocked": "synthetic_payroll_lineage",
+                        }
+                    )
                     continue
                 report = conn.execute(
                     "SELECT id,version,status FROM report_runs WHERE book_id=? AND period=? "

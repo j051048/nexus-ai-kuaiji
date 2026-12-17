@@ -59,12 +59,42 @@ const traceDocument = {
   book_id: 'book-1',
 };
 
+function ratioMetric(
+  code: string,
+  label: string,
+  numerator: number,
+  denominator: number,
+  source: string,
+  display?: string,
+): AutomationMetrics['metrics']['straight_through_rate'] {
+  const value = denominator > 0 ? Math.round((numerator / denominator) * 10000) / 10000 : null;
+  return {
+    code,
+    label,
+    value,
+    numerator,
+    denominator,
+    unit: 'ratio',
+    display: display ?? (value === null ? '—' : `${(value * 100).toFixed(1)}%`),
+    source,
+    data_status: denominator > 0 ? 'sufficient' : 'insufficient_denominator',
+    period: '2026-10',
+    updated_at: '2026-12-16T00:00:00+00:00',
+    caliber_version: '2026-12-OPT05-v2',
+  };
+}
+
 function metricsReport(overrides: Partial<AutomationMetrics> = {}): AutomationMetrics {
   return {
     company_id: 'company-1',
-    book_id: null,
+    book_id: 'book-1',
     document_type: null,
     period: '2026-10',
+    caliber_version: '2026-12-OPT05-v2',
+    caliber_history: [
+      { version: '2026-12-B8B9-v1', note: '初版指标' },
+      { version: '2026-12-OPT05-v2', note: 'OPT05 口径' },
+    ],
     window: {
       from: '2026-09-30T16:00:00+00:00',
       to: '2026-10-31T16:00:00+00:00',
@@ -74,33 +104,93 @@ function metricsReport(overrides: Partial<AutomationMetrics> = {}): AutomationMe
     as_of: '2026-12-16T00:00:00+00:00',
     metrics: {
       straight_through_rate: {
-        code: 'straight_through_rate',
-        label: '直通率',
-        value: 0.3333,
-        numerator: 1,
-        denominator: 3,
-        unit: 'ratio',
-        display: '33.3%',
-        source: 'accounting_document_events',
+        ...ratioMetric(
+          'straight_through_rate',
+          '自动直通率',
+          1,
+          3,
+          'accounting_document_events / accounting_document_vouchers',
+        ),
+        numerator_definition: '系统来源且无人工改动、无异常/撤回/驳回、已批准且已记账的单据数',
+        denominator_definition: '统计窗口内提交的单据数（固定包含失败、异常与转人工单据）',
       },
-      exception_rate: {
-        code: 'exception_rate',
-        label: '异常率',
-        value: 0,
-        numerator: 0,
-        denominator: 3,
-        unit: 'ratio',
-        display: '0.0%',
-        source: 'document_exception_records',
+      automated_handling_rate: ratioMetric(
+        'automated_handling_rate',
+        '自动处理率（至强制复核前）',
+        1,
+        3,
+        'accounting_document_events / ledger source rows',
+      ),
+      first_pass_rate: ratioMetric(
+        'first_pass_rate',
+        '一次通过率',
+        2,
+        3,
+        'accounting_document_events / document_exception_records',
+      ),
+      formal_completion_rate: ratioMetric(
+        'formal_completion_rate',
+        '正式完成率',
+        2,
+        3,
+        'accounting_document_vouchers',
+      ),
+      exception_rate: ratioMetric('exception_rate', '异常率', 0, 3, 'document_exception_records'),
+      manual_change_rate: ratioMetric(
+        'manual_change_rate',
+        '人工改动率',
+        0,
+        3,
+        'accounting_document_events / ledger source rows',
+      ),
+      rejection_rate: ratioMetric('rejection_rate', '驳回率', 1, 3, 'accounting_document_events'),
+      process_elapsed_minutes: {
+        code: 'process_elapsed_minutes',
+        label: '流程历时（分钟）',
+        value: 12.5,
+        numerator: 750,
+        denominator: 2,
+        unit: 'minutes_total',
+        display: '12.5 分钟',
+        document_count: 2,
+        is_labour_time: false,
+        measure: 'process_elapsed',
+        period: '2026-10',
+        source: 'accounting_document_events',
+        updated_at: '2026-12-16T00:00:00+00:00',
+      },
+      effective_work_minutes: {
+        code: 'effective_work_minutes',
+        label: '有效工时（分钟）',
+        value: null,
+        numerator: null,
+        denominator: 0,
+        unit: 'minutes_total',
+        display: '—',
+        data_status: 'insufficient_evidence',
+        display_reason:
+          '缺少任务开始/暂停/恢复/完成事件与人工抽样核对证据，有效工时留空，不以流程历时推算',
+        waiting_seconds_by_category: { wait_queue: null },
+        period: '2026-10',
+        source: 'worktime_samples',
+        updated_at: null,
+        caliber_version: '2026-12-OPT05-v2',
       },
       manual_minutes: {
         code: 'manual_minutes',
-        label: '人工处理分钟',
+        label: '人工处理分钟（历史名称，实为流程历时）',
         value: 12.5,
-        unit: 'minutes',
+        numerator: 750,
+        denominator: 2,
+        unit: 'minutes_total',
         display: '12.5 分钟',
         document_count: 2,
         source: 'accounting_document_events',
+        is_labour_time: false,
+        deprecated: true,
+        deprecated_alias_of: 'process_elapsed_minutes',
+        period: '2026-10',
+        updated_at: '2026-12-16T00:00:00+00:00',
       },
       pending_count: {
         code: 'pending_count',
@@ -126,12 +216,87 @@ function metricsReport(overrides: Partial<AutomationMetrics> = {}): AutomationMe
         source: 'exception_pool_items',
       },
     },
+    breakdown: {
+      automated_handling: 1,
+      first_pass: 2,
+      formal_completion: 2,
+      exception: 0,
+      manual_change: 0,
+      rejection: 1,
+      straight_through: 1,
+    },
+    exclusions: {
+      straight_through_rate: {
+        excluded_documents: 2,
+        reasons: { manual_source: 1, rejected: 1 },
+        reason_labels: {
+          manual_source: '人工全程录入（不计自动直通）',
+          rejected: '曾被驳回',
+        },
+      },
+    },
+    sample_ledger: [
+      {
+        sample_id: 'doc-1',
+        document_no: '记-202610-0001',
+        company_id: 'company-1',
+        book_id: 'book-1',
+        document_type: 'income_confirmation',
+        period: '2026-10',
+        process_version: '未记录（单据未存流程定义版本，待样本台账补充）',
+        process_version_recorded: false,
+        source_kind: 'manual',
+        flags: {
+          automated_handling: false,
+          first_pass: true,
+          formal_completion: true,
+          exception: false,
+          manual_change: false,
+          rejection: false,
+          straight_through: false,
+        },
+        exclusion_reasons: ['manual_source'],
+        submitted_at: '2026-10-15T01:00:00+00:00',
+        approved_at: '2026-10-15T02:00:00+00:00',
+        process_elapsed_seconds: 3600,
+      },
+    ],
     counts: {
       submitted_documents: 3,
       straight_through_documents: 1,
+      automated_handling_documents: 1,
+      first_pass_documents: 2,
+      formal_completion_documents: 2,
+      manual_change_documents: 0,
+      rejection_documents: 1,
       exception_documents: 0,
       documents_in_scope: 5,
     },
+    by_company: [
+      {
+        key: 'company-1',
+        label: 'company-1',
+        submitted_count: 3,
+        straight_through_count: 1,
+        straight_through_rate: 0.3333,
+        straight_through_display: '33.3%',
+        exception_document_count: 0,
+        exception_rate: 0,
+        exception_display: '0.0%',
+        automated_handling_count: 1,
+        automated_handling_display: '33.3%',
+        first_pass_count: 2,
+        first_pass_display: '66.7%',
+        formal_completion_count: 2,
+        formal_completion_display: '66.7%',
+        manual_change_count: 0,
+        manual_change_display: '0.0%',
+        rejection_count: 1,
+        rejection_display: '33.3%',
+      },
+    ],
+    by_book: [],
+    by_process_version: [],
     by_document_type: [
       {
         key: 'income_confirmation',
@@ -162,8 +327,10 @@ function metricsReport(overrides: Partial<AutomationMetrics> = {}): AutomationMe
       {
         code: 'straight_through_rate',
         name: '直通率',
-        numerator: '统计窗口内提交且未经驳回、未登记异常、未撤回凭证申请，且生成凭证已记账的单据数',
-        denominator: '统计窗口内提交的单据数（按 submitted 事件时间落入窗口的单据去重）',
+        numerator:
+          '窗口内提交、来源为系统生成（付款台账/计提计划/欠费档案）、未经人工草稿改动、未登记异常、未撤回凭证申请、未被驳回、已批准且生成凭证已记账的单据数',
+        denominator:
+          '统计窗口内提交的单据数（按 submitted 事件时间落入窗口的单据唯一标识去重，固定包含失败、异常与转人工单据）',
         unit: 'ratio',
         time_window: '按单据事件时间（UTC ISO8601，半开区间 [from, to)）',
         source:
@@ -390,9 +557,26 @@ describe('B8/B9 工作台服务端渲染', () => {
     expect(html).toContain('按期间');
     expect(html).toContain('income_confirmation');
     expect(html).toContain('指标口径定义');
-    expect(html).toContain(
-      '统计窗口内提交且未经驳回、未登记异常、未撤回凭证申请，且生成凭证已记账的单据数',
-    );
+    expect(html).toContain('窗口内提交、来源为系统生成（付款台账/计提计划/欠费档案）');
+    expect(html).toContain('人工全程录入即使零驳回也不计自动直通');
+    expect(html).toContain('自动直通率');
+    expect(html).toContain('一次通过率');
+    expect(html).toContain('正式完成率');
+    expect(html).toContain('流程历时（分钟）');
+    expect(html).toContain('有效工时（分钟）');
+    expect(html).toContain('缺少任务开始/暂停/恢复/完成事件与人工抽样核对证据');
+    expect(html).toContain('期间：2026-10');
+    expect(html).toContain('更新时间：2026-12-16T00:00:00+00:00');
+    expect(html).toContain('自动直通排除原因');
+    expect(html).toContain('人工全程录入（不计自动直通） 1 张');
+    expect(html).toContain('按法人');
+    expect(html).toContain('按账套');
+    expect(html).toContain('按流程版本');
+    expect(html).toContain('样本台账');
+    expect(html).toContain('doc-1');
+    expect(html).toContain('manual_source');
+    expect(html).toContain('口径版本：2026-12-OPT05-v2');
+    expect(html).toContain('历史指标');
     expect(html).toContain('埋点观测（不参与指标计算）');
     expect(html).toContain('窗口内埋点事件数：2');
     expect(html).toContain('pool_item_collected 1');
@@ -407,31 +591,60 @@ describe('B8/B9 工作台服务端渲染', () => {
         straight_through_documents: 0,
         exception_documents: 0,
         documents_in_scope: 2,
+        automated_handling_documents: 0,
+        first_pass_documents: 0,
+        formal_completion_documents: 0,
+        manual_change_documents: 0,
+        rejection_documents: 0,
       },
       by_document_type: [],
       by_period: [],
+      by_company: [],
+      by_book: [],
+      by_process_version: [],
+      sample_ledger: [],
+      exclusions: {
+        straight_through_rate: {
+          excluded_documents: 0,
+          reasons: {},
+          reason_labels: {},
+        },
+      },
       metrics: {
         ...metricsReport().metrics,
-        straight_through_rate: {
-          ...metricsReport().metrics.straight_through_rate,
-          value: null,
+        straight_through_rate: ratioMetric('straight_through_rate', '自动直通率', 0, 0, 'source'),
+        automated_handling_rate: ratioMetric(
+          'automated_handling_rate',
+          '自动处理率（至强制复核前）',
+          0,
+          0,
+          'source',
+        ),
+        first_pass_rate: ratioMetric('first_pass_rate', '一次通过率', 0, 0, 'source'),
+        formal_completion_rate: ratioMetric('formal_completion_rate', '正式完成率', 0, 0, 'source'),
+        exception_rate: ratioMetric('exception_rate', '异常率', 0, 0, 'source'),
+        manual_change_rate: ratioMetric('manual_change_rate', '人工改动率', 0, 0, 'source'),
+        rejection_rate: ratioMetric('rejection_rate', '驳回率', 0, 0, 'source'),
+        process_elapsed_minutes: {
+          ...metricsReport().metrics.process_elapsed_minutes,
+          value: 0,
           numerator: 0,
           denominator: 0,
-          display: '—',
+          document_count: 0,
+          display: '0.0 分钟',
         },
-        exception_rate: {
-          ...metricsReport().metrics.exception_rate,
-          value: null,
-          numerator: 0,
-          denominator: 0,
-          display: '—',
+        effective_work_minutes: {
+          ...metricsReport().metrics.effective_work_minutes,
+          data_status: 'insufficient_denominator',
+          display_reason: '窗口内没有提交单据，有效工时无法计算',
         },
       },
     });
     const html = renderToStaticMarkup(createElement(AutomationMetricsReport, { report: empty }));
     expect(html).toContain('—');
-    expect(html).toContain('窗口内暂无提交单据，直通率与异常率按口径显示为“—”，不代表 0% 直通。');
+    expect(html).toContain('窗口内暂无提交单据，比率按口径显示为“—”');
     expect(html).toContain('范围内暂无单据分组');
+    expect(html).toContain('范围内暂无提交样本');
     expect(html).not.toContain('0.0%');
   });
 

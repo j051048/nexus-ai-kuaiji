@@ -10,6 +10,12 @@ from pydantic import Field, StrictStr, field_validator, model_validator
 from ..accounting.domain import AccountingError
 from ..accounting.models import InputModel, cents_to_money, money_to_cents
 from ..accounting.service import now
+from ..treasury.funding import (
+    apply_ledger_source,
+    policy_mode,
+    require_account,
+    stable_source_key,
+)
 from .models import (
     DocumentCreate,
     DocumentLineInput,
@@ -273,9 +279,7 @@ class PaymentLedgerService:
         entry["invoice_amount"] = cents_to_money(int(entry["invoice_amount_cents"]))
         entry["budget_amount"] = cents_to_money(int(entry["budget_amount_cents"]))
         entry["status_label"] = ENTRY_STATUS_LABELS.get(entry["status"], entry["status"])
-        entry["source_type_label"] = SOURCE_LABELS.get(
-            entry["source_type"], entry["source_type"]
-        )
+        entry["source_type_label"] = SOURCE_LABELS.get(entry["source_type"], entry["source_type"])
         entry["invoice_status_label"] = INVOICE_LABELS.get(
             entry.get("invoice_status"), entry.get("invoice_status")
         )
@@ -426,6 +430,58 @@ class PaymentLedgerService:
             created_ids = []
             for row in prepared:
                 entry_id = f"ple-{uuid4().hex[:16]}"
+                source_key = stable_source_key(
+                    payload.source_type,
+                    source_ref=row["source_ref"],
+                    oa_event_id=row["oa_event_id"],
+                    oa_snapshot_id=row["oa_snapshot_id"],
+                    supplier_name=row["supplier_name"],
+                    amount_cents=row["amount_cents"],
+                    payment_date=row["payment_date"],
+                    invoice_no=row["invoice_no"],
+                )
+                reasons = list(row["reasons"])
+                if payload.source_type == "oa_paid_list":
+                    approval_status = "approved"
+                    settlement_status = "paid"
+                    paid_amount = row["amount_cents"]
+                    source_status = "already_paid" if not reasons else "manual_review"
+                elif payload.source_type == "payment_request":
+                    if row["oa_snapshot_id"]:
+                        approval_status = "approved"
+                        source_status = "payable" if not reasons else "manual_review"
+                        settlement_status = "unpaid"
+                        paid_amount = 0
+                    else:
+                        approval_status = "unknown"
+                        source_status = "manual_review"
+                        settlement_status = "unpaid"
+                        paid_amount = 0
+                        reasons.append("缺少已核准的 OA 快照/审批状态")
+                else:
+                    approval_status = "unknown"
+                    source_status = "manual_review"
+                    settlement_status = "unpaid"
+                    paid_amount = 0
+                    reasons.append("手工补录来源缺少审批依据，须独立复核确认")
+                funding_source_id = apply_ledger_source(
+                    conn,
+                    book,
+                    actor,
+                    source_key=source_key,
+                    source_type=payload.source_type,
+                    source_ref=row["source_ref"],
+                    approval_status=approval_status,
+                    source_status=source_status,
+                    settlement_status=settlement_status,
+                    approved_amount_cents=row["amount_cents"],
+                    paid_amount_cents=paid_amount,
+                    supplier_name=row["supplier_name"],
+                    payee_account=row["payee_account"],
+                    oa_event_id=row["oa_event_id"],
+                    oa_snapshot_id=row["oa_snapshot_id"],
+                    review_reason="；".join(reasons),
+                )
                 conn.execute(
                     "INSERT INTO payment_ledger_entries "
                     "(id, firm_id, company_id, book_id, period, source_type, source_ref, "
@@ -434,9 +490,9 @@ class PaymentLedgerService:
                     "invoice_amount_cents, budget_code, budget_amount_cents, account_code, "
                     "counter_account_code, auxiliary_json, status, exception_reason, "
                     "dedupe_key, duplicate_of, source_url, version, created_by, created_at, "
-                    "updated_by, updated_at) "
+                    "updated_by, updated_at, funding_source_id) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                    "?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
+                    "?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)",
                     (
                         entry_id,
                         book["firm_id"],
@@ -472,6 +528,7 @@ class PaymentLedgerService:
                         at,
                         actor.user_id,
                         at,
+                        funding_source_id,
                     ),
                 )
                 created_ids.append(entry_id)
@@ -486,6 +543,7 @@ class PaymentLedgerService:
                         "source_ref": row["source_ref"],
                         "status": row["status"],
                         "reasons": row["reasons"],
+                        "funding_source_id": funding_source_id,
                     },
                     at,
                 )
@@ -632,7 +690,9 @@ class PaymentLedgerService:
                     entry = self._enrich(conn, row)
                     entry["company_name"] = company_name["name"] if company_name else ""
                     items.append(entry)
-        items.sort(key=lambda item: (item["payment_date"], item["created_at"], item["id"]), reverse=True)
+        items.sort(
+            key=lambda item: (item["payment_date"], item["created_at"], item["id"]), reverse=True
+        )
         total = len(items)
         page = items[offset : offset + limit]
         return {
@@ -717,12 +777,13 @@ class PaymentLedgerService:
                     reason
                     for reason in (row["exception_reason"] or "").split("；")
                     if reason
-                    and reason
-                    not in ("缺少核算科目映射", "已核验发票金额与付款金额不一致")
+                    and reason not in ("缺少核算科目映射", "已核验发票金额与付款金额不一致")
                 ]
                 if not values["account_code"] or not values["counter_account_code"]:
                     reasons.append("缺少核算科目映射")
-                if values["invoice_status"] == "verified" and values["invoice_amount_cents"] not in (
+                if values["invoice_status"] == "verified" and values[
+                    "invoice_amount_cents"
+                ] not in (
                     0,
                     int(row["amount_cents"]),
                 ):
@@ -858,54 +919,105 @@ class PaymentLedgerService:
         return self.detail(actor, book_id, entry_id) | {"document": document}
 
     # ---------------------------------------------------------- payment order
-    def create_payment_order(self, actor, book_id, entry_id, payload: PaymentLedgerPaymentOrderRequest):
+    def create_payment_order(
+        self, actor, book_id, entry_id, payload: PaymentLedgerPaymentOrderRequest
+    ):
         with self.db.transaction(actor=actor) as conn:
-            book = self.documents.access.book(conn, actor, book_id, "pay")
-            row = self._entry_row(conn, book, entry_id)
-        if int(row["version"]) != payload.expected_version:
-            raise AccountingError("台账记录已被更新，请刷新后重试", 409)
-        if not row["document_id"]:
-            raise AccountingError("请先生成并复核付款单据", 409)
-        if row["payment_order_id"]:
-            raise AccountingError("该台账记录已生成付款指令", 409)
-        document = self.documents.detail(actor, book_id, row["document_id"])
-        if document["status"] != "approved":
-            raise AccountingError("付款单据须经独立复核批准后才能制单付款", 409)
-        order = self.payments.create(
-            actor,
-            book_id,
-            payee=row["supplier_name"],
-            payee_account=row["payee_account"] or "未提供",
-            amount_cents=int(row["amount_cents"]),
-            idempotency_key=f"payment-ledger-{entry_id}",
-            period=row["period"],
-        )
-        order = self.payments.submit(actor, order["id"])
+            book = self.documents.access.book(conn, actor, book_id, "read")
+            company_id = book["company_id"]
         at = now()
+        recovered = False
         with self.db.transaction(
             write=True,
             actor=actor,
-            company_id=book["company_id"],
+            company_id=company_id,
             write_scope="company",
         ) as conn:
-            current = self._entry_row(conn, book, entry_id)
-            if current["status"] != "document_created":
-                raise AccountingError("台账记录状态不允许生成付款指令", 409)
-            conn.execute(
-                "UPDATE payment_ledger_entries SET status='payment_created', "
-                "payment_order_id=?, version=version+1, updated_by=?, updated_at=? WHERE id=?",
-                (order["id"], actor.user_id, at, entry_id),
-            )
-            self._audit(
-                conn,
-                book,
-                entry_id,
-                "payment_order_created",
-                actor,
-                {"payment_order_id": order["id"], "status": order["status"]},
-                at,
-            )
-        return self.detail(actor, book_id, entry_id) | {"payment_order": order}
+            book = self.documents.access.book(conn, actor, book_id, "pay")
+            row = self._entry_row(conn, book, entry_id, for_update=True)
+            if row["payment_order_id"]:
+                existing = conn.execute(
+                    "SELECT * FROM payment_orders WHERE id=? AND book_id=?",
+                    (row["payment_order_id"], book_id),
+                ).fetchone()
+                if existing is None:
+                    raise AccountingError("台账已关联的付款指令不存在，请转人工核查", 409)
+                order = dict(existing)
+                recovered = True
+            else:
+                if int(row["version"]) != payload.expected_version:
+                    raise AccountingError("台账记录已被更新，请刷新后重试", 409)
+                if row["status"] != "document_created":
+                    raise AccountingError("台账记录状态不允许生成付款指令", 409)
+                if not row["document_id"]:
+                    raise AccountingError("请先生成并复核付款单据", 409)
+                document = conn.execute(
+                    "SELECT id, status FROM accounting_documents WHERE id=? AND book_id=? "
+                    "AND firm_id=? AND company_id=?",
+                    (row["document_id"], book_id, book["firm_id"], company_id),
+                ).fetchone()
+                if document is None:
+                    raise AccountingError("付款单据不存在或不属于当前账套", 409)
+                if document["status"] != "approved":
+                    raise AccountingError("付款单据须经独立复核批准后才能制单付款", 409)
+                source_id = row.get("funding_source_id")
+                mode = policy_mode(conn, book_id)
+                source = None
+                if source_id:
+                    source = conn.execute(
+                        "SELECT * FROM payment_sources WHERE id=? AND book_id=?",
+                        (source_id, book_id),
+                    ).fetchone()
+                    if source is None:
+                        raise AccountingError("台账关联的付款来源不存在", 409)
+                    if source["source_status"] == "already_paid":
+                        raise AccountingError(
+                            "该来源已付款，不得重新发起付款，只能关联回单、核销或记账", 409
+                        )
+                    if source["source_status"] != "payable":
+                        raise AccountingError("该来源当前不可付款（人工核查或已关闭）", 409)
+                    if source["settlement_status"] not in ("unpaid", "partial"):
+                        raise AccountingError("该来源结算状态不允许继续付款", 409)
+                    if source["approval_status"] != "approved":
+                        raise AccountingError("该来源尚未取得有效审批，不得发起付款", 409)
+                elif mode == "explicit":
+                    raise AccountingError("显式资金授权账套必须指定付款来源并取得显式资金授权", 409)
+                payee_account = require_account(row["payee_account"])
+                order = self.payments.create_in_tx(
+                    conn,
+                    actor,
+                    book,
+                    payee=row["supplier_name"],
+                    payee_account=payee_account,
+                    amount_cents=int(row["amount_cents"]),
+                    idempotency_key=f"payment-ledger-{entry_id}",
+                    period=row["period"],
+                    funding_source_id=source_id,
+                )
+                order = self.payments.submit_in_tx(conn, actor, order)
+                conn.execute(
+                    "UPDATE payment_ledger_entries SET status='payment_created', "
+                    "payment_order_id=?, version=version+1, updated_by=?, updated_at=? "
+                    "WHERE id=?",
+                    (order["id"], actor.user_id, at, entry_id),
+                )
+                self._audit(
+                    conn,
+                    book,
+                    entry_id,
+                    "payment_order_created",
+                    actor,
+                    {
+                        "payment_order_id": order["id"],
+                        "status": order["status"],
+                        "funding_source_id": source_id,
+                    },
+                    at,
+                )
+        result = self.detail(actor, book_id, entry_id) | {"payment_order": order}
+        if recovered:
+            result["recovered"] = True
+        return result
 
 
 def build_payment_ledger_router(actor_dependency):

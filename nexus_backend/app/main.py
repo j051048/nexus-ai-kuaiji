@@ -191,6 +191,8 @@ from .reports.router import build_report_router
 from .reports.service import ReportService
 from .tax.router import build_tax_router
 from .treasury.router import build_treasury_router
+from .treasury.funding import FundingService
+from .treasury.funding_router import build_funding_router
 from .treasury.service import PaymentService
 from .tax.sources import TaxSourceAdapter
 from .tax.workpaper import TaxWorkpaperService
@@ -221,6 +223,8 @@ from .b04_close.service import CloseService
 from .integrations.service import FinancialBridgeService
 from .settlements.service import SettlementService
 from .settlements.router import build_settlement_router
+from .writeoff.router import build_writeoff_router
+from .writeoff.service import WriteoffService
 from .documents.service import DocumentService
 from .documents.router import build_document_router, build_document_todos_router
 from .documents.attachments import DocumentAttachmentService
@@ -443,6 +447,7 @@ def create_app(
             application.state.fleet = FleetMetricsService(database)
             application.state.tax = TaxWorkpaperService(database)
             application.state.payments = PaymentService(database)
+            application.state.funding = FundingService(database)
             application.state.tax_policy_items = TaxPolicyItemService(database)
             application.state.tax_pilot = PilotBoundaryService(database)
             application.state.tax_sources = TaxSourceAdapter(database)
@@ -455,9 +460,7 @@ def create_app(
             application.state.tax_basis = TaxBasisService(database)
             application.state.tax_policy = TaxPolicyLibraryService(database)
             application.state.tax_policy_qa = TaxPolicyQaService(database)
-            application.state.tax_workbench = TaxWorkbenchService(
-                database, application.state.tax
-            )
+            application.state.tax_workbench = TaxWorkbenchService(database, application.state.tax)
             application.state.stamp_duty = StampDutyService(database)
             application.state.analytics = AnalyticsService(database)
             application.state.payroll = PayrollService(database)
@@ -568,6 +571,7 @@ def create_app(
                 orchestrator=application.state.agent,
             )
             application.state.connectors = ConnectorService(database)
+            application.state.writeoff = WriteoffService(database)
             application.state.tplus = TplusService(database)
             application.state.tplus_recon = TplusReconService(database)
             application.state.group_consolidation = GroupConsolidationService(database)
@@ -1436,6 +1440,7 @@ def create_app(
     app.include_router(build_agent_router(actor))
     app.include_router(build_agent_eval_router(actor))
     app.include_router(build_connectors_router(actor))
+    app.include_router(build_writeoff_router(actor))
     app.include_router(build_tplus_router(actor))
     app.include_router(build_tplus_opening_router(actor))
     app.include_router(build_industry_template_router(actor))
@@ -1466,6 +1471,7 @@ def create_app(
     app.include_router(build_analytics_router(actor))
     app.include_router(build_payroll_router(actor))
     app.include_router(build_treasury_router(actor))
+    app.include_router(build_funding_router(actor))
     app.include_router(build_document_roles_router(actor))
     app.include_router(build_close_router(actor))
     app.include_router(build_integrations_router(actor))

@@ -105,8 +105,9 @@ class ReimbursementReconService:
             clauses.append("id=?")
             params.append(batch_id)
         batches = conn.execute(
-            "SELECT * FROM invoice_import_batches WHERE " + " AND ".join(clauses) +
-            " ORDER BY created_at, id",
+            "SELECT * FROM invoice_import_batches WHERE "
+            + " AND ".join(clauses)
+            + " ORDER BY created_at, id",
             tuple(params),
         ).fetchall()
         invoices = []
@@ -164,7 +165,9 @@ class ReimbursementReconService:
                     "red": bool(row.get("red")),
                     "void": void,
                     "duplicate": duplicate,
-                    "duplicate_source": "batch_row" if row.get("duplicate") else ("repeated_key" if repeated else None),
+                    "duplicate_source": "batch_row"
+                    if row.get("duplicate")
+                    else ("repeated_key" if repeated else None),
                     "fingerprint": row.get("fingerprint") or "",
                     "batch_sha256": batch["sha256"],
                     "batch_filename": batch["filename"],
@@ -188,7 +191,9 @@ class ReimbursementReconService:
         # 同一发票池内跨批次重复票号（非 parser 标记）也会在上面按批次内检测；
         # 跨批次重复由 parser 在导入时标记 duplicate；这里再做一次跨批次兜底。
         seen_cross = set()
-        for invoice in sorted(invoices, key=lambda item: (item["batch_id"], int(item["line"] or 0))):
+        for invoice in sorted(
+            invoices, key=lambda item: (item["batch_id"], int(item["line"] or 0))
+        ):
             if invoice["direction"] != "input" or invoice["void"] or not invoice["key"]:
                 continue
             if invoice["key"] in seen_cross and not invoice["duplicate"]:
@@ -261,7 +266,9 @@ class ReimbursementReconService:
                     "mapped_draft_id": event["mapped_draft_id"],
                     "file_sha256": file_shas,
                     "links": [],
-                    "booking": draft_chain(conn, book["id"], draft_id) if draft_id else draft_chain(conn, book["id"], None),
+                    "booking": draft_chain(conn, book["id"], draft_id)
+                    if draft_id
+                    else draft_chain(conn, book["id"], None),
                 }
             )
         return records, counts
@@ -307,11 +314,7 @@ class ReimbursementReconService:
                 "SELECT book_id, draft_id FROM business_mappings WHERE event_id=?",
                 (snapshot["oa_event_id"],),
             ).fetchone()
-            draft_id = (
-                mapping["draft_id"]
-                if mapping and mapping["book_id"] == book["id"]
-                else None
-            )
+            draft_id = mapping["draft_id"] if mapping and mapping["book_id"] == book["id"] else None
             records.append(
                 {
                     "record_kind": "oa_snapshot",
@@ -332,7 +335,9 @@ class ReimbursementReconService:
                     "line_count": len(lines) if isinstance(lines, list) else 0,
                     "file_sha256": [snapshot["source_sha256"]] if snapshot["source_sha256"] else [],
                     "links": [],
-                    "booking": draft_chain(conn, book["id"], draft_id) if draft_id else draft_chain(conn, book["id"], None),
+                    "booking": draft_chain(conn, book["id"], draft_id)
+                    if draft_id
+                    else draft_chain(conn, book["id"], None),
                 }
             )
         return records, counts
@@ -392,7 +397,9 @@ class ReimbursementReconService:
         return records, counts
 
     # ------------------------------------------------------------------ matching
-    def _link_invoices(self, conn, book_id, invoices, active, claim_records, payment_records, risks):
+    def _link_invoices(
+        self, conn, book_id, invoices, active, claim_records, payment_records, risks
+    ):
         by_sha = {}
         for invoice in active:
             by_sha.setdefault(invoice["batch_sha256"], []).append(invoice)
@@ -458,8 +465,11 @@ class ReimbursementReconService:
                 continue
             tokens = [
                 token
-                for token in raw_invoice_no.replace("，", ",").replace("；", ";").replace(";", ",")
-                .replace(" ", ",").split(",")
+                for token in raw_invoice_no.replace("，", ",")
+                .replace("；", ";")
+                .replace(";", ",")
+                .replace(" ", ",")
+                .split(",")
                 if token.strip()
             ]
             matched = {}
@@ -596,9 +606,7 @@ class ReimbursementReconService:
         ]
 
         risks = []
-        self._link_invoices(
-            conn, book_id, invoices, active, claim_records, payments, risks
-        )
+        self._link_invoices(conn, book_id, invoices, active, claim_records, payments, risks)
 
         record_by_key = {}
         for record in claim_records + payments:
@@ -609,7 +617,9 @@ class ReimbursementReconService:
         by_category = Counter()
         blocking = 0
 
-        def add_difference(category, diff_type, *, blocking_flag, amount_cents, description, **refs):
+        def add_difference(
+            category, diff_type, *, blocking_flag, amount_cents, description, **refs
+        ):
             nonlocal blocking
             item = {
                 "id": f"e2:{diff_type}:{refs.get('ref_key', fingerprint([diff_type, refs])[:16])}",
@@ -628,7 +638,9 @@ class ReimbursementReconService:
             return item
 
         # 重复票号（重复行不参与匹配；首行仍参与）
-        for invoice in sorted(excluded, key=lambda item: (item["batch_id"], int(item["line"] or 0))):
+        for invoice in sorted(
+            excluded, key=lambda item: (item["batch_id"], int(item["line"] or 0))
+        ):
             if invoice["duplicate"] and not invoice["void"]:
                 add_difference(
                     "duplicate",
@@ -688,7 +700,11 @@ class ReimbursementReconService:
             )
             for record, booking in claim_bookings:
                 state = booking["state"] if booking else "no_draft"
-                expense_net = booking["nets"]["expense_total_cents"] if booking and booking.get("nets") else None
+                expense_net = (
+                    booking["nets"]["expense_total_cents"]
+                    if booking and booking.get("nets")
+                    else None
+                )
                 evidence.append(
                     {
                         "via": "claim",
@@ -708,7 +724,11 @@ class ReimbursementReconService:
                 )
             for record, booking in payment_bookings:
                 state = booking["state"] if booking else "no_document"
-                expense_net = booking["nets"]["expense_total_cents"] if booking and booking.get("nets") else None
+                expense_net = (
+                    booking["nets"]["expense_total_cents"]
+                    if booking and booking.get("nets")
+                    else None
+                )
                 evidence.append(
                     {
                         "via": "payment",
@@ -809,9 +829,7 @@ class ReimbursementReconService:
                         expense_net_cents=expense_net,
                         invoice_amount_cents=invoice["amount_cents"],
                         diff_cents=diff_cents,
-                        diff=(
-                            f"{'-' if diff_cents < 0 else ''}{money(abs(diff_cents))}"
-                        ),
+                        diff=(f"{'-' if diff_cents < 0 else ''}{money(abs(diff_cents))}"),
                         original_url=invoice["original_url"],
                         ref_key=invoice["id"],
                     )
@@ -824,9 +842,11 @@ class ReimbursementReconService:
                 record_amount = link["record_amount_cents"]
                 invoice_total = link["invoice_total_cents"]
                 diff_cents = (record_amount or 0) - invoice_total
-                label = {"oa_event": "OA 报销单", "oa_snapshot": "OA 审批快照", "payment_entry": "付款台账记录"}[
-                    record["record_kind"]
-                ]
+                label = {
+                    "oa_event": "OA 报销单",
+                    "oa_snapshot": "OA 审批快照",
+                    "payment_entry": "付款台账记录",
+                }[record["record_kind"]]
                 item = add_difference(
                     "amount_mismatch",
                     "record_amount_mismatch",
@@ -904,13 +924,20 @@ class ReimbursementReconService:
         # 记录未匹配到发票 → invoice_missing
         all_records = claim_events + snapshots + payments
         for record in sorted(
-            all_records, key=lambda item: (str(item.get("date") or ""), item["record_kind"], str(item["record_id"]))
+            all_records,
+            key=lambda item: (
+                str(item.get("date") or ""),
+                item["record_kind"],
+                str(item["record_id"]),
+            ),
         ):
             if record["links"]:
                 continue
-            label = {"oa_event": "OA 报销单", "oa_snapshot": "OA 审批快照", "payment_entry": "付款台账记录"}[
-                record["record_kind"]
-            ]
+            label = {
+                "oa_event": "OA 报销单",
+                "oa_snapshot": "OA 审批快照",
+                "payment_entry": "付款台账记录",
+            }[record["record_kind"]]
             item = add_difference(
                 "invoice_missing",
                 "record_without_invoice",
@@ -950,7 +977,9 @@ class ReimbursementReconService:
             record.setdefault("risks", [])
             booking = record.get("booking")
             record["booked"] = bool(
-                booking and booking.get("state") == "posted" and (booking.get("nets") or {}).get("expense_total_cents", 0) > 0
+                booking
+                and booking.get("state") == "posted"
+                and (booking.get("nets") or {}).get("expense_total_cents", 0) > 0
             )
             if record["record_kind"] == "payment_entry":
                 record["booking_state"] = booking["state"] if booking else "no_document"
@@ -996,18 +1025,27 @@ class ReimbursementReconService:
 
         sets = {
             "duplicate": [item["id"] for item in differences if item["category"] == "duplicate"],
-            "unreimbursed": [item["id"] for item in differences if item["category"] == "unreimbursed"],
+            "unreimbursed": [
+                item["id"] for item in differences if item["category"] == "unreimbursed"
+            ],
             "unbooked": [item["id"] for item in differences if item["category"] == "unbooked"],
-            "amount_mismatch": [item["id"] for item in differences if item["category"] == "amount_mismatch"],
-            "invoice_missing": [item["id"] for item in differences if item["category"] == "invoice_missing"],
+            "amount_mismatch": [
+                item["id"] for item in differences if item["category"] == "amount_mismatch"
+            ],
+            "invoice_missing": [
+                item["id"] for item in differences if item["category"] == "invoice_missing"
+            ],
             "ambiguous": [item["id"] for item in differences if item["category"] == "ambiguous"],
         }
 
         active_total = sum(int(invoice["total_cents"] or 0) for invoice in active)
-        duplicate_rows = [invoice for invoice in excluded if invoice["duplicate"] and not invoice["void"]]
+        duplicate_rows = [
+            invoice for invoice in excluded if invoice["duplicate"] and not invoice["void"]
+        ]
         duplicate_total = sum(int(invoice["total_cents"] or 0) for invoice in duplicate_rows)
         totals = {
-            "invoice_rows_period_input": invoice_counts["batches"] and len(
+            "invoice_rows_period_input": invoice_counts["batches"]
+            and len(
                 [
                     invoice
                     for invoice in invoices
@@ -1039,9 +1077,12 @@ class ReimbursementReconService:
         checks = {
             "active_plus_excluded": len(active) + len(excluded)
             == totals["invoice_rows_period_input"],
-            "booked_plus_unbooked": totals["booked_invoices"] + totals["unbooked_invoices"] == len(active),
-            "matched_plus_unmatched": totals["matched_invoices"] + totals["unmatched_invoices"] == len(active),
-            "aging_matches_unbooked": sum(slot["amount_cents"] for slot in aging.values()) == unbooked_total,
+            "booked_plus_unbooked": totals["booked_invoices"] + totals["unbooked_invoices"]
+            == len(active),
+            "matched_plus_unmatched": totals["matched_invoices"] + totals["unmatched_invoices"]
+            == len(active),
+            "aging_matches_unbooked": sum(slot["amount_cents"] for slot in aging.values())
+            == unbooked_total,
             "unbooked_items_match_totals": len(unbooked_items) == totals["unbooked_invoices"],
             "all_active_have_original_url": all(invoice["original_url"] for invoice in active),
             "differences_have_ids": len({item["id"] for item in differences}) == len(differences),
@@ -1109,7 +1150,9 @@ class ReimbursementReconService:
                     "oa_events_non_expense_skipped": event_counts["non_expense_events_skipped"],
                     "oa_events_other_book_skipped": event_counts["mapped_other_book_skipped"],
                     "oa_snapshots": len(snapshots),
-                    "oa_snapshot_old_versions_skipped": snapshot_counts["snapshot_old_versions_skipped"],
+                    "oa_snapshot_old_versions_skipped": snapshot_counts[
+                        "snapshot_old_versions_skipped"
+                    ],
                     "payment_entries": len(payments),
                 },
             },
@@ -1118,7 +1161,8 @@ class ReimbursementReconService:
                 key=lambda item: (item["date"] or "9999", item["batch_id"], int(item["line"] or 0)),
             ),
             "excluded_invoices": sorted(
-                excluded, key=lambda item: (item["date"] or "9999", item["batch_id"], int(item["line"] or 0))
+                excluded,
+                key=lambda item: (item["date"] or "9999", item["batch_id"], int(item["line"] or 0)),
             ),
             "records": {
                 "oa_events": sorted(
@@ -1134,14 +1178,17 @@ class ReimbursementReconService:
             "differences": {
                 "items": differences,
                 "sets": sets,
-                "by_category": {key: by_category.get(key, 0) for key in (
-                    "duplicate",
-                    "unreimbursed",
-                    "unbooked",
-                    "amount_mismatch",
-                    "invoice_missing",
-                    "ambiguous",
-                )},
+                "by_category": {
+                    key: by_category.get(key, 0)
+                    for key in (
+                        "duplicate",
+                        "unreimbursed",
+                        "unbooked",
+                        "amount_mismatch",
+                        "invoice_missing",
+                        "ambiguous",
+                    )
+                },
                 "blocking_count": blocking,
             },
             "risks": risks,

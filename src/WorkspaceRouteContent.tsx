@@ -118,6 +118,9 @@ const DeliveryWorkbench = lazy(() =>
 const SettlementWorkbench = lazy(() =>
   import('./SettlementWorkbench').then((module) => ({ default: module.SettlementWorkbench })),
 );
+const WriteoffWorkbench = lazy(() =>
+  import('./WriteoffWorkbench').then((module) => ({ default: module.WriteoffWorkbench })),
+);
 const RecurringEntries = lazy(() =>
   import('./RecurringEntries').then((module) => ({ default: module.RecurringEntries })),
 );
@@ -175,6 +178,7 @@ interface WorkspaceRouteApp {
   materialTarget: string;
   deliveryTarget: string;
   feeVarianceTarget: string;
+  writeoffTarget: string;
   integrationFocus: string;
   migrationTarget: string;
   operationsTarget: string;
@@ -326,6 +330,7 @@ export function WorkspaceRouteContent({
     materialTarget,
     deliveryTarget,
     feeVarianceTarget,
+    writeoffTarget,
     integrationFocus,
     migrationTarget,
     operationsTarget,
@@ -560,6 +565,7 @@ export function WorkspaceRouteContent({
         <FirmInbox
           key={session.scope_key}
           session={session}
+          profile={profile}
           onOpen={openWorkspaceTask}
           onOpenMonthly={openMonthlyTarget}
           locked={navigationLocked}
@@ -588,6 +594,7 @@ export function WorkspaceRouteContent({
           onNavigate={navigate}
           canOpenAccounting={canSeeAccounting}
           canOpenOperations={canFirmOperations}
+          workPerspective={workPerspective}
           onOpenFormalBooks={openFormalBooks}
           initialTarget={documentsTarget}
         />
@@ -933,6 +940,20 @@ export function WorkspaceRouteContent({
                   void refresh(bookId);
                 }}
                 onOpenDraft={(id) => openDraftInBook(bookId, id)}
+              />
+            ) : routeView === 'writeoff' && bookId ? (
+              <WriteoffWorkbench
+                key={session.scope_key + ':' + bookId + ':' + writeoffTarget}
+                session={session}
+                bookId={bookId}
+                initialOrderId={writeoffTarget}
+                embedded
+                onBack={() => (progress.origin ? returnToWork() : setRouteView('accounting'))}
+                onBusyChange={changeBusinessBusy}
+                onChanged={() => {
+                  void refresh(bookId);
+                  setWorkspaceRevision((n) => n + 1);
+                }}
               />
             ) : routeView === 'briefing' && bookId ? (
               <MonthlyBriefing

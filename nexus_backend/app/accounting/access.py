@@ -94,6 +94,14 @@ class AccessControl:
             "EXISTS(SELECT 1 FROM book_payment_roles bpr WHERE bpr.book_id=b.id "
             "AND bpr.firm_id=b.firm_id AND bpr.user_id=u.id AND bpr.role='treasury_approver' "
             "AND bpr.state='active') AS _access_pay_approver,"
+            "COALESCE((SELECT fp.mode FROM book_funding_policies fp "
+            "WHERE fp.book_id=b.id AND fp.firm_id=b.firm_id), 'legacy') AS _access_funding_mode,"
+            "EXISTS(SELECT 1 FROM book_funding_authorizations fa WHERE fa.book_id=b.id "
+            "AND fa.firm_id=b.firm_id AND fa.user_id=u.id AND fa.auth_role='payment_maker' "
+            "AND fa.state='active') AS _access_funding_maker,"
+            "EXISTS(SELECT 1 FROM book_funding_authorizations fa WHERE fa.book_id=b.id "
+            "AND fa.firm_id=b.firm_id AND fa.user_id=u.id AND fa.auth_role='payment_approver' "
+            "AND fa.state='active') AS _access_funding_approver,"
             "EXISTS(SELECT 1 FROM book_document_voucher_roles bvr WHERE bvr.book_id=b.id "
             "AND bvr.firm_id=b.firm_id AND bvr.user_id=u.id AND bvr.role='voucher_maker' "
             "AND bvr.state='active') AS _access_voucher_maker,"
@@ -157,10 +165,14 @@ class AccessControl:
             )
             if flag
         )
-        duty_roles = tuple(
+        duty_roles = tuple(role for role in sorted(DUTY_ROLES) if book[f"_access_duty_{role}"])
+        funding_roles = tuple(
             role
-            for role in sorted(DUTY_ROLES)
-            if book[f"_access_duty_{role}"]
+            for role, flag in (
+                ("payment_maker", book["_access_funding_maker"]),
+                ("payment_approver", book["_access_funding_approver"]),
+            )
+            if flag
         )
         permissions = self.permissions(
             book["_access_firm_role"],
@@ -172,10 +184,20 @@ class AccessControl:
             voucher_roles=voucher_roles,
             duty_roles=duty_roles,
             archive_managed=bool(book["_access_archive_managed"]),
+            funding_mode=book["_access_funding_mode"] or "legacy",
+            funding_roles=funding_roles,
         )
         if not permissions[capability]:
             if not permissions["read"] and capability != "manage":
                 raise AccountingError("账套不存在或无权访问", 404)
+            if capability == "pay":
+                raise AccountingError(
+                    "当前账号没有该账套的付款制单权限，请先取得资金岗位或显式资金授权", 403
+                )
+            if capability == "approve_payment":
+                raise AccountingError(
+                    "当前账号没有该账套的付款审批权限，请先取得资金岗位或显式资金授权", 403
+                )
             raise AccountingError("当前账号没有该账套的编辑、复核或管理权限", 403)
         tag_authorized_company(book["company_id"])
         return {
@@ -239,6 +261,8 @@ class AccessControl:
         voucher_roles=(),
         duty_roles=(),
         archive_managed=False,
+        funding_mode="legacy",
+        funding_roles=(),
     ):
         manager = firm_role in FIRM_MANAGERS
         auto_manage = manager and not management_review_separation
@@ -251,20 +275,14 @@ class AccessControl:
         review_duty = bool(duty & DUTY_REVIEWERS)
         archive_role = "archive_manager" in duty
         base_edit = auto_manage or (
-            read
-            and book_role in {"editor", "reviewer"}
-            and editor_principal
+            read and book_role in {"editor", "reviewer"} and editor_principal
         )
         edit = base_edit or (read and maker_duty and editor_principal)
         separated = manager and management_review_separation
         review = auto_manage or (
             read
             and (
-                (
-                    book_role == "reviewer"
-                    and firm_role in FIRM_REVIEWERS
-                    and not separated
-                )
+                (book_role == "reviewer" and firm_role in FIRM_REVIEWERS and not separated)
                 or (
                     review_duty
                     and (firm_role in FIRM_REVIEWERS or company_ledger)
@@ -285,31 +303,35 @@ class AccessControl:
         # book-wide review access. Books that never appoint one keep the legacy
         # rule so existing engagements are unaffected.
         export = auto_manage or (
-            read
-            and archive_role
-            and (firm_role in FIRM_REVIEWERS or company_ledger)
+            read and archive_role and (firm_role in FIRM_REVIEWERS or company_ledger)
         )
         if not archive_managed:
             export = export or legacy_export
         # Payment duties are their own axis: an explicit grant is required, and it
-        # never widens ledger rights. Cashiers initiate, approvers release; the
-        # database still enforces maker ≠ approver.
+        # never widens ledger rights. Ledger edit, review and temporary review
+        # delegation never imply payment initiation or approval: only the funding
+        # roles on the book's policy grant those capabilities.
         cashier = "cashier" in set(payment_roles or ())
         treasury = "treasury_approver" in set(payment_roles or ())
-        # Ledger editors historically keep payment initiation, but a maker duty
-        # alone does not widen into payment: only `funds_operator` (or the
-        # explicit cashier grant) adds that ability.
-        pay = base_edit or (
-            read
-            and (cashier or "funds_operator" in duty)
-            and (firm_role in FIRM_EDITORS or company_ledger)
-        )
-        approve_payment = review or (
-            read
-            and treasury
-            and (firm_role in FIRM_REVIEWERS or company_ledger)
-            and not (manager and management_review_separation)
-        )
+        funding = set(funding_roles or ())
+        eligible_principal = firm_role in FIRM_EDITORS or company_ledger
+        separated_approver = manager and management_review_separation
+        if funding_mode == "explicit":
+            pay = read and "payment_maker" in funding and eligible_principal
+            approve_payment = (
+                read
+                and "payment_approver" in funding
+                and (firm_role in FIRM_REVIEWERS or company_ledger)
+                and not separated_approver
+            )
+        else:
+            pay = read and (cashier or "funds_operator" in duty) and eligible_principal
+            approve_payment = (
+                read
+                and treasury
+                and (firm_role in FIRM_REVIEWERS or company_ledger)
+                and not separated_approver
+            )
         # Document voucher duties are another explicit axis. The document chain
         # itself keeps maker-reviewer independence; these capabilities only
         # gate who may prepare and who may review document-generated vouchers.

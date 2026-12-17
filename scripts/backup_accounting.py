@@ -197,6 +197,7 @@ ORIGINAL_TABLES = (
     ("tax_filing_attachments", "1=1", ("firm_id", "company_id")),
     ("source_originals", "1=1", ("firm_id", "company_id")),
     ("accounting_document_attachments", "1=1", ("firm_id", "company_id")),
+    ("tplus_opening_uploads", "1=1", ("firm_id", "company_id")),
     # Upload intents are never deleted. Stored/consuming rows may hold an
     # original that has not yet been attached to a business record.
     ("upload_intents", "state IN ('stored','consuming','consumed')", ("firm_id", "user_id")),

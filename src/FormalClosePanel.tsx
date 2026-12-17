@@ -4,6 +4,7 @@ import { requestConfirm } from './confirm-dialog';
 import type { Session } from './types';
 import { CloseCheckAction } from './CloseCheckAction';
 import { SubledgerSetupPanel } from './SubledgerSetupPanel';
+import { BusinessInvestigationPanel } from './BusinessInvestigationPanel';
 import { formatFormalCents } from './formal-books-types';
 import { QuickPhraseChips } from './QuickPhraseChips';
 import {
@@ -320,6 +321,7 @@ function CloseContent({
 }: Props) {
   const [data, setData] = useState<Data | null>(null);
   const [setupPanel, setSetupPanel] = useState<'subledger' | 'bank' | null>(null);
+  const [investigating, setInvestigating] = useState(false);
   const [selectedReport, setSelectedReport] = useState('');
   const [reason, setReason] = useState('');
   const [loading, setLoading] = useState(true),
@@ -825,6 +827,36 @@ function CloseContent({
                     </li>
                   ))}
                 </ul>
+                <div className="formal-close-investigation" aria-label="月结阻断调查入口">
+                  <p className="formal-close-help">
+                    对阻断项、差异与证据有疑问时，可发起只读业务调查：逐项呈现结论、差异、可点击证据与版本、未检查范围、责任人和下一步；不自动调账、过账或修改报表，任何写入须人工确认。
+                  </p>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    aria-expanded={investigating}
+                    onClick={() => setInvestigating((value) => !value)}
+                  >
+                    {investigating ? '收起月结阻断调查' : '发起月结阻断调查'}
+                  </button>
+                  {investigating ? (
+                    <BusinessInvestigationPanel
+                      key={`${bookId}:${close.id}:${close.version}`}
+                      session={session}
+                      bookId={bookId}
+                      period={period}
+                      initialKind="close_blocker"
+                      initialTargetId={close.id}
+                      allowedKinds={['close_blocker']}
+                      targetLabel={`月结 ${period} V${close.version}`}
+                      autoStart
+                      embedded
+                      onClose={() => setInvestigating(false)}
+                      onReturn={() => setInvestigating(false)}
+                      onConfirmed={() => undefined}
+                    />
+                  ) : null}
+                </div>
                 <div className="formal-close-actions">
                   {close.status === 'preflight_passed' && (
                     <button

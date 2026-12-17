@@ -28,9 +28,7 @@ def build_document_roles_router(actor_dependency):
         current=Depends(actor_dependency),
         roles: DocumentVoucherRoleService = Depends(service),
     ):
-        return roles.grant(
-            current, book_id, user_id, role=payload.role, reason=payload.reason
-        )
+        return roles.grant(current, book_id, user_id, role=payload.role, reason=payload.reason)
 
     @router.post("/{role_id}/revoke")
     def revoke_document_voucher_role(

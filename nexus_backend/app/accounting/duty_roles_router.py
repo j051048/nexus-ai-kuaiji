@@ -27,9 +27,7 @@ def build_duty_roles_router(actor_dependency):
         current=Depends(actor_dependency),
         roles: DutyRoleService = Depends(service),
     ):
-        return roles.grant(
-            current, book_id, user_id, role=payload.role, reason=payload.reason
-        )
+        return roles.grant(current, book_id, user_id, role=payload.role, reason=payload.reason)
 
     @router.post("/duty-roles/{role_id}/revoke")
     def revoke_duty_role(

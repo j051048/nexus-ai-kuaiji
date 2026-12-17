@@ -46,7 +46,7 @@ class MonthlyWorkbenchService:
                 values.append(1 if role else 0)
             scope += " AND b.period=?"
             values.append(period)
-            no_book = """SELECT NULL AS id,NULL AS name,? AS period,c.id AS company_id,
+            no_book = """SELECT NULL AS id,NULL AS name,? AS period,NULL AS purpose,c.id AS company_id,
                 c.name AS company_name,'no_book' AS period_status,NULL AS book_role,
                 cm.role AS company_role,0 AS voucher_maker,0 AS voucher_reviewer FROM companies c
                 JOIN firm_clients fc ON fc.company_id=c.id AND fc.firm_id=? AND fc.status='active'

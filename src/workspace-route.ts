@@ -25,6 +25,7 @@ export const workspaceViews = [
   'efficiency',
   'closing',
   'settlement',
+  'writeoff',
   'quality',
   'migration',
   'catalog',
@@ -86,6 +87,7 @@ export interface WorkspaceRoute {
   jobId: string;
   migrationId: string;
   deliveryId: string;
+  writeoffId: string;
   proposalId: string;
   reviewBookId: string;
   reviewDraftId: string;
@@ -103,6 +105,7 @@ const identifiers = {
   jobId: 'job',
   migrationId: 'migration',
   deliveryId: 'delivery',
+  writeoffId: 'writeoff',
   proposalId: 'proposal',
   reviewBookId: 'review_book',
   reviewDraftId: 'review_draft',
@@ -126,6 +129,7 @@ export const emptyWorkspaceRoute: WorkspaceRoute = {
   jobId: '',
   migrationId: '',
   deliveryId: '',
+  writeoffId: '',
   proposalId: '',
   reviewBookId: '',
   reviewDraftId: '',

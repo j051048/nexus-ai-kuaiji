@@ -6,6 +6,7 @@ from .models import (
     AdjustmentCreate,
     GroupCreate,
     MappingCreate,
+    PublishRequest,
     ReviewRequest,
     ScopeCreate,
     WorkpaperCreate,
@@ -128,6 +129,58 @@ def build_group_consolidation_router(actor_dependency):
         consolidation=Depends(service),
     ):
         return consolidation.review_workpaper(actor, workpaper_id, payload)
+
+    @router.post("/workpapers/{workpaper_id}/publish")
+    def publish_workpaper(
+        workpaper_id: str,
+        payload: PublishRequest,
+        actor=Depends(actor_dependency),
+        consolidation=Depends(service),
+    ):
+        return consolidation.publish_workpaper(actor, workpaper_id, payload)
+
+    @router.post("/workpapers/{workpaper_id}/export")
+    def export_workpaper(
+        workpaper_id: str,
+        actor=Depends(actor_dependency),
+        consolidation=Depends(service),
+    ):
+        return consolidation.export_workpaper(actor, workpaper_id)
+
+    @router.get("/workpapers/{workpaper_id}/summary")
+    def workpaper_summary(
+        workpaper_id: str,
+        actor=Depends(actor_dependency),
+        consolidation=Depends(service),
+    ):
+        return consolidation.get_workpaper_summary(actor, workpaper_id)
+
+    @router.get("/workpapers/{workpaper_id}/entities/{company_id}")
+    def workpaper_entity_detail(
+        workpaper_id: str,
+        company_id: str,
+        actor=Depends(actor_dependency),
+        consolidation=Depends(service),
+    ):
+        return consolidation.get_workpaper_entity(actor, workpaper_id, company_id)
+
+    @router.get("/workpapers/{workpaper_id}/reports/{report_id}/original")
+    def workpaper_report_original(
+        workpaper_id: str,
+        report_id: str,
+        actor=Depends(actor_dependency),
+        consolidation=Depends(service),
+    ):
+        return consolidation.get_workpaper_report_original(actor, workpaper_id, report_id)
+
+    @router.get("/workpapers/{workpaper_id}/vouchers/{voucher_id}/original")
+    def workpaper_voucher_original(
+        workpaper_id: str,
+        voucher_id: str,
+        actor=Depends(actor_dependency),
+        consolidation=Depends(service),
+    ):
+        return consolidation.get_workpaper_voucher_original(actor, workpaper_id, voucher_id)
 
     @router.get("/groups/{group_id}/events")
     def list_events(

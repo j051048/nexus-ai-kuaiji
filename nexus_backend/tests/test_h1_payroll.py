@@ -170,6 +170,13 @@ def _audit_actions(case):
         ]
 
 
+def _mark_rehearsal(db, *book_ids):
+    """测试夹具：把共享业务账套标识为演练账套（正式环境由建账时的服务端 purpose 决定）。"""
+    with db.transaction() as conn:
+        for book_id in book_ids:
+            conn.execute("UPDATE books SET purpose='rehearsal' WHERE id=?", (book_id,))
+
+
 def _prepare_base(service, case):
     """登记并确认合成政策、工资项目与合成员工；返回 manager/accountant/员工列表。"""
     manager = case.manager
@@ -196,9 +203,15 @@ def _prepare_base(service, case):
     ]
     assert all(item["item"]["status"] == "active" for item in items)
     employees = [
-        service.create_employee(manager, EmployeeCreate(book_id=book_id, **_employee_fields("E1", "张合诚")))["employee"],
-        service.create_employee(manager, EmployeeCreate(book_id=book_id, **_employee_fields("E2", "李合成")))["employee"],
-        service.create_employee(manager, EmployeeCreate(book_id=book_id, **_employee_fields("E3", "王测试")))["employee"],
+        service.create_employee(
+            manager, EmployeeCreate(book_id=book_id, **_employee_fields("E1", "张合诚"))
+        )["employee"],
+        service.create_employee(
+            manager, EmployeeCreate(book_id=book_id, **_employee_fields("E2", "李合成"))
+        )["employee"],
+        service.create_employee(
+            manager, EmployeeCreate(book_id=book_id, **_employee_fields("E3", "王测试"))
+        )["employee"],
     ]
     return policy_id, items, employees
 
@@ -209,6 +222,7 @@ def test_policy_item_employee_run_payment_lifecycle(tax):
     manager = case.manager
     accountant = case.actors["accountant"]
     book_id = case.book["id"]
+    _mark_rehearsal(case.db, book_id)
 
     # 政策必须显式确认参数与依据；未确认的草稿不生效，也不参与计算。
     with pytest.raises(AccountingError) as error:
@@ -225,21 +239,31 @@ def test_policy_item_employee_run_payment_lifecycle(tax):
         service.confirm_policy(
             manager,
             policy_id,
-            PolicyConfirm(book_id=book_id, expected_version=1, confirmed=True, reason="自确认应被拒"),
+            PolicyConfirm(
+                book_id=book_id, expected_version=1, confirmed=True, reason="自确认应被拒"
+            ),
         )
     assert error.value.status == 403
     with pytest.raises(AccountingError) as error:
         service.confirm_policy(
             accountant,
             policy_id,
-            PolicyConfirm(book_id=book_id, expected_version=1, confirmed=False, reason="未显式确认"),
+            PolicyConfirm(
+                book_id=book_id, expected_version=1, confirmed=False, reason="未显式确认"
+            ),
         )
     assert error.value.status == 422
     # 未确认版本不能被批次使用。
     employees = [
-        service.create_employee(manager, EmployeeCreate(book_id=book_id, **_employee_fields("E1", "张合诚")))["employee"],
-        service.create_employee(manager, EmployeeCreate(book_id=book_id, **_employee_fields("E2", "李合成")))["employee"],
-        service.create_employee(manager, EmployeeCreate(book_id=book_id, **_employee_fields("E3", "王测试")))["employee"],
+        service.create_employee(
+            manager, EmployeeCreate(book_id=book_id, **_employee_fields("E1", "张合诚"))
+        )["employee"],
+        service.create_employee(
+            manager, EmployeeCreate(book_id=book_id, **_employee_fields("E2", "李合成"))
+        )["employee"],
+        service.create_employee(
+            manager, EmployeeCreate(book_id=book_id, **_employee_fields("E3", "王测试"))
+        )["employee"],
     ]
     with pytest.raises(AccountingError) as error:
         service.generate_run(manager, RunGenerate(**_run_fields(book_id, employees)))
@@ -247,7 +271,9 @@ def test_policy_item_employee_run_payment_lifecycle(tax):
     confirmed = service.confirm_policy(
         accountant,
         policy_id,
-        PolicyConfirm(book_id=book_id, expected_version=1, confirmed=True, reason="独立复核合成政策参数"),
+        PolicyConfirm(
+            book_id=book_id, expected_version=1, confirmed=True, reason="独立复核合成政策参数"
+        ),
     )
     assert confirmed["policy"]["status"] == "active"
     assert confirmed["policy"]["confirmed_by"] == accountant.user_id
@@ -266,13 +292,19 @@ def test_policy_item_employee_run_payment_lifecycle(tax):
     with pytest.raises(AccountingError) as error:
         service.create_employee(
             manager,
-            EmployeeCreate(book_id=book_id, **_employee_fields("E9", "真实证件拒绝", id_number_masked="110101199001011234")),
+            EmployeeCreate(
+                book_id=book_id,
+                **_employee_fields("E9", "真实证件拒绝", id_number_masked="110101199001011234"),
+            ),
         )
     assert error.value.status == 422 and "脱敏" in error.value.detail
     with pytest.raises(AccountingError) as error:
         service.create_employee(
             manager,
-            EmployeeCreate(book_id=book_id, **_employee_fields("E9", "真实账号拒绝", bank_account_masked="6222021234567890123")),
+            EmployeeCreate(
+                book_id=book_id,
+                **_employee_fields("E9", "真实账号拒绝", bank_account_masked="6222021234567890123"),
+            ),
         )
     assert error.value.status == 422 and "脱敏" in error.value.detail
     employees_view = service.list_employees(manager, book_id)
@@ -439,10 +471,14 @@ def test_policy_item_employee_run_payment_lifecycle(tax):
         service.register_payment(manager, PaymentRegister(**{**payment_base, "confirmed": False}))
     assert error.value.status == 422
     with pytest.raises(AccountingError) as error:
-        service.register_payment(manager, PaymentRegister(**{**payment_base, "amount_cents": 3_386_494}))
+        service.register_payment(
+            manager, PaymentRegister(**{**payment_base, "amount_cents": 3_386_494})
+        )
     assert error.value.status == 409 and "逐分一致" in error.value.detail
     with pytest.raises(AccountingError) as error:
-        service.register_payment(manager, PaymentRegister(**{**payment_base, "paid_on": "2026-11-01"}))
+        service.register_payment(
+            manager, PaymentRegister(**{**payment_base, "paid_on": "2026-11-01"})
+        )
     assert error.value.status == 422
     with pytest.raises(AccountingError) as error:
         service.register_payment(
@@ -523,14 +559,19 @@ def test_policy_item_employee_run_payment_lifecycle(tax):
         manager,
         ItemCreate(
             book_id=book_id,
-            **_item_fields("ALLOW", "交通补贴", "earning", "fixed", fixed_cents=60_000, effective_from="2026-11"),
+            **_item_fields(
+                "ALLOW",
+                "交通补贴",
+                "earning",
+                "fixed",
+                fixed_cents=60_000,
+                effective_from="2026-11",
+            ),
         ),
     )
     assert new_allow["item"]["version_no"] == 2 and new_allow["item"]["status"] == "active"
     allow_rows = [
-        item
-        for item in service.list_items(manager, book_id)["items"]
-        if item["code"] == "ALLOW"
+        item for item in service.list_items(manager, book_id)["items"] if item["code"] == "ALLOW"
     ]
     assert [(item["version_no"], item["status"], item["effective_to"]) for item in allow_rows] == [
         (1, "superseded", "2026-10"),
@@ -541,7 +582,14 @@ def test_policy_item_employee_run_payment_lifecycle(tax):
             manager,
             ItemCreate(
                 book_id=book_id,
-                **_item_fields("ALLOW", "交通补贴", "earning", "fixed", fixed_cents=70_000, effective_from="2026-11"),
+                **_item_fields(
+                    "ALLOW",
+                    "交通补贴",
+                    "earning",
+                    "fixed",
+                    fixed_cents=70_000,
+                    effective_from="2026-11",
+                ),
             ),
         )
     assert error.value.status == 409 and "晚于" in error.value.detail
@@ -574,6 +622,7 @@ def test_engine_boundaries_and_policy_refusals(tax):
     manager = case.manager
     accountant = case.actors["accountant"]
     book_id = case.book["id"]
+    _mark_rehearsal(case.db, book_id)
 
     # 四舍五入到分：整数基点、半入、不产生浮点。
     assert scale_bp(100, 50) == 1
@@ -615,45 +664,99 @@ def test_engine_boundaries_and_policy_refusals(tax):
         {
             "basic_deduction_cents": 5_000,
             "brackets": [
-                {"seq": 2, "lower_cents": 0, "upper_cents": 100, "rate_bp": 300, "quick_deduction_cents": 0}
+                {
+                    "seq": 2,
+                    "lower_cents": 0,
+                    "upper_cents": 100,
+                    "rate_bp": 300,
+                    "quick_deduction_cents": 0,
+                }
             ],
         },
         {
             "basic_deduction_cents": 5_000,
             "brackets": [
-                {"seq": 1, "lower_cents": 1, "upper_cents": 100, "rate_bp": 300, "quick_deduction_cents": 0}
+                {
+                    "seq": 1,
+                    "lower_cents": 1,
+                    "upper_cents": 100,
+                    "rate_bp": 300,
+                    "quick_deduction_cents": 0,
+                }
             ],
         },
         {
             "basic_deduction_cents": 5_000,
             "brackets": [
-                {"seq": 1, "lower_cents": 0, "upper_cents": 100, "rate_bp": 300, "quick_deduction_cents": 0},
-                {"seq": 2, "lower_cents": 102, "upper_cents": 200, "rate_bp": 300, "quick_deduction_cents": 0},
+                {
+                    "seq": 1,
+                    "lower_cents": 0,
+                    "upper_cents": 100,
+                    "rate_bp": 300,
+                    "quick_deduction_cents": 0,
+                },
+                {
+                    "seq": 2,
+                    "lower_cents": 102,
+                    "upper_cents": 200,
+                    "rate_bp": 300,
+                    "quick_deduction_cents": 0,
+                },
             ],
         },
         {
             "basic_deduction_cents": 5_000,
             "brackets": [
-                {"seq": 1, "lower_cents": 100, "upper_cents": 50, "rate_bp": 300, "quick_deduction_cents": 0}
+                {
+                    "seq": 1,
+                    "lower_cents": 100,
+                    "upper_cents": 50,
+                    "rate_bp": 300,
+                    "quick_deduction_cents": 0,
+                }
             ],
         },
         {
             "basic_deduction_cents": 5_000,
             "brackets": [
-                {"seq": 1, "lower_cents": 0, "upper_cents": None, "rate_bp": 300, "quick_deduction_cents": 0},
-                {"seq": 2, "lower_cents": 1, "upper_cents": None, "rate_bp": 300, "quick_deduction_cents": 0},
+                {
+                    "seq": 1,
+                    "lower_cents": 0,
+                    "upper_cents": None,
+                    "rate_bp": 300,
+                    "quick_deduction_cents": 0,
+                },
+                {
+                    "seq": 2,
+                    "lower_cents": 1,
+                    "upper_cents": None,
+                    "rate_bp": 300,
+                    "quick_deduction_cents": 0,
+                },
             ],
         },
         {
             "basic_deduction_cents": 5_000,
             "brackets": [
-                {"seq": 1, "lower_cents": 0, "upper_cents": 100, "rate_bp": -1, "quick_deduction_cents": 0}
+                {
+                    "seq": 1,
+                    "lower_cents": 0,
+                    "upper_cents": 100,
+                    "rate_bp": -1,
+                    "quick_deduction_cents": 0,
+                }
             ],
         },
         {
             "basic_deduction_cents": 5_000,
             "brackets": [
-                {"seq": 1, "lower_cents": 0, "upper_cents": 100, "rate_bp": 300, "quick_deduction_cents": -1}
+                {
+                    "seq": 1,
+                    "lower_cents": 0,
+                    "upper_cents": 100,
+                    "rate_bp": 300,
+                    "quick_deduction_cents": -1,
+                }
             ],
         },
     ]
@@ -691,13 +794,27 @@ def test_engine_boundaries_and_policy_refusals(tax):
         validate_policy_params({"iit": iit})
     assert error.value.status == 422
     with pytest.raises(AccountingError):
-        validate_policy_params({"iit": iit, "social_insurance": {**social, "items": [{"code": "x", "name": "y", "side": "employee", "rate_bp": 1}]}})
+        validate_policy_params(
+            {
+                "iit": iit,
+                "social_insurance": {
+                    **social,
+                    "items": [{"code": "x", "name": "y", "side": "employee", "rate_bp": 1}],
+                },
+            }
+        )
 
     # 缺少覆盖应纳税所得额的税率档：明确拒绝，不自动补档、不估算。
     narrow_iit = {
         "basic_deduction_cents": 5_000,
         "brackets": [
-            {"seq": 1, "lower_cents": 0, "upper_cents": 100_000, "rate_bp": 300, "quick_deduction_cents": 0}
+            {
+                "seq": 1,
+                "lower_cents": 0,
+                "upper_cents": 100_000,
+                "rate_bp": 300,
+                "quick_deduction_cents": 0,
+            }
         ],
     }
     policy = service.create_policy(
@@ -730,7 +847,10 @@ def test_engine_boundaries_and_policy_refusals(tax):
     # 实发为负：明确拒绝，不截断为 0。
     service.create_policy(
         manager,
-        PolicyCreate(book_id=book_id, **_policy_fields(effective_from="2026-11", iit=narrow_iit, social_insurance=social)),
+        PolicyCreate(
+            book_id=book_id,
+            **_policy_fields(effective_from="2026-11", iit=narrow_iit, social_insurance=social),
+        ),
     )
     # 上面新建的是 2026-11 生效草稿；当前 2026-10 仍用第 1 版。
     service.create_item(
@@ -738,7 +858,12 @@ def test_engine_boundaries_and_policy_refusals(tax):
         ItemCreate(
             book_id=book_id,
             **_item_fields(
-                "ADV", "合成大额扣款", "deduction", "fixed", fixed_cents=1_000_000, effective_from="2026-01"
+                "ADV",
+                "合成大额扣款",
+                "deduction",
+                "fixed",
+                fixed_cents=1_000_000,
+                effective_from="2026-01",
             ),
         ),
     )
@@ -763,6 +888,7 @@ def test_scope_isolation_and_permission_boundaries(tax):
     employee = case.actors["employee"]
     book_id = case.book["id"]
     other_book_id = case.other_book["id"]
+    _mark_rehearsal(case.db, book_id, other_book_id)
 
     _prepare_base(service, case)
     other_employee = service.create_employee(
@@ -792,7 +918,9 @@ def test_scope_isolation_and_permission_boundaries(tax):
         service.create_item(finance, ItemCreate(book_id=book_id, **_item_list()[0]))
     assert error.value.status == 403
     with pytest.raises(AccountingError) as error:
-        service.create_employee(finance, EmployeeCreate(book_id=book_id, **_employee_fields("E9", "无权员工")))
+        service.create_employee(
+            finance, EmployeeCreate(book_id=book_id, **_employee_fields("E9", "无权员工"))
+        )
     assert error.value.status == 403
 
     # 跨账套：他账员工不能进入本账套批次；交叉取批次/登记发放均 404。
@@ -818,15 +946,22 @@ def test_scope_isolation_and_permission_boundaries(tax):
 
     # 本账套无编辑权成员（accountant 有编辑权，这里用 employee 无成员）生成被拒 404。
     with pytest.raises(AccountingError) as error:
-        service.generate_run(employee, RunGenerate(**_run_fields(book_id, [other_employee, other_employee, other_employee])))
+        service.generate_run(
+            employee,
+            RunGenerate(**_run_fields(book_id, [other_employee, other_employee, other_employee])),
+        )
     assert error.value.status == 404
 
     # 财务（book editor，无复核权限）复核被拒 403。
-    policy = service.create_policy(manager, PolicyCreate(book_id=book_id, **_policy_fields(effective_from="2026-11")))
+    policy = service.create_policy(
+        manager, PolicyCreate(book_id=book_id, **_policy_fields(effective_from="2026-11"))
+    )
     service.confirm_policy(
         accountant,
         policy["policy"]["id"],
-        PolicyConfirm(book_id=book_id, expected_version=2, confirmed=True, reason="确认新版本后测试权限"),
+        PolicyConfirm(
+            book_id=book_id, expected_version=2, confirmed=True, reason="确认新版本后测试权限"
+        ),
     )
     employees = service.list_employees(manager, book_id)["employees"]
     run = service.generate_run(manager, RunGenerate(**_run_fields(book_id, employees)))["run"]
@@ -841,14 +976,14 @@ def test_scope_isolation_and_permission_boundaries(tax):
     assert service.overview(finance, book_id)["period"] == PERIOD
     # 事件列表只追加且包含当前批次。
     events = service.list_events(manager, book_id)["events"]
-    assert any(item["action"] == "run.generate" and item["object_id"] == run["id"] for item in events)
+    assert any(
+        item["action"] == "run.generate" and item["object_id"] == run["id"] for item in events
+    )
 
 
 def _book(app):
     with app.state.service.db.transaction() as conn:
-        return conn.execute(
-            "SELECT id,company_id,firm_id,period FROM books LIMIT 1"
-        ).fetchone()
+        return conn.execute("SELECT id,company_id,firm_id,period FROM books LIMIT 1").fetchone()
 
 
 def _firm_identity(app, role, prefix):
@@ -888,6 +1023,7 @@ PAYROLL_ACCOUNTS = {
 
 def _payroll_bound_book(app):
     book = _book(app)
+    _mark_rehearsal(app.state.service.db, book["id"])
     with app.state.service.db.transaction() as conn:
         ledger_id = conn.execute(
             "SELECT ledger_id FROM ledger_periods WHERE book_id=?", (book["id"],)
@@ -1020,9 +1156,7 @@ def test_http_payroll_voucher_flow(tmp_path):
             "/api/payroll/catalog", params={"book_id": book_id}, headers=employee_headers
         )
         assert denied.status_code in (403, 404)
-        catalog = client.get(
-            "/api/payroll/catalog", params={"book_id": book_id}, headers=headers
-        )
+        catalog = client.get("/api/payroll/catalog", params={"book_id": book_id}, headers=headers)
         assert catalog.status_code == 200, catalog.text
         catalog_body = catalog.json()
         assert "不内置任何法定税率" in catalog_body["boundary"]
@@ -1336,8 +1470,7 @@ def test_http_payroll_voucher_flow(tmp_path):
         payment_request = payment_body["request"]
         assert payment_request["status"] == "pending"
         payment_lines = {
-            code_by_id[line["account_id"]]: line
-            for line in payment_request["content"]["lines"]
+            code_by_id[line["account_id"]]: line for line in payment_request["content"]["lines"]
         }
         assert set(payment_lines) == {"2211.01", "2221.06", "2241.01", "2241.02", "1002"}
         assert payment_lines["2211.01"]["debit"] == "40300.00"
@@ -1376,9 +1509,7 @@ def test_http_payroll_voucher_flow(tmp_path):
         assert rows["1002"]["closing_cents"] == 1_000_000 - 3_386_495
 
         # 总览、凭证关联、事件与只读查询。
-        overview = client.get(
-            "/api/payroll/overview", params={"book_id": book_id}, headers=headers
-        )
+        overview = client.get("/api/payroll/overview", params={"book_id": book_id}, headers=headers)
         assert overview.status_code == 200, overview.text
         overview_body = overview.json()
         assert overview_body["employees_synthetic"] is True
@@ -1390,9 +1521,7 @@ def test_http_payroll_voucher_flow(tmp_path):
         )
         assert links.status_code == 200, links.text
         assert {item["voucher_kind"] for item in links.json()["links"]} == {"accrual", "payment"}
-        events = client.get(
-            "/api/payroll/events", params={"book_id": book_id}, headers=headers
-        )
+        events = client.get("/api/payroll/events", params={"book_id": book_id}, headers=headers)
         assert events.status_code == 200, events.text
         event_actions = {item["action"] for item in events.json()["events"]}
         assert {

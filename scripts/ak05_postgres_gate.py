@@ -40,6 +40,7 @@ GROUPS = {
         "test_ak05_projection_cleanup_postgres.py",
         "test_c01_auxiliary_postgres.py",
         "test_c01_bank_evidence_postgres.py",
+        "test_opt14_opt_tables_postgres.py",
     ],
 }
 REQUIRED_CASES = json.loads(

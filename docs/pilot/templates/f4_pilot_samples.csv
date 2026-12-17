@@ -1,0 +1,1 @@
+sample_id,phase,company_id,book_id,period,process_version,document_type,source_kind,automated_handling,first_pass,formal_completion,exception,manual_change,rejection,straight_through,submitted_at,approved_at,authorization_ref,evidence_ref,provenance,status,note

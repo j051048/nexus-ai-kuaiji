@@ -1020,10 +1020,7 @@ def _predict_tax_policy_qa(case_input):
         if entry.get("kind") == kind
         and entry.get("taxpayer_type") in ("all", taxpayer_type)
         and str(entry.get("effective_from") or "") <= period_value
-        and (
-            entry.get("effective_to") is None
-            or str(entry.get("effective_to")) >= period_value
-        )
+        and (entry.get("effective_to") is None or str(entry.get("effective_to")) >= period_value)
     ]
     if not rows:
         if any(entry.get("kind") == kind for entry in entries):
@@ -1117,17 +1114,11 @@ def synthetic_baseline_report():
     by_task = {}
     for task_type, label in TASK_TYPES.items():
         subset = [item for item in results if item["task_type"] == task_type]
-        metrics = confusion_metrics(
-            [(item["expected"], item["predicted"]) for item in subset]
-        )
+        metrics = confusion_metrics([(item["expected"], item["predicted"]) for item in subset])
         metrics["task_type"] = task_type
         metrics["task_label"] = label
-        metrics["positive_count"] = sum(
-            1 for item in subset if item["expected"] == "auto"
-        )
-        metrics["negative_count"] = sum(
-            1 for item in subset if item["expected"] == "manual"
-        )
+        metrics["positive_count"] = sum(1 for item in subset if item["expected"] == "auto")
+        metrics["negative_count"] = sum(1 for item in subset if item["expected"] == "manual")
         by_task[task_type] = metrics
     return {
         "baseline_id": BASELINE_ID,

@@ -49,10 +49,11 @@ export function AutomationWorkbench({
         <div>
           <h2>自动化建议</h2>
           <p className="dw-sub">
-            C7/C8 L2 自动化任务：单据分类与字段补全（收入确认/计提模板匹配）、银行流水精确匹配与核销建议、
+            C7/C8 L2
+            自动化任务：单据分类与字段补全（收入确认/计提模板匹配）、银行流水精确匹配与核销建议、
             发票转凭证建议。模型与规则只输出建议和草稿，金额、税额与科目映射由确定性引擎计算；低置信、缺字段、
-            歧义或多候选一律转人工并入异常池；不自动审批、不自动核销、不自动过账。L2 为默认级别，L3 白名单
-            默认关闭，仅对白名单单据类型自动生成草稿（不提交、不审批、不过账）。
+            歧义或多候选一律转人工并入异常池；不自动审批、不自动核销、不自动过账。L2 为默认级别，L3
+            白名单 默认关闭，仅对白名单单据类型自动生成草稿（不提交、不审批、不过账）。
           </p>
         </div>
         <label className="dw-field ep-book-select">
@@ -283,7 +284,10 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
           <div className="au-row">
             <label className="dw-field">
               <span>单据类型（可留空由规则识别）</span>
-              <select value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
+              <select
+                value={documentType}
+                onChange={(event) => setDocumentType(event.target.value)}
+              >
                 <option value="">按文本识别</option>
                 {automationDocumentTypes.map((type) => (
                   <option key={type} value={type}>
@@ -316,7 +320,12 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
               <input value={taxAmount} onChange={(event) => setTaxAmount(event.target.value)} />
             </label>
           </div>
-          <button type="button" className="dw-button" disabled={busy} onClick={runDocumentClassification}>
+          <button
+            type="button"
+            className="dw-button"
+            disabled={busy}
+            onClick={runDocumentClassification}
+          >
             运行单据分类（L2）
           </button>
         </div>
@@ -351,14 +360,18 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
           </label>
         </div>
         {suggestions.length === 0 ? (
-          <p className="dw-empty">暂无自动化建议。运行任务后，规则生成的建议或人工转办记录会显示在这里。</p>
+          <p className="dw-empty">
+            暂无自动化建议。运行任务后，规则生成的建议或人工转办记录会显示在这里。
+          </p>
         ) : (
           <ol className="au-list">
             {suggestions.map((item) => (
               <li key={item.id} className="au-card">
                 <div className="au-card-head">
                   <strong>{item.title}</strong>
-                  <span className={`au-badge au-badge-${automationSuggestionStatusTone[item.status]}`}>
+                  <span
+                    className={`au-badge au-badge-${automationSuggestionStatusTone[item.status]}`}
+                  >
                     {item.status_label ?? automationSuggestionStatusLabels[item.status]}
                   </span>
                 </div>
@@ -378,7 +391,9 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
                   </p>
                 ) : null}
                 <pre className="au-payload">{JSON.stringify(item.payload, null, 2)}</pre>
-                {item.last_error ? <p className="dw-form-error">最近错误：{item.last_error}</p> : null}
+                {item.last_error ? (
+                  <p className="dw-form-error">最近错误：{item.last_error}</p>
+                ) : null}
                 {item.confirmable || item.rejectable ? (
                   <div className="au-row">
                     {item.confirmable ? (

@@ -18,6 +18,7 @@ import json
 from decimal import Decimal
 
 from ..accounting.domain import AccountingError
+from ..accounting.purpose import require_formal_output_allowed
 from ..accounting.service import safe_csv_text
 
 ROW_LIMIT = 50_000
@@ -297,6 +298,7 @@ def export_formal_book(
     # Phase 1: one consistent snapshot, no write lock.
     with posting.db.transaction(actor=actor) as conn:
         book = posting.accounting.access.book(conn, actor, book_id, "export")
+        require_formal_output_allowed(conn, book, action="导出正式账簿")
         if as_of and kind not in {"trial_balance", "account_ledger"}:
             raise AccountingError("当前账簿不支持截止日期筛选")
         company_id = book["company_id"]
@@ -332,6 +334,9 @@ def export_formal_book(
         write=True, actor=actor, company_id=company_id, write_scope="company"
     ) as conn:
         posting.accounting.access.book(conn, actor, book_id, "export")
+        current_book = conn.execute("SELECT * FROM books WHERE id=?", (book_id,)).fetchone()
+        if current_book is not None:
+            require_formal_output_allowed(conn, current_book, action="导出正式账簿")
         if _source_digest(conn, [book_id], _ledger_of(conn, book_id)) != digest:
             raise _changed()
         posting._audit(
@@ -349,6 +354,16 @@ def export_formal_book(
             },
         )
     return content
+
+
+def _assert_range_output_allowed(conn, ledger_id):
+    rows = conn.execute(
+        "SELECT b.id, b.purpose FROM books b JOIN ledger_periods lp ON lp.book_id=b.id "
+        "WHERE lp.ledger_id=?",
+        (ledger_id,),
+    ).fetchall()
+    for row in rows:
+        require_formal_output_allowed(conn, row, action="导出正式账簿")
 
 
 def _range_meta(result, ledger_id, kind):
@@ -370,6 +385,7 @@ def export_range_trial_balance(posting, actor, ledger_id, start, end):
     # Phase 1: coverage, rows and source digest from one read snapshot.
     with posting.db.transaction(actor=actor) as conn:
         coverage = posting._range_coverage(conn, actor, ledger_id, start, end, "export")
+        _assert_range_output_allowed(conn, ledger_id)
         company_id = posting._range_scope(coverage, ledger_id)["company_id"]
         data = posting.range_trial_balance_in_transaction(
             conn, actor, ledger_id, start, end, capability="export"
@@ -412,6 +428,7 @@ def export_range_trial_balance(posting, actor, ledger_id, start, end):
     with posting.db.transaction(
         write=True, actor=actor, company_id=company_id, write_scope="company"
     ) as conn:
+        _assert_range_output_allowed(conn, ledger_id)
         fresh = posting._range_coverage(conn, actor, ledger_id, start, end, "export")
         if (
             _range_digest(conn, posting._coverage_view(fresh), fresh["blockers"], ledger_id)
@@ -442,6 +459,7 @@ def export_range_account_ledger(posting, actor, ledger_id, account_id, start, en
 
     with posting.db.transaction(actor=actor) as conn:
         coverage = posting._range_coverage(conn, actor, ledger_id, start, end, "export")
+        _assert_range_output_allowed(conn, ledger_id)
         company_id = posting._range_scope(coverage, ledger_id)["company_id"]
         data = posting.range_account_ledger_in_transaction(
             conn, actor, ledger_id, account_id, start, end, capability="export"
@@ -490,6 +508,7 @@ def export_range_account_ledger(posting, actor, ledger_id, account_id, start, en
     with posting.db.transaction(
         write=True, actor=actor, company_id=company_id, write_scope="company"
     ) as conn:
+        _assert_range_output_allowed(conn, ledger_id)
         fresh = posting._range_coverage(conn, actor, ledger_id, start, end, "export")
         if (
             _range_digest(conn, posting._coverage_view(fresh), fresh["blockers"], ledger_id)

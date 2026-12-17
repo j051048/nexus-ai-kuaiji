@@ -42,6 +42,7 @@ from .models import (
     SYNC_MODES,
 )
 
+
 def _sha256(content: str) -> str:
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
@@ -267,8 +268,7 @@ class ConnectorService:
         links = [
             self._link_view(item)
             for item in conn.execute(
-                "SELECT * FROM connector_record_links WHERE record_id = ? "
-                "ORDER BY created_at, id",
+                "SELECT * FROM connector_record_links WHERE record_id = ? ORDER BY created_at, id",
                 (row["id"],),
             ).fetchall()
         ]
@@ -357,7 +357,10 @@ class ConnectorService:
                 company_id=row["company_id"],
                 book_id=row["book_id"],
                 dedup_key=pool_dedup_key(row["company_id"], row["channel"], external_key),
-                title=(issue.get("title") or f"{CHANNELS.get(row['channel'], row['channel'])} {external_key} 异常")[:200],
+                title=(
+                    issue.get("title")
+                    or f"{CHANNELS.get(row['channel'], row['channel'])} {external_key} 异常"
+                )[:200],
                 category=issue["category"],
                 source_id=error_id or record_id,
                 source_ref=issue.get("source_ref") or external_key,
@@ -532,9 +535,7 @@ class ConnectorService:
     def list_templates(self, actor, company_id, channel=None):
         with self.db.transaction(actor=actor) as conn:
             self._require_company(conn, actor, company_id)
-            sql = (
-                "SELECT * FROM connector_templates WHERE firm_id = ? AND company_id = ?"
-            )
+            sql = "SELECT * FROM connector_templates WHERE firm_id = ? AND company_id = ?"
             params = [actor.firm_id, company_id]
             if channel:
                 sql += " AND channel = ?"
@@ -565,9 +566,7 @@ class ConnectorService:
         options = dict(payload.options or {})
         unknown_options = [key for key in options if key not in ("date_format", "allow_grouping")]
         if unknown_options:
-            raise AccountingError(
-                f"模板包含未知选项：{'、'.join(unknown_options)}", 422
-            )
+            raise AccountingError(f"模板包含未知选项：{'、'.join(unknown_options)}", 422)
         if "date_format" in options and options["date_format"] not in (
             "ymd",
             "dmy",
@@ -730,9 +729,7 @@ class ConnectorService:
             return detail
 
     def _execute_import(self, conn, actor, import_id, trigger_source=None):
-        row = conn.execute(
-            "SELECT * FROM connector_imports WHERE id = ?", (import_id,)
-        ).fetchone()
+        row = conn.execute("SELECT * FROM connector_imports WHERE id = ?", (import_id,)).fetchone()
         if row is None:
             raise AccountingError("导入任务不存在或无权访问", 404)
         if row["state"] != "queued":
@@ -771,9 +768,7 @@ class ConnectorService:
             positions = parsed.get("row_positions") or []
             totals["total"] = len(rows)
             for offset, cells in enumerate(rows):
-                row_number = (
-                    int(positions[offset]) if offset < len(positions) else offset + 2
-                )
+                row_number = int(positions[offset]) if offset < len(positions) else offset + 2
                 raw = {
                     field: (cells[index[header]] if header in index else "")
                     for field, header in mapping.items()
@@ -1027,7 +1022,12 @@ class ConnectorService:
                 "book_id": row["book_id"],
                 "summary": {
                     key: summary.get(key)
-                    for key in ("previous_import_id", "current_key_count", "added_count", "missing_count")
+                    for key in (
+                        "previous_import_id",
+                        "current_key_count",
+                        "added_count",
+                        "missing_count",
+                    )
                 }
                 if summary
                 else {},
@@ -1042,16 +1042,14 @@ class ConnectorService:
         view["rows"] = [
             self._row_view(item)
             for item in conn.execute(
-                "SELECT * FROM connector_import_rows WHERE import_id = ? "
-                "ORDER BY row_number, id",
+                "SELECT * FROM connector_import_rows WHERE import_id = ? ORDER BY row_number, id",
                 (row["id"],),
             ).fetchall()
         ]
         view["errors"] = [
             self._error_view(conn, item)
             for item in conn.execute(
-                "SELECT * FROM connector_errors WHERE import_id = ? "
-                "ORDER BY row_number, id",
+                "SELECT * FROM connector_errors WHERE import_id = ? ORDER BY row_number, id",
                 (row["id"],),
             ).fetchall()
         ]
@@ -1181,9 +1179,7 @@ class ConnectorService:
                 ).fetchall()
                 dispatched = 0
                 for item in queued:
-                    self._execute_import(
-                        conn, actor, item["id"], trigger_source="scheduler"
-                    )
+                    self._execute_import(conn, actor, item["id"], trigger_source="scheduler")
                     dispatched += 1
                 dispatched_total += dispatched
                 next_run_at = (
@@ -1419,9 +1415,7 @@ class ConnectorService:
             adapter = get_adapter(row["channel"])
             unknown = [key for key in payload.corrections if key not in adapter.fields]
             if unknown:
-                raise AccountingError(
-                    f"更正字段不在该通道模板内：{'、'.join(unknown)}", 422
-                )
+                raise AccountingError(f"更正字段不在该通道模板内：{'、'.join(unknown)}", 422)
             import_row = conn.execute(
                 "SELECT * FROM connector_imports WHERE id = ?", (row["import_id"],)
             ).fetchone()
@@ -1695,9 +1689,7 @@ class ConnectorService:
                 [*params, limit, offset],
             ).fetchall()
             line_ids = [
-                row["statement_line_id"]
-                for row in rows
-                if row["statement_line_id"] is not None
+                row["statement_line_id"] for row in rows if row["statement_line_id"] is not None
             ]
             writeoffs = {}
             if line_ids:
@@ -1806,9 +1798,7 @@ class ConnectorService:
             if existing:
                 detail = json.loads(existing[-1]["detail_json"] or "{}")
                 if detail.get("voucher_line_id") != payload.voucher_line_id:
-                    raise AccountingError(
-                        "该回单-流水匹配已确认核销，不能改绑其他正式分录", 409
-                    )
+                    raise AccountingError("该回单-流水匹配已确认核销，不能改绑其他正式分录", 409)
                 return {
                     "match_id": match_id,
                     "book_id": match["book_id"],
@@ -1863,9 +1853,7 @@ class ConnectorService:
             if link is not None:
                 detail = json.loads(link["detail_json"] or "{}")
                 if detail.get("voucher_line_id") != voucher_line_id:
-                    raise AccountingError(
-                        "该回单-流水匹配已确认核销，不能改绑其他正式分录", 409
-                    )
+                    raise AccountingError("该回单-流水匹配已确认核销，不能改绑其他正式分录", 409)
                 return {
                     "match_id": match_id,
                     "book_id": match["book_id"],
@@ -2075,9 +2063,7 @@ class ConnectorService:
                 "adapters": adapter_contract(),
                 "imports": {
                     "total": sum(import_counts.values()),
-                    "by_state": {
-                        key: import_counts.get(key, 0) for key in IMPORT_STATES
-                    },
+                    "by_state": {key: import_counts.get(key, 0) for key in IMPORT_STATES},
                 },
                 "rows": {
                     "total": denominator,

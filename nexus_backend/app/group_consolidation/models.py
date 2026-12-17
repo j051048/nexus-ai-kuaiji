@@ -127,3 +127,8 @@ class WorkpaperCreate(InputModel):
     @classmethod
     def _period(cls, value: str) -> str:
         return validate_period(value)
+
+
+class PublishRequest(InputModel):
+    expected_version: int = Field(strict=True, ge=1, le=1_000_000)
+    note: StrictStr = Field(default="", max_length=1000)

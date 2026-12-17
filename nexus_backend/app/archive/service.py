@@ -18,6 +18,13 @@ from zipfile import ZIP_STORED, ZipFile, ZipInfo
 from ..accounting.access import AccessControl
 from ..accounting.audit import write_download_audit
 from ..accounting.domain import AccountingError
+from ..accounting.purpose import (
+    book_has_payroll_lineage,
+    book_is_rehearsal,
+    book_purpose,
+    purpose_label,
+    require_formal_output_allowed,
+)
 from ..accounting.service import now
 from ..delivery.monthly_package import MonthlyPackageService
 from ..delivery.service import encode
@@ -170,6 +177,7 @@ class ArchiveService:
                 "period_status",
                 "company_id",
                 "company_name",
+                "purpose",
                 "permissions",
             )
             if key in book.keys()
@@ -196,7 +204,7 @@ class ArchiveService:
         }
 
     @staticmethod
-    def _view(row, max_version):
+    def _view(row, max_version, *, rehearsal=False, synthetic_lineage=False, purpose=None):
         return {
             "id": row["id"],
             "archive_no": row["archive_no"],
@@ -218,6 +226,10 @@ class ArchiveService:
             "created_at": row["created_at"],
             "is_current": row["version"] == max_version,
             "status": "current" if row["version"] == max_version else "superseded",
+            "rehearsal": bool(rehearsal),
+            "synthetic_lineage": bool(synthetic_lineage),
+            "purpose": purpose or ("rehearsal" if rehearsal else "formal"),
+            "read_only": bool(synthetic_lineage) and not rehearsal,
         }
 
     @staticmethod
@@ -356,13 +368,30 @@ class ArchiveService:
                     or needle in row["period"].casefold()
                 ]
             max_version = rows[0]["version"] if rows else 0
+            rehearsal = book_is_rehearsal(book)
+            lineage = book_has_payroll_lineage(conn, book_id)
             return {
                 "book": self._book_view(book),
                 "period": target,
                 "permissions": book["permissions"],
-                "can_archive": bool(book["permissions"].get("export")),
+                "purpose": book_purpose(book),
+                "purpose_label": purpose_label(book),
+                "rehearsal": rehearsal,
+                "synthetic_lineage": lineage,
+                "can_archive": bool(book["permissions"].get("export"))
+                and not rehearsal
+                and not lineage,
                 "latest_package": self._package_summary(conn, package),
-                "archives": [self._view(row, max_version) for row in rows],
+                "archives": [
+                    self._view(
+                        row,
+                        max_version,
+                        rehearsal=rehearsal,
+                        synthetic_lineage=lineage,
+                        purpose=book_purpose(book),
+                    )
+                    for row in rows
+                ],
             }
 
     def readiness(self, actor, book_id):
@@ -377,6 +406,22 @@ class ArchiveService:
             ).fetchone()
             blockers = []
             preview = None
+            rehearsal = book_is_rehearsal(book)
+            lineage = book_has_payroll_lineage(conn, book_id)
+            if rehearsal:
+                blockers.append(
+                    {
+                        "code": "rehearsal_book",
+                        "message": "演练账套仅用于合成工资演练与内部核对，不可建立正式归档",
+                    }
+                )
+            if lineage:
+                blockers.append(
+                    {
+                        "code": "synthetic_payroll_lineage",
+                        "message": "账套包含合成工资演练来源记录，仅可只读盘点，不可建立正式归档",
+                    }
+                )
             if not package:
                 blockers.append(
                     {
@@ -406,9 +451,23 @@ class ArchiveService:
                 "book": self._book_view(book),
                 "period": period,
                 "permissions": book["permissions"],
-                "can_archive": bool(book["permissions"].get("export")),
+                "purpose": book_purpose(book),
+                "purpose_label": purpose_label(book),
+                "rehearsal": rehearsal,
+                "synthetic_lineage": lineage,
+                "can_archive": bool(book["permissions"].get("export"))
+                and not rehearsal
+                and not lineage,
                 "latest_package": self._package_summary(conn, package),
-                "latest_archive": self._view(latest, latest["version"]) if latest else None,
+                "latest_archive": self._view(
+                    latest,
+                    latest["version"],
+                    rehearsal=rehearsal,
+                    synthetic_lineage=lineage,
+                    purpose=book_purpose(book),
+                )
+                if latest
+                else None,
                 "blockers": blockers,
                 "preview": preview,
             }
@@ -431,7 +490,13 @@ class ArchiveService:
                 "SELECT MAX(version) FROM archive_packages WHERE book_id=? AND period=?",
                 (book_id, row["period"]),
             ).fetchone()[0]
-            view = self._view(row, max_version or row["version"])
+            view = self._view(
+                row,
+                max_version or row["version"],
+                rehearsal=book_is_rehearsal(book),
+                synthetic_lineage=book_has_payroll_lineage(conn, book_id),
+                purpose=book_purpose(book),
+            )
             counts = self._category_counts(items)
         needle = (q or "").strip().casefold()
         shown = []
@@ -947,6 +1012,7 @@ class ArchiveService:
             book = self.access.book(conn, actor, book_id, "export")
             if book["company_id"] != company_id:
                 raise AccountingError("账套企业范围已变化，请重试", 409)
+            require_formal_output_allowed(conn, book, action="建立凭证归档")
             existing = conn.execute(
                 "SELECT * FROM archive_packages WHERE book_id=? AND created_by=? "
                 "AND idempotency_key=?",
@@ -959,7 +1025,11 @@ class ArchiveService:
                     "SELECT MAX(version) FROM archive_packages WHERE book_id=? AND period=?",
                     (book_id, existing["period"]),
                 ).fetchone()[0]
-                return self._view(existing, max_version or existing["version"])
+                return self._view(
+                    existing,
+                    max_version or existing["version"],
+                    purpose=book_purpose(book),
+                )
             package = self._latest_package(conn, book_id, book["period"])
             if not package:
                 raise AccountingError("本账套本期尚无冻结月度交付包，不能建立归档", 409)
@@ -1102,7 +1172,7 @@ class ArchiveService:
             row = conn.execute(
                 "SELECT * FROM archive_packages WHERE id=?", (archive_id,)
             ).fetchone()
-            return self._view(row, version)
+            return self._view(row, version, purpose=book_purpose(book))
 
     # -- download --------------------------------------------------------
 
@@ -1150,11 +1220,7 @@ class ArchiveService:
             parts.append("<h2>缺件清单</h2><ul>")
             for item in missing_items:
                 parts.append(
-                    "<li>"
-                    + esc(item["title"])
-                    + " — "
-                    + esc(item["missing_reason"])
-                    + "</li>"
+                    "<li>" + esc(item["title"]) + " — " + esc(item["missing_reason"]) + "</li>"
                 )
             parts.append("</ul>")
         parts.append("</body></html>")

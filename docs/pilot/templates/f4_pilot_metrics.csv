@@ -1,1 +1,1 @@
-record_id,phase,period,metric,value,numerator,denominator,unit,source_endpoint_or_export,source_ref,authorization_ref,provenance,collected_by,collected_at,status,note
+record_id,phase,period,company_id,book_id,process_version,metric,value,numerator,denominator,unit,source_endpoint_or_export,source_ref,evidence_ref,authorization_ref,provenance,collected_by,collected_at,updated_at,status,note

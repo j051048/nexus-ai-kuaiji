@@ -79,7 +79,9 @@ def test_postgres_full_workflow_precision_dedup_close_and_receipt(case):
     receipt = case.service.export(case.actor, case.book, export)
     complete_month_close(case.service, case.actor, case.book)
     assert case.service.export(case.actor, case.book, export) == receipt
-    assert case.service.get_export(case.actor, case.book, receipt["id"]) == receipt
+    detail = case.service.get_export(case.actor, case.book, receipt["id"])
+    assert detail.pop("ledger_authority")["authority"] == "ours"
+    assert detail == receipt
     with pytest.raises(AccountingError, match="已关闭"):
         case.service.import_sources(case.actor, case.book, request(external_id="new"))
     with case.db.transaction(actor=case.actor) as conn:
@@ -235,7 +237,9 @@ def test_postgres_export_audit_failure_rolls_back_status_and_receipt(case, monke
     monkeypatch.setattr(case.service, "_audit", fail)
     with pytest.raises(RuntimeError, match="模拟"):
         case.service.export(case.actor, case.book, ExportRequest(draft_ids=[draft["id"]], idempotency_key="pg-rollback-export"))
-    assert case.service.list_exports(case.actor, case.book) == {"exports": []}
+    listed = case.service.list_exports(case.actor, case.book)
+    assert listed["exports"] == []
+    assert listed["ledger_authority"]["authority"] == "ours"
     assert case.service.get_book(case.actor, case.book)["drafts"][0]["status"] == "approved"
 
 

@@ -4,6 +4,7 @@ import { useOperationRequests } from './useOperationRequests';
 import type { Session } from './types';
 import { formatCents } from './money';
 import './analysis-evidence.css';
+import { BusinessInvestigationPanel } from './BusinessInvestigationPanel';
 import { createReadGuard } from './scoped-read';
 import {
   AnalysisContractError,
@@ -42,6 +43,7 @@ export function AnalysisEvidencePanel(props: {
   const voucherId = props.targetVoucherId ?? '';
   const [result, setResult] = useState<Analysis | null>(null);
   const [contractError, setContractError] = useState('');
+  const [investigating, setInvestigating] = useState(false);
   const request = useOperationRequests(props.session);
   const guard = useRef(createReadGuard());
   const scopeKey = JSON.stringify([
@@ -228,7 +230,31 @@ export function AnalysisEvidencePanel(props: {
         >
           {request.busy ? '核对中…' : '开始只读核对'}
         </button>
+        <button
+          type="button"
+          className="button secondary"
+          aria-expanded={investigating}
+          onClick={() => setInvestigating((value) => !value)}
+        >
+          {investigating ? '收起收入异常调查' : '发起收入异常调查'}
+        </button>
       </div>
+      {investigating ? (
+        <BusinessInvestigationPanel
+          session={props.session}
+          bookId={props.bookId}
+          period={props.period}
+          initialKind="revenue_anomaly"
+          initialTargetId="all"
+          allowedKinds={['revenue_anomaly']}
+          targetLabel={`收入对账 ${props.period}`}
+          autoStart
+          embedded
+          onClose={() => setInvestigating(false)}
+          onReturn={() => setInvestigating(false)}
+          onConfirmed={() => undefined}
+        />
+      ) : null}
       {request.error && <p role="alert">{request.error}</p>}
       {contractError && <p role="alert">{contractError}</p>}
       {result && (

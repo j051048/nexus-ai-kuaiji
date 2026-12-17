@@ -21,9 +21,7 @@ function VoucherStageCell({ view }: { view: DocumentVoucherView | null | undefin
   return (
     <span className={`dw-voucher-cell is-${view.status}`}>
       {reconciliationVoucherLabel(view)}
-      {view.withdrawal_reason ? (
-        <small>撤回原因：{view.withdrawal_reason}</small>
-      ) : null}
+      {view.withdrawal_reason ? <small>撤回原因：{view.withdrawal_reason}</small> : null}
     </span>
   );
 }
@@ -46,9 +44,9 @@ export function VoucherReconciliationTable({
           {report.document_type ? ` · 类型 ${report.document_type}` : ''}
         </p>
         <p>
-          共 {summary.documents} 张 · 单据金额 ¥{summary.amount} · 需关注{' '}
-          {summary.needs_attention} 张 · 金额不一致 {summary.amount_mismatch} 张 · 红冲待复核{' '}
-          {summary.reversal_pending} 张 · 撤回红冲 {summary.withdrawn_reversal} 张
+          共 {summary.documents} 张 · 单据金额 ¥{summary.amount} · 需关注 {summary.needs_attention}{' '}
+          张 · 金额不一致 {summary.amount_mismatch} 张 · 红冲待复核 {summary.reversal_pending} 张 ·
+          撤回红冲 {summary.withdrawn_reversal} 张
         </p>
         <div className="dw-reconcile-stages" aria-label="凭证阶段汇总">
           {voucherReportStages.map((stage) => (
@@ -60,7 +58,9 @@ export function VoucherReconciliationTable({
             </span>
           ))}
         </div>
-        <small>生成时间：{formatDocumentTime(report.generated_at)}（只读报表，不修改单据与凭证）</small>
+        <small>
+          生成时间：{formatDocumentTime(report.generated_at)}（只读报表，不修改单据与凭证）
+        </small>
       </div>
       {!items.length ? (
         <div className="dw-empty">
@@ -85,10 +85,7 @@ export function VoucherReconciliationTable({
             </thead>
             <tbody>
               {items.map((item) => (
-                <tr
-                  key={item.id}
-                  className={item.needs_attention ? 'is-attention' : undefined}
-                >
+                <tr key={item.id} className={item.needs_attention ? 'is-attention' : undefined}>
                   <td data-label="单号" className="dw-no">
                     {item.document_no}
                   </td>
@@ -115,12 +112,8 @@ export function VoucherReconciliationTable({
                     <VoucherStageCell view={item.reversal} />
                   </td>
                   <td data-label="金额校验">
-                    <span>
-                      生成：{voucherAmountCheckLabel(item.amount_matched)}
-                    </span>
-                    <small>
-                      红冲：{voucherAmountCheckLabel(item.reversal_amount_matched)}
-                    </small>
+                    <span>生成：{voucherAmountCheckLabel(item.amount_matched)}</span>
+                    <small>红冲：{voucherAmountCheckLabel(item.reversal_amount_matched)}</small>
                   </td>
                   <td data-label="异常项">
                     {item.anomalies.length ? (

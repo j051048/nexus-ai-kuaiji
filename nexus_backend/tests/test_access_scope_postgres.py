@@ -9,9 +9,18 @@ from app.accounting.domain import Actor, AccountingError
 from app.delivery.monthly_models import MonthlyPackageAcknowledge
 from app.service_plans.models import PlanSave
 from app.service_plans.service import ServicePlansService
-from test_business_postgres import ADMIN_URL, business_postgres, business_case  # noqa: F401
+from test_business_postgres import (  # noqa: F401
+    ADMIN_URL,
+    APP_URL,
+    business_postgres,
+    business_case,
+)
 from test_monthly_delivery_postgres import p0_pg, p0_case, package_case  # noqa: F401
 
+pytestmark = pytest.mark.skipif(
+    not ADMIN_URL or not APP_URL,
+    reason="需要专用 PostgreSQL 管理员及受限运行测试连接",
+)
 
 @pytest.mark.parametrize("window", ["active", "expired", "future"])
 def test_pg_scope_and_clock_apply_to_service_and_native_sql(business_case, window):

@@ -10,8 +10,10 @@ from fastapi import APIRouter, Depends, Query, Request
 from .models import (
     BasisClose,
     BasisCreate,
+    FundVerify,
     ReceiptImport,
     ReceiptRegister,
+    ReceiptVerify,
     ReturnConfirm,
     ReturnGenerate,
     TemplateCreate,
@@ -232,5 +234,30 @@ def build_tax_workbench_router(actor_dependency):
         service=Depends(workbench),
     ):
         return service.get_variance(actor, book_id, variance_id)
+
+    # ---- OPT08: external tax facts & verification ------------------------
+    @router.get("/facts")
+    def get_tax_facts(
+        book_id: str = Query(min_length=1, max_length=100),
+        actor=Depends(actor_dependency),
+        service=Depends(workbench),
+    ):
+        return service.get_facts(actor, book_id)
+
+    @router.post("/receipts/verify")
+    def verify_receipt(
+        payload: ReceiptVerify,
+        actor=Depends(actor_dependency),
+        service=Depends(workbench),
+    ):
+        return service.verify_receipt(actor, payload.model_dump())
+
+    @router.post("/receipts/verify-fund")
+    def verify_fund(
+        payload: FundVerify,
+        actor=Depends(actor_dependency),
+        service=Depends(workbench),
+    ):
+        return service.verify_fund(actor, payload.model_dump())
 
     return router

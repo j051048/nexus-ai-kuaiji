@@ -242,7 +242,14 @@ export type ReimbursementReconcile = {
   as_of: string;
   rules: Record<string, unknown>;
   scope: {
-    batches: { id: string; filename: string; sha256: string; row_count: number; direction: string; created_at: string }[];
+    batches: {
+      id: string;
+      filename: string;
+      sha256: string;
+      row_count: number;
+      direction: string;
+      created_at: string;
+    }[];
     counts: Record<string, number>;
   };
   invoices: E2Invoice[];
@@ -483,6 +490,9 @@ export type RevenueReconcile = {
     run?: { id: string; version_no: number; status: string; fingerprint: string } | null;
     latest_any?: { id: string; version_no: number; status: string; fingerprint: string } | null;
     line_sources?: Record<string, string>;
+    external_verified?: boolean;
+    external_state?: string;
+    external_state_label?: string | null;
   };
   scope: Record<string, unknown>;
   checks: AnalyticsCheckMap;

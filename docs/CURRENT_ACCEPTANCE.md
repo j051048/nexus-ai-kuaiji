@@ -84,3 +84,69 @@ CI 的 Accounting foundation 已接入 tasks PG16/17 矩阵和两个浏览器模
 2026-11-09：finance 固定门槛现为 37 项（原 27 + 资产核对 10），沿用既有 PG16/17 工作流入口。完整恢复最低迁移 PG 222 / SQLite 139，新增八类财务表的非空恢复与恢复后继续办理断言。最终证据见本轮报告；远端 CI 尚未运行。
 
 2026-11-08：C01 直接执行 `python scripts/c01_postgres_gate.py --config <本地四角色源配置> --out <新的证据目录>`，入口自动新建一个独立库，不再直接向源库累积夹具。私有配置独立存放；固定 34 项、最小权限、迁移完整性和无跳过要求不变，证据改为完整前后端候选。其他门禁仍沿用各自既有准备流程，不能据此视为都已采用新入口。
+
+## OPT06/OPT08 覆盖补强与助手/集团进度只读消费（t24，2026-12-17）
+
+- 范围：OPT06 五法人/内部交易抵销/部分范围/移出成员历史调整/缺报表/跨期专项测试；OPT08 零税额与免缴边界、错期间与跨账套隔离、legacy 人工登记更正/作废、外部回执撤销/改判/重核、部分缴款与超额守卫专项测试；助手与集团进度只读消费已验证外部申报事实（新增 `app/assistant/tax_status.py`，修改 `app/assistant/{service,context_pack,worker}.py`）。
+- 新增测试：`test_opt06_five_entity_scenarios.py`（3）、`test_opt08_assistant_group_tax_status.py`（3）、`test_opt08_tax_special_scenarios.py`（5）；新测试合集 4 文件 17 passed（134.90s，exit 0）；相关回归 8 文件 110 passed（504.92s，exit 0）；ruff check 通过、`git diff --check` exit 0。
+- 边界：未新增/修改迁移；未提交、未推送、未部署；未连接真实税局/外部服务、未伪造回执；本地确认不显示为外部申报成功；未改动容量脚本/门禁；浏览器证据留给 t15/t16/t17。详细记录见 `FSC_OPT_EXECUTION_STATUS_20261216.md` 的“OPT06/OPT08 覆盖补强与助手/集团进度只读消费（t24，2026-12-17）”一节与证据目录 `tmp_test/fsc-opt/20261217-opt06-08-gaps/`。
+
+## OPT01–OPT16 最终冻结统一验收（t17，2026-12-17）
+
+**本地技术验收完成，但发布门禁不满足、全量 E2E 未全绿；不构成发布/上线/真实业务验收。** 候选（本地工作树字节，未提交）：HEAD `e162cdf6dff33101187c64c6679cd95bc549dd5d`，`source_files=3103 / source_sha256=b1bc46dfc86c86182513b424449a6277e3d6441786e7e20e0f39ab886cf77b10`，`migration_files=626 / migration_sha256=664fa05534c9c94fa7aaea42e4db1e046135cd45bb6ef75f3396dfbc37ce215e`。最终验收报告：`docs/FSC_OPT_FINAL_ACCEPTANCE_20261217.md`；统一证据：`tmp_test/fsc-opt/20261217-final/final-evidence-summary.json`。
+
+| 门槛 | 结果 | 证据/说明 |
+|---|---|---|
+| 静态/Python3.11/前端 | 通过 | 候选指纹、`git diff --check`、迁移幂等静态检查、Ruff check/format、Bandit、env_doctor、密钥/公开产物、测试环境锁、Python 3.11 注解与 534 模块导入；前端 format/lint/typecheck、vitest 1760 passed、build、预算（artifactSha256 `da6cae65…`）、vercel-build、E2E gate 均通过；Windows esbuild 临时补丁已还原 |
+| PG16.15 / PG17.11 门禁 | 双版本通过 | AK05 172、C01 34、N02N03 101（server_version_num 160015/170011）、review-logical 2、review-policy 28、isolated_ci 全过；`logs/gates_pg16.log`、`gates_pg17.log` |
+| P01 本地恢复 | 通过 | 新源/目标库+新桥/GoTrue：regression 188 passed / 0 skipped、joint 2 / 0、identity 4 / 0，候选/配置摘要一致；`pg-final/p01-rerun/reports/summary.json` |
+| G2 恢复演练（PG16/17） | 通过 | 各 16 项检查通过；`pg16/final-g2-restore-drill/summary.json`、`pg17/final-g2-restore-drill/summary.json` |
+| G2 容量 500 家×10/50 轮次（禁 shard）+ QA 混合 200 家 + 五法人混合 60s/8 客户端 | 通过 | 双版本报告均在 `pg16/final-*`、`pg17/final-*`（容量/QA 混合/五法人混合）；延迟/吞吐见报告 |
+| 浏览器验收 / QA 四浏览器 / tasks / core | 通过（core dev 1 例隔离通过） | 视口验收 12/12；QA 四浏览器 96/96（9.1m）；tasks 46+46；core preview 106/106、dev 105/106（`v09` mobile 核心 dev 失败，隔离 1 passed 43.3s）；核心总状态因 dev 失败为 `passed=false` |
+| 全量 E2E 四开发分片 / 四预览分片 | **未全绿** | dev 607 passed / 24 failed（631）；preview 609 passed / 22 failed（631）；0 skipped。9 例确定性失败：`imp02-shell` 4 例与 `ux-r1a` 1 例（基线陈旧断言）、`imp08-analysis`/`imp08-analysis-real` 2 例（strict mode 既有定位冲突）、`cashier-payment-desk` 1 例（当前工作树 `duty_roles.py` 新增出纳/复核互斥校验，spec 未同步）、`v03-first-screen-density` 1 例（1366×768 首屏盒高 805.75>768）。其余分片失败经隔离复跑通过（日志 `e2e-isolated/*.log`），不改写为分片全绿 |
+| 发布门禁/迁移复核 | **不满足** | `release_gate.py verify` 需技术证据（同候选）、迁移回执 `status=verified` 且候选匹配、构建/恢复发布回执、人工批准；实际 `deploy/release/migration-review.json` 仍 `pending_postgres_apply` 且绑定旧 612 文件候选 `39ebd12a…`（当前 626 文件 `664fa055…`）；技术预检 `scope=n02_n03_only`、`deployment_authorized=false`、`approval_verified=false`、远端 CI 未执行 |
+
+- 真实外部项均 **BLOCKED/NOT_RUN**：银行/T+、税局真实申报与回执、对象存储/异地恢复、真实 GoTrue 外部身份、通知通道、真实模型/Agent、真实客户授权与双期签收、真实试点、多节点/生产 SLA、远端 CI 与人工批准；F4 正式门禁对空/虚构数据 exit 2；OPT16 判定不扩面。
+- 本轮冻结后未改产品代码/测试/配置；最终只修改/新增验收文档与 `tmp_test/fsc-opt/20261217-final/` 证据脚本，候选指纹复算未变。环境：esbuild 已还原；已停自有 P01 WSL bridge（run `3f48786f8fc54725bcb0157ef31975e5`），未动共享/他人服务与证据。
+
+
+## OPT01–OPT16 第二轮统一冻结验收（R2，t29，2026-12-17）
+
+**本地可复现技术门禁通过；全量 E2E 分片仍有 12（dev）/16（preview）例并发/环境相关失败（全部已在独立 DB 隔离复跑通过）；`release` 发布门禁仍未通过；不构成发布/上线/真实业务验收。** 候选：HEAD `e162cdf6dff33101187c64c6679cd95bc549dd5d`，`source_files=3103 / source_sha256=07e29b4622d179ab983eab4ad9d7c03a7e1ab1ffc26384dad0b7749f13d18e01`，`migration_files=626 / migration_sha256=664fa05534c9c94fa7aaea42e4db1e046135cd45bb6ef75f3396dfbc37ce215e`；相对 t17 冻结 `b1bc46…` 含 t26–t28 修复（9 个已跟踪文件 +216/-28；无 R2 新增 source 文件，既有未跟踪 `src/workspace-professional.css` 不属于本轮变更）。最终报告：`docs/FSC_OPT_FINAL_ACCEPTANCE_20261217_R2.md`；统一证据：`tmp_test/fsc-opt/20261217-final-r2/final-evidence-summary.json`。
+
+| 门槛 | 结果 | 证据/说明 |
+|---|---|---|
+| 静态 / Python 3.11 / 前端 | 通过 | 候选指纹冻结一致（`fingerprint_matches_freeze=true`）、`git diff --check` exit 0、迁移幂等、Ruff check/format、Bandit、env_doctor、密钥/公开产物、测试环境锁、Python 3.11 扫描 + 534 模块导入 sweep 均通过；前端 format/lint/typecheck、vitest **1761 passed**、build、预算（artifactSha256 `24a5c2de…`）、vercel-build、E2E gate 通过；Windows esbuild 临时补丁已还原（前后 sha256 `61ec0ba1…`） |
+| PG16.15 / PG17.11 门禁 | 双版本通过 | AK05 172（3/7/27/135）、C01 34、N02N03 101（160015/170011）、review-logical 2、review-policy 28、isolated_ci 60 tests 0 失败/跳过/错误；A1 旧库升级 passed（335→367、467 表 RLS、校验和 true）；`logs/gates_pg16.log`、`gates_pg17.log` |
+| P01 本地恢复 | 通过 | 新环境 `p01-env2`（run `75fe388bc3fc4022a5163cf33588aa94`，独立 GoTrue/桥）；regression **188/0 skipped**、joint 2/0、identity 4/0，候选/配置一致；`pg-final/p01/reports/summary.json` |
+| G2 恢复演练（PG16/17） | 通过 | 各 16 项检查全 true（80 表）；`object_storage.available=false`（仅本地原件目录，独立对象存储恢复未验） |
+| G2 容量 500 法人（禁 `--allow-shed`） | 通过 | PG16/17 均 `all_requests_completed`，8 阶段共 4000 请求 0 错误、0 拒绝、0 回滚，`review_export_isolation=true`；hot 50 客户端 p95 read/import 分别 996.09/1787.86ms（PG16）、990.43/1765.08ms（PG17）；非生产 SLA |
+| qa_mixed 200 法人 | 通过 | PG16/17 各 6 阶段（冷/热 5/20/50 客户端）0 错误；`pg16|17/final-qa-mixed-report/report.json` |
+| five_entity_mixed（PG16/17） | 通过 | 月末 5 批/2 worker（2.446s / 2.489s，均 succeeded 5）、sustained 3288/3432 请求 0 错误、跨进程 40/40 守恒、坏副本检出、无静默降级 |
+| 浏览器验收 | 通过 | **12/12**（0 skip、0 flaky、39 截图）；视口 1440×900、1280×720、820×1180、390×844、360×800，五类身份 + 表单/授权/loading；768×1024 顶栏横向溢出为 t17 已知遗留（本轮用 820 平板档 + 360 窄屏，未修复 768） |
+| tasks / core E2E | 通过 | tasks 46+46（dev/preview）；core **106+106**（dev/preview 均 passed，`e2e-core/3a86c899-e223-43ab-ab68-0b0d73721f5c`，source `e7003ad1…`） |
+| 全量 E2E 四分片 | 非全绿 | dev **619 passed / 12 failed**（0 skip）；preview **615 passed / 16 failed**（0 skip）。12/16 例全部在独立 DB/独立端口隔离复跑通过并归因（1 例 tax04 另见中文 TMP 环境因素）；不宣称分片全绿 |
+| QA 四浏览器 | 通过（重跑） | 初跑 94/96（2 例 Firefox 因 `TMP/TEMP` 指向含中文路径导致下载超时）；默认 ASCII TMP 下定向 4/4 + 全量重跑 **96/96**（0 skip/flaky，5.74m，Chromium/Firefox/WebKit/mobile-webkit）；未改断言 |
+| 发布门禁/迁移复核 | **不满足** | 技术预检 passed 但 `scope=n02_n03_only`、`deployment_authorized=false`、`worktree_clean=false`；`release` 模式 blocked（`Release review requires a clean, committed candidate`）；`migration-review.json` 仍为旧候选 `pending_postgres_apply`（612 文件 `39ebd12a…` vs 本轮 626 `664fa055…`），校验拒绝；`release_gate.py verify` 需远端 `resolve` 未运行（不以离线结果冒充） |
+
+- 首轮 9 例确定性失败（t26–t28 修复）在本轮 dev/preview 全量分片全部通过，并在隔离复跑固定组再次通过（imp02 8、ux 3、v03 3、cashier 1、imp08 2）。
+- 分片失败归因：高并发四分片 + 独立 DB 下等待超时（b4/b8-b9、opt15、p1、q04、tasks0712、v06、tax04；preview 另有 access-scope-policy、assistant-delivery-pages、imp06-readability、operations、role2-workspaces、role3-guidance、stage20-home-loading），全部隔离通过；`tax04` 与 QA Firefox 下载超时经确认为验收 runner 曾把 `TMP/TEMP` 指向中文工作区路径，改默认 ASCII TMP 后通过（QA 全量重跑 96/96）。
+- 真实外部项均 **NOT_RUN/BLOCKED**：对象存储恢复、真实 OIDC/SSO、真实通知/模型、真实 T+ / 税局回执、真实试点、生产/云容量与长时浸泡、远端 CI、人工迁移复核/发布审批；F4 真实试点门禁仍无法通过。`release_gate` 未通过；未提交、未推送、未部署。
+- 清理：仅停止本轮自有 P01 WSL bridge（run `75fe388b…`）；未停止共享/他人服务；`.codex/e2e` 旧 DB 1084 项/1.88GB 移动至 `quarantine-codex-e2e`（未删除）；esbuild 已还原并核对 sha256；未改历史 SQL/checksum 与 `migration-review.json`。
+
+## OPT01–OPT16 第三轮验收：全量 E2E 串行复核（R3，t30，2026-12-17）
+
+**本地 E2E 串行重跑仍未全绿；不构成全量 E2E 通过，不改变 R2 的发布门禁未通过结论。** 同候选：HEAD `e162cdf6dff33101187c64c6679cd95bc549dd5d`，`source_files=3103 / source_sha256=07e29b4622d179ab983eab4ad9d7c03a7e1ab1ffc26384dad0b7749f13d18e01`，`migration_files=626 / migration_sha256=664fa05534c9c94fa7aaea42e4db1e046135cd45bb6ef75f3396dfbc37ce215e`；验收前后指纹一致、`git diff --check` exit 0，未修改任何产品/测试/配置/迁移/发布审批文件。报告：`docs/FSC_OPT_FINAL_ACCEPTANCE_20261217_R3.md`；证据：`tmp_test/fsc-opt/20261217-final-r3/final-evidence-summary.json`。触发：R2 并发四分片非全绿、失败例隔离均过，故在冻结候选上改为严格串行复跑 dev 1/4→4/4 后再 preview 1/4→4/4（每次仅 1 个 shard、独立 DB/端口/输出，共 631×2 用例，耗时 8818s）。
+
+| 门槛 | 结果 | 证据/说明 |
+|---|---|---|
+| dev 四分片（串行） | **未全绿：623 passed / 8 failed / 0 skipped / 0 flaky**（631） | s1 160/2（b4、b8-b9）、s2 150/6（opt15 ×2、p1 ×2、q04 ×2）、s3 157/0、s4 156/0；s1/s2 exit 1，s3/s4 exit 0；各片时间/耗时/命令见 `e2e-shards/dev-shard*/` |
+| preview 四分片（串行） | **未全绿：622 passed / 9 failed / 0 skipped / 0 flaky**（631） | s1 160/2（b4、b8-b9）、s2 150/6（opt15 ×2、p1 ×2、q04 ×2）、s3 156/1（**stage20-home-loading**）、s4 156/0；s1/s2/s3 exit 1，s4 exit 0 |
+| 合计 | **1245 passed / 17 failed / 0 skipped / 0 flaky**（1262） | 相比 R2 并发（dev 619、preview 615）失败减少但未消除；串行使 dev s3/s4、preview s4 全绿 |
+| 隔离复跑 | dev 21/21 passed；stage20 preview **8/9、exit 1** | 6 个 spec 独立 DB/端口：b4 2、b8-b9 1、opt15 2、p1 5、q04 2、stage20(dev) 9 均 exit 0；`stage20` preview 隔离 190s 仍失败 1/9，确定非并发 |
+| stage20 preview 定位 | **确定性 preview 夹具缺失** | 源 `e2e/fixtures/auth-scope-harness.html` 存在但 `dist/e2e/fixtures/` 只有 n04/p02 harness，缺 `auth-scope-harness.html`；用例 `e2e/stage20-home-loading.spec.ts:257` 等待“退出”按钮 90s 超时；dev 直接提供源 fixtures 故通过。修复需新候选改测试/构建/静态资源，本轮冻结禁止 |
+| 其他门槛 | 沿用 R2 结论 | R3 只做 E2E 串行复核，未重跑 PG16/17、P01、恢复、容量、QA、浏览器、tasks/core 等；R2 的技术门禁通过结论不变，发布门禁仍因 `migration-review.json` 未 verified/候选不匹配、无干净提交候选、无人工批准与远端 CI 而不通过；真实外部项仍 NOT_RUN |
+
+- 归因边界：b4、b8-b9、opt15、p1、q04 在 dev/preview 完整分片内均失败、隔离通过，指向分片内顺序/共享 SQLite 状态/测试数据副作用依赖；stage20 为 preview 构建产物缺夹具。R3 证明剩余失败不能仅归因于四分片并发，不能以“环境噪声”一笔带过后再称全绿；后续须新候选修复并重新冻结、全量重跑所有门禁（不得跳过/放宽断言或拼接旧结果）。
+- 清理与边界：preview 期间临时 patch `node_modules/esbuild/lib/main.js`（`input.length > 1024 * 1024 && false`，基线 sha `61ec0ba1…`、补丁 sha `9c4bad1f…`），结束已还原并核对 sha；R3 端口 18100/18180…19500/19580 全部空闲、自有进程结束；旧 `.codex/e2e` 128 项/392,019,968 字节移动至 `tmp_test/fsc-opt/20261217-final-r3/quarantine-codex-e2e-pre-run`（move-manifest，未删除）；未提交/推送/部署/接真实服务；未改历史 SQL/checksum 与 `migration-review.json`；未启动新常驻服务。
+- 证据：`tmp_test/fsc-opt/20261217-final-r3/`（`final-evidence-summary.json`、`run_serial_all.sh`、`run_isolated_r3.sh`、`collect_r3.py`、`logs/`、`e2e-shards/`、`e2e-isolated/`）；失败明细 `logs/shards_failures_extracted.json`。captain 已指示 t30 如实收尾并将任务标 completed，不重跑 631×2、不代签 migration-review；最终 R4 统一全量验收待后续任务执行。

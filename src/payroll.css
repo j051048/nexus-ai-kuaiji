@@ -46,6 +46,60 @@
   color: var(--text-muted, #55606e);
 }
 
+.py-purpose-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.py-purpose-badge.is-rehearsal {
+  border-color: #b26a00;
+  background: #fff4e0;
+  color: #8a5200;
+}
+
+.py-purpose-badge.is-formal {
+  border-color: #2e6b4f;
+  background: #eaf6ef;
+  color: #23543e;
+}
+
+.py-notice.py-purpose-banner.is-rehearsal {
+  border-color: #d79a3a;
+  background: #fff7e8;
+  color: #7a4a00;
+}
+
+.py-notice.py-purpose-banner.is-formal {
+  border-color: #9db9a9;
+  background: #f1f8f3;
+  color: #2d4f3c;
+}
+
+.py-inventory-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.py-inventory-counts li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--border, #e2e6ec);
+  border-radius: 8px;
+  font-size: 0.8rem;
+}
+
 .py-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));

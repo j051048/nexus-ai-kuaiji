@@ -6,7 +6,7 @@ import re
 from datetime import date
 from typing import Any, Literal
 
-from pydantic import Field, StrictBool, StrictInt, StrictStr, field_validator
+from pydantic import Field, StrictBool, StrictInt, StrictStr, field_validator, model_validator
 
 from ..accounting.invariants import money_to_cents
 from ..accounting.models import InputModel
@@ -69,9 +69,7 @@ ACTION_STATUSES = {
     "confirm_failed": "执行失败（不自动重发）",
     "expired": "已过期/已失效",
 }
-ACTION_STATUS_LITERAL = Literal[
-    "prepared", "confirming", "confirmed", "confirm_failed", "expired"
-]
+ACTION_STATUS_LITERAL = Literal["prepared", "confirming", "confirmed", "confirm_failed", "expired"]
 
 REVIEW_DECISIONS = {
     "acknowledged": "已知悉",
@@ -151,10 +149,44 @@ class TemplateMatchInput(DocumentTaskInput):
     document_type: StrictStr = Field(default="accrual_amortization", max_length=40)
 
 
+INVESTIGATION_KINDS = {
+    "bank_unmatched": "银行未匹配事项",
+    "invoice_exception": "发票异常",
+    "close_blocker": "月结阻断",
+    "revenue_anomaly": "收入异常",
+    "tax_missing": "税务缺件",
+}
+INVESTIGATION_KIND_LITERAL = Literal[
+    "bank_unmatched",
+    "invoice_exception",
+    "close_blocker",
+    "revenue_anomaly",
+    "tax_missing",
+]
+
+
+class InvestigationRequest(InputModel):
+    """业务调查输入：复用既有 agent 运行/发现/预览/确认接口与受限数据源。"""
+
+    kind: INVESTIGATION_KIND_LITERAL
+    target_id: StrictStr = Field(min_length=1, max_length=120)
+    expected_version: StrictStr | None = Field(default=None, max_length=120)
+    max_steps: StrictInt = Field(default=6, ge=1, le=20)
+    timeout_ms: StrictInt = Field(default=5000, ge=1, le=60000)
+    narrative: StrictStr | None = Field(default=None, max_length=1000)
+    period: StrictStr | None = Field(default=None, max_length=7)
+
+    @field_validator("period")
+    @classmethod
+    def valid_period(cls, value):
+        return _check_period(value)
+
+
 class ExpenseReconciliationInput(InputModel):
-    period: StrictStr = Field(min_length=7, max_length=7)
+    period: StrictStr | None = Field(default=None, max_length=7)
     as_of: StrictStr | None = Field(default=None, max_length=10)
     batch_id: StrictStr | None = Field(default=None, max_length=100)
+    investigation: InvestigationRequest | None = None
 
     @field_validator("period")
     @classmethod
@@ -166,10 +198,17 @@ class ExpenseReconciliationInput(InputModel):
     def valid_as_of(cls, value):
         return _check_date(value, "基准日")
 
+    @model_validator(mode="after")
+    def require_period_or_investigation(self):
+        if self.investigation is None and not self.period:
+            raise ValueError("period 必填（格式 YYYY-MM）")
+        return self
+
 
 class CloseAttributionInput(InputModel):
     report_id: StrictStr | None = Field(default=None, max_length=100)
     period: StrictStr | None = Field(default=None, max_length=7)
+    investigation: InvestigationRequest | None = None
 
     @field_validator("period")
     @classmethod
@@ -178,25 +217,36 @@ class CloseAttributionInput(InputModel):
 
 
 class TaxPolicyQaInput(InputModel):
-    question: StrictStr = Field(min_length=4, max_length=500)
+    question: StrictStr | None = Field(default=None, max_length=500)
     period: StrictStr | None = Field(default=None, max_length=7)
     taxpayer_type: StrictStr | None = Field(default=None, max_length=40)
+    investigation: InvestigationRequest | None = None
 
     @field_validator("period")
     @classmethod
     def valid_period(cls, value):
         return _check_period(value)
 
+    @model_validator(mode="after")
+    def require_question_or_investigation(self):
+        if self.investigation is None and (self.question is None or len(self.question) < 4):
+            raise ValueError("question 至少 4 个字符")
+        return self
+
 
 class _EmptyInput(InputModel):
     """Bank match takes no extra input beyond the book."""
+
+
+class BankMatchInput(InputModel):
+    investigation: InvestigationRequest | None = None
 
 
 TASK_INPUT_MODEL.update(
     {
         "document_classification": DocumentTaskInput,
         "template_matching": TemplateMatchInput,
-        "bank_match": _EmptyInput,
+        "bank_match": BankMatchInput,
         "expense_reconciliation": ExpenseReconciliationInput,
         "close_attribution": CloseAttributionInput,
         "tax_policy_qa": TaxPolicyQaInput,

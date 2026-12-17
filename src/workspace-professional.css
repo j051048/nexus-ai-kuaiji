@@ -1,0 +1,54 @@
+/* Home-only compact work surface (class applied by WorkspaceHome when the role is professional).
+   Kept separate from workbench-focus.css so the home closure does not pull review/cockpit/monthly styles. */
+.workspace-professional .workspace-kicker,
+.workspace-professional .workspace-section-eyebrow {
+  display: none;
+}
+.workspace-professional .workspace-primary-finance {
+  padding: var(--space-4) var(--space-5);
+  margin-block: var(--space-4);
+  box-shadow: none;
+}
+.workspace-professional .workspace-primary-finance h2 {
+  font-size: var(--font-size-section);
+}
+.workspace-professional .workspace-summary {
+  gap: var(--space-2);
+  margin-block: var(--space-4);
+}
+.workspace-professional .workspace-summary > button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-height: var(--control-height-touch);
+  padding: var(--space-3) var(--space-4);
+  box-shadow: none;
+}
+.workspace-professional .workspace-summary strong {
+  font-size: var(--font-size-section);
+  margin: 0;
+}
+.workspace-professional .workspace-summary small {
+  flex-basis: 100%;
+  margin: 0;
+}
+.workspace-professional .workspace-task {
+  padding-block: var(--space-3);
+  min-height: 80px;
+}
+.workspace-professional .workspace-task-main h3 {
+  margin-block: var(--space-1);
+}
+.workspace-professional .workspace-task-guidance {
+  margin-block: var(--space-1) 0;
+}
+.workspace-professional .workspace-role-guide {
+  margin-top: var(--space-5);
+  box-shadow: none;
+}
+@media (max-width: 700px) {
+  .workspace-professional .workspace-primary-actions > button {
+    min-height: var(--control-height-touch);
+  }
+}

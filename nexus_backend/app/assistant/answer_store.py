@@ -27,6 +27,17 @@ DEPENDENCY_LABELS = {
     "delivery_package": "对外交付包",
     "rule": "企业规则",
 }
+RULE_REASON_LABELS = {
+    "conflict": "存在冲突定义，未自动采用",
+    "grant_revoked": "集团政策授权已撤销",
+    "grant_expired": "集团政策授权已到期",
+    "rule_retired": "规则已撤销或失效",
+    "rule_not_approved": "规则未批准",
+    "expired": "规则已过期",
+    "not_effective": "规则尚未生效",
+    "book_mismatch": "规则不适用于当前账套",
+    "period_mismatch": "规则不适用于当前期间",
+}
 
 
 def _now(now=None):
@@ -79,7 +90,7 @@ def run_path(reader, payload, *, narrative=None):
     raise AccountingError("未知的调查类型", 422)
 
 
-def _current_version(conn, dependency):
+def _current_version(conn, dependency, *, now=None, book_id=None, period=None):
     """重算某个依赖对象的当前版本；返回 None 表示无法核验。"""
     kind = dependency.get("object_type")
     identifier = dependency.get("object_id")
@@ -119,12 +130,41 @@ def _current_version(conn, dependency):
         return None if not row or row["version"] is None else str(row["version"])
     if kind == "rule":
         row = conn.execute(
-            "SELECT version,status,effective_from,expires_at FROM assistant_rule_proposals "
+            "SELECT version,status,effective_from,expires_at,book_id,period_from,period_to "
+            "FROM assistant_rule_proposals "
             "WHERE id=?",
             (identifier,),
         ).fetchone()
         if not row or row["status"] != "approved":
             return "invalid"
+        current = _now(now)
+        try:
+            moment = datetime.fromisoformat(current.replace("Z", "+00:00"))
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
+            if row["effective_from"]:
+                start = datetime.fromisoformat(str(row["effective_from"]).replace("Z", "+00:00"))
+                if start.tzinfo is None:
+                    start = start.replace(tzinfo=timezone.utc)
+                if start > moment:
+                    return "invalid"
+            if row["expires_at"]:
+                end = datetime.fromisoformat(str(row["expires_at"]).replace("Z", "+00:00"))
+                if end.tzinfo is None:
+                    end = end.replace(tzinfo=timezone.utc)
+                if end <= moment:
+                    return "invalid"
+        except ValueError:
+            return None
+        if row["book_id"] and row["book_id"] != book_id:
+            return "invalid"
+        if row["period_from"] or row["period_to"]:
+            if not period:
+                return "invalid"
+            if (row["period_from"] and period < row["period_from"]) or (
+                row["period_to"] and period > row["period_to"]
+            ):
+                return "invalid"
         return str(row["version"])
     return None
 
@@ -226,7 +266,7 @@ class AnswerStore:
                 raise AccountingError(
                     "当前账号已无权查看该账套的调查回答", failure.status
                 ) from None
-            state, reason, changed = self._verify(conn, row, now=now)
+            state, reason, changed = self._verify(conn, row, now=now, actor=actor)
         if state == "fresh":
             return {
                 "answer": self._payload(row),
@@ -246,14 +286,67 @@ class AnswerStore:
             "changed": changed,
         }
 
-    def _verify(self, conn, row, *, now=None):
+    def _verify(self, conn, row, *, now=None, actor=None):
         dependencies = _json(row["dependencies_json"]) or []
         if row["conclusion_state"] == "abstained":
             return "fresh", "", []
+        resolved_rules = None
+        rule_errors = {}
+        rule_details = {}
+        if actor is not None and any(
+            dependency.get("object_type") == "rule" for dependency in dependencies
+        ):
+            from . import memory
+
+            try:
+                resolution = memory.resolve_rules(
+                    conn,
+                    actor,
+                    row["company_id"],
+                    book_id=row["book_id"],
+                    period=row["period"],
+                    now=now,
+                )
+            except Exception:
+                return "unknown", "依赖版本未能核验，旧结论暂不展示", []
+            resolved_rules = {item["id"]: item for item in resolution.get("rules") or []}
+            conflicted = {
+                item["id"]
+                for conflict in resolution.get("conflicts") or []
+                for item in conflict.get("candidates") or []
+                if item.get("id")
+            }
+            for item in resolution.get("excluded") or []:
+                rule_errors[item.get("id")] = item.get("reason") or "excluded"
+                if item.get("detail"):
+                    rule_details[item.get("id")] = item.get("detail")
+            for rule_id in conflicted:
+                rule_errors.setdefault(rule_id, "conflict")
         changed = []
         for dependency in dependencies:
+            if dependency.get("object_type") == "rule":
+                identifier = dependency.get("object_id")
+                if resolved_rules is None:
+                    return "unknown", "依赖版本未能核验，旧结论暂不展示", []
+                active = resolved_rules.get(identifier)
+                if not active:
+                    reason_code = rule_errors.get(identifier) or "not_effective"
+                    label = RULE_REASON_LABELS.get(reason_code, "已不再适用")
+                    detail = rule_details.get(identifier)
+                    extra = f"：{detail}" if detail else ""
+                    changed.append(f"企业规则 {identifier}（{label}{extra}）")
+                    continue
+                if str(active.get("version")) != str(dependency.get("version")):
+                    changed.append(f"企业规则 {identifier}")
+                continue
             try:
-                current = _current_version(conn, dependency)
+                current = _current_version(
+                    conn,
+                    dependency,
+                    now=now,
+                    book_id=row["book_id"],
+                    period=row["period"],
+                )
             except Exception:
                 return "unknown", "依赖版本未能核验，旧结论暂不展示", []
             if current is None:

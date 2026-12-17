@@ -49,7 +49,10 @@ TOOLS: tuple[dict, ...] = (
         "inputs": [
             "source_text 与可选结构化字段（document_type 默认 accrual_amortization，template_id 可指定计提模板）",
         ],
-        "outputs": ["finding(status=suggested|manual_review|confirmed)", "异常池（模板不唯一/缺失）"],
+        "outputs": [
+            "finding(status=suggested|manual_review|confirmed)",
+            "异常池（模板不唯一/缺失）",
+        ],
         "confidence_policy": "模板必须唯一且启用、科目启用、期间开放；否则转人工",
         "model_used": False,
         "auto_approval": False,
@@ -64,7 +67,10 @@ TOOLS: tuple[dict, ...] = (
         "write_action": "accept_match",
         "write_scope": "仅接受匹配建议：确认后不写连接器匹配表、不改流水状态、不自动核销或过账",
         "inputs": ["无额外输入（book_id 由任务指定）"],
-        "outputs": ["finding(status=suggested|manual_review)", "异常池（不唯一/不完整/不一致/疑似重复）"],
+        "outputs": [
+            "finding(status=suggested|manual_review)",
+            "异常池（不唯一/不完整/不一致/疑似重复）",
+        ],
         "confidence_policy": "仅唯一且五字段全部精确匹配为自动建议；模糊、拆分、部分匹配、重复均转人工",
         "model_used": False,
         "auto_approval": False,
@@ -93,7 +99,10 @@ TOOLS: tuple[dict, ...] = (
         "requires_capability": "read",
         "write_action": None,
         "write_scope": "只读：不执行预检落库、不锁期、不发布报表，仅记录运行、发现、审计",
-        "inputs": ["report_id（可选，已复核/已发布的月结报告）", "period（可选，须与账套开放期间一致）"],
+        "inputs": [
+            "report_id（可选，已复核/已发布的月结报告）",
+            "period（可选，须与账套开放期间一致）",
+        ],
         "outputs": ["finding(status=manual_review, action_kind=null)", "异常池（阻断检查项）"],
         "confidence_policy": "仅对预检快照中 status=blocked 的检查项逐项归因并附责任角色/下一步/入口；无报告或工具失败转人工",
         "model_used": False,
@@ -109,7 +118,10 @@ TOOLS: tuple[dict, ...] = (
         "write_action": None,
         "write_scope": "只读：不写任何业务表，仅记录运行、发现、审计（问答本身另记 tax.policy.qa 审计）",
         "inputs": ["question（4-500 字）", "period / taxpayer_type（可选）"],
-        "outputs": ["finding(status=manual_review, action_kind=null)", "异常池（拒答/无依据/计算类问题）"],
+        "outputs": [
+            "finding(status=manual_review, action_kind=null)",
+            "异常池（拒答/无依据/计算类问题）",
+        ],
         "confidence_policy": "有匹配依据为 grounded 并附引用；无依据、期间冲突、计算类问题拒答并转人工，不臆造",
         "model_used": False,
         "auto_approval": False,

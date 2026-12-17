@@ -11,7 +11,6 @@ from zoneinfo import ZoneInfo
 
 from ..accounting.domain import AccountingError
 from ..accounting.service import now
-from ..tax.filings import current_for
 
 PERIOD_PATTERN = re.compile(r"20[0-9]{2}-(?:0[1-9]|1[0-2])")
 
@@ -32,6 +31,7 @@ DOCUMENT_NODES = (
     ("accrual", "计提摊销", "accrual_amortization"),
 )
 
+
 class CloseCockpitService:
     def __init__(self, db, accounting, cases):
         self.db, self.accounting, self.cases = db, accounting, cases
@@ -44,9 +44,7 @@ class CloseCockpitService:
     def cockpit(self, actor, period, company_id=None, status="all"):
         if not isinstance(period, str) or not PERIOD_PATTERN.fullmatch(period):
             raise AccountingError("请选择有效的 YYYY-MM 月份")
-        if company_id is not None and (
-            not isinstance(company_id, str) or len(company_id) > 200
-        ):
+        if company_id is not None and (not isinstance(company_id, str) or len(company_id) > 200):
             raise AccountingError("企业标识无效")
         if status not in FILTER_STATUSES:
             raise AccountingError("请选择有效的月结驾驶舱状态")
@@ -109,9 +107,7 @@ class CloseCockpitService:
         book_id = book["id"]
         nodes = []
         for key, label, document_type in DOCUMENT_NODES:
-            nodes.append(
-                self._document_node(conn, book, period, key, label, document_type)
-            )
+            nodes.append(self._document_node(conn, book, period, key, label, document_type))
         nodes.append(self._voucher_node(conn, book, period))
         nodes.append(self._archive_node(conn, book, period))
         nodes.append(self._report_node(conn, book, period))
@@ -188,9 +184,7 @@ class CloseCockpitService:
             "blocked": counts["blocked"],
             "overdue": sum(item["overdue"]["total"] for item in items),
             "exceptions": sum(item["exceptions"]["open_pool"] for item in items),
-            "document_exceptions": sum(
-                item["exceptions"]["document_records"] for item in items
-            ),
+            "document_exceptions": sum(item["exceptions"]["document_records"] for item in items),
         }
 
     @staticmethod
@@ -218,9 +212,7 @@ class CloseCockpitService:
         total = sum(counts.values())
         if counts["rejected"] > 0:
             status = "blocked"
-        elif total == 0 or all(
-            counts[value] == 0 for value in counts if value != "cancelled"
-        ):
+        elif total == 0 or all(counts[value] == 0 for value in counts if value != "cancelled"):
             status = "not_started"
         elif counts["draft"] + counts["submitted"] > 0:
             status = "in_progress"
@@ -388,25 +380,39 @@ class CloseCockpitService:
         )
 
     def _tax_node(self, conn, book, period):
+        from ..tax_workbench.facts import project as tax_facts_project
+
         workpaper = conn.execute(
             """SELECT version,status FROM tax_workpapers
                 WHERE book_id=? AND period=? ORDER BY version DESC LIMIT 1""",
             (book["id"], period),
         ).fetchone()
-        current = current_for(conn, book["id"], period)
-        by_kind = {}
-        for row in current:
-            by_kind.setdefault(row["kind"], set()).add(row["status"])
-        vat = self._filing_state(by_kind.get("vat", set()))
-        surtax = self._filing_state(by_kind.get("surtax", set()))
+        facts = tax_facts_project(conn, book, period)["kinds"]
+
+        def _state(kind):
+            item = facts[kind]
+            if item["paid_state"] in ("paid_verified", "not_required"):
+                return "paid"
+            if item["external_verified"]:
+                return "filed"
+            return "not_filed"
+
+        vat = _state("vat")
+        surtax = _state("surtax")
         workpaper_status = workpaper["status"] if workpaper else None
         if (
             workpaper_status == "reviewed"
-            and vat in {"filed", "paid"}
-            and surtax in {"filed", "paid"}
+            and facts["vat"]["external_verified"]
+            and facts["surtax"]["external_verified"]
+            and vat == "paid"
+            and surtax == "paid"
         ):
             status = "complete"
-        elif workpaper is None and vat == "not_filed" and surtax == "not_filed":
+        elif (
+            workpaper is None
+            and not facts["vat"]["local_confirmed"]
+            and not facts["surtax"]["local_confirmed"]
+        ):
             status = "not_started"
         else:
             status = "in_progress"
@@ -419,6 +425,10 @@ class CloseCockpitService:
                 "workpaper_version": workpaper["version"] if workpaper else None,
                 "vat": vat,
                 "surtax": surtax,
+                "vat_external_verified": facts["vat"]["external_verified"],
+                "surtax_external_verified": facts["surtax"]["external_verified"],
+                "vat_paid_state": facts["vat"]["paid_state"],
+                "surtax_paid_state": facts["surtax"]["paid_state"],
             },
             {
                 "view": "delivery",

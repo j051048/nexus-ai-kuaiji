@@ -162,6 +162,8 @@ def build_automation_metrics_router(actor_dependency):
     @router.get("")
     def overview(
         company_id: str | None = None,
+        book_id: str | None = None,
+        document_type: str | None = None,
         period: str | None = Query(default=None, pattern=r"^20\d{2}-(0[1-9]|1[0-2])$"),
         date_from: str | None = Query(default=None, alias="from", max_length=40),
         date_to: str | None = Query(default=None, alias="to", max_length=40),
@@ -171,6 +173,8 @@ def build_automation_metrics_router(actor_dependency):
         return metrics.compute(
             actor,
             company_id=company_id,
+            book_id=book_id,
+            document_type=document_type,
             period=period,
             date_from=date_from,
             date_to=date_to,

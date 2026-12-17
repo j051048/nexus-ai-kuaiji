@@ -197,9 +197,7 @@ class AgentEvaluationService:
             seen.add(case.id)
             case_dict = case.model_dump()
             if len(_json(case_dict["input"])) > 20000:
-                raise AccountingError(
-                    f"评测用例 {case.id} 的 input 超过 20000 字符上限", 422
-                )
+                raise AccountingError(f"评测用例 {case.id} 的 input 超过 20000 字符上限", 422)
             prepared.append(case_dict)
         if source == "synthetic":
             kinds = find_pii_kinds(prepared)
@@ -329,9 +327,7 @@ class AgentEvaluationService:
             "graded_count": graded,
             "ungraded_count": total - graded,
             "quality_pass_rate": _ratio(grades["good"], graded),
-            "low_quality_rate": _ratio(
-                grades["needs_correction"] + grades["bad"], graded
-            ),
+            "low_quality_rate": _ratio(grades["needs_correction"] + grades["bad"], graded),
             "created_by": row["created_by"],
             "created_at": row["created_at"],
             "completed_at": row["completed_at"],
@@ -465,9 +461,7 @@ class AgentEvaluationService:
                 ).fetchone()
                 if existing is not None:
                     if existing["request_hash"] != request_hash:
-                        raise AccountingError(
-                            "同一幂等键已用于不同的评测集请求，请更换幂等键", 409
-                        )
+                        raise AccountingError("同一幂等键已用于不同的评测集请求，请更换幂等键", 409)
                     version = conn.execute(
                         "SELECT * FROM agent_eval_set_versions WHERE set_id=? "
                         "ORDER BY version DESC LIMIT 1",
@@ -546,15 +540,11 @@ class AgentEvaluationService:
                     "case_count": len(cases),
                     "cases_sha256": cases_sha,
                     "redaction_applied": redaction.get("applied", False),
-                    "authorization_ref_recorded": bool(
-                        payload.authorization_ref.strip()
-                    ),
+                    "authorization_ref_recorded": bool(payload.authorization_ref.strip()),
                     "model_used": False,
                 },
             )
-            set_row = conn.execute(
-                "SELECT * FROM agent_eval_sets WHERE id=?", (set_id,)
-            ).fetchone()
+            set_row = conn.execute("SELECT * FROM agent_eval_sets WHERE id=?", (set_id,)).fetchone()
             version_row = conn.execute(
                 "SELECT * FROM agent_eval_set_versions WHERE id=?", (version_id,)
             ).fetchone()
@@ -567,9 +557,7 @@ class AgentEvaluationService:
 
     def get_eval_set(self, actor, set_id):
         with self.db.transaction(actor=actor) as conn:
-            row = conn.execute(
-                "SELECT * FROM agent_eval_sets WHERE id=?", (set_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM agent_eval_sets WHERE id=?", (set_id,)).fetchone()
             if row is None:
                 raise AccountingError("评测集不存在", 404)
             book = self.access.book(conn, actor, row["book_id"], "read")
@@ -588,9 +576,7 @@ class AgentEvaluationService:
     def create_eval_version(self, actor, set_id, payload: EvalVersionCreate):
         set_row = None
         with self.db.transaction(actor=actor) as conn:
-            set_row = conn.execute(
-                "SELECT * FROM agent_eval_sets WHERE id=?", (set_id,)
-            ).fetchone()
+            set_row = conn.execute("SELECT * FROM agent_eval_sets WHERE id=?", (set_id,)).fetchone()
             if set_row is None:
                 raise AccountingError("评测集不存在", 404)
             book = self.access.book(conn, actor, set_row["book_id"], "edit")
@@ -614,9 +600,7 @@ class AgentEvaluationService:
             write_scope="company",
         ) as conn:
             book = self.access.book(conn, actor, set_row["book_id"], "edit")
-            set_row = conn.execute(
-                "SELECT * FROM agent_eval_sets WHERE id=?", (set_id,)
-            ).fetchone()
+            set_row = conn.execute("SELECT * FROM agent_eval_sets WHERE id=?", (set_id,)).fetchone()
             if payload.idempotency_key:
                 existing = conn.execute(
                     "SELECT * FROM agent_eval_set_versions WHERE firm_id=? AND company_id=? "
@@ -741,9 +725,7 @@ class AgentEvaluationService:
                 }
             )
 
-        add_check(
-            "accuracy", overall["accuracy"], thresholds["min_accuracy"], "min", "准确率"
-        )
+        add_check("accuracy", overall["accuracy"], thresholds["min_accuracy"], "min", "准确率")
         add_check("recall", overall["recall"], thresholds["min_recall"], "min", "召回率")
         add_check(
             "false_block_rate",
@@ -932,9 +914,7 @@ class AgentEvaluationService:
                     "auto_permission_changes": [],
                 },
             )
-            row = conn.execute(
-                "SELECT * FROM agent_eval_runs WHERE id=?", (run_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM agent_eval_runs WHERE id=?", (run_id,)).fetchone()
             return {
                 "run": self._run_view(row),
                 "result": result,
@@ -967,9 +947,7 @@ class AgentEvaluationService:
 
     def get_eval_run(self, actor, run_id):
         with self.db.transaction(actor=actor) as conn:
-            row = conn.execute(
-                "SELECT * FROM agent_eval_runs WHERE id=?", (run_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM agent_eval_runs WHERE id=?", (run_id,)).fetchone()
             if row is None:
                 raise AccountingError("评测运行不存在", 404)
             book = self.access.book(conn, actor, row["book_id"], "read")
@@ -1010,14 +988,10 @@ class AgentEvaluationService:
                 ),
             ).fetchall()
             if not findings:
-                raise AccountingError(
-                    "该期间没有可抽样的 Agent 发现，无法建立质检批次", 409
-                )
+                raise AccountingError("该期间没有可抽样的 Agent 发现，无法建立质检批次", 409)
 
             def rank(row):
-                return hashlib.sha256(
-                    f"{payload.seed}:{row['id']}".encode("utf-8")
-                ).hexdigest()
+                return hashlib.sha256(f"{payload.seed}:{row['id']}".encode("utf-8")).hexdigest()
 
             ordered = sorted(findings, key=rank)
             chosen = ordered[: payload.sample_size]
@@ -1147,9 +1121,7 @@ class AgentEvaluationService:
                 "human_grading": True,
             }
 
-    def list_quality_batches(
-        self, actor, book_id, *, period=None, limit=20, offset=0
-    ):
+    def list_quality_batches(self, actor, book_id, *, period=None, limit=20, offset=0):
         page_bounds(limit, offset)
         period = self._clean_period(period)
         with self.db.transaction(actor=actor) as conn:
@@ -1218,9 +1190,7 @@ class AgentEvaluationService:
             if finding is None:
                 raise AccountingError("质检样本对应的发现不存在", 404)
             if finding["created_by"] == actor.user_id:
-                raise AccountingError(
-                    "本人不能质检自己创建的发现，需独立复核人", 409
-                )
+                raise AccountingError("本人不能质检自己创建的发现，需独立复核人", 409)
             if sample["version"] != payload.expected_version:
                 raise AccountingError("质检样本版本已变化，请刷新后重试", 409)
             if sample["grade"] is not None:
@@ -1397,9 +1367,7 @@ class AgentEvaluationService:
                     auto_actions += row["total"]
                 else:
                     manual_only += row["total"]
-                finding_status[row["status"]] = (
-                    finding_status.get(row["status"], 0) + row["total"]
-                )
+                finding_status[row["status"]] = finding_status.get(row["status"], 0) + row["total"]
             findings_metrics = {
                 "total": finding_total,
                 "by_status": finding_status,
@@ -1420,9 +1388,7 @@ class AgentEvaluationService:
             reviews_metrics = {
                 "total": reviewed,
                 "by_decision": decision,
-                "accuracy": _ratio(
-                    decision["acknowledged"] + decision["corrected"], reviewed
-                ),
+                "accuracy": _ratio(decision["acknowledged"] + decision["corrected"], reviewed),
                 "correction_rate": _ratio(decision["corrected"], reviewed),
                 "rejection_rate": _ratio(decision["rejected"], reviewed),
             }
@@ -1470,11 +1436,7 @@ class AgentEvaluationService:
                 key = row["grade"] if row["grade"] in grade_counts else "ungraded"
                 grade_counts[key] = row["total"]
             sample_count = sum(grade_counts.values())
-            graded = (
-                grade_counts["good"]
-                + grade_counts["needs_correction"]
-                + grade_counts["bad"]
-            )
+            graded = grade_counts["good"] + grade_counts["needs_correction"] + grade_counts["bad"]
             quality_metrics = {
                 "batch_count": len(batch_rows),
                 "sample_count": sample_count,
@@ -1573,9 +1535,7 @@ class AgentEvaluationService:
                 "合成评测召回率",
             )
             failed = [item for item in checks if item["status"] == "failed"]
-            insufficient = [
-                item for item in checks if item["status"] == "insufficient_data"
-            ]
+            insufficient = [item for item in checks if item["status"] == "insufficient_data"]
             if failed:
                 gate_status = "failed"
             elif insufficient:
@@ -1657,10 +1617,7 @@ class AgentEvaluationService:
                     "gate_status": gate_status,
                     "report_sha256": report_sha,
                     "thresholds": thresholds,
-                    "checks": [
-                        {"metric": c["metric"], "status": c["status"]}
-                        for c in checks
-                    ],
+                    "checks": [{"metric": c["metric"], "status": c["status"]} for c in checks],
                     "auto_permission_changes": [],
                     "model_used": False,
                 },
@@ -1675,9 +1632,7 @@ class AgentEvaluationService:
                 "model_used": False,
             }
 
-    def list_quality_reports(
-        self, actor, book_id, *, period=None, limit=20, offset=0
-    ):
+    def list_quality_reports(self, actor, book_id, *, period=None, limit=20, offset=0):
         page_bounds(limit, offset)
         period = self._clean_period(period)
         with self.db.transaction(actor=actor) as conn:
@@ -1767,9 +1722,7 @@ class AgentEvaluationService:
                     auto_actions += row["total"]
                 else:
                     manual_only += row["total"]
-                finding_status[row["status"]] = (
-                    finding_status.get(row["status"], 0) + row["total"]
-                )
+                finding_status[row["status"]] = finding_status.get(row["status"], 0) + row["total"]
             action_rows = conn.execute(
                 "SELECT status, COUNT(*) AS total FROM agent_actions "
                 "WHERE firm_id=? AND company_id=? AND book_id=? GROUP BY status",
@@ -1812,9 +1765,7 @@ class AgentEvaluationService:
                 "AND book_id=? ORDER BY generated_at DESC, version DESC LIMIT 1",
                 scope,
             ).fetchone()
-            batch_view = (
-                self._batch_view(conn, latest_batch) if latest_batch is not None else None
-            )
+            batch_view = self._batch_view(conn, latest_batch) if latest_batch is not None else None
             eval_summary = None
             if latest_eval is not None:
                 eval_result = json.loads(latest_eval["result_json"])
@@ -1872,16 +1823,13 @@ class AgentEvaluationService:
                     "by_status": action_status,
                     "confirmation_success_rate": _ratio(
                         action_status["confirmed"],
-                        action_status["confirmed"]
-                        + action_status["confirm_failed"],
+                        action_status["confirmed"] + action_status["confirm_failed"],
                     ),
                 },
                 "reviews": {
                     "total": reviewed,
                     "by_decision": decision,
-                    "accuracy": _ratio(
-                        decision["acknowledged"] + decision["corrected"], reviewed
-                    ),
+                    "accuracy": _ratio(decision["acknowledged"] + decision["corrected"], reviewed),
                     "correction_rate": _ratio(decision["corrected"], reviewed),
                     "rejection_rate": _ratio(decision["rejected"], reviewed),
                 },
@@ -1907,9 +1855,7 @@ class AgentEvaluationService:
     # ------------------------------------------------------------- audit replay
     def replay_run(self, actor, run_id):
         with self.db.transaction(actor=actor) as conn:
-            run = conn.execute(
-                "SELECT * FROM agent_runs WHERE id=?", (run_id,)
-            ).fetchone()
+            run = conn.execute("SELECT * FROM agent_runs WHERE id=?", (run_id,)).fetchone()
             if run is None:
                 raise AccountingError("Agent 运行不存在", 404)
             book = self.access.book(conn, actor, run["book_id"], "read")
@@ -1952,9 +1898,7 @@ class AgentEvaluationService:
                             "status": action["status"],
                             "fingerprint": action["fingerprint"],
                             "preview": json.loads(action["preview_json"]),
-                            "expected_suggestion_version": action[
-                                "expected_suggestion_version"
-                            ],
+                            "expected_suggestion_version": action["expected_suggestion_version"],
                             "expires_at": action["expires_at"],
                             "version": action["version"],
                             "result": json.loads(action["result_json"])
@@ -2024,11 +1968,7 @@ class AgentEvaluationService:
                 masked_total += finding_meta["masked_fields"]
                 findings.append(redacted_finding)
             find_ids = [finding["id"] for finding in finding_rows]
-            action_ids = [
-                action["id"]
-                for finding in findings
-                for action in finding["actions"]
-            ]
+            action_ids = [action["id"] for finding in findings for action in finding["actions"]]
             events = []
             for event in conn.execute(
                 "SELECT * FROM agent_events WHERE firm_id=? AND company_id=? AND book_id=? "
@@ -2062,15 +2002,12 @@ class AgentEvaluationService:
                 "AND action LIKE 'agent.%' ORDER BY created_at, id",
                 scope,
             ).fetchall()
-            object_ids = {run_id} | set(find_ids) | {
-                action["id"]
-                for finding in findings
-                for action in finding["actions"]
-            } | {
-                review["id"]
-                for finding in findings
-                for review in finding["reviews"]
-            }
+            object_ids = (
+                {run_id}
+                | set(find_ids)
+                | {action["id"] for finding in findings for action in finding["actions"]}
+                | {review["id"] for finding in findings for review in finding["reviews"]}
+            )
             audit = []
             for item in audit_actions:
                 if item["object_id"] not in object_ids:

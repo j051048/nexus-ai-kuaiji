@@ -44,6 +44,7 @@ KINDS = {
     "material",
     "fee_variance",
     "bridge_return",
+    "writeoff",
 }
 TEMPLATES = {
     "reimbursement": "报销",
@@ -287,6 +288,7 @@ class WorkspaceService:
             "migration": book_worker,
             "fee_variance": book_worker,
             "bridge_return": reviewer,
+            "writeoff": book_worker,
         }
         return row["firm_role"], gates, bool(row["projection_clean"])
 
@@ -620,6 +622,29 @@ class WorkspaceService:
             "p.kind='bridge_return' "
             "AND p.state NOT IN ('accepted','duplicate') "
             "AND EXISTS(SELECT 1 FROM review_books rb WHERE rb.id=p.book_id)",
+        )
+        branch(
+            "writeoff",
+            [
+                "'writeoff'",
+                "p.ref",
+                "p.company_id",
+                "p.book_id",
+                "NULL",
+                "NULL",
+                "NULL",
+                "p.title",
+                "p.state",
+                "1",
+                "NULL",
+                "p.updated_at",
+                "'action'",
+                "'办理回单核销'",
+                "'账套经办/复核'",
+                "p.amount_cents",
+            ],
+            "p.kind='writeoff' AND p.state='open' "
+            "AND EXISTS(SELECT 1 FROM edit_books eb WHERE eb.id=p.book_id)",
         )
         branch(
             "review",
@@ -1089,6 +1114,28 @@ class WorkspaceService:
                 "amount_cents": "ABS(COALESCE(r.actual_cents,0)-COALESCE(r.expected_cents,0))",
             },
             (actor.firm_id,),
+        )
+        branch(
+            "writeoff",
+            "writeoff_orders e",
+            "e.writeoff_status='open' "
+            "AND EXISTS(SELECT 1 FROM edit_books eb WHERE eb.id=e.book_id)",
+            {
+                "company_id": "e.company_id",
+                "ref": "e.id",
+                "book_id": "e.book_id",
+                "event_id": "NULL",
+                "draft_id": "NULL",
+                "batch_id": "NULL",
+                "title": "'回单核销 ' || e.order_no || ' · ' || e.counterparty_name",
+                "state": "e.writeoff_status",
+                "priority": "1",
+                "updated_at": "COALESCE(e.updated_at, e.created_at)",
+                "bucket": "'action'",
+                "action_label": "'办理回单核销'",
+                "responsible": "'账套经办/复核'",
+                "amount_cents": "e.total_cents",
+            },
         )
         inactive = inactive_source_sql(self.db.dialect)
         branch(

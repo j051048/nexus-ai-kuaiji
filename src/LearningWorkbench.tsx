@@ -33,6 +33,7 @@ import type {
 } from './learning-types';
 import './learning.css';
 import { RuleMemoryPanel } from './RuleMemoryPanel';
+import { MemoryGovernancePanel } from './MemoryGovernancePanel';
 
 const encoded = encodeURIComponent;
 const message = (error: unknown) =>
@@ -414,6 +415,16 @@ export function LearningWorkbench({
                 本页样例和规则限定当前企业、账套及期间。会计修正保存为待发布建议，停用或修订可立即暂停后续使用。
               </p>
             </section>
+            <MemoryGovernancePanel
+              session={session}
+              companyId={overview.company_id}
+              bookId={bookId}
+              period={overview.period}
+              onChanged={() => {
+                void load();
+                onChanged?.();
+              }}
+            />
             {governance && (
               <section className="learning-governance" aria-label="企业规则治理">
                 <div className="learning-governance-metrics">

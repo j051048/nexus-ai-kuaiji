@@ -21,8 +21,7 @@ def authority_mode(conn, firm_id, company_id) -> str:
 
 def authority_summary(conn, firm_id, company_id) -> dict:
     row = conn.execute(
-        "SELECT authority, version FROM ledger_authority_settings "
-        "WHERE firm_id=? AND company_id=?",
+        "SELECT authority, version FROM ledger_authority_settings WHERE firm_id=? AND company_id=?",
         (firm_id, company_id),
     ).fetchone()
     mode = row["authority"] if row else "ours"

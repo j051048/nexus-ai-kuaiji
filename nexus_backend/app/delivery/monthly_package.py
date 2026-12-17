@@ -15,6 +15,13 @@ from zipfile import ZipFile, ZipInfo, ZIP_STORED
 from ..accounting.access import AccessControl
 from ..accounting.audit import write_download_audit
 from ..accounting.domain import AccountingError, Actor
+from ..accounting.purpose import (
+    book_has_payroll_lineage,
+    book_is_rehearsal,
+    book_purpose,
+    purpose_label,
+    require_formal_output_allowed,
+)
 from ..accounting.service import AccountingService, now, safe_csv_text
 from ..business.service import BusinessService
 from ..posting.service import PostingService
@@ -23,6 +30,7 @@ from ..service_plans.service import ServicePlansService
 from ..service_plans.attachments import MaterialAttachmentService
 from ..subledger.service import SubledgerService
 from ..tax import filings
+from ..tax_workbench.facts import project as tax_facts_project
 from .service import DeliveryService, encode
 from .external_evidence import MonthlyExternalEvidenceService
 
@@ -258,6 +266,20 @@ class MonthlyPackageService:
         def warn(code, message, owner, entry):
             warnings.append({"code": code, "message": message, "owner": owner, "entry": entry})
 
+        if book_is_rehearsal(book):
+            block(
+                "rehearsal_book",
+                "演练账套仅用于合成工资演练与内部核对，不可生成正式月度交付包",
+                "项目复核人",
+                "账套用途 · 演练账套",
+            )
+        if book_has_payroll_lineage(conn, book["id"]):
+            block(
+                "synthetic_payroll_lineage",
+                "账套包含合成工资演练来源记录，仅可只读盘点，不可生成正式月度交付包",
+                "项目复核人",
+                "账套用途 · 合成来源盘点",
+            )
         contact, plan = self._contact(conn, actor, book)
         if not contact["eligible"]:
             if contact["user_id"]:
@@ -436,12 +458,20 @@ class MonthlyPackageService:
                 "book_id": book_id,
                 "company_id": book["company_id"],
                 "period": book["period"],
+                "purpose": book_purpose(book),
+                "purpose_label": purpose_label(book),
+                "rehearsal": book_is_rehearsal(book),
+                "synthetic_lineage": book_has_payroll_lineage(conn, book_id),
                 "ready": not evidence["blockers"],
                 "blockers": evidence["blockers"],
                 "warnings": evidence["warnings"],
                 "reports": evidence["reports"],
                 "contact": evidence["contact"],
-                "permissions": {"generate": bool(book["permissions"]["review"])},
+                "permissions": {
+                    "generate": bool(book["permissions"]["review"])
+                    and not book_is_rehearsal(book)
+                    and not book_has_payroll_lineage(conn, book_id)
+                },
                 "packages": [self._view(conn, actor, book, row) for row in packages],
             }
 
@@ -467,6 +497,9 @@ class MonthlyPackageService:
             ),
             "status": "frozen",
             "superseded": row["version"] != latest,
+            "purpose": book_purpose(book),
+            "rehearsal": book_is_rehearsal(book),
+            "synthetic_lineage": book_has_payroll_lineage(conn, row["book_id"]),
             "can_open": is_contact,
             "can_acknowledge": can_ack and not acknowledgement,
             "customer_opening_status": "opened" if opening else "not_opened",
@@ -612,7 +645,10 @@ class MonthlyPackageService:
                 "index_scope": "submitted_materials_and_mapped_business_attachments",
                 "items": originals,
             },
-            "tax_filings.json": filings.evidence_for(conn, book["id"], book["period"]),
+            "tax_filings.json": {
+                **filings.evidence_for(conn, book["id"], book["period"]),
+                "facts": tax_facts_project(conn, book, book["period"]),
+            },
         }
         return {
             **{path: encode(value) for path, value in files.items()},
@@ -641,6 +677,7 @@ class MonthlyPackageService:
                     deterministic=True,
                 )
             book = self.access.book(conn, actor, book_id, "review")
+            require_formal_output_allowed(conn, book, action="生成月度交付包")
             if before_create is not None:
                 before_create(conn)
             existing = conn.execute(
@@ -779,6 +816,7 @@ class MonthlyPackageService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book, row = self._package(conn, actor, book_id, package_id)
+            require_formal_output_allowed(conn, book, action="确认签收月度交付包")
             contact, _ = self._contact(conn, actor, book)
             if (
                 not contact["eligible"]

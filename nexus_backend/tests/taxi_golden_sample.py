@@ -20,7 +20,7 @@ from app.accounting.models import (
     FirmMemberGrant,
 )
 from app.accounting.service import AccountingService
-from app.cases.oa_snapshots import OASnapshotService
+from app.cases.oa_snapshots import OALine, OASnapshotService, OASnapshotWrite
 from app.connectors.models import ErrorRetry, ImportCreate
 from app.connectors.service import ConnectorService
 from app.documents.accrual_ledger import (
@@ -39,8 +39,10 @@ from app.documents.models import (
     DocumentVoucherReview,
 )
 from app.documents.payment_ledger import (
+    PaymentLedgerImport,
     PaymentLedgerDocumentRequest,
     PaymentLedgerPaymentOrderRequest,
+    PaymentLedgerRow,
     PaymentLedgerService,
 )
 from app.documents.roles import DocumentVoucherRoleService
@@ -102,9 +104,7 @@ ACCRUAL_LINES = (("6602", "debit", 10000), ("2202", "credit", 10000))
 
 
 def _user(directory: DirectoryService, name: str) -> SimpleNamespace:
-    identity = SimpleNamespace(
-        user_id=name, display_name=name, email=f"{name}@example.test"
-    )
+    identity = SimpleNamespace(user_id=name, display_name=name, email=f"{name}@example.test")
     directory.register_identity(identity)
     return identity
 
@@ -118,9 +118,7 @@ def _csv(header: str, rows: list[str]) -> str:
     return "\n".join([header, *rows])
 
 
-def _formal_opening(
-    db: Database, owner: Actor, reviewer: Actor, book: dict
-) -> dict[str, dict]:
+def _formal_opening(db: Database, owner: Actor, reviewer: Actor, book: dict) -> dict[str, dict]:
     ledger = LedgersService(db)
     ledger.grant_manager(
         owner,
@@ -250,9 +248,7 @@ def _post_chain(service, maker, reviewer, book_id, document, note):
         reviewer,
         book_id,
         document["id"],
-        DocumentVoucherReview(
-            expected_version=requested["version"], reason="C5 金样凭证复核无误"
-        ),
+        DocumentVoucherReview(expected_version=requested["version"], reason="C5 金样凭证复核无误"),
     )
     assert posted["vouchers"]["generation"]["status"] == "posted"
     return posted
@@ -284,11 +280,8 @@ def _doc_projection(document: dict) -> dict:
             "lines": [
                 {
                     "account_code": line["account_code"],
-                    "direction": "debit"
-                    if money_to_cents(line["debit"]) > 0
-                    else "credit",
-                    "amount_cents": money_to_cents(line["debit"])
-                    or money_to_cents(line["credit"]),
+                    "direction": "debit" if money_to_cents(line["debit"]) > 0 else "credit",
+                    "amount_cents": money_to_cents(line["debit"]) or money_to_cents(line["credit"]),
                 }
                 for line in generation["preview"]["lines"]
             ],
@@ -310,6 +303,7 @@ def run_golden(db_path) -> dict:
     subledger = SubledgerService(db)
     payments = PaymentService(db)
     oa_snapshots = OASnapshotService(db)
+    ledger = PaymentLedgerService(db, documents, oa_snapshots, payments)
     connector = ConnectorService(db)
     reports = ReportService(db)
     posting = PostingService(db)
@@ -318,14 +312,10 @@ def run_golden(db_path) -> dict:
     firm = directory.create_firm(owner.user_id, FirmCreate(name=FIRM_NAME))
     manager = Actor(owner.user_id, firm["id"])
     company = directory.create_company(manager, CompanyCreate(name=COMPANY_NAME))
-    second_company = directory.create_company(
-        manager, CompanyCreate(name=SECOND_COMPANY_NAME)
-    )
+    second_company = directory.create_company(manager, CompanyCreate(name=SECOND_COMPANY_NAME))
     book = accounting.create_book(
         manager,
-        BookCreate(
-            name="合成出租车账套 2026-10", period=PERIOD, company_id=company["id"]
-        ),
+        BookCreate(name="合成出租车账套 2026-10", period=PERIOD, company_id=company["id"]),
     )
     second_book = accounting.create_book(
         manager,
@@ -338,9 +328,7 @@ def run_golden(db_path) -> dict:
 
     def member(name: str, firm_role: str, book_role: str) -> Actor:
         identity = _user(directory, name)
-        directory.grant_firm_member(
-            manager, FirmMemberGrant(email=identity.email, role=firm_role)
-        )
+        directory.grant_firm_member(manager, FirmMemberGrant(email=identity.email, role=firm_role))
         directory.grant_book_member(
             manager,
             book["id"],
@@ -359,9 +347,7 @@ def run_golden(db_path) -> dict:
         outsider_identity.user_id, FirmCreate(name=OUTSIDE_FIRM_NAME)
     )
     outsider = Actor(outsider_identity.user_id, outside_firm["id"])
-    outside_company = directory.create_company(
-        outsider, CompanyCreate(name="合成出租车外部企业")
-    )
+    outside_company = directory.create_company(outsider, CompanyCreate(name="合成出租车外部企业"))
     accounting.create_book(
         outsider,
         BookCreate(
@@ -394,6 +380,13 @@ def run_golden(db_path) -> dict:
         cashier.user_id,
         role="cashier",
         reason="C5 金样付款制单岗",
+    )
+    PaymentRoleService(db).grant(
+        manager,
+        book["id"],
+        reviewer.user_id,
+        role="treasury_approver",
+        reason="C5 金样付款审批岗",
     )
 
     customer = ledger_service.create_entity(
@@ -516,9 +509,7 @@ def run_golden(db_path) -> dict:
         ],
     )
     assert bank_receipt_import["state"] == "completed"
-    matches = connector.list_bank_matches(
-        manager, company_id, book_id=book["id"], status="matched"
-    )
+    matches = connector.list_bank_matches(manager, company_id, book_id=book["id"], status="matched")
     assert matches["total"] == 2
 
     approval_import = run_import(
@@ -532,22 +523,78 @@ def run_golden(db_path) -> dict:
     )
     assert approval_import["state"] == "completed"
 
+    ledger = PaymentLedgerService(db, documents, oa_snapshots, payments)
+    # OPT02：OA 已付款来源不可再发起付款；金样的付款指令改用带已核准 OA 快照的
+    # 付款申请来源（payable / unpaid），保证「申请→单据→付款指令→凭证」全链路可走。
+    payable_entries = {}
+    for key, supplier, payee_account, amount, pay_date, purpose in (
+        ("FK-202610-001", "合成维修厂", "6222000055550001", "120.00", "2026-10-18", "车辆维修付款"),
+        (
+            "FK-202610-002",
+            "合成保险公司",
+            "6222000066660002",
+            "80.00",
+            "2026-10-22",
+            "车辆保险付款",
+        ),
+    ):
+        snapshot = oa_snapshots.register(
+            manager,
+            book["id"],
+            OASnapshotWrite(
+                oa_event_id=f"OA-EVENT-{key}",
+                oa_version=1,
+                period=PERIOD,
+                title=f"C5 金样付款申请审批 {key}",
+                approved_by="合成审批人",
+                approved_at=f"{pay_date}T09:00:00+08:00",
+                lines=[
+                    OALine(
+                        account_code="6602",
+                        amount_cents=money_to_cents(amount),
+                        description=purpose,
+                    )
+                ],
+            ),
+        )
+        imported = ledger.import_rows(
+            manager,
+            book["id"],
+            PaymentLedgerImport(
+                source_type="payment_request",
+                rows=[
+                    PaymentLedgerRow(
+                        source_ref=f"SQ-{key}",
+                        oa_snapshot_id=snapshot["id"],
+                        oa_event_id=f"OA-EVENT-{key}",
+                        supplier_name=supplier,
+                        supplier_code="SUP-TAXI",
+                        payee_account=payee_account,
+                        amount=amount,
+                        payment_date=pay_date,
+                        invoice_status="none",
+                        invoice_no="",
+                        invoice_amount="0.00",
+                        account_code="6602",
+                        counter_account_code="1002",
+                    )
+                ],
+            ),
+        )
+        assert imported["imported"] == 1
+        payable_entries[key] = imported["items"][0]["id"]
+
     paid_rows = [
-        "FK-202610-001,SP-202610-001,合成维修厂,SUP-202610-001,6222000055550001,120.00,2026-10-18,none,,,YS-202610-01,120.00,6602,1002,https://oa.example.test/paid/001",
-        "FK-202610-002,SP-202610-002,合成保险公司,SUP-202610-002,6222000066660002,80.00,2026-10-22,none,,,YS-202610-02,80.00,6602,1002,https://oa.example.test/paid/002",
+        "FK-202610-001,SP-202610-001,合成历史维修商,SUP-202610-001,6222000055550001,120.00,2026-10-18,none,,,YS-202610-01,120.00,6602,1002,https://oa.example.test/paid/001",
+        "FK-202610-002,SP-202610-002,合成历史保险商,SUP-202610-002,6222000066660002,80.00,2026-10-22,none,,,YS-202610-02,80.00,6602,1002,https://oa.example.test/paid/002",
     ]
-    paid_import = run_import(
-        "weaver_oa_paid", "c5-oa-paid-2026-10.csv", OA_PAID_HEADER, paid_rows
-    )
+    paid_import = run_import("weaver_oa_paid", "c5-oa-paid-2026-10.csv", OA_PAID_HEADER, paid_rows)
     assert paid_import["state"] == "completed"
     paid_records = connector.list_records(
         manager, company_id, channel="weaver_oa_paid", book_id=book["id"]
     )["records"]
     assert len(paid_records) == 2
-    entries = {
-        record["external_key"]: record["links"][0]["entity_id"]
-        for record in paid_records
-    }
+    entries = {record["external_key"]: record["links"][0]["entity_id"] for record in paid_records}
     assert set(entries) == {"FK-202610-001", "FK-202610-002"}
 
     duplicate_import = connector.create_import(
@@ -571,7 +618,6 @@ def run_golden(db_path) -> dict:
     )["records"]
     assert len(paid_records_after) == 2
 
-    ledger = PaymentLedgerService(db, documents, oa_snapshots, payments)
     arrears = ArrearsService(db, documents, subledger, TaxFeeService(db))
     accrual = AccrualLedgerService(db, documents)
 
@@ -663,9 +709,7 @@ def run_golden(db_path) -> dict:
         reviewer,
         book["id"],
         income["id"],
-        DocumentVoucherReview(
-            expected_version=requested["version"], reason="C5 金样凭证复核无误"
-        ),
+        DocumentVoucherReview(expected_version=requested["version"], reason="C5 金样凭证复核无误"),
     )
 
     # ② 收款结算单 720.00：借 1002 / 贷 1122
@@ -688,9 +732,7 @@ def run_golden(db_path) -> dict:
             ],
         ),
     )
-    receipt = _post_chain(
-        documents, maker, reviewer, book["id"], receipt, "C5 金样独立复核收款"
-    )
+    receipt = _post_chain(documents, maker, reviewer, book["id"], receipt, "C5 金样独立复核收款")
 
     # ③ 欠费结算单 80.00：借 1122 / 贷 6001
     arrears_document = arrears.create(
@@ -723,7 +765,7 @@ def run_golden(db_path) -> dict:
         created = ledger.create_document(
             maker,
             book["id"],
-            entries[key],
+            payable_entries[key],
             PaymentLedgerDocumentRequest(expected_version=1),
         )
         ledger_document = created["document"]
@@ -750,7 +792,7 @@ def run_golden(db_path) -> dict:
                 lambda: ledger.create_payment_order(
                     readonly,
                     book["id"],
-                    entries[key],
+                    payable_entries[key],
                     PaymentLedgerPaymentOrderRequest(expected_version=2),
                 )
             ),
@@ -758,7 +800,7 @@ def run_golden(db_path) -> dict:
         ordered = ledger.create_payment_order(
             cashier,
             book["id"],
-            entries[key],
+            payable_entries[key],
             PaymentLedgerPaymentOrderRequest(expected_version=2),
         )
         order = ordered["payment_order"]
@@ -811,9 +853,7 @@ def run_golden(db_path) -> dict:
     )
     dictionary_id = dictionary["dictionary"]["id"]
     accrual.change_dictionary_status(maker, book["id"], dictionary_id, "activate")
-    plan_result = accrual.generate_plan(
-        maker, book["id"], dictionary_id, GeneratePlanRequest()
-    )
+    plan_result = accrual.generate_plan(maker, book["id"], dictionary_id, GeneratePlanRequest())
     assert [item["amount_cents"] for item in plan_result["items"]] == [10000, 10000, 10000]
     october_plan = next(item for item in plan_result["items"] if item["period"] == PERIOD)
     accrual_document = accrual.create_document_from_plan(
@@ -827,12 +867,8 @@ def run_golden(db_path) -> dict:
         documents, maker, reviewer, book["id"], accrual_document, "C5 金样独立复核计提"
     )
 
-    guards["maker_second_book"] = _guard(
-        lambda: documents.list(maker, second_book["id"])
-    )
-    guards["outsider_book"] = _guard(
-        lambda: documents.detail(outsider, book["id"], income["id"])
-    )
+    guards["maker_second_book"] = _guard(lambda: documents.list(maker, second_book["id"]))
+    guards["outsider_book"] = _guard(lambda: documents.detail(outsider, book["id"], income["id"]))
 
     ordered_documents = [
         income,
@@ -872,9 +908,9 @@ def run_golden(db_path) -> dict:
     report_state = report_view["report"]
 
     def _records(channel: str) -> list[dict]:
-        return connector.list_records(
-            manager, company_id, channel=channel, book_id=book["id"]
-        )["records"]
+        return connector.list_records(manager, company_id, channel=channel, book_id=book["id"])[
+            "records"
+        ]
 
     def _sum_amounts(records: list[dict]) -> int:
         return sum(int(item["record"].get("amount_cents", 0)) for item in records)
@@ -886,9 +922,7 @@ def run_golden(db_path) -> dict:
     approval_records = _records("weaver_oa_approval")
     oa_paid_records = _records("weaver_oa_paid")
     receivable_detail = connector.get_import(manager, receivable_import["id"])
-    corrected_rows = sum(
-        1 for item in receivable_detail["errors"] if item["state"] == "resolved"
-    )
+    corrected_rows = sum(1 for item in receivable_detail["errors"] if item["state"] == "resolved")
     assert corrected_rows == 1
     assert len(oa_paid_records) == 2
 
@@ -901,9 +935,7 @@ def run_golden(db_path) -> dict:
                 book_id=second_book["id"],
             )["records"]
         ),
-        "second_company_documents": int(
-            documents.list(manager, second_book["id"])["total"]
-        ),
+        "second_company_documents": int(documents.list(manager, second_book["id"])["total"]),
     }
     assert isolation["second_company_paid_records"] == 0
     assert isolation["second_company_documents"] == 0
@@ -984,9 +1016,7 @@ def run_golden(db_path) -> dict:
             "closing_cash_cents": int(content["cash_flow"]["closing_cash_cents"]),
             "unclassified_cash_cents": int(content["checks"].get("unclassified_cash_cents", 0)),
             "checks_passed": all(
-                bool(value)
-                for key, value in content["checks"].items()
-                if key.endswith("_passed")
+                bool(value) for key, value in content["checks"].items() if key.endswith("_passed")
             ),
         },
         "guards": guards,

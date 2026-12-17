@@ -161,9 +161,17 @@ class FirmTasksService:
                         "assignment_version",
                         "assignment_note",
                         "updated_at",
+                        "priority",
+                        "amount_cents",
                     )
                 }
                 item["due_on"] = row["assigned_due_on"]
+                cents = row["amount_cents"]
+                item["amount"] = (
+                    f"{int(cents) // 100}.{int(cents) % 100:02d}" if cents is not None else None
+                )
+                item["priority"] = int(row["priority"] or 0)
+                item["overdue"] = row["category"] == "overdue"
                 item["bucket"] = row["category"]
                 item["task_bucket"] = row["bucket"]
                 item["permissions"] = {

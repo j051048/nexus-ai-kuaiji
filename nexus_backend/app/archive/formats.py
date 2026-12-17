@@ -46,9 +46,7 @@ _BOLD_FONTS = (
 @lru_cache(maxsize=8)
 def font_source(bold: bool = False):
     """Return (path, label); path is None when only Pillow's default font works."""
-    override = os.getenv(
-        "NEXUS_ARCHIVE_FONT_BOLD_PATH" if bold else "NEXUS_ARCHIVE_FONT_PATH"
-    )
+    override = os.getenv("NEXUS_ARCHIVE_FONT_BOLD_PATH" if bold else "NEXUS_ARCHIVE_FONT_PATH")
     candidates = []
     if override:
         candidates.append(override)
@@ -159,8 +157,7 @@ def layout_archive(info: dict) -> list[dict]:
         ("依据指纹", info.get("basis_fingerprint", "")),
         (
             "来源交付包",
-            f"v{info.get('source_package_version', '')} / "
-            f"{info.get('source_manifest_sha256', '')}",
+            f"v{info.get('source_package_version', '')} / {info.get('source_manifest_sha256', '')}",
         ),
         (
             "条目统计",
@@ -257,11 +254,7 @@ def _xml_escape(value) -> str:
 
 def _xmp_value(value) -> str:
     text = str(value or "")
-    return (
-        text.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-    )
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def _pdf_hex_utf16(value) -> str:
@@ -286,7 +279,7 @@ def _xmp_metadata(title: str, author: str, stamp: str) -> bytes:
         'xmlns:xmp="http://ns.adobe.com/xap/1.0/" '
         'xmlns:pdf="http://ns.adobe.com/pdf/1.3/" '
         'xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">\n'
-        f"   <dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">{_xmp_value(title)}</rdf:li></rdf:Alt></dc:title>\n"
+        f'   <dc:title><rdf:Alt><rdf:li xml:lang="x-default">{_xmp_value(title)}</rdf:li></rdf:Alt></dc:title>\n'
         f"   <dc:creator><rdf:Seq><rdf:li>{_xmp_value(author)}</rdf:li></rdf:Seq></dc:creator>\n"
         f"   <xmp:CreateDate>{_xmp_datetime(stamp)}</xmp:CreateDate>\n"
         f"   <xmp:ModifyDate>{_xmp_datetime(stamp)}</xmp:ModifyDate>\n"
@@ -302,9 +295,7 @@ def _xmp_metadata(title: str, author: str, stamp: str) -> bytes:
 
 
 def _pdf_stream(num: int, entries: str, data: bytes) -> bytes:
-    head = (
-        f"{num} 0 obj\n<< {entries} /Length {len(data)} >>\nstream\n".encode("ascii")
-    )
+    head = f"{num} 0 obj\n<< {entries} /Length {len(data)} >>\nstream\n".encode("ascii")
     return head + data + b"\nendstream\nendobj\n"
 
 
@@ -334,8 +325,7 @@ def build_pdfa(info: dict) -> bytes:
 
     objects[1] = _pdf_object(
         1,
-        b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [3 0 R] "
-        b"/Metadata 4 0 R /Lang (zh-CN) >>",
+        b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [3 0 R] /Metadata 4 0 R /Lang (zh-CN) >>",
     )
     objects[2] = _pdf_object(
         2,
@@ -368,11 +358,17 @@ def build_pdfa(info: dict) -> bytes:
         ).encode("ascii"),
     )
 
-    file_id = hashlib.md5(
-        f"{info.get('archive_id', '')}|{info.get('archive_no', '')}|{stamp}".encode(
-            "utf-8"
+    # Deterministic file identifier for the synthetic PDF/A container, not a
+    # security digest. Keep MD5 for compatibility with previously issued
+    # archive identifiers and mark the non-security use explicitly.
+    file_id = (
+        hashlib.md5(
+            f"{info.get('archive_id', '')}|{info.get('archive_no', '')}|{stamp}".encode("utf-8"),
+            usedforsecurity=False,
         )
-    ).hexdigest().upper()
+        .hexdigest()
+        .upper()
+    )
 
     for index, page in enumerate(pages):
         page_id = page_ids[index]
@@ -387,9 +383,7 @@ def build_pdfa(info: dict) -> bytes:
             f"/ColorSpace [/ICCBased 5 0 R] /BitsPerComponent 8 /Filter /FlateDecode",
             compressed,
         )
-        content = (
-            f"q {PDF_MEDIA_BOX[0]} 0 0 {PDF_MEDIA_BOX[1]} 0 0 cm /Im0 Do Q"
-        ).encode("ascii")
+        content = (f"q {PDF_MEDIA_BOX[0]} 0 0 {PDF_MEDIA_BOX[1]} 0 0 cm /Im0 Do Q").encode("ascii")
         objects[content_id] = _pdf_stream(content_id, "", content)
         objects[page_id] = _pdf_object(
             page_id,
@@ -501,24 +495,16 @@ def validate_pdfa(data: bytes) -> dict:
             bool(chunks)
             and b"/Root" in trailer
             and b"/Info" in trailer
-            and re.search(
-                rb"/ID\s*\[\s*<[0-9A-Fa-f]{32}>\s*<[0-9A-Fa-f]{32}>\s*\]", trailer
-            )
+            and re.search(rb"/ID\s*\[\s*<[0-9A-Fa-f]{32}>\s*<[0-9A-Fa-f]{32}>\s*\]", trailer)
             is not None
             and b"/Encrypt" not in trailer
         )
         check("xref_trailer", trailer_ok, "交叉引用表、trailer、/ID 与未加密")
 
     dicts = {number: _pdf_dict(chunk) for number, chunk in chunks.items()}
-    catalog = next(
-        (number for number, body in dicts.items() if b"/Type /Catalog" in body), None
-    )
-    pages_objects = [
-        number for number, body in dicts.items() if b"/Type /Page " in body
-    ]
-    pages_node = next(
-        (number for number, body in dicts.items() if b"/Type /Pages" in body), None
-    )
+    catalog = next((number for number, body in dicts.items() if b"/Type /Catalog" in body), None)
+    pages_objects = [number for number, body in dicts.items() if b"/Type /Page " in body]
+    pages_node = next((number for number, body in dicts.items() if b"/Type /Pages" in body), None)
     declared = None
     if pages_node is not None:
         match = re.search(rb"/Count\s+(\d+)", dicts[pages_node])
@@ -541,9 +527,7 @@ def validate_pdfa(data: bytes) -> dict:
     metadata_ok = False
     output_intent_ok = False
     profile_ok = False
-    metadata_objects = [
-        number for number, body in dicts.items() if b"/Type /Metadata" in body
-    ]
+    metadata_objects = [number for number, body in dicts.items() if b"/Type /Metadata" in body]
     for number in metadata_objects:
         payload = _stream_payload(chunks[number])
         required = [
@@ -556,18 +540,21 @@ def validate_pdfa(data: bytes) -> dict:
         if all(required):
             metadata_ok = True
     check("xmp_pdfaid", metadata_ok, "XMP pdfaid 1/B、标题与创建时间")
-    intents = [
-        number for number, body in dicts.items() if b"/Type /OutputIntent" in body
-    ]
+    intents = [number for number, body in dicts.items() if b"/Type /OutputIntent" in body]
     for number in intents:
-        if (
-            b"/S /GTS_PDFA1" in dicts[number]
-            and b"/DestOutputProfile" in dicts[number]
-        ):
+        if b"/S /GTS_PDFA1" in dicts[number] and b"/DestOutputProfile" in dicts[number]:
             output_intent_ok = True
     check("output_intent", output_intent_ok, "PDF/A OutputIntent 与 ICC 引用")
 
-    forbidden = (b"/Encrypt", b"/JavaScript", b"/JS", b"/Launch", b"/EmbeddedFile", b"/AcroForm", b"/LZWDecode")
+    forbidden = (
+        b"/Encrypt",
+        b"/JavaScript",
+        b"/JS",
+        b"/Launch",
+        b"/EmbeddedFile",
+        b"/AcroForm",
+        b"/LZWDecode",
+    )
     forbidden_hits = [
         token.decode("ascii")
         for token in forbidden
@@ -575,9 +562,7 @@ def validate_pdfa(data: bytes) -> dict:
     ]
     check("forbidden_features", not forbidden_hits, f"禁用特性：{forbidden_hits or '无'}")
 
-    image_numbers = [
-        number for number, body in dicts.items() if b"/Subtype /Image" in body
-    ]
+    image_numbers = [number for number, body in dicts.items() if b"/Subtype /Image" in body]
     image_ok = bool(image_numbers)
     for number in image_numbers:
         body = dicts[number]
@@ -593,8 +578,7 @@ def validate_pdfa(data: bytes) -> dict:
         ):
             image_ok = False
     profile_ok = any(
-        b"/N 3" in body and b"/Alternate /DeviceRGB" in body
-        for body in dicts.values()
+        b"/N 3" in body and b"/Alternate /DeviceRGB" in body for body in dicts.values()
     )
     check(
         "image_icc",
@@ -602,16 +586,11 @@ def validate_pdfa(data: bytes) -> dict:
         f"图像 ICCBased/8bit/Flate；图像数 {len(image_numbers)}",
     )
 
-    fonts_ok = not any(
-        b"/Type /Font" in body or b"/BaseFont" in body for body in dicts.values()
-    )
+    fonts_ok = not any(b"/Type /Font" in body or b"/BaseFont" in body for body in dicts.values())
     check("no_font_objects", fonts_ok, "纯图像页面无字体对象")
 
     boxes_ok = bool(pages_objects) and all(
-        re.search(
-            rb"/MediaBox\s*\[\s*0\s+0\s+595\.276\s+841\.89\s*\]", dicts[number]
-        )
-        is not None
+        re.search(rb"/MediaBox\s*\[\s*0\s+0\s+595\.276\s+841\.89\s*\]", dicts[number]) is not None
         for number in pages_objects
     )
     check("a4_media_box", boxes_ok, "A4 页面尺寸 595.276 x 841.89 pt")
@@ -682,9 +661,7 @@ def build_ofd(info: dict) -> bytes:
         for line in page["lines"]:
             width = max(_text_width_mm(line["text"], line["size"], line.get("bold", False)), 0.5)
             height = line["size"] * 1.25
-            boundary = " ".join(
-                _num(value) for value in (line["x"], line["y"], width, height)
-            )
+            boundary = " ".join(_num(value) for value in (line["x"], line["y"], width, height))
             text_object = ET.SubElement(
                 layer,
                 _ofd_el("TextObject"),
@@ -705,26 +682,21 @@ def build_ofd(info: dict) -> bytes:
             next_id += 1
         page_contents.append(_xml_bytes(content_root))
 
-    max_unit = max(
-        [font_id, *page_ids, *layer_ids, next_id - 1]
-    )
+    max_unit = max([font_id, *page_ids, *layer_ids, next_id - 1])
 
-    ofd_root = ET.Element(
-        _ofd_el("OFD"), {"DocType": "OFD", "Version": "1.0"}
-    )
+    ofd_root = ET.Element(_ofd_el("OFD"), {"DocType": "OFD", "Version": "1.0"})
     doc_body = ET.SubElement(ofd_root, _ofd_el("DocBody"))
     doc_info = ET.SubElement(doc_body, _ofd_el("DocInfo"))
+    # Deterministic OFD document identifier, not a security digest; see the
+    # PDF/A identifier above for the compatibility rationale.
     doc_id = hashlib.md5(
-        f"{info.get('archive_id', '')}|{info.get('archive_no', '')}|{stamp}".encode(
-            "utf-8"
-        )
+        f"{info.get('archive_id', '')}|{info.get('archive_no', '')}|{stamp}".encode("utf-8"),
+        usedforsecurity=False,
     ).hexdigest()
     ET.SubElement(doc_info, _ofd_el("DocID")).text = doc_id
     ET.SubElement(doc_info, _ofd_el("Title")).text = title
     ET.SubElement(doc_info, _ofd_el("Author")).text = author
-    ET.SubElement(doc_info, _ofd_el("CreationDate")).text = _parse_time(stamp).strftime(
-        "%Y-%m-%d"
-    )
+    ET.SubElement(doc_info, _ofd_el("CreationDate")).text = _parse_time(stamp).strftime("%Y-%m-%d")
     ET.SubElement(doc_info, _ofd_el("Creator")).text = "Nexus synthetic OFD writer"
     ET.SubElement(doc_info, _ofd_el("Producer")).text = "Nexus synthetic OFD writer"
     ET.SubElement(doc_body, _ofd_el("DocRoot")).text = "Doc_0/Document.xml"
@@ -779,7 +751,11 @@ def _ofd_resolve(base_dir: str, relative: str) -> str | None:
     relative = str(relative or "").replace("\\", "/").strip()
     if not relative or relative.startswith("/") or ".." in relative.split("/"):
         return None
-    return posixpath.normpath(posixpath.join(base_dir, relative)) if base_dir else posixpath.normpath(relative)
+    return (
+        posixpath.normpath(posixpath.join(base_dir, relative))
+        if base_dir
+        else posixpath.normpath(relative)
+    )
 
 
 def _parse_box(value: str):
@@ -822,9 +798,7 @@ def validate_ofd(data: bytes) -> dict:
     pages_parsed = 0
     try:
         root = ET.fromstring(read("OFD.xml"))
-        doc_root_el = next(
-            (el for el in root.iter() if _ofd_local(el.tag) == "DocRoot"), None
-        )
+        doc_root_el = next((el for el in root.iter() if _ofd_local(el.tag) == "DocRoot"), None)
         doc_root = (doc_root_el.text or "").strip() if doc_root_el is not None else ""
         check(
             "ofd_root",
@@ -835,19 +809,13 @@ def validate_ofd(data: bytes) -> dict:
         )
         doc_dir = posixpath.dirname(doc_root)
         document = ET.fromstring(read(doc_root))
-        common = next(
-            (el for el in document if _ofd_local(el.tag) == "CommonData"), None
-        )
+        common = next((el for el in document if _ofd_local(el.tag) == "CommonData"), None)
         if common is None:
             raise ValueError("缺少 CommonData")
-        page_area = next(
-            (el for el in common if _ofd_local(el.tag) == "PageArea"), None
-        )
+        page_area = next((el for el in common if _ofd_local(el.tag) == "PageArea"), None)
         doc_box = ()
         if page_area is not None:
-            box_el = next(
-                (el for el in page_area if _ofd_local(el.tag) == "PhysicalBox"), None
-            )
+            box_el = next((el for el in page_area if _ofd_local(el.tag) == "PhysicalBox"), None)
             if box_el is not None:
                 doc_box = _parse_box(box_el.text)
         doc_ok = (
@@ -859,9 +827,7 @@ def validate_ofd(data: bytes) -> dict:
         )
         check("document", doc_ok, f"Document/CommonData 页面 {doc_box}")
 
-        public_el = next(
-            (el for el in common if _ofd_local(el.tag) == "PublicRes"), None
-        )
+        public_el = next((el for el in common if _ofd_local(el.tag) == "PublicRes"), None)
         public_path = (
             _ofd_resolve(doc_dir, public_el.text)
             if public_el is not None and public_el.text
@@ -871,11 +837,7 @@ def validate_ofd(data: bytes) -> dict:
         font_ok = False
         if public_path and public_path in names:
             res = ET.fromstring(read(public_path))
-            fonts = [
-                el
-                for el in res.iter()
-                if _ofd_local(el.tag) == "Font"
-            ]
+            fonts = [el for el in res.iter() if _ofd_local(el.tag) == "Font"]
             for font in fonts:
                 font_id = font.get("ID")
                 if not font_id or not (font.get("FontName") or "").strip():
@@ -889,9 +851,7 @@ def validate_ofd(data: bytes) -> dict:
                 font_ok = bool(fonts)
         check("font_resources", font_ok, f"PublicRes 字体数 {len(font_ids)}")
 
-        pages_el = next(
-            (el for el in document if _ofd_local(el.tag) == "Pages"), None
-        )
+        pages_el = next((el for el in document if _ofd_local(el.tag) == "Pages"), None)
         page_entries = [
             el
             for el in (list(pages_el) if pages_el is not None else [])
@@ -913,9 +873,7 @@ def validate_ofd(data: bytes) -> dict:
             content = ET.fromstring(read(content_path))
             if _ofd_local(content.tag) != "Page":
                 text_ok = False
-            page_area_el = next(
-                (el for el in content if _ofd_local(el.tag) == "Area"), None
-            )
+            page_area_el = next((el for el in content if _ofd_local(el.tag) == "Area"), None)
             page_box = ()
             if page_area_el is not None:
                 box_el = next(
@@ -931,11 +889,7 @@ def validate_ofd(data: bytes) -> dict:
                 and abs(page_box[3] - 297.0) < 0.1
             ):
                 box_ok = False
-            layers = [
-                el
-                for el in content.iter()
-                if _ofd_local(el.tag) == "Layer"
-            ]
+            layers = [el for el in content.iter() if _ofd_local(el.tag) == "Layer"]
             if not layers:
                 text_ok = False
             for element in content.iter():
@@ -951,20 +905,16 @@ def validate_ofd(data: bytes) -> dict:
                 boundary = _parse_box(element.get("Boundary"))
                 if len(boundary) != 4:
                     text_ok = False
-                codes = [
-                    child
-                    for child in element
-                    if _ofd_local(child.tag) == "TextCode"
-                ]
+                codes = [child for child in element if _ofd_local(child.tag) == "TextCode"]
                 if not codes or not any((code.text or "").strip() for code in codes):
                     text_ok = False
             pages_parsed += 1
         unique_ok = len(ids) == len(set(ids)) and bool(ids)
         check(
             "page_entries",
-            bool(page_entries) and all(
-                _ofd_resolve(doc_dir, entry.get("BaseLoc") or "") in names
-                for entry in page_entries
+            bool(page_entries)
+            and all(
+                _ofd_resolve(doc_dir, entry.get("BaseLoc") or "") in names for entry in page_entries
             )
             and pages_parsed == len(page_entries),
             f"页面 {pages_parsed}/{len(page_entries)}",

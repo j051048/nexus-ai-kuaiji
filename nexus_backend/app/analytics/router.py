@@ -22,9 +22,7 @@ def build_analytics_router(actor_dependency):
         actor=Depends(actor_dependency),
         service=Depends(analytics),
     ):
-        return service.reimbursement_recon(
-            actor, book_id, period, as_of=as_of, batch_id=batch_id
-        )
+        return service.reimbursement_recon(actor, book_id, period, as_of=as_of, batch_id=batch_id)
 
     @router.get("/revenue")
     def revenue_recon(
@@ -45,9 +43,7 @@ def build_analytics_router(actor_dependency):
         actor=Depends(actor_dependency),
         service=Depends(analytics),
     ):
-        return service.operating_overview(
-            actor, book_id, period, dimension=dimension, as_of=as_of
-        )
+        return service.operating_overview(actor, book_id, period, dimension=dimension, as_of=as_of)
 
     @router.get("/operating/{dimension}/{key:path}")
     def operating_drilldown(
@@ -59,9 +55,7 @@ def build_analytics_router(actor_dependency):
         actor=Depends(actor_dependency),
         service=Depends(analytics),
     ):
-        return service.operating_drilldown(
-            actor, book_id, period, dimension, key, as_of=as_of
-        )
+        return service.operating_drilldown(actor, book_id, period, dimension, key, as_of=as_of)
 
     @router.get("/daily")
     def daily_report(

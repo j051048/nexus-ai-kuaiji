@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
@@ -9,6 +10,8 @@ import type { Session } from './types';
 import { WorkspaceProgress } from './workspace-progress';
 import { FirmCockpitContent } from './FirmCockpit';
 import type { FirmSnapshot } from './firm-cockpit-focus';
+
+const source = (name: string) => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
 
 const monthly = vi.hoisted(() => ({ data: null as MonthlyClients | null }));
 vi.mock('./useMonthlyData', () => ({
@@ -215,5 +218,25 @@ describe('工作台 4–8 的信息层级', () => {
     expect(view.indexOf('workspace-inbox')).toBeLessThan(view.indexOf('workspace-role-guide'));
     expect(view).toContain('workspace-professional');
     expect(view).not.toContain('workspace-next-task');
+  });
+});
+
+describe('首页 CSS 闭包边界', () => {
+  it('仅首页使用的紧凑样式独立成文件，工作台焦点样式不再随首页闭包加载', () => {
+    const home = source('WorkspaceHome.tsx');
+    expect(home).toContain("import './workspace-professional.css'");
+    expect(home).not.toContain("import './workbench-focus.css'");
+    const professional = source('workspace-professional.css');
+    expect(professional).toContain('.workspace-professional .workspace-kicker');
+    expect(professional).toContain('.workspace-professional .workspace-summary > button');
+    expect(professional).toContain('@media (max-width: 700px)');
+    expect(professional).toContain('.workspace-professional .workspace-primary-actions > button');
+    const focus = source('workbench-focus.css');
+    expect(focus).not.toContain('.workspace-professional');
+    expect(focus).toContain('.review-workbench .review-instructions');
+    expect(focus).toContain('.cockpit .cockpit-summary');
+    expect(focus).toContain('.monthly-workbench .monthly-matrix');
+    for (const file of ['FirmCockpit.tsx', 'MonthlyClientWorkbench.tsx', 'ReviewWorkbench.tsx'])
+      expect(source(file)).toContain("import './workbench-focus.css'");
   });
 });

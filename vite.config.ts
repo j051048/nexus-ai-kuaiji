@@ -38,6 +38,7 @@ export default defineConfig({
               main: 'index.html',
               n04Signing: 'e2e/fixtures/n04-package-harness.html',
               p02Close: 'e2e/fixtures/p02-close-harness.html',
+              authScope: 'e2e/fixtures/auth-scope-harness.html',
             },
           },
         }

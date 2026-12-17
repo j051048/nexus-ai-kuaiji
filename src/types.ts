@@ -78,6 +78,8 @@ export interface Book {
   id: string;
   name: string;
   period: string;
+  /** OPT04 账套用途：rehearsal 演练账套 / formal 正式账套（历史与未标识按正式处理）。 */
+  purpose?: 'formal' | 'rehearsal' | string;
   period_status?: 'open' | 'closed';
   pending_count: number;
   exception_count: number;

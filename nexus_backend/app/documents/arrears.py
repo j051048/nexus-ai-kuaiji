@@ -191,9 +191,7 @@ class ArrearsService:
             "as_of_date": row["as_of_date"],
             "total_outstanding_cents": int(row["total_outstanding_cents"]),
             "total_outstanding": cents_to_money(int(row["total_outstanding_cents"])),
-            "buckets": {
-                bucket: int(row[f"bucket_{bucket}_cents"]) for bucket in AGING_BUCKETS
-            },
+            "buckets": {bucket: int(row[f"bucket_{bucket}_cents"]) for bucket in AGING_BUCKETS},
             "collection_count": len(json.loads(row["collection_records_json"] or "[]")),
             "created_by": row["created_by"],
             "created_at": row["created_at"],
@@ -375,7 +373,11 @@ class ArrearsService:
                     account_code=payload.debit_account_code,
                     direction="debit",
                     amount=cents_to_money(amount),
-                    payload={"source": "subledger_aging", "bucket": bucket, "as_of": payload.as_of_date},
+                    payload={
+                        "source": "subledger_aging",
+                        "bucket": bucket,
+                        "as_of": payload.as_of_date,
+                    },
                 )
             )
         if fee_total > 0:
@@ -445,9 +447,7 @@ class ArrearsService:
                     payload.customer_external_id,
                     payload.customer_name,
                     payload.contract_ref,
-                    "mixed"
-                    if selected and fee_items
-                    else ("fee" if fee_items else "subledger"),
+                    "mixed" if selected and fee_items else ("fee" if fee_items else "subledger"),
                     json.dumps(payload.fee_receivable_ids, ensure_ascii=False),
                     json.dumps(payload.subledger_item_ids, ensure_ascii=False),
                     json.dumps(snapshot, ensure_ascii=False),

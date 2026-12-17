@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field, StrictStr
+from pydantic import Field, StrictBool, StrictStr
 
 from ..accounting.models import InputModel
 
 TaxKind = Literal["vat", "surtax"]
-LineSource = Literal[
-    "output_net", "output_tax", "input_net", "input_tax", "tax", "surtax"
-]
+LineSource = Literal["output_net", "output_tax", "input_net", "input_tax", "tax", "surtax"]
 ReceiptType = Literal["filing", "payment"]
 FilingCycle = Literal["monthly", "quarterly"]
 
@@ -89,3 +87,20 @@ class VarianceRecompute(InputModel):
     book_id: StrictStr = Field(min_length=1, max_length=100)
     return_id: StrictStr = Field(min_length=1, max_length=100)
     reason: StrictStr = Field(default="", max_length=500)
+
+
+class ReceiptVerify(InputModel):
+    book_id: StrictStr = Field(min_length=1, max_length=100)
+    receipt_id: StrictStr = Field(min_length=1, max_length=100)
+    decision: StrictStr = Field(min_length=1, max_length=20)
+    confirmed: StrictBool = False
+    note: StrictStr = Field(default="", max_length=500)
+
+
+class FundVerify(InputModel):
+    book_id: StrictStr = Field(min_length=1, max_length=100)
+    receipt_id: StrictStr = Field(min_length=1, max_length=100)
+    bank_line_id: StrictStr = Field(min_length=1, max_length=100)
+    decision: StrictStr = Field(min_length=1, max_length=20)
+    confirmed: StrictBool = False
+    note: StrictStr = Field(default="", max_length=500)

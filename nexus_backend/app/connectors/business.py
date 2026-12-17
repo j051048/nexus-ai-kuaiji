@@ -25,6 +25,7 @@ import json
 from uuid import uuid4
 
 from ..documents.payment_ledger import _dedupe_key
+from ..treasury.funding import apply_ledger_source
 from ..treasury.receipt_matcher import Receipt, StatementLine, match as match_receipts
 
 CATEGORY_PRIORITY = (
@@ -49,7 +50,9 @@ CHANNEL_LABELS = {
 
 
 def pool_dedup_key(company_id: str, channel: str, external_key: str) -> str:
-    digest = hashlib.sha1(external_key.encode("utf-8")).hexdigest()[:24]
+    # Stable deduplication key, not a security digest. Keep SHA-1 truncation so
+    # existing idempotency keys remain unchanged; explicitly mark the use.
+    digest = hashlib.sha1(external_key.encode("utf-8"), usedforsecurity=False).hexdigest()[:24]
     return f"connector:{company_id}:{channel}:{digest}"[:200]
 
 
@@ -312,9 +315,7 @@ def apply_record(
 
 
 # --------------------------------------------------------------- C2 出管
-def _apply_chuguan(
-    conn, actor, *, company_id, book_id, channel, external_key, record, record_id
-):
+def _apply_chuguan(conn, actor, *, company_id, book_id, channel, external_key, record, record_id):
     firm_id = actor.firm_id
     label = CHANNEL_LABELS.get(channel, channel)
     links = []
@@ -342,9 +343,7 @@ def _apply_chuguan(
             (firm_id, company_id, contract_no),
         ).fetchone()
         if contract is None:
-            issues.append(
-                ("source_missing", f"合同号 {contract_no} 未在已登记出管合同中找到")
-            )
+            issues.append(("source_missing", f"合同号 {contract_no} 未在已登记出管合同中找到"))
         else:
             links.append(
                 {
@@ -363,9 +362,7 @@ def _apply_chuguan(
             (firm_id, company_id, receivable_no),
         ).fetchone()
         if receivable is None:
-            issues.append(
-                ("source_missing", f"应收单号 {receivable_no} 未在已登记出管应收中找到")
-            )
+            issues.append(("source_missing", f"应收单号 {receivable_no} 未在已登记出管应收中找到"))
         else:
             links.append(
                 {
@@ -422,13 +419,13 @@ def _apply_payment(
     dedupe = _dedupe_key(
         "oa_paid_list", source_ref, supplier, amount, record["payment_date"], invoice_no
     )
-    if (
-        record.get("invoice_status") == "verified"
-        and int(record.get("invoice_amount_cents", 0)) not in (0, amount)
-    ):
+    if record.get("invoice_status") == "verified" and int(
+        record.get("invoice_amount_cents", 0)
+    ) not in (0, amount):
         issues.append(("amount_mismatch", "已核验发票金额与付款金额不一致"))
     if not record.get("account_code") or not record.get("counter_account_code"):
         issues.append(("incomplete", "缺少核算科目映射（核算科目/对方科目）"))
+    approval_verified = False
     if channel == "weaver_oa_paid":
         approval_no = record.get("approval_no", "")
         if not approval_no:
@@ -461,17 +458,41 @@ def _apply_payment(
                             f"{record.get('amount')} 不一致",
                         )
                     )
+                else:
+                    approval_verified = True
     existing = conn.execute(
         "SELECT id FROM payment_ledger_entries WHERE book_id = ? AND dedupe_key = ?",
         (book_id, dedupe),
     ).fetchone()
     duplicate_of = existing["id"] if existing else None
     if existing is not None:
-        issues.append(
-            ("other", f"疑似重复付款，已关联付款台账记录 {duplicate_of}")
-        )
+        issues.append(("other", f"疑似重复付款，已关联付款台账记录 {duplicate_of}"))
     ledger_status = "exception" if issues else "imported"
     exception_reason = "；".join(text for _, text in issues)[:1000]
+    approval_no = record.get("approval_no", "") if channel == "weaver_oa_paid" else ""
+    if channel == "weaver_oa_paid" and approval_no:
+        source_key = f"oa_approval:{approval_no}"[:200]
+    else:
+        source_key = f"oa_payment:{record['payment_no']}"[:200]
+    blocking_issues = [code for code, _ in issues if code != "other"]
+    source_status = "already_paid" if not blocking_issues else "manual_review"
+    funding_source_id = apply_ledger_source(
+        conn,
+        book,
+        actor,
+        source_key=source_key,
+        source_type="oa_paid_list",
+        source_ref=source_ref,
+        approval_status="approved" if approval_verified else "unknown",
+        source_status=source_status,
+        settlement_status="paid",
+        approved_amount_cents=amount,
+        paid_amount_cents=amount if source_status == "already_paid" else 0,
+        supplier_name=supplier[:160],
+        payee_account=record.get("payee_account", ""),
+        oa_event_id=f"connector:{record_id}"[:120],
+        review_reason=exception_reason[:1000],
+    )
     entry_id = f"ple-{uuid4().hex[:16]}"
     aux_json = json.dumps(
         {
@@ -489,9 +510,9 @@ def _apply_payment(
         "invoice_amount_cents, budget_code, budget_amount_cents, account_code, "
         "counter_account_code, auxiliary_json, status, exception_reason, dedupe_key, "
         "duplicate_of, document_id, payment_order_id, source_url, version, created_by, "
-        "created_at, updated_by, updated_at) "
+        "created_at, updated_by, updated_at, funding_source_id) "
         "VALUES (?, ?, ?, ?, ?, 'oa_paid_list', ?, NULL, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, "
-        "?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 1, ?, ?, ?, ?)",
+        "?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 1, ?, ?, ?, ?, ?)",
         (
             entry_id,
             firm_id,
@@ -522,6 +543,7 @@ def _apply_payment(
             at,
             actor.user_id,
             at,
+            funding_source_id,
         ),
     )
     conn.execute(
@@ -542,6 +564,7 @@ def _apply_payment(
                     "record_id": record_id,
                     "source_ref": source_ref,
                     "status": ledger_status,
+                    "funding_source_id": funding_source_id,
                 },
                 ensure_ascii=False,
                 sort_keys=True,
@@ -600,9 +623,7 @@ def _candidate_lines(conn, book_id):
         account, serial = reference.split("|", 1)
         description = row["description"] or ""
         suffix = " " + serial
-        counterparty = (
-            description[: -len(suffix)] if description.endswith(suffix) else description
-        )
+        counterparty = description[: -len(suffix)] if description.endswith(suffix) else description
         lines.append(
             StatementLine(
                 account=account,
@@ -643,9 +664,7 @@ def _apply_bank_statement(
         )
     reference = _line_ref(record)
     if not book.get("permissions", {}).get("review"):
-        issues.append(
-            ("incomplete", "当前账号没有该账套复核权限，无法登记银行流水行")
-        )
+        issues.append(("incomplete", "当前账号没有该账套复核权限，无法登记银行流水行"))
     if record["trade_date"][:7] != book["period"]:
         issues.append(
             (
@@ -740,7 +759,15 @@ def _apply_bank_receipt(
                 None,
                 line_id,
                 json.dumps(
-                    {"matched_fields": ["account", "serial", "traded_on", "amount_cents", "counterparty"]},
+                    {
+                        "matched_fields": [
+                            "account",
+                            "serial",
+                            "traded_on",
+                            "amount_cents",
+                            "counterparty",
+                        ]
+                    },
                     ensure_ascii=False,
                     sort_keys=True,
                 ),
@@ -764,10 +791,14 @@ def _apply_bank_receipt(
             "exception": None,
             "message": "银行回单与流水行五字段精确匹配，已登记匹配关系",
         }
-    manual = result.manual[0] if result.manual else {
-        "reason": "no_candidate",
-        "detail": "没有可匹配的流水行",
-    }
+    manual = (
+        result.manual[0]
+        if result.manual
+        else {
+            "reason": "no_candidate",
+            "detail": "没有可匹配的流水行",
+        }
+    )
     reason = manual["reason"]
     detail = manual["detail"]
     category = {
@@ -848,7 +879,15 @@ def retry_pending_matches(conn, actor, *, company_id, book_id, at):
             (
                 line_id,
                 json.dumps(
-                    {"matched_fields": ["account", "serial", "traded_on", "amount_cents", "counterparty"]},
+                    {
+                        "matched_fields": [
+                            "account",
+                            "serial",
+                            "traded_on",
+                            "amount_cents",
+                            "counterparty",
+                        ]
+                    },
                     ensure_ascii=False,
                     sort_keys=True,
                 ),

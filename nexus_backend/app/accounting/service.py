@@ -16,6 +16,11 @@ from .access import AccessControl
 from .review_policy import ReviewPolicyService
 from .account_roles import AccountRoleService
 from .queries import health_cte, book_filter, page_bounds, inactive_source_sql
+from .purpose import (
+    book_has_payroll_lineage,
+    book_purpose,
+    require_book_creation_purpose,
+)
 from ..security.quotas import QuotaService
 from ..tplus.authority import authority_summary
 from .models import (
@@ -150,6 +155,7 @@ class AccountingService:
             self.access.require_manager(conn, actor)
             if before_create is not None:
                 before_create(conn)
+            purpose = require_book_creation_purpose(request.purpose)
             company_id = request.company_id
             if company_id:
                 self.access.company(conn, actor, company_id, manage=True)
@@ -168,8 +174,8 @@ class AccountingService:
                 ensure_company_ai_default(conn, actor, company_id, source="legacy_book_create")
             book_id = uuid4().hex
             conn.execute(
-                "INSERT INTO books(id,firm_id,name,period,company_id) VALUES(?,?,?,?,?)",
-                (book_id, actor.firm_id, request.name, request.period, company_id),
+                "INSERT INTO books(id,firm_id,name,period,company_id,purpose) VALUES(?,?,?,?,?,?)",
+                (book_id, actor.firm_id, request.name, request.period, company_id, purpose),
             )
             conn.execute(
                 "INSERT INTO book_access(book_id,firm_id,user_id,role) VALUES(?,?,?,'reviewer')",
@@ -202,7 +208,7 @@ class AccountingService:
                 book_id,
                 "book.create",
                 book_id,
-                {"name": request.name, "period": request.period},
+                {"name": request.name, "period": request.period, "purpose": purpose},
             )
             if self.ledgers is None:
                 from ..ledgers.service import LedgersService
@@ -523,7 +529,7 @@ class AccountingService:
     def _summary_scope(self, actor, book_id=None):
         # SQLite and PostgreSQL both enforce current application permissions;
         # PostgreSQL additionally applies FORCE RLS before aggregation/paging.
-        scope = """SELECT b.id,b.name,b.period,b.company_id,c.name AS company_name,
+        scope = """SELECT b.id,b.name,b.period,b.purpose,b.company_id,c.name AS company_name,
             p.status AS period_status,a.role AS book_role,cm.role AS company_role,
             EXISTS(SELECT 1 FROM book_document_voucher_roles r WHERE r.book_id=b.id
                 AND r.firm_id=b.firm_id AND r.user_id=? AND r.role='voucher_maker'
@@ -554,6 +560,7 @@ class AccountingService:
                 "id",
                 "name",
                 "period",
+                "purpose",
                 "period_status",
                 "company_id",
                 "company_name",
@@ -632,6 +639,7 @@ class AccountingService:
                             "id",
                             "name",
                             "period",
+                            "purpose",
                             "period_status",
                             "company_id",
                             "company_name",
@@ -686,6 +694,7 @@ class AccountingService:
                         "id",
                         "name",
                         "period",
+                        "purpose",
                         "period_status",
                         "company_id",
                         "company_name",
@@ -1427,6 +1436,13 @@ class AccountingService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book = self._book(conn, actor, book_id, reviewer=True)
+            rehearsal_export = book_purpose(book) == "rehearsal"
+            if not rehearsal_export and book_has_payroll_lineage(conn, book_id):
+                raise AccountingError(
+                    "账套包含合成工资演练来源记录，不可导出为正式账簿；仅可只读盘点，"
+                    "历史已入账记录不自动修改，如需纠错请由有权人员通过人工凭证调整/冲销办理",
+                    409,
+                )
             if before_export is not None:
                 before_export(conn)
             digest = fingerprint(sorted(request.draft_ids))
@@ -1441,7 +1457,11 @@ class AccountingService:
                     conn, existing["id"], expected_drafts
                 ):
                     raise AccountingError("已存在导出的冻结版本与批量预览不一致", 409)
-                return {k: existing[k] for k in ("id", "csv", "count", "filename")}
+                return {
+                    **{k: existing[k] for k in ("id", "csv", "count", "filename")},
+                    "rehearsal": rehearsal_export,
+                    "purpose": book_purpose(book),
+                }
             if expected_drafts is not None:
                 current = [
                     {"draft_id": row["id"], "version": row["version"]}
@@ -1478,43 +1498,45 @@ class AccountingService:
                 selected.append(value)
             output = io.StringIO(newline="")
             writer = csv.writer(output, lineterminator="\r\n")
-            writer.writerow(
-                [
-                    "凭证ID",
-                    "日期",
-                    "摘要",
-                    "科目编码",
-                    "借方金额",
-                    "贷方金额",
-                    "币种",
-                    "证据引用",
-                    "辅助部门",
-                    "辅助人员",
-                    "辅助交易对方",
-                    "辅助项目",
-                ]
-            )
+            header = [
+                "凭证ID",
+                "日期",
+                "摘要",
+                "科目编码",
+                "借方金额",
+                "贷方金额",
+                "币种",
+                "证据引用",
+                "辅助部门",
+                "辅助人员",
+                "辅助交易对方",
+                "辅助项目",
+            ]
+            if rehearsal_export:
+                header.append("数据性质")
+            writer.writerow(header)
             for draft in selected:
                 for line in draft["lines"]:
                     aux = line.get("auxiliary_values", {})
-                    writer.writerow(
-                        [
-                            safe_csv_text(draft["id"]),
-                            draft["source_date"],
-                            safe_csv_text(draft["description"]),
-                            safe_csv_text(line["account_code"]),
-                            line["debit"],
-                            line["credit"],
-                            "CNY",
-                            safe_csv_text(draft["evidence_ref"]),
-                            *[
-                                safe_csv_text(aux.get(key, ""))
-                                for key in ("department", "employee", "counterparty", "project")
-                            ],
-                        ]
-                    )
+                    values = [
+                        safe_csv_text(draft["id"]),
+                        draft["source_date"],
+                        safe_csv_text(draft["description"]),
+                        safe_csv_text(line["account_code"]),
+                        line["debit"],
+                        line["credit"],
+                        "CNY",
+                        safe_csv_text(draft["evidence_ref"]),
+                        *[
+                            safe_csv_text(aux.get(key, ""))
+                            for key in ("department", "employee", "counterparty", "project")
+                        ],
+                    ]
+                    if rehearsal_export:
+                        values.append("演练数据（不可作为正式账务）")
+                    writer.writerow(values)
             export_id = uuid4().hex
-            filename = f"vouchers-{book['period']}-{export_id[:8]}.csv"
+            filename = f"{'rehearsal-' if rehearsal_export else ''}vouchers-{book['period']}-{export_id[:8]}.csv"
             csv_text = "\ufeff" + output.getvalue()
             conn.execute(
                 "INSERT INTO exports VALUES(?,?,?,?,?,?,?,?,?)",
@@ -1540,12 +1562,23 @@ class AccountingService:
                 book_id,
                 "draft.export",
                 export_id,
-                {"draft_ids": request.draft_ids, "count": len(selected)},
+                {
+                    "draft_ids": request.draft_ids,
+                    "count": len(selected),
+                    "rehearsal": rehearsal_export,
+                },
             )
             self._delivery_guard().capture_export_in_transaction(
                 conn, actor, book, export_id, selected
             )
-            return {"id": export_id, "csv": csv_text, "count": len(selected), "filename": filename}
+            return {
+                "id": export_id,
+                "csv": csv_text,
+                "count": len(selected),
+                "filename": filename,
+                "rehearsal": rehearsal_export,
+                "purpose": book_purpose(book),
+            }
 
     def close_period(self, actor: Actor, book_id: str, period: str, snapshot_id=None, reason=None):
         with self.db.transaction(actor=actor) as conn:
@@ -1568,11 +1601,24 @@ class AccountingService:
                 "SELECT id,count,filename,created_at FROM exports WHERE book_id=? ORDER BY created_at DESC,id DESC",
                 (book_id,),
             ).fetchall()
+            purpose = book_purpose(book)
+            rehearsal = purpose == "rehearsal"
+            lineage = book_has_payroll_lineage(conn, book_id)
+            exports = [
+                dict(record)
+                | {
+                    "purpose": purpose,
+                    "rehearsal": rehearsal,
+                    "read_only": lineage and not rehearsal,
+                }
+                for record in records
+            ]
             return {
-                "exports": [dict(record) for record in records],
-                "ledger_authority": authority_summary(
-                    conn, actor.firm_id, book["company_id"]
-                ),
+                "exports": exports,
+                "purpose": purpose,
+                "rehearsal": rehearsal,
+                "synthetic_lineage": lineage,
+                "ledger_authority": authority_summary(conn, actor.firm_id, book["company_id"]),
             }
 
     def get_export(self, actor: Actor, book_id: str, export_id: str):
@@ -1585,7 +1631,9 @@ class AccountingService:
             if not record:
                 raise AccountingError("导出记录不存在或无权访问", 404)
             data = dict(record)
-            data["ledger_authority"] = authority_summary(
-                conn, actor.firm_id, book["company_id"]
-            )
+            data["purpose"] = book_purpose(book)
+            data["rehearsal"] = book_purpose(book) == "rehearsal"
+            data["synthetic_lineage"] = book_has_payroll_lineage(conn, book_id)
+            data["read_only"] = data["synthetic_lineage"] and not data["rehearsal"]
+            data["ledger_authority"] = authority_summary(conn, actor.firm_id, book["company_id"])
             return data

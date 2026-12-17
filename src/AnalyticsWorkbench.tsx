@@ -50,6 +50,7 @@ import './documents-workbench.css';
 import './ledgers-workbench.css';
 import './exception-pool.css';
 import './analytics.css';
+import { BusinessInvestigationPanel } from './BusinessInvestigationPanel';
 
 function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
@@ -548,9 +549,7 @@ function ReimbursementPanel({
                         </td>
                         <td>
                           {invoice.duplicate
-                            ? (reimbursementDuplicateSourceLabels[
-                                invoice.duplicate_source ?? ''
-                              ] ??
+                            ? (reimbursementDuplicateSourceLabels[invoice.duplicate_source ?? ''] ??
                               invoice.duplicate_source ??
                               '重复')
                             : '—'}
@@ -720,6 +719,7 @@ function RevenuePanel({
   const [data, setData] = useState<RevenueReconcile | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [investigating, setInvestigating] = useState(false);
   const valid = isAnalyticsPeriod(period) && (asOf === '' || isAnalyticsDate(asOf));
 
   useEffect(() => {
@@ -754,6 +754,37 @@ function RevenuePanel({
       {data ? (
         <>
           <ReadOnlyNote notice={data.notice} />
+          <section className="an-block" aria-label="收入异常调查入口">
+            <h3>收入异常调查</h3>
+            <p className="dw-sub">
+              从本期收入四方比对原始差异发起只读业务调查：逐项列出差异、可点击证据与版本、未检查范围、责任人与下一步；不修改发票、凭证或申报，任何写动作须人工预览并确认。
+            </p>
+            <button
+              type="button"
+              className="button secondary"
+              aria-expanded={investigating}
+              onClick={() => setInvestigating((value) => !value)}
+            >
+              {investigating ? '收起收入异常调查' : '发起收入异常调查'}
+            </button>
+            {investigating ? (
+              <BusinessInvestigationPanel
+                key={`${book.id}:${period}`}
+                session={session}
+                bookId={book.id}
+                period={period}
+                initialKind="revenue_anomaly"
+                initialTargetId="all"
+                allowedKinds={['revenue_anomaly']}
+                targetLabel={`收入对账 ${period}`}
+                autoStart
+                embedded
+                onClose={() => setInvestigating(false)}
+                onReturn={() => setInvestigating(false)}
+                onConfirmed={() => undefined}
+              />
+            ) : null}
+          </section>
           <section className="an-block">
             <h3>四口径金额</h3>
             <dl className="an-stats">
@@ -774,8 +805,9 @@ function RevenuePanel({
             <p className="an-caption">
               申报口径：
               {data.declared.available && data.declared.run
-                ? `采用已确认申报表 #${data.declared.run.version_no}（${data.declared.run.status}）`
-                : '暂无已确认的申报表（草稿不采信，不代申报、不生成申报表）'}
+                ? `采用本地确认且外部申报回执经独立核验的申报表 #${data.declared.run.version_no}（外部状态：${data.declared.external_state_label ?? '已核验'}）`
+                : (data.declared.reason ??
+                  '暂无经独立核验的外部申报回执（本地确认不等同于已申报，不代申报、不生成申报表）')}
               {!data.declared.available &&
               data.declared.latest_any &&
               data.declared.latest_any.status
@@ -809,11 +841,7 @@ function RevenuePanel({
                   <li key={item.id}>
                     <Tag
                       tone={
-                        item.blocking
-                          ? 'danger'
-                          : item.kind === 'unavailable'
-                            ? 'pending'
-                            : 'muted'
+                        item.blocking ? 'danger' : item.kind === 'unavailable' ? 'pending' : 'muted'
                       }
                     >
                       {item.kind === 'difference'
@@ -880,9 +908,7 @@ function RevenuePanel({
                           ) : null}
                         </td>
                         <td>
-                          {pair.category_labels.length > 0
-                            ? pair.category_labels.join('、')
-                            : '—'}
+                          {pair.category_labels.length > 0 ? pair.category_labels.join('、') : '—'}
                         </td>
                       </tr>
                     );
@@ -1146,15 +1172,17 @@ function OperatingPanel({
           </dl>
           <p className="an-caption">
             {data.totals.reason} 对象 {data.scope.row_count} 行，登记对象{' '}
-            {data.scope.subjects_considered} 个，未知辅助核算值{' '}
-            {data.scope.unknown_aux_value_count} 个。
+            {data.scope.subjects_considered} 个，未知辅助核算值 {data.scope.unknown_aux_value_count}{' '}
+            个。
           </p>
           <section className="an-block">
             <h3>逐分核对</h3>
             <CheckList checks={data.checks} labels={operatingCheckLabels} />
           </section>
           <section className="an-block">
-            <h3>{data.dimension_label}经营归集（{rows.length} 行）</h3>
+            <h3>
+              {data.dimension_label}经营归集（{rows.length} 行）
+            </h3>
             <div className="an-table-wrap">
               <table className="an-table">
                 <thead>
@@ -1173,10 +1201,12 @@ function OperatingPanel({
                 </thead>
                 <tbody>
                   {rows.map((row) => (
-                    <tr key={row.key} className={row.is_unassigned ? 'an-row-unassigned' : undefined}>
+                    <tr
+                      key={row.key}
+                      className={row.is_unassigned ? 'an-row-unassigned' : undefined}
+                    >
                       <td>
-                        {row.label}{' '}
-                        {row.is_unassigned ? <Tag tone="pending">未归集</Tag> : null}
+                        {row.label} {row.is_unassigned ? <Tag tone="pending">未归集</Tag> : null}
                         {!row.registered && !row.is_unassigned ? (
                           <Tag tone="muted">未登记</Tag>
                         ) : null}
@@ -1279,9 +1309,8 @@ function OperatingPanel({
                   </dl>
                   <p className="an-caption">
                     明细合计：业务收入 {drill.item_totals.business_revenue}；成本行{' '}
-                    {drill.item_totals.cost_rows}；凭证收入{' '}
-                    {drill.item_totals.ledger_revenue}；凭证成本{' '}
-                    {drill.item_totals.ledger_cost}；凭证费用{' '}
+                    {drill.item_totals.cost_rows}；凭证收入 {drill.item_totals.ledger_revenue}
+                    ；凭证成本 {drill.item_totals.ledger_cost}；凭证费用{' '}
                     {drill.item_totals.ledger_expense}；欠费 {drill.item_totals.arrears}
                   </p>
                   <CheckList

@@ -34,9 +34,7 @@ def main(argv: list[str] | None = None) -> int:
         db_path = args.db if args.db is not None else Path(tmp) / "taxi-golden.db"
         golden = run_golden(db_path)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(
-        json.dumps(golden, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    args.out.write_text(json.dumps(golden, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"已写入合成金样例：{args.out}")
     print(
         "单据 {documents} 张，凭证 {vouchers} 张，试算平衡 {debit} = {credit} 分，"

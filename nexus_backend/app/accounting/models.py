@@ -20,6 +20,9 @@ class BookCreate(InputModel):
     name: StrictStr = Field(min_length=1, max_length=120)
     period: StrictStr
     company_id: StrictStr | None = Field(default=None, min_length=1, max_length=100)
+    # OPT04：账套用途只能在创建时由服务端记录，且生产环境不接受演练账套。
+    # 未提供时一律为正式账套；不存在修改用途的接口，客户端标记不能绕过隔离。
+    purpose: Literal["formal", "rehearsal"] = "formal"
 
     @field_validator("period")
     @classmethod

@@ -62,6 +62,12 @@ export type DeactivationGateIssue = {
   frequency?: string;
   reason?: string;
   diff_count?: number | null;
+  signed_by?: string | null;
+  signed_at?: string | null;
+  action?: string;
+  action_label?: string;
+  reasons?: ReconFreshnessReason[];
+  [key: string]: unknown;
 };
 
 export type DeactivationGate = {
@@ -70,6 +76,7 @@ export type DeactivationGate = {
   books: DeactivationGateBook[];
   unsigned_monthly: DeactivationGateIssue[];
   unresolved_diff: DeactivationGateIssue[];
+  stale_recon?: DeactivationGateIssue[];
   books_without_monthly: { book_id: string; book_name: string }[];
   note: string;
 };
@@ -644,6 +651,39 @@ export type ReconTotals = {
   closing_cents: number;
 };
 
+export type ReconFreshnessReason = {
+  code: string;
+  label: string;
+  detail?: string;
+};
+
+export type ReconFreeze = {
+  freeze_version: number | null;
+  frozen_at: string | null;
+  snapshot_fingerprint: string | null;
+  frozen: boolean;
+  source_scope: {
+    freeze_version?: number;
+    source_scope?: Record<string, unknown>;
+    internal_scope?: Record<string, unknown>;
+  } | null;
+};
+
+export type ReconFreshness = {
+  fresh: boolean;
+  reasons: ReconFreshnessReason[];
+  action: string;
+  action_label: string;
+  task_id: string;
+  book_id: string;
+  run_id: string;
+  scope_key: string;
+  source_type: string;
+  freeze_version: number | null;
+  snapshot_fingerprint: string | null;
+  note: string;
+};
+
 export type ReconRun = {
   id: string;
   task_id: string;
@@ -676,6 +716,7 @@ export type ReconRun = {
   created_by_name: string | null;
   created_at: string;
   signoff: ReconSignoff | null;
+  freeze?: ReconFreeze;
   differences?: ReconDifference[];
   idempotent_replay?: boolean;
 };
@@ -684,6 +725,7 @@ export type ReconTaskDetail = ReconTask & {
   runs: ReconRun[];
   latest_run: ReconRun | null;
   signoff: ReconSignoff | null;
+  freshness?: ReconFreshness | null;
 };
 
 export type ReconCounts = {

@@ -506,9 +506,7 @@ class StampDutyService:
             "policy_matches_library": _policy_matches_mapping(entry_row, row),
         }
 
-    def list_mappings(
-        self, actor, book_id, contract_type=None, status=None, period_value=None
-    ):
+    def list_mappings(self, actor, book_id, contract_type=None, status=None, period_value=None):
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, book_id, "read")
             period = _period(period_value) if period_value else book["period"]
@@ -523,7 +521,8 @@ class StampDutyService:
                 clauses.append("status=?")
                 params.append(status)
             rows = conn.execute(
-                "SELECT * FROM stamp_duty_mappings WHERE " + " AND ".join(clauses)
+                "SELECT * FROM stamp_duty_mappings WHERE "
+                + " AND ".join(clauses)
                 + " ORDER BY contract_type, version_no DESC",
                 tuple(params),
             ).fetchall()
@@ -589,7 +588,8 @@ class StampDutyService:
             entry = self._policy_row(conn, book, data["policy_entry_id"])
             if entry["status"] != "active":
                 raise AccountingError(
-                    "只能引用政策库中生效中的印花税条目；所选条目已失效或已停用，请引用现行版本", 409
+                    "只能引用政策库中生效中的印花税条目；所选条目已失效或已停用，请引用现行版本",
+                    409,
                 )
             if effective_from < entry["effective_from"]:
                 raise AccountingError("映射生效月份不能早于所引用政策条目的生效月份", 409)
@@ -697,9 +697,7 @@ class StampDutyService:
             row = conn.execute(
                 "SELECT * FROM stamp_duty_mappings WHERE id=?", (mapping_id,)
             ).fetchone()
-            result = self._present_mapping(
-                conn, row, entry_row=entry, period_value=book["period"]
-            )
+            result = self._present_mapping(conn, row, entry_row=entry, period_value=book["period"])
         return result
 
     # ---- contracts ------------------------------------------------------
@@ -725,9 +723,7 @@ class StampDutyService:
             "created_at": row["created_at"],
         }
 
-    def list_contracts(
-        self, actor, book_id, period_value=None, status=None, contract_type=None
-    ):
+    def list_contracts(self, actor, book_id, period_value=None, status=None, contract_type=None):
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, book_id, "read")
             period = _period(period_value) if period_value else book["period"]
@@ -742,7 +738,8 @@ class StampDutyService:
                 clauses.append("contract_type=?")
                 params.append(str(contract_type).strip())
             rows = conn.execute(
-                "SELECT * FROM stamp_duty_contracts WHERE " + " AND ".join(clauses)
+                "SELECT * FROM stamp_duty_contracts WHERE "
+                + " AND ".join(clauses)
                 + " ORDER BY contract_no",
                 tuple(params),
             ).fetchall()
@@ -777,9 +774,7 @@ class StampDutyService:
             book = self.access.book(conn, actor, data["book_id"], "edit")
             period = book["period"]
             if signed_on[:7] != period:
-                raise AccountingError(
-                    "合同签订日期必须属于当前账套月份；跨期合同请交人工核验", 409
-                )
+                raise AccountingError("合同签订日期必须属于当前账套月份；跨期合同请交人工核验", 409)
             if book["period_status"] != "open":
                 raise AccountingError("该账套当前期间已关闭，不能登记合同", 409)
             locked = conn.execute(
@@ -1035,8 +1030,8 @@ class StampDutyService:
             (book["id"], row["period"]),
         ).fetchone()["latest"]
         latest_reviewed = int(latest) if latest else None
-        is_latest_reviewed = (
-            row["status"] == "reviewed" and int(row["version_no"]) == int(latest_reviewed or 0)
+        is_latest_reviewed = row["status"] == "reviewed" and int(row["version_no"]) == int(
+            latest_reviewed or 0
         )
         permissions = book["permissions"]
         detail.update(
@@ -1127,8 +1122,10 @@ class StampDutyService:
             missing = sorted({row["contract_type"] for row in contracts} - set(resolved))
             if missing:
                 raise AccountingError(
-                    "缺少合同类型对应的生效税目映射：" + "、".join(missing)
-                    + "；请先在税目映射中引用本公司政策库中的印花税条目", 409
+                    "缺少合同类型对应的生效税目映射："
+                    + "、".join(missing)
+                    + "；请先在税目映射中引用本公司政策库中的印花税条目",
+                    409,
                 )
             rates = {}
             used_refs = []
@@ -1195,9 +1192,7 @@ class StampDutyService:
             if total_cents != sum(line["amount_cents"] for line in lines):
                 raise AccountingError("印花税引擎返回合计与明细不一致，已拒绝生成底稿", 500)
             contracts_snapshot = [_contract_snapshot(row) for row in contracts]
-            source_digest = fingerprint(
-                {"contracts": contracts_snapshot, "mappings": used_refs}
-            )
+            source_digest = fingerprint({"contracts": contracts_snapshot, "mappings": used_refs})
             snapshot = {
                 "contracts": contracts_snapshot,
                 "mappings": used_refs,
@@ -1330,9 +1325,7 @@ class StampDutyService:
                 (book["id"], period),
             ).fetchall()
             records = [
-                self._present_record(row)
-                for row in rows
-                if not run_id or row["run_id"] == run_id
+                self._present_record(row) for row in rows if not run_id or row["run_id"] == run_id
             ]
             return {
                 "scope": self._scope_view(book),
@@ -1471,7 +1464,9 @@ class StampDutyService:
                     (book["id"],),
                 ).fetchone()
                 if not run:
-                    raise AccountingError("当前账套尚无已复核的印花税计提底稿，不能生成差异比对", 409)
+                    raise AccountingError(
+                        "当前账套尚无已复核的印花税计提底稿，不能生成差异比对", 409
+                    )
             if run["status"] != "reviewed":
                 raise AccountingError("只有已复核的印花税计提底稿才能生成差异比对", 409)
             period = run["period"]
@@ -1496,8 +1491,9 @@ class StampDutyService:
             snapshot = json.loads(run["snapshot_json"])
             differences = []
 
-            def add(code, message, *, expected_cents=None, registered_cents=None,
-                    difference_cents=None):
+            def add(
+                code, message, *, expected_cents=None, registered_cents=None, difference_cents=None
+            ):
                 meta = DIFFERENCE_META.get(code, {})
                 differences.append(
                     {
@@ -1709,9 +1705,7 @@ class StampDutyService:
                 (book["id"], period),
             ).fetchone()["latest"]
             if int(run["version_no"]) != int(latest):
-                raise AccountingError(
-                    "只能为最近一次已复核的印花税计提底稿生成计提凭证申请", 409
-                )
+                raise AccountingError("只能为最近一次已复核的印花税计提底稿生成计提凭证申请", 409)
             if book["period_status"] != "open":
                 raise AccountingError("该账套当前期间已关闭，不能生成印花税计提凭证申请", 409)
             locked = conn.execute(

@@ -264,6 +264,11 @@ def _axes(conn, book, period, dialect, close, package, legacy_ok):
         "SELECT COUNT(*) AS total FROM tax_workpapers WHERE book_id=? AND period=? AND status='reviewed'",
         (book["id"], period),
     )
+    from ..tax_workbench.facts import project as tax_facts_project
+
+    tax_facts = tax_facts_project(conn, book, period)["kinds"]
+    vat_done = bool(tax_facts["vat"]["external_verified"])
+    surtax_done = bool(tax_facts["surtax"]["external_verified"])
     notifications = 0
     acknowledgements = 0
     if isinstance(package, dict) and package["ok"]:
@@ -290,8 +295,11 @@ def _axes(conn, book, period, dialect, close, package, legacy_ok):
             "evidence": f"exports={exports},unverified={unverified}",
         },
         "tax_filing": {
-            "done": False,
-            "evidence": f"reviewed_workpapers={workpapers};no_filing_receipt",
+            "done": vat_done and surtax_done,
+            "evidence": (
+                f"reviewed_workpapers={workpapers};vat_external_verified={vat_done};"
+                f"surtax_external_verified={surtax_done}"
+            ),
         },
         "notification": {"done": bool(notifications), "evidence": f"sink_written={notifications}"},
         "client_sign": {

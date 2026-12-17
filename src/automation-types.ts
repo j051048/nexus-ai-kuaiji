@@ -131,7 +131,12 @@ export interface AutomationEvaluation {
     manual_review_rate: number | null;
     by_task: Record<
       string,
-      { total: number; auto_suggest: number; manual_review: number; statuses: Record<string, number> }
+      {
+        total: number;
+        auto_suggest: number;
+        manual_review: number;
+        statuses: Record<string, number>;
+      }
     >;
   };
   confirmations: {

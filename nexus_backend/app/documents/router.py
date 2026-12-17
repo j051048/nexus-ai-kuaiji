@@ -290,19 +290,13 @@ def build_document_router(actor_dependency):
                         conn=conn,
                     ),
                 )
-            attachment_service.require_upload(
-                current, book_id, document_id, expected_version
-            )
+            attachment_service.require_upload(current, book_id, document_id, expected_version)
             if file is None:
                 raise AccountingError("请选择文件，或先完成大文件上传校验", 422)
             data = file.file.read(MAX_FILE_BYTES + 1)
-            name, detected = validate_attachment(
-                file.filename, file.content_type, data
-            )
+            name, detected = validate_attachment(file.filename, file.content_type, data)
             stored = attachment_service.store.put_original(name, detected, data)
-            result = attachment_service.add(
-                current, book_id, document_id, expected_version, stored
-            )
+            result = attachment_service.add(current, book_id, document_id, expected_version, stored)
             if result["duplicate"]:
                 attachment_service.discard(stored)
             return result
@@ -340,9 +334,7 @@ def build_document_router(actor_dependency):
         current=Depends(actor_dependency),
         attachment_service=Depends(attachments),
     ):
-        metadata, data = attachment_service.content(
-            current, book_id, document_id, attachment_id
-        )
+        metadata, data = attachment_service.content(current, book_id, document_id, attachment_id)
         return Response(
             content=data,
             media_type=metadata["media_type"],

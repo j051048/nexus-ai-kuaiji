@@ -29,8 +29,12 @@ class ArchiveSignatureAttach(BaseModel):
     target_type: TargetType
     target_id: TargetId
     algorithm: Literal["rsa-pss-sha256", "ecdsa-p256-sha256"]
-    signature_base64: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24000)]
-    certificate_chain_pem: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40000)]
+    signature_base64: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24000)
+    ]
+    certificate_chain_pem: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40000)
+    ]
 
 
 class TimestampToken(BaseModel):
@@ -38,14 +42,22 @@ class TimestampToken(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     version: Literal["nexus-test-tsa-v1"]
-    policy_oid: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    policy_oid: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+    ]
     hash_algorithm: Literal["sha256"]
     message_imprint: SHA256
-    serial_number: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    serial_number: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+    ]
     gen_time: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
     algorithm: Literal["rsa-pss-sha256", "ecdsa-p256-sha256"]
-    signature_base64: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24000)]
-    certificate_chain_pem: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40000)]
+    signature_base64: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24000)
+    ]
+    certificate_chain_pem: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40000)
+    ]
 
 
 class ArchiveTimestampAttach(BaseModel):

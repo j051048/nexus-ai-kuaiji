@@ -91,9 +91,7 @@ class ExceptionPoolService:
 
     def _require_manage(self, conn, actor, company_id):
         if not self._can_manage(conn, actor, company_id):
-            raise AccountingError(
-                "需要异常池管理权限（企业财务/管理员或账套复核权限）", 403
-            )
+            raise AccountingError("需要异常池管理权限（企业财务/管理员或账套复核权限）", 403)
 
     def _assignee_allowed(self, conn, actor, company_id, assignee_id):
         row = conn.execute(
@@ -102,9 +100,7 @@ class ExceptionPoolService:
         if row is None:
             return False
         try:
-            self.access.company(
-                conn, Actor(user_id=assignee_id, firm_id=actor.firm_id), company_id
-            )
+            self.access.company(conn, Actor(user_id=assignee_id, firm_id=actor.firm_id), company_id)
         except AccountingError:
             return False
         return True
@@ -147,12 +143,21 @@ class ExceptionPoolService:
         return row
 
     def _append_event(
-        self, conn, item, action, actor, at, *, note="", from_status=None, to_status=None, payload=None
+        self,
+        conn,
+        item,
+        action,
+        actor,
+        at,
+        *,
+        note="",
+        from_status=None,
+        to_status=None,
+        payload=None,
     ):
         event_id = uuid4().hex
         sequence = conn.execute(
-            "SELECT COALESCE(MAX(sequence), 0) + 1 FROM exception_pool_events "
-            "WHERE item_id = ?",
+            "SELECT COALESCE(MAX(sequence), 0) + 1 FROM exception_pool_events WHERE item_id = ?",
             (item["id"],),
         ).fetchone()[0]
         conn.execute(
@@ -184,7 +189,9 @@ class ExceptionPoolService:
             self.access.company(conn, actor, row["company_id"])
             return row["company_id"]
 
-    def _emit_pool_event(self, actor, item, event_type, *, event_id, occurred_at=None, payload=None):
+    def _emit_pool_event(
+        self, actor, item, event_type, *, event_id, occurred_at=None, payload=None
+    ):
         try:
             record_metric_event(
                 self.db,
@@ -261,8 +268,7 @@ class ExceptionPoolService:
         }
         if detail:
             sources = conn.execute(
-                "SELECT * FROM exception_pool_sources WHERE item_id = ? "
-                "ORDER BY linked_at, id",
+                "SELECT * FROM exception_pool_sources WHERE item_id = ? ORDER BY linked_at, id",
                 (row["id"],),
             ).fetchall()
             events = conn.execute(
@@ -280,8 +286,7 @@ class ExceptionPoolService:
             merged_items = []
             for merged in merged_rows:
                 merged_sources = conn.execute(
-                    "SELECT * FROM exception_pool_sources WHERE item_id = ? "
-                    "ORDER BY linked_at, id",
+                    "SELECT * FROM exception_pool_sources WHERE item_id = ? ORDER BY linked_at, id",
                     (merged["id"],),
                 ).fetchall()
                 for source in merged_sources:
@@ -530,8 +535,7 @@ class ExceptionPoolService:
             "can_start": item["status"] in ("open", "acknowledged")
             and (manageable or is_assignee or item["assignee_id"] is None),
             "can_comment": True,
-            "can_resolve": item["status"] != "resolved"
-            and (manageable or is_assignee),
+            "can_resolve": item["status"] != "resolved" and (manageable or is_assignee),
             "can_reopen": item["status"] == "resolved" and manageable and not merged_into,
             "can_merge": manageable and item["status"] != "resolved" and not merged_into,
         }
@@ -562,11 +566,7 @@ class ExceptionPoolService:
                 ") ORDER BY u.name, u.id",
                 (company_id, actor.firm_id),
             ).fetchall()
-            return {
-                "assignees": [
-                    {"user_id": row["user_id"], "name": row["name"]} for row in rows
-                ]
-            }
+            return {"assignees": [{"user_id": row["user_id"], "name": row["name"]} for row in rows]}
 
     def list(
         self,
@@ -625,9 +625,7 @@ class ExceptionPoolService:
                     values.append(value)
             if q:
                 like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-                parts.append(
-                    "(title LIKE ? ESCAPE '\\' OR source_ref LIKE ? ESCAPE '\\')"
-                )
+                parts.append("(title LIKE ? ESCAPE '\\' OR source_ref LIKE ? ESCAPE '\\')")
                 values.extend([like, like])
             rows = conn.execute(
                 "SELECT * FROM exception_pool_items WHERE "
@@ -650,9 +648,7 @@ class ExceptionPoolService:
                 "total": len(items),
                 "open": sum(1 for row, _ in items if row["status"] in OPEN_STATUSES),
                 "overdue": sum(1 for _, flag in items if flag),
-                "mine": sum(
-                    1 for row, _ in items if row["assignee_id"] == actor.user_id
-                ),
+                "mine": sum(1 for row, _ in items if row["assignee_id"] == actor.user_id),
                 "by_status": by_status,
             }
             page = items[offset : offset + limit]
@@ -695,7 +691,9 @@ class ExceptionPoolService:
                     "dedup_key": f"document:{row['book_id']}:{row['document_id']}:{category}",
                     "title": f"单据异常：{POOL_CATEGORIES.get(category, category)}（{row['document_no']}）",
                     "category": category,
-                    "severity": "blocking" if category in BLOCKING_DOCUMENT_CATEGORIES else "warning",
+                    "severity": "blocking"
+                    if category in BLOCKING_DOCUMENT_CATEGORIES
+                    else "warning",
                     "detail": row["reason"],
                     "occurred_at": row["registered_at"],
                     "book_id": row["book_id"],
@@ -812,8 +810,7 @@ class ExceptionPoolService:
             if not event_id or not code:
                 continue
             book_row = conn.execute(
-                "SELECT book_id FROM business_mappings WHERE event_id = ? "
-                "ORDER BY book_id LIMIT 1",
+                "SELECT book_id FROM business_mappings WHERE event_id = ? ORDER BY book_id LIMIT 1",
                 (event_id,),
             ).fetchone()
             mapped_book_id = book_row["book_id"] if book_row else None
@@ -1007,7 +1004,9 @@ class ExceptionPoolService:
                 candidates = [company_id]
                 manageable = {company_id: self._can_manage(conn, actor, company_id)}
                 if not manageable[company_id]:
-                    raise AccountingError("需要异常池管理权限（企业财务/管理员或账套复核权限）", 403)
+                    raise AccountingError(
+                        "需要异常池管理权限（企业财务/管理员或账套复核权限）", 403
+                    )
             else:
                 candidates = self._visible_company_ids(conn, actor)
                 manageable = {
@@ -1022,7 +1021,9 @@ class ExceptionPoolService:
                     if book_company not in candidates:
                         raise AccountingError("账套属于当前账号不可见的客户企业", 403)
                     if not manageable.get(book_company):
-                        raise AccountingError("需要异常池管理权限（企业财务/管理员或账套复核权限）", 403)
+                        raise AccountingError(
+                            "需要异常池管理权限（企业财务/管理员或账套复核权限）", 403
+                        )
                     candidates = [book_company]
         targets = [c for c in candidates if manageable.get(c)]
         stats = {
@@ -1045,9 +1046,7 @@ class ExceptionPoolService:
                 if not self._can_manage(conn, actor, company):
                     warnings.append(f"{company}: 缺少异常池管理权限，已跳过")
                     continue
-                sources = self._document_sources(
-                    conn, actor.firm_id, company, book_id, actor
-                )
+                sources = self._document_sources(conn, actor.firm_id, company, book_id, actor)
                 sources.extend(self._case_sources(conn, actor.firm_id, company, book_id))
                 intelligence_sources = self._intelligence_sources(
                     conn, actor, company, book_id, findings, at
@@ -1214,9 +1213,7 @@ class ExceptionPoolService:
             if not self._assignee_allowed(conn, actor, company_id, payload.assignee_id):
                 raise AccountingError("被分派人不存在或无权访问该企业", 422)
             priority = payload.priority or row["priority"]
-            due_at = (
-                normalize_due_at(payload.due_at) if payload.due_at else row["due_at"]
-            )
+            due_at = normalize_due_at(payload.due_at) if payload.due_at else row["due_at"]
             conn.execute(
                 "UPDATE exception_pool_items SET assignee_id = ?, priority = ?, due_at = ?, "
                 "version = version + 1, updated_by = ?, updated_at = ? WHERE id = ? AND version = ?",
@@ -1229,7 +1226,8 @@ class ExceptionPoolService:
                 "assigned",
                 actor,
                 at,
-                note=payload.note or f"分派给 {self._user_name(conn, payload.assignee_id) or payload.assignee_id}",
+                note=payload.note
+                or f"分派给 {self._user_name(conn, payload.assignee_id) or payload.assignee_id}",
                 from_status=row["status"],
                 to_status=row["status"],
                 payload={
@@ -1240,7 +1238,11 @@ class ExceptionPoolService:
             )
             detail = self._detail_in_tx(conn, actor, item)
         self._emit_pool_event(
-            actor, item, "pool_item_assigned", event_id=event_id, payload={"assignee_id": payload.assignee_id}
+            actor,
+            item,
+            "pool_item_assigned",
+            event_id=event_id,
+            payload={"assignee_id": payload.assignee_id},
         )
         return detail
 
@@ -1278,7 +1280,11 @@ class ExceptionPoolService:
             )
             detail = self._detail_in_tx(conn, actor, item)
         self._emit_pool_event(
-            actor, item, "pool_item_claimed", event_id=event_id, payload={"assignee_id": actor.user_id}
+            actor,
+            item,
+            "pool_item_claimed",
+            event_id=event_id,
+            payload={"assignee_id": actor.user_id},
         )
         return detail
 

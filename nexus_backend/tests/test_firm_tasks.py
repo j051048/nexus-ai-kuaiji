@@ -13,6 +13,17 @@ def test_firm_inbox_assignment_claim_and_client_message(business):
     inbox = service.inbox(c.manager)
     assert inbox["counts"]["review"] >= 1
     assert inbox["assignees"]
+    review = next(
+        row for row in inbox["items"] if row["kind"] == "review" and row["ref"] == draft["id"]
+    )
+    # OPT10: rows carry the facts a handler needs before opening the item.
+    assert isinstance(review["priority"], int) and review["priority"] >= 0
+    assert review["overdue"] is (review["bucket"] == "overdue")
+    assert review["amount"] is None or (
+        isinstance(review["amount"], str)
+        and review["amount"].replace(".", "", 1).isdigit()
+        and "." in review["amount"]
+    )
     ref = TaskRef(kind="review", ref=draft["id"])
     assigned = service.assign(
         c.manager,

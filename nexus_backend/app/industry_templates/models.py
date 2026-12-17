@@ -216,12 +216,9 @@ class TemplateOpeningLine(InputModel):
 
     @model_validator(mode="after")
     def balanced(self):
-        if (
-            money_to_cents(self.year_opening)
-            + money_to_cents(self.ytd_debit)
-            - money_to_cents(self.ytd_credit)
-            != signed_money_to_cents(self.opening)
-        ):
+        if money_to_cents(self.year_opening) + money_to_cents(self.ytd_debit) - money_to_cents(
+            self.ytd_credit
+        ) != signed_money_to_cents(self.opening):
             raise ValueError("期初余额必须等于年初余额加本年累计借方减本年累计贷方")
         return self
 
@@ -325,10 +322,7 @@ class TemplatePackCreate(InputModel):
 
     @model_validator(mode="after")
     def desensitized_requires_authorization(self):
-        if (
-            self.data_classification == "desensitized"
-            and len(self.authorization_ref.strip()) < 4
-        ):
+        if self.data_classification == "desensitized" and len(self.authorization_ref.strip()) < 4:
             raise ValueError("脱敏数据模板必须填写客户数据授权引用")
         return self
 

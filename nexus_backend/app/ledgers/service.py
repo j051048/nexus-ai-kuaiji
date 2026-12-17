@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from ..accounting.access import AccessControl
 from ..accounting.domain import AccountingError
+from ..accounting.purpose import book_purpose
 from ..accounting.service import fingerprint, now
 from ..learning.models import RuleDefinition
 from ..learning.service import LearningService
@@ -306,8 +307,15 @@ class LedgersService:
                 )
             else:
                 conn.execute(
-                    "INSERT INTO books(id,firm_id,company_id,name,period) VALUES(?,?,?,?,?)",
-                    (target, actor.firm_id, book["company_id"], request.name, request.period),
+                    "INSERT INTO books(id,firm_id,company_id,name,period,purpose) VALUES(?,?,?,?,?,?)",
+                    (
+                        target,
+                        actor.firm_id,
+                        book["company_id"],
+                        request.name,
+                        request.period,
+                        book_purpose(source),
+                    ),
                 )
                 conn.execute(
                     "INSERT INTO book_access VALUES(?,?,?,'reviewer')",

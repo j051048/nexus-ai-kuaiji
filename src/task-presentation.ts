@@ -92,6 +92,7 @@ const details: Record<TaskKind, Readonly<Record<string, string>>> = {
     returned: '待补充重提',
     accepted: '已验收',
   },
+  writeoff: { open: '待办理回单核销' },
 };
 
 const opaqueTitle =
@@ -142,6 +143,7 @@ function capability(task: WorkspaceTask, profile: WorkspaceProfile): boolean {
     ],
     migration: ['collecting', 'processing', 'needs_attention', 'ready', 'accepted'],
     material: ['pending', 'returned', 'submitted'],
+    writeoff: ['open'],
   };
   if (!actionStates[task.kind].includes(task.state)) return false;
   switch (task.kind) {
@@ -190,6 +192,8 @@ function capability(task: WorkspaceTask, profile: WorkspaceProfile): boolean {
       return task.state === 'submitted'
         ? profile.can_review
         : profile.can_submit || profile.can_finance || profile.can_accounting || profile.can_manage;
+    case 'writeoff':
+      return profile.can_accounting || profile.can_review || profile.can_manage;
   }
 }
 
@@ -257,6 +261,8 @@ function actionNext(task: WorkspaceTask): string {
       return task.state === 'submitted'
         ? '打开资料清单，对照原件和要求独立核验；有问题说明原因并退回。'
         : '按清单提供本期原始资料，核对后提交；提交后仍需独立验收。';
+    case 'writeoff':
+      return '打开回单核销单，核对回单、流水与往来余额，按页面授权完成接受建议、确认核销、凭证复核与过账；不要绕过复核或重复核销。';
   }
 }
 

@@ -35,6 +35,7 @@ import {
 } from './pool-types';
 import type { Book, Session } from './types';
 import './exception-pool.css';
+import { BusinessInvestigationPanel } from './BusinessInvestigationPanel';
 
 const POOL_PAGE_SIZE = 20;
 
@@ -135,6 +136,7 @@ function ExceptionPoolPanel({
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
   const [detailRevision, setDetailRevision] = useState(0);
+  const [investigating, setInvestigating] = useState(false);
   const [actionError, setActionError] = useState('');
   const [actionNotice, setActionNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -259,6 +261,7 @@ function ExceptionPoolPanel({
 
   function selectItem(item: PoolItem) {
     setSelectedId(item.id);
+    setInvestigating(false);
     setActionError('');
     setActionNotice('');
     setAssigneeId(item.assignee_id ?? '');
@@ -273,6 +276,11 @@ function ExceptionPoolPanel({
     setResolveNote('');
     setReopenNote('');
     setDetailRevision((value) => value + 1);
+  }
+
+  function investigateItem(item: PoolItem) {
+    selectItem(item);
+    setInvestigating(true);
   }
 
   async function runAction(
@@ -605,9 +613,18 @@ function ExceptionPoolPanel({
                 </td>
                 <td>{poolTimeText(item.updated_at)}</td>
                 <td>
-                  <button type="button" className="dw-button" onClick={() => selectItem(item)}>
-                    {selectedId === item.id ? '查看中' : '查看处理'}
-                  </button>
+                  <div className="ep-row-actions">
+                    <button type="button" className="dw-button" onClick={() => selectItem(item)}>
+                      {selectedId === item.id ? '查看中' : '查看处理'}
+                    </button>
+                    <button
+                      type="button"
+                      className="dw-button"
+                      onClick={() => investigateItem(item)}
+                    >
+                      发起调查（发票异常）
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -651,6 +668,7 @@ function ExceptionPoolPanel({
                 setDetail(null);
                 setActionError('');
                 setActionNotice('');
+                setInvestigating(false);
               }}
             >
               关闭详情
@@ -788,6 +806,14 @@ function ExceptionPoolPanel({
               ) : null}
 
               <div className="ep-actions">
+                <button
+                  type="button"
+                  className="dw-button"
+                  disabled={busy}
+                  onClick={() => setInvestigating(true)}
+                >
+                  {investigating ? '重新发起调查（发票异常）' : '发起调查（发票异常）'}
+                </button>
                 {detail.permissions.can_claim ? (
                   <button
                     type="button"
@@ -830,6 +856,23 @@ function ExceptionPoolPanel({
                   </>
                 ) : null}
               </div>
+
+              {investigating ? (
+                <BusinessInvestigationPanel
+                  session={session}
+                  bookId={book.id}
+                  period={book.period}
+                  initialKind="invoice_exception"
+                  initialTargetId={detail.id}
+                  allowedKinds={['invoice_exception']}
+                  targetLabel={`异常 ${detail.title}`}
+                  autoStart
+                  embedded
+                  onClose={() => setInvestigating(false)}
+                  onReturn={() => setInvestigating(false)}
+                  onConfirmed={() => setDetailRevision((value) => value + 1)}
+                />
+              ) : null}
 
               {detail.permissions.can_assign ? (
                 <div className="ep-actions">
@@ -1072,10 +1115,13 @@ function MetricsGroupTable({ title, groups }: { title: string; groups: MetricsGr
             <tr>
               <th>分组</th>
               <th>提交数</th>
-              <th>直通数</th>
-              <th>直通率</th>
-              <th>异常单据数</th>
-              <th>异常率</th>
+              <th>自动处理</th>
+              <th>一次通过</th>
+              <th>正式完成</th>
+              <th>自动直通</th>
+              <th>异常</th>
+              <th>人工改动</th>
+              <th>驳回</th>
             </tr>
           </thead>
           <tbody>
@@ -1083,16 +1129,283 @@ function MetricsGroupTable({ title, groups }: { title: string; groups: MetricsGr
               <tr key={group.key}>
                 <td>{group.label}</td>
                 <td>{group.submitted_count}</td>
-                <td>{group.straight_through_count}</td>
-                <td>{group.straight_through_display}</td>
-                <td>{group.exception_document_count}</td>
-                <td>{group.exception_display}</td>
+                <td>
+                  {group.automated_handling_count ?? 0} · {group.automated_handling_display ?? '—'}
+                </td>
+                <td>
+                  {group.first_pass_count ?? 0} · {group.first_pass_display ?? '—'}
+                </td>
+                <td>
+                  {group.formal_completion_count ?? 0} · {group.formal_completion_display ?? '—'}
+                </td>
+                <td>
+                  {group.straight_through_count} · {group.straight_through_display}
+                </td>
+                <td>
+                  {group.exception_document_count} · {group.exception_display}
+                </td>
+                <td>
+                  {group.manual_change_count ?? 0} · {group.manual_change_display ?? '—'}
+                </td>
+                <td>
+                  {group.rejection_count ?? 0} · {group.rejection_display ?? '—'}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
     </div>
+  );
+}
+
+function MetricEvidenceLine({
+  period,
+  source,
+  updatedAt,
+}: {
+  period?: string;
+  source: string;
+  updatedAt?: string | null;
+}) {
+  return (
+    <small>
+      期间：{period ?? '全部'} · 来源：{source} · 更新时间：{updatedAt ?? '—'}
+    </small>
+  );
+}
+
+function MetricRatioCard({
+  metric,
+  fallbackPeriod,
+}: {
+  metric: RatingLike;
+  fallbackPeriod: string;
+}) {
+  return (
+    <article className="ep-metric-card">
+      <h4>{metric.label}</h4>
+      <strong>{metric.display}</strong>
+      <p>
+        分子 {metric.numerator} / 分母 {metric.denominator}
+      </p>
+      <MetricEvidenceLine
+        period={metric.period ?? fallbackPeriod}
+        source={metric.source}
+        updatedAt={metric.updated_at}
+      />
+    </article>
+  );
+}
+
+type RatingLike = AutomationMetrics['metrics']['straight_through_rate'];
+
+export function AutomationMetricsReport({
+  report,
+  loading = false,
+}: {
+  report: AutomationMetrics;
+  loading?: boolean;
+}) {
+  const metrics = report.metrics;
+  const scopePeriod = report.period ?? '全部';
+  const processElapsed = metrics.process_elapsed_minutes ?? metrics.manual_minutes;
+  const effectiveWork = metrics.effective_work_minutes;
+  const exclusions = report.exclusions?.straight_through_rate;
+  const sampleLedger = report.sample_ledger ?? [];
+  return (
+    <>
+      <p className="ep-metrics-meta">
+        统计窗口：{poolTimeText(report.window.from)} 至 {poolTimeText(report.window.to)}（
+        {report.window.timezone}；{report.window.basis}）· 计算时刻 {poolTimeText(report.as_of)} ·
+        数据来源：单据事件与异常池事实（{report.source}）· 口径版本：
+        {report.caliber_version ?? '历史版本'} · 期间：{scopePeriod}
+      </p>
+      <p className="ep-sub">
+        范围内单据 {report.counts.documents_in_scope} 张；窗口内提交{' '}
+        {report.counts.submitted_documents} 张、自动处理{' '}
+        {report.counts.automated_handling_documents ?? 0} 张、一次通过{' '}
+        {report.counts.first_pass_documents ?? 0} 张、正式完成{' '}
+        {report.counts.formal_completion_documents ?? 0} 张、自动直通{' '}
+        {report.counts.straight_through_documents} 张、存在异常 {report.counts.exception_documents}{' '}
+        张、人工改动 {report.counts.manual_change_documents ?? 0} 张、驳回{' '}
+        {report.counts.rejection_documents ?? 0} 张。人工全程录入即使零驳回也不计自动直通。
+        {report.counts.submitted_documents === 0
+          ? ' 窗口内暂无提交单据，比率按口径显示为“—”，不代表 0% 直通。'
+          : ''}
+      </p>
+      {loading ? <p className="ep-sub">正在刷新指标…</p> : null}
+
+      <div className="ep-metrics-grid" aria-label="关键指标">
+        <MetricRatioCard metric={metrics.straight_through_rate} fallbackPeriod={scopePeriod} />
+        <MetricRatioCard metric={metrics.automated_handling_rate} fallbackPeriod={scopePeriod} />
+        <MetricRatioCard metric={metrics.first_pass_rate} fallbackPeriod={scopePeriod} />
+        <MetricRatioCard metric={metrics.formal_completion_rate} fallbackPeriod={scopePeriod} />
+        <MetricRatioCard metric={metrics.exception_rate} fallbackPeriod={scopePeriod} />
+        <MetricRatioCard metric={metrics.manual_change_rate} fallbackPeriod={scopePeriod} />
+        <MetricRatioCard metric={metrics.rejection_rate} fallbackPeriod={scopePeriod} />
+        <article className="ep-metric-card">
+          <h4>{processElapsed.label}</h4>
+          <strong>{processElapsed.display}</strong>
+          <p>
+            覆盖 {processElapsed.document_count}{' '}
+            张单据（批准时刻与最近提交时刻之差，含等待与隔夜，不等同人工有效工时）
+          </p>
+          <MetricEvidenceLine
+            period={processElapsed.period ?? scopePeriod}
+            source={processElapsed.source}
+            updatedAt={processElapsed.updated_at}
+          />
+        </article>
+        <article className="ep-metric-card">
+          <h4>{effectiveWork.label}</h4>
+          <strong>{effectiveWork.display}</strong>
+          <p>
+            {effectiveWork.display_reason ??
+              `有效工时 ${effectiveWork.value ?? '—'} 分钟，经人工抽样核对样本 ${effectiveWork.denominator} 个`}
+          </p>
+          <MetricEvidenceLine
+            period={effectiveWork.period ?? scopePeriod}
+            source={effectiveWork.source}
+            updatedAt={effectiveWork.updated_at ?? null}
+          />
+        </article>
+        <article className="ep-metric-card">
+          <h4>{metrics.pending_count.label}</h4>
+          <strong>{metrics.pending_count.display}</strong>
+          <p>
+            异常池未解决 {metrics.pending_count.components.pool_open} · 待复核单据{' '}
+            {metrics.pending_count.components.documents_awaiting_review} · 待复核凭证申请{' '}
+            {metrics.pending_count.components.voucher_requests_pending} · 已批准未记账{' '}
+            {metrics.pending_count.components.voucher_requests_approved_unposted}
+          </p>
+          <small>来源：{metrics.pending_count.source}</small>
+        </article>
+        <article className="ep-metric-card">
+          <h4>{metrics.overdue_count.label}</h4>
+          <strong>{metrics.overdue_count.display}</strong>
+          <p>异常池中已超期且未解决 {metrics.overdue_count.components.pool_overdue} 项</p>
+          <small>来源：{metrics.overdue_count.source}</small>
+        </article>
+      </div>
+
+      <p className="ep-sub">
+        历史指标“{metrics.manual_minutes.label}
+        ”保留名称用于对照，其值为流程历时，不是有效工时，不得用于人工降本结论。
+      </p>
+
+      {exclusions ? (
+        <div className="ep-group-block">
+          <h4>自动直通排除原因（未计自动直通 {exclusions.excluded_documents} 张）</h4>
+          <p className="ep-sub">
+            {Object.entries(exclusions.reasons).map(([reason, count]) => (
+              <span key={reason}>
+                {exclusions.reason_labels[reason] ?? reason} {count} 张；{' '}
+              </span>
+            ))}
+          </p>
+        </div>
+      ) : null}
+
+      <MetricsGroupTable title="按法人" groups={report.by_company ?? []} />
+      <MetricsGroupTable title="按账套" groups={report.by_book ?? []} />
+      <MetricsGroupTable title="按流程版本" groups={report.by_process_version ?? []} />
+      <MetricsGroupTable title="按单据类型" groups={report.by_document_type} />
+      <MetricsGroupTable title="按期间" groups={report.by_period} />
+
+      <div className="ep-group-block">
+        <h4>样本台账（唯一标识去重；集团汇总按基础量重算）</h4>
+        {sampleLedger.length === 0 ? (
+          <p className="dw-empty">范围内暂无提交样本。</p>
+        ) : (
+          <table className="dw-table ep-table" aria-label="样本台账">
+            <thead>
+              <tr>
+                <th>样本标识</th>
+                <th>单据号</th>
+                <th>法人</th>
+                <th>账套</th>
+                <th>期间</th>
+                <th>流程版本</th>
+                <th>来源</th>
+                <th>自动处理</th>
+                <th>一次通过</th>
+                <th>正式完成</th>
+                <th>异常</th>
+                <th>人工改动</th>
+                <th>驳回</th>
+                <th>排除原因</th>
+                <th>提交时间</th>
+                <th>流程历时（秒）</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sampleLedger.slice(0, 50).map((row) => (
+                <tr key={row.sample_id}>
+                  <td>{row.sample_id}</td>
+                  <td>{row.document_no}</td>
+                  <td>{row.company_id}</td>
+                  <td>{row.book_id}</td>
+                  <td>{row.period}</td>
+                  <td>{row.process_version}</td>
+                  <td>{row.source_kind}</td>
+                  <td>{row.flags.automated_handling ? '是' : '否'}</td>
+                  <td>{row.flags.first_pass ? '是' : '否'}</td>
+                  <td>{row.flags.formal_completion ? '是' : '否'}</td>
+                  <td>{row.flags.exception ? '是' : '否'}</td>
+                  <td>{row.flags.manual_change ? '是' : '否'}</td>
+                  <td>{row.flags.rejection ? '是' : '否'}</td>
+                  <td>{row.exclusion_reasons.length ? row.exclusion_reasons.join('、') : '—'}</td>
+                  <td>{poolTimeText(row.submitted_at)}</td>
+                  <td>{row.process_elapsed_seconds}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="ep-group-block">
+        <h4>指标口径定义</h4>
+        <table className="dw-table ep-table" aria-label="指标口径定义">
+          <thead>
+            <tr>
+              <th>指标</th>
+              <th>分子</th>
+              <th>分母</th>
+              <th>时间窗</th>
+              <th>数据来源</th>
+              <th>口径版本</th>
+            </tr>
+          </thead>
+          <tbody>
+            {report.definitions.map((definition) => (
+              <tr key={definition.code}>
+                <td>{definition.name}</td>
+                <td>{definition.numerator}</td>
+                <td>{definition.denominator}</td>
+                <td>{definition.time_window}</td>
+                <td>{definition.source}</td>
+                <td>{definition.version ?? report.caliber_version ?? '历史版本'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="ep-telemetry">
+        <h4>埋点观测（不参与指标计算）</h4>
+        <p>
+          窗口内埋点事件数：{report.telemetry.event_count}
+          {Object.keys(report.telemetry.by_type).length
+            ? `（${Object.entries(report.telemetry.by_type)
+                .map(([type, count]) => `${type} ${count}`)
+                .join('、')}）`
+            : ''}
+        </p>
+        <p className="ep-sub">{report.telemetry.note}</p>
+      </div>
+    </>
   );
 }
 
@@ -1114,6 +1427,7 @@ function AutomationMetricsPanel({ session, book }: { session: Session; book: Boo
     api<AutomationMetrics>(
       `/automation-metrics${metricsQuery({
         company_id: companyId,
+        book_id: book.id,
         period: applied.period || undefined,
         from: applied.from || undefined,
         to: applied.to || undefined,
@@ -1129,7 +1443,7 @@ function AutomationMetricsPanel({ session, book }: { session: Session; book: Boo
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [session, companyId, applied.period, applied.from, applied.to, revision]);
+  }, [session, companyId, book.id, applied.period, applied.from, applied.to, revision]);
 
   function applyFilters() {
     setApplied({
@@ -1191,118 +1505,5 @@ function AutomationMetricsPanel({ session, book }: { session: Session; book: Boo
 
       {report ? <AutomationMetricsReport report={report} loading={loading} /> : null}
     </div>
-  );
-}
-
-export function AutomationMetricsReport({
-  report,
-  loading = false,
-}: {
-  report: AutomationMetrics;
-  loading?: boolean;
-}) {
-  const metrics = report.metrics;
-  return (
-    <>
-      <p className="ep-metrics-meta">
-        统计窗口：{poolTimeText(report.window.from)} 至 {poolTimeText(report.window.to)}（
-        {report.window.timezone}；{report.window.basis}）· 计算时刻 {poolTimeText(report.as_of)} ·
-        数据来源：单据事件与异常池事实（{report.source}）
-      </p>
-      <p className="ep-sub">
-        范围内单据 {report.counts.documents_in_scope} 张；窗口内提交{' '}
-        {report.counts.submitted_documents} 张、直通 {report.counts.straight_through_documents}{' '}
-        张、存在异常 {report.counts.exception_documents} 张。
-        {report.counts.submitted_documents === 0
-          ? ' 窗口内暂无提交单据，直通率与异常率按口径显示为“—”，不代表 0% 直通。'
-          : ''}
-      </p>
-      {loading ? <p className="ep-sub">正在刷新指标…</p> : null}
-
-      <div className="ep-metrics-grid" aria-label="关键指标">
-        <article className="ep-metric-card">
-          <h4>{metrics.straight_through_rate.label}</h4>
-          <strong>{metrics.straight_through_rate.display}</strong>
-          <p>
-            分子 {metrics.straight_through_rate.numerator} / 分母{' '}
-            {metrics.straight_through_rate.denominator}
-          </p>
-          <small>来源：{metrics.straight_through_rate.source}</small>
-        </article>
-        <article className="ep-metric-card">
-          <h4>{metrics.exception_rate.label}</h4>
-          <strong>{metrics.exception_rate.display}</strong>
-          <p>
-            分子 {metrics.exception_rate.numerator} / 分母 {metrics.exception_rate.denominator}
-          </p>
-          <small>来源：{metrics.exception_rate.source}</small>
-        </article>
-        <article className="ep-metric-card">
-          <h4>{metrics.manual_minutes.label}</h4>
-          <strong>{metrics.manual_minutes.display}</strong>
-          <p>覆盖 {metrics.manual_minutes.document_count} 张单据（批准时刻与最近提交时刻之差）</p>
-          <small>来源：{metrics.manual_minutes.source}</small>
-        </article>
-        <article className="ep-metric-card">
-          <h4>{metrics.pending_count.label}</h4>
-          <strong>{metrics.pending_count.display}</strong>
-          <p>
-            异常池未解决 {metrics.pending_count.components.pool_open} · 待复核单据{' '}
-            {metrics.pending_count.components.documents_awaiting_review} · 待复核凭证申请{' '}
-            {metrics.pending_count.components.voucher_requests_pending} · 已批准未记账{' '}
-            {metrics.pending_count.components.voucher_requests_approved_unposted}
-          </p>
-          <small>来源：{metrics.pending_count.source}</small>
-        </article>
-        <article className="ep-metric-card">
-          <h4>{metrics.overdue_count.label}</h4>
-          <strong>{metrics.overdue_count.display}</strong>
-          <p>异常池中已超期且未解决 {metrics.overdue_count.components.pool_overdue} 项</p>
-          <small>来源：{metrics.overdue_count.source}</small>
-        </article>
-      </div>
-
-      <MetricsGroupTable title="按单据类型" groups={report.by_document_type} />
-      <MetricsGroupTable title="按期间" groups={report.by_period} />
-
-      <div className="ep-group-block">
-        <h4>指标口径定义</h4>
-        <table className="dw-table ep-table" aria-label="指标口径定义">
-          <thead>
-            <tr>
-              <th>指标</th>
-              <th>分子</th>
-              <th>分母</th>
-              <th>时间窗</th>
-              <th>数据来源</th>
-            </tr>
-          </thead>
-          <tbody>
-            {report.definitions.map((definition) => (
-              <tr key={definition.code}>
-                <td>{definition.name}</td>
-                <td>{definition.numerator}</td>
-                <td>{definition.denominator}</td>
-                <td>{definition.time_window}</td>
-                <td>{definition.source}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="ep-telemetry">
-        <h4>埋点观测（不参与指标计算）</h4>
-        <p>
-          窗口内埋点事件数：{report.telemetry.event_count}
-          {Object.keys(report.telemetry.by_type).length
-            ? `（${Object.entries(report.telemetry.by_type)
-                .map(([type, count]) => `${type} ${count}`)
-                .join('、')}）`
-            : ''}
-        </p>
-        <p className="ep-sub">{report.telemetry.note}</p>
-      </div>
-    </>
   );
 }

@@ -101,7 +101,8 @@ def _snapshot(case):
             if not exists:
                 continue
             snapshot[table] = [
-                dict(item) for item in conn.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
+                dict(item)
+                for item in conn.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
             ]
     return snapshot
 
@@ -274,9 +275,7 @@ def _lease_for_vehicle(case, vehicle_external_id):
         LeaseRecognition(period=PERIOD, policy=LEASE_POLICY, reason="按合同与业务确认确认收入"),
     )
     october = [
-        item
-        for item in view["plan"]
-        if item["period"] == PERIOD and item["kind"] == "revenue"
+        item for item in view["plan"] if item["period"] == PERIOD and item["kind"] == "revenue"
     ][0]
     assert october["status"] == "recognized" and october["advance_cents"] == 100_000
     return view
@@ -319,9 +318,7 @@ def test_e2_invoice_oa_voucher_three_way_reconciliation(tax):
     )
 
     before = _snapshot(case)
-    result = service.reimbursement_recon(
-        case.manager, book_id, PERIOD, as_of=AS_OF
-    )
+    result = service.reimbursement_recon(case.manager, book_id, PERIOD, as_of=AS_OF)
     assert _snapshot(case) == before
 
     assert result["mode"] == "read_only"
@@ -380,9 +377,7 @@ def test_e2_invoice_oa_voucher_three_way_reconciliation(tax):
     assert diff_types.count("unreimbursed_invoice") == 1
     assert diff_types.count("unbooked_invoice") == 3
 
-    sets = {
-        category: len(items) for category, items in result["differences"]["sets"].items()
-    }
+    sets = {category: len(items) for category, items in result["differences"]["sets"].items()}
     assert sets == {
         "duplicate": 1,
         "unreimbursed": 1,
@@ -416,9 +411,7 @@ def test_e2_invoice_oa_voucher_three_way_reconciliation(tax):
             assert item["blocking"] is True
             assert item["invoice_number"] == "INV-001"
     # 第二客户账套按公司/账套隔离，看不到第一客户的发票与报销。
-    other = service.reimbursement_recon(
-        case.manager, case.other_book["id"], PERIOD, as_of=AS_OF
-    )
+    other = service.reimbursement_recon(case.manager, case.other_book["id"], PERIOD, as_of=AS_OF)
     assert other["invoices"] == [] and other["records"]["oa_events"] == []
     assert other["differences"]["items"] == [] and other["risks"] == []
     assert other["totals"]["active_invoices"] == 0
@@ -426,9 +419,7 @@ def test_e2_invoice_oa_voucher_three_way_reconciliation(tax):
 
     # 无权限与非法参数。
     with pytest.raises(AccountingError) as error:
-        service.reimbursement_recon(
-            case.actors["employee"], book_id, PERIOD, as_of=AS_OF
-        )
+        service.reimbursement_recon(case.actors["employee"], book_id, PERIOD, as_of=AS_OF)
     assert error.value.status in (403, 404)
     with pytest.raises(AccountingError) as error:
         service.reimbursement_recon(case.manager, book_id, "2026-13", as_of=AS_OF)
@@ -523,9 +514,9 @@ def _e3_return(case, confirm, setup=True):
     book_id = case.book["id"]
     workbench = TaxWorkbenchService(case.db)
     if setup:
-        template = workbench.create_template(
-            case.manager, {"book_id": book_id, **VAT_E3_TEMPLATE}
-        )["template"]
+        template = workbench.create_template(case.manager, {"book_id": book_id, **VAT_E3_TEMPLATE})[
+            "template"
+        ]
         workbench.create_basis(
             case.manager,
             {
@@ -584,7 +575,7 @@ def test_e3_business_book_invoice_declared_reconciliation(tax):
     assert pending["invoiced"]["net_tax_cents"] == 3_000
     assert pending["invoiced"]["active_count"] == 1
     assert pending["declared"]["available"] is False
-    assert "没有已确认" in pending["declared"]["reason"]
+    assert "不能作为申报口径" in pending["declared"]["reason"]
     assert pending["pairs"]["business_vs_book"]["status"] == "matched"
     assert pending["pairs"]["business_vs_book"]["diff_cents"] == 0
     assert pending["pairs"]["business_vs_invoice"]["status"] == "difference"
@@ -626,27 +617,58 @@ def test_e3_business_book_invoice_declared_reconciliation(tax):
     confirmed_return = _e3_return(case, confirm=True, setup=False)
     assert confirmed_return["status"] == "confirmed"
     after_confirm = service.revenue_recon(case.manager, book_id, PERIOD, as_of=AS_OF)
-    assert after_confirm["declared"]["available"] is True
-    assert after_confirm["declared"]["amount_cents"] == 100_000
-    assert after_confirm["declared"]["run"]["status"] == "confirmed"
-    assert after_confirm["pairs"]["business_vs_declared"]["status"] == "difference"
-    assert after_confirm["pairs"]["business_vs_declared"]["diff_cents"] == 22_500
-    assert after_confirm["pairs"]["business_vs_declared"]["categories"] == ["timing"]
-    assert after_confirm["pairs"]["book_vs_declared"]["diff_cents"] == 22_500
-    assert after_confirm["pairs"]["book_vs_declared"]["categories"] == ["other"]
-    assert after_confirm["pairs"]["invoiced_vs_declared"]["status"] == "matched"
-    assert after_confirm["pairs"]["invoiced_vs_declared"]["diff_cents"] == 0
-    assert len(after_confirm["aggregate_differences"]) == 4
-    checklist = after_confirm["month_end_checklist"]
+    # 本地确认申报表不等同于已申报：没有经独立核验的外部申报回执时，申报口径仍不可用。
+    assert after_confirm["declared"]["available"] is False
+    assert after_confirm["declared"]["external_state"] == "missing"
+    assert "本地确认" in after_confirm["declared"]["reason"]
+    assert after_confirm["pairs"]["business_vs_declared"]["status"] == "unavailable"
+
+    workbench = TaxWorkbenchService(case.db)
+    receipt = workbench.register_receipt(
+        case.actor_accountant,
+        {
+            "book_id": book_id,
+            "return_id": confirmed_return["id"],
+            "receipt_type": "filing",
+            "external_ref": "E3-VAT-FILING-0001",
+            "occurred_at": "2026-11-05",
+            "amount": "30.00",
+            "note": "E3 合成外部申报回执",
+            "confirmed": True,
+        },
+    )["receipt"]
+    verified = workbench.verify_receipt(
+        case.manager,
+        {
+            "book_id": book_id,
+            "receipt_id": receipt["id"],
+            "decision": "verified",
+            "confirmed": True,
+            "note": "E3 人工核对电子税务局回执",
+        },
+    )
+    assert verified["facts"]["kinds"]["vat"]["external_verified"] is True
+
+    after_external = service.revenue_recon(case.manager, book_id, PERIOD, as_of=AS_OF)
+    assert after_external["declared"]["available"] is True
+    assert after_external["declared"]["amount_cents"] == 100_000
+    assert after_external["declared"]["run"]["status"] == "confirmed"
+    assert after_external["pairs"]["business_vs_declared"]["status"] == "difference"
+    assert after_external["pairs"]["business_vs_declared"]["diff_cents"] == 22_500
+    assert after_external["pairs"]["business_vs_declared"]["categories"] == ["timing"]
+    assert after_external["pairs"]["book_vs_declared"]["diff_cents"] == 22_500
+    assert after_external["pairs"]["book_vs_declared"]["categories"] == ["other"]
+    assert after_external["pairs"]["invoiced_vs_declared"]["status"] == "matched"
+    assert after_external["pairs"]["invoiced_vs_declared"]["diff_cents"] == 0
+    assert len(after_external["aggregate_differences"]) == 4
+    checklist = after_external["month_end_checklist"]
     assert checklist["declared_available"] is True
     assert checklist["aggregate_count"] == 4
     assert checklist["open_count"] == 8
-    assert all(after_confirm["checks"].values()), after_confirm["checks"]
+    assert all(after_external["checks"].values()), after_external["checks"]
 
     # 公司/账套隔离：第二客户账套没有业务、账面、开票与申报数据。
-    other = service.revenue_recon(
-        case.manager, case.other_book["id"], PERIOD, as_of=AS_OF
-    )
+    other = service.revenue_recon(case.manager, case.other_book["id"], PERIOD, as_of=AS_OF)
     assert other["business"]["total_cents"] == 0
     assert other["book_revenue"]["total_cents"] == 0
     assert other["invoiced"]["net_amount_cents"] == 0
@@ -721,9 +743,7 @@ def test_e5_vehicle_and_driver_operating_analysis_and_drilldown(tax):
     assert all(driver["checks"].values()), driver["checks"]
 
     # 下钻：金额与汇总逐分一致，且带可追溯凭证/明细。
-    drill = service.operating_drilldown(
-        case.manager, book_id, PERIOD, "vehicle", "V1", as_of=AS_OF
-    )
+    drill = service.operating_drilldown(case.manager, book_id, PERIOD, "vehicle", "V1", as_of=AS_OF)
     assert drill["summary"]["revenue_cents"] == 109_000
     assert len(drill["items"]["business_revenue"]) == 2
     assert len(drill["items"]["arrears"]) == 1
@@ -759,9 +779,7 @@ def test_e5_vehicle_and_driver_operating_analysis_and_drilldown(tax):
         )
     assert error.value.status == 404
     with pytest.raises(AccountingError) as error:
-        service.operating_overview(
-            case.manager, book_id, PERIOD, dimension="region", as_of=AS_OF
-        )
+        service.operating_overview(case.manager, book_id, PERIOD, dimension="region", as_of=AS_OF)
     assert error.value.status == 422
     with pytest.raises(AccountingError) as error:
         service.operating_overview(
@@ -858,7 +876,12 @@ def test_e5_department_project_and_daily_reports(tax):
         opening["expense"],
         {},
     )
-    assert first["voucher"]["status"] == second["voucher"]["status"] == third["voucher"]["status"] == "posted"
+    assert (
+        first["voucher"]["status"]
+        == second["voucher"]["status"]
+        == third["voucher"]["status"]
+        == "posted"
+    )
 
     before = _snapshot(case)
     department = service.operating_overview(
@@ -931,9 +954,7 @@ def test_e5_department_project_and_daily_reports(tax):
         service.daily(case.actors["employee"], book_id, "2026-10-15", "2026-10-17")
     assert error.value.status in (403, 404)
 
-    other_daily = service.daily(
-        case.manager, case.other_book["id"], "2026-10-15", "2026-10-17"
-    )
+    other_daily = service.daily(case.manager, case.other_book["id"], "2026-10-15", "2026-10-17")
     assert other_daily["totals"]["voucher_count"] == 0
 
 
@@ -949,7 +970,10 @@ def test_analytics_http_routes_are_read_only_and_permission_checked(tmp_path):
         book_id = books[0]["id"]
 
         for path, params in (
-            ("/api/analytics/reimbursement", {"book_id": book_id, "period": PERIOD, "as_of": AS_OF}),
+            (
+                "/api/analytics/reimbursement",
+                {"book_id": book_id, "period": PERIOD, "as_of": AS_OF},
+            ),
             ("/api/analytics/revenue", {"book_id": book_id, "period": PERIOD, "as_of": AS_OF}),
             ("/api/analytics/operating", {"book_id": book_id, "period": PERIOD, "as_of": AS_OF}),
             (
@@ -979,7 +1003,12 @@ def test_analytics_http_routes_are_read_only_and_permission_checked(tmp_path):
             params={"book_id": book_id, "period": "bad"},
         )
         assert bad_period.status_code == 422
-        assert client.get("/api/analytics/revenue", params={"book_id": book_id, "period": PERIOD}).status_code == 401
+        assert (
+            client.get(
+                "/api/analytics/revenue", params={"book_id": book_id, "period": PERIOD}
+            ).status_code
+            == 401
+        )
         employee = _http_auth(client, "employee")
         denied = client.get(
             "/api/analytics/revenue",

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, errorMessage } from './api';
 import { newIdempotencyKey } from './pool-types';
 import type { Book, Session } from './types';
+import { BusinessInvestigationPanel } from './BusinessInvestigationPanel';
 import {
   agentEvalFindingStatusLabels,
   agentEvalGateStatusLabels,
@@ -2109,6 +2110,7 @@ export function AgentEvaluationWorkbench({
 }) {
   const book = books.find((item) => item.id === bookId);
   const [tab, setTab] = useState<AgentEvalTab>('operations');
+  const [investigationOpen, setInvestigationOpen] = useState(false);
 
   return (
     <div className="aev">
@@ -2140,6 +2142,29 @@ export function AgentEvaluationWorkbench({
       <p className="dw-hint">
         运营看板、运行记录、回放与报告均为只读事实重算；抽样质检需独立复核人；任何权限或模型治理变更都必须人工审批，不由此页面自动授予。
       </p>
+      <div className="aev-section-actions" style={{ marginBottom: 12 }}>
+        <button
+          type="button"
+          className="dw-button"
+          aria-expanded={investigationOpen}
+          onClick={() => setInvestigationOpen((value) => !value)}
+        >
+          {investigationOpen
+            ? '收起业务调查'
+            : '发起业务调查（发票异常 / 月结阻断 / 收入异常 / 税务缺件 / 银行事项）'}
+        </button>
+      </div>
+      {investigationOpen && book && book.company_id ? (
+        <BusinessInvestigationPanel
+          session={session}
+          bookId={book.id}
+          period={book.period}
+          initialKind="invoice_exception"
+          embedded
+          onClose={() => setInvestigationOpen(false)}
+          onConfirmed={() => undefined}
+        />
+      ) : null}
       {!book ? (
         <p className="dw-empty">尚未选择账套，请先在上方选择可访问的账套。</p>
       ) : !book.company_id ? (

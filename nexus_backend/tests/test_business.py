@@ -13,6 +13,7 @@ from app.accounting.models import BookCreate, BookMemberGrant, CompanyCreate, Co
 from app.accounting.service import AccountingService
 from app.business.models import BusinessEventCreate, BusinessEventUpdate, BusinessPayload, HandoffRequest, ReturnRequest, VersionRequest
 from app.business.service import BusinessService
+from app.treasury.roles import PaymentRoleService
 
 
 @pytest.fixture
@@ -41,6 +42,17 @@ def business(tmp_path):
     directory.grant_firm_member(manager, FirmMemberGrant(email=accountant.email, role="reviewer"))
     directory.grant_book_member(manager, book["id"], accountant.user_id, BookMemberGrant(role="reviewer"))
     actors["accountant"] = Actor(accountant.user_id, firm["id"])
+    # OPT02: 付款制单与审批不再由账套编辑/复核权隐含，须显式授予资金岗位；
+    # 复核与出纳职责必须分离，故付款制单使用独立账号（operator/viewer）。
+    cashier = user("cashier")
+    directory.grant_firm_member(manager, FirmMemberGrant(email=cashier.email, role="operator"))
+    directory.grant_book_member(
+        manager, book["id"], cashier.user_id, BookMemberGrant(role="viewer")
+    )
+    actors["cashier"] = Actor(cashier.user_id, firm["id"])
+    PaymentRoleService(db).grant(
+        manager, book["id"], cashier.user_id, role="cashier", reason="测试夹具：付款制单"
+    )
     directory.grant_book_member(manager, book["id"], "finance", BookMemberGrant(role="editor"))
     service.grant_department_approver(manager, company["id"], department["id"], "approver")
     service.grant_department_approver(manager, company["id"], other_department["id"], "approver")

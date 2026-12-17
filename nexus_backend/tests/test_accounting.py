@@ -351,7 +351,9 @@ def test_export_receipts_survive_close_and_remain_scoped(service, book):
     complete_month_close(service, LOCAL_ACTOR, book)
     records = service.list_exports(LOCAL_ACTOR, book)["exports"]
     assert len(records) == 1 and records[0]["id"] == receipt["id"]
-    assert service.get_export(LOCAL_ACTOR, book, receipt["id"]) == receipt
+    detail = service.get_export(LOCAL_ACTOR, book, receipt["id"])
+    assert detail.pop("ledger_authority")["authority"] == "ours"
+    assert detail == receipt
     assert service.export(LOCAL_ACTOR, book, request) == receipt
     other_book = service.create_book(LOCAL_ACTOR, BookCreate(name="其他企业", period="2026-10"))["id"]
     stranger = add_actor(service)
@@ -369,7 +371,9 @@ def test_export_audit_failure_rolls_back_receipt_and_status(service, book, monke
     monkeypatch.setattr(service, "_audit", fail_audit)
     with pytest.raises(RuntimeError, match="模拟"):
         service.export(LOCAL_ACTOR, book, ExportRequest(draft_ids=[draft["id"]], idempotency_key="atomic-export"))
-    assert service.list_exports(LOCAL_ACTOR, book) == {"exports": []}
+    listed = service.list_exports(LOCAL_ACTOR, book)
+    assert listed["exports"] == []
+    assert listed["ledger_authority"]["authority"] == "ours"
     after = service.get_book(LOCAL_ACTOR, book)["drafts"][0]
     assert after["status"] == "approved" and after["version"] == approved["version"]
 

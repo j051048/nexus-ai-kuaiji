@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, apiBlob, errorMessage } from './api';
 import { poolTimeText } from './pool-types';
 import {
@@ -1472,6 +1472,36 @@ function DeactivationGateView({ gate }: { gate?: DeactivationGate }) {
         </table>
       </div>
       <p className="tp-hint">{gate.note}</p>
+      {gate.stale_recon && gate.stale_recon.length > 0 ? (
+        <>
+          <p className="tp-hint">
+            以下月度对账在签认后来源发生变化（我方账簿补记/冲销、期初修订或 T+
+            来源版本更新），历史签认保留但不再作为门禁依据，须重新对账并独立签认：
+          </p>
+          <div className="lw-table-wrap">
+            <table className="lw-table">
+              <thead>
+                <tr>
+                  <th>已过期对账任务</th>
+                  <th>过期原因</th>
+                  <th>可办理动作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {gate.stale_recon.map((issue) => (
+                  <tr key={`${issue.task_id}-${issue.run_id ?? ''}`}>
+                    <td>{issue.scope_key}</td>
+                    <td>{(issue.reasons ?? []).map((reason) => reason.label).join('；') || '—'}</td>
+                    <td>
+                      {issue.action_label ?? '重新对账'}（任务 ID {issue.task_id}）
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : null}
       {gate.books.length > 0 ? (
         <div className="lw-table-wrap">
           <table className="lw-table">
@@ -1583,6 +1613,7 @@ function ReconPanel({
   const [runNote, setRunNote] = useState('');
   const [signNote, setSignNote] = useState('');
   const [signConfirmed, setSignConfirmed] = useState(false);
+  const runFormRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1774,13 +1805,32 @@ function ReconPanel({
   };
 
   const latestRun = detail?.latest_run ?? null;
+  const freshness = detail?.freshness ?? null;
+  const staleInfo = freshness && !freshness.fresh ? freshness : null;
+  const currentSignoff = latestRun?.signoff ?? null;
+  const signedLatest = Boolean(
+    detail && latestRun && detail.signed_run_id === latestRun.id && currentSignoff,
+  );
+  const historicalSignoff =
+    detail && detail.signoff && detail.signoff.run_id !== latestRun?.id ? detail.signoff : null;
+  const historicalSignoffVersion = historicalSignoff
+    ? detail?.runs.find((run) => run.id === historicalSignoff.run_id)?.version_no
+    : undefined;
+  const focusRerun = () => {
+    setRunKey(newReconIdempotencyKey());
+    setActionError('');
+    setNotice('已定位到重新对账入口：请重新运行对账，差异归零后再由独立复核人重新签认。');
+    runFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const canSignLatest = Boolean(
     detail &&
     latestRun &&
     canReview &&
+    !staleInfo &&
     latestRun.diff_count === 0 &&
     latestRun.status === 'balanced' &&
-    !latestRun.signoff &&
+    !currentSignoff &&
+    !signedLatest &&
     latestRun.created_by !== session.user_id,
   );
   const selfCreated = latestRun?.created_by === session.user_id;
@@ -2002,9 +2052,22 @@ function ReconPanel({
                     <strong>{detail.created_by_name ?? detail.created_by}</strong>
                   </div>
                 </div>
+                {staleInfo ? (
+                  <div className="dw-alert" role="alert">
+                    <p>
+                      对账结果已过期，不能签认或作为停用 T+ 记账的依据：
+                      {staleInfo.reasons.map((reason) => reason.label).join('；')}。{staleInfo.note}
+                    </p>
+                    <div className="lw-actions">
+                      <button type="button" onClick={focusRerun}>
+                        {staleInfo.action_label || '重新对账'}（前往重新对账入口）
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
               </div>
 
-              <div className="lw-section">
+              <div className="lw-section" ref={runFormRef}>
                 <div className="lw-section-head">
                   <h3>
                     {detail.source_type === 'tplus_report'
@@ -2108,7 +2171,25 @@ function ReconPanel({
                       <span>运行指纹</span>
                       <strong className="tp-mono">{shortHash(latestRun.report_sha256)}</strong>
                     </div>
+                    <div>
+                      <span>冻结指纹</span>
+                      <strong className="tp-mono">
+                        {latestRun.freeze?.snapshot_fingerprint
+                          ? shortHash(latestRun.freeze.snapshot_fingerprint)
+                          : '无（历史记录，不补造）'}
+                      </strong>
+                    </div>
                   </div>
+                  <p className="tp-hint">
+                    {latestRun.freeze?.frozen
+                      ? `已冻结来源范围 v${latestRun.freeze.freeze_version}（冻结时间 ${
+                          latestRun.freeze.frozen_at
+                            ? poolTimeText(latestRun.freeze.frozen_at)
+                            : '—'
+                        }；来源指纹 ${shortHash(latestRun.source_sha256)}）。签认与停用 T+
+                        记账切换事务内会重查当前账簿、期初绑定与来源版本，过期将拒绝并给出可办理的重新对账入口；历史签认保留、不补造旧指纹。`
+                      : '该运行缺少冻结来源范围指纹（旧记录不补造），不能作为签认或停用 T+ 记账的依据，请重新对账。'}
+                  </p>
                   <p className="tp-hint">
                     对账只读：不写凭证、不调整余额、不自动抹平差异；差异项须回源核对凭证或期初原始数据。
                   </p>
@@ -2133,28 +2214,36 @@ function ReconPanel({
               <div className="lw-section">
                 <div className="lw-section-head">
                   <h3>独立签认</h3>
-                  <Tag tone={detail.signoff ? 'ok' : 'pending'}>
-                    {detail.signoff ? '已签认' : '未签认'}
+                  <Tag tone={signedLatest ? 'ok' : 'pending'}>
+                    {signedLatest ? '已签认' : '未签认'}
                   </Tag>
                 </div>
-                {detail.signoff ? (
+                {historicalSignoff ? (
+                  <p className="tp-hint">
+                    历史签认保留（运行 v{historicalSignoffVersion ?? '?'}，签认人{' '}
+                    {historicalSignoff.signed_by_name ?? historicalSignoff.signed_by}，签认指纹{' '}
+                    {shortHash(historicalSignoff.signature_sha256)}）；最新对账运行须重新独立签认，
+                    历史记录不可删除或补造。
+                  </p>
+                ) : null}
+                {signedLatest && currentSignoff ? (
                   <div className="tp-summary">
                     <div>
                       <span>签认人</span>
-                      <strong>{detail.signoff.signed_by_name ?? detail.signoff.signed_by}</strong>
+                      <strong>{currentSignoff.signed_by_name ?? currentSignoff.signed_by}</strong>
                     </div>
                     <div>
                       <span>签认时间</span>
-                      <strong>{poolTimeText(detail.signoff.signed_at)}</strong>
+                      <strong>{poolTimeText(currentSignoff.signed_at)}</strong>
                     </div>
                     <div>
                       <span>签认说明</span>
-                      <strong>{detail.signoff.note}</strong>
+                      <strong>{currentSignoff.note}</strong>
                     </div>
                     <div>
                       <span>签认指纹</span>
                       <strong className="tp-mono">
-                        {shortHash(detail.signoff.signature_sha256)}
+                        {shortHash(currentSignoff.signature_sha256)}
                       </strong>
                     </div>
                   </div>
@@ -2166,6 +2255,11 @@ function ReconPanel({
                     ) : latestRun.diff_count > 0 ? (
                       <p className="tp-hint">
                         存在差异的对账结果不能签认，须先完成差异核对并重新运行对账至差异归零。
+                      </p>
+                    ) : staleInfo ? (
+                      <p className="tp-hint">
+                        当前对账结果已过期（原因：{staleInfo.reasons[0]?.label ?? '来源变化'}
+                        ），不能直接签认；请通过重新对账入口重新运行对账至差异归零后再由独立复核人签认。
                       </p>
                     ) : !canReview ? (
                       <p className="tp-hint">

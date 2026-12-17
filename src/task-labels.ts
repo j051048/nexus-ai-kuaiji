@@ -17,4 +17,5 @@ export const taskLabels: Record<TaskKind, string> = {
   material: '周期资料',
   fee_variance: '规费差异',
   bridge_return: '返回差异',
+  writeoff: '回单核销',
 };

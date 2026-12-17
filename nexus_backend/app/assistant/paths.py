@@ -123,6 +123,22 @@ class BookReader:
                 self.actor,
                 book["company_id"],
                 now=self.now,
+                book_id=self.book_id,
+                period=self.period,
+            )
+
+    def rule_resolution(self):
+        from . import memory
+
+        with self.db.transaction(actor=self.actor) as conn:
+            book = self.access.book(conn, self.actor, self.book_id, "read")
+            return memory.resolve_rules(
+                conn,
+                self.actor,
+                book["company_id"],
+                book_id=self.book_id,
+                period=self.period,
+                now=self.now,
             )
 
 
@@ -180,6 +196,33 @@ class SampleReader:
         self.book()
         return [dict(row) for row in self.sample.get("rules") or []]
 
+    def rule_resolution(self):
+        self.book()
+        resolution = self.sample.get("rule_resolution")
+        if isinstance(resolution, dict):
+            return dict(resolution)
+        rules = [dict(row) for row in self.sample.get("rules") or []]
+        conflicts = [
+            dict(row)
+            for row in self.sample.get("rule_conflicts") or self.sample.get("conflicts") or []
+        ]
+        excluded = [dict(row) for row in self.sample.get("rule_excluded") or []]
+        return {
+            "rules": rules,
+            "conflicts": conflicts,
+            "excluded": excluded,
+            "conclusion": "conflict" if conflicts else "resolved",
+            "scope": {
+                "book_id": self.book_id,
+                "period": self.period,
+            },
+            "counts": {
+                "rules": len(rules),
+                "conflicts": len(conflicts),
+                "excluded": len(excluded),
+            },
+        }
+
 
 def _unchecked_for(missing):
     rows = []
@@ -198,7 +241,19 @@ def why_not_delivered(reader):
     book = reader.book()
     close = reader.close_blockers()
     delivery = reader.delivery_status()
-    rules = reader.effective_rules()
+    resolution = (
+        reader.rule_resolution()
+        if hasattr(reader, "rule_resolution")
+        else {
+            "rules": reader.effective_rules(),
+            "conflicts": [],
+            "excluded": [],
+            "conclusion": "resolved",
+        }
+    )
+    rules = resolution.get("rules") or []
+    conflicts = resolution.get("conflicts") or []
+    excluded = resolution.get("excluded") or []
     blockers = [row for row in close.get("blockers") or [] if row.get("code")]
     evidence = []
     unchecked = []
@@ -231,12 +286,26 @@ def why_not_delivered(reader):
     else:
         unchecked.append({"label": "对外交付包", "detail": "尚未生成，发送状态未检查"})
     for rule in rules:
+        is_group = rule.get("origin") == "group_grant" or (
+            rule.get("scope_type") == "group" and rule.get("origin") != "company"
+        )
         evidence.append(
             {
                 "object_type": "rule",
                 "object_id": rule["id"],
                 "version": str(rule.get("version")),
-                "label": f"企业规则（已批准生效）{rule.get('title') or rule['id']}",
+                "label": (
+                    f"集团政策（已授权生效）{rule.get('title') or rule['id']}"
+                    if is_group
+                    else f"企业规则（已批准生效）{rule.get('title') or rule['id']}"
+                ),
+            }
+        )
+    for conflict in conflicts:
+        unchecked.append(
+            {
+                "label": f"规则冲突（{conflict.get('rule_key') or '未命名'}）",
+                "detail": conflict.get("message") or "同名规则存在冲突定义，未自动采用任何一条",
             }
         )
     items = []
@@ -255,9 +324,21 @@ def why_not_delivered(reader):
         conclusion += [
             f"阻断项 {item['code']}：{item['next_action'] or '待补充处理方式'}" for item in items
         ]
+        if conflicts:
+            conclusion.append(f"另有 {len(conflicts)} 项规则冲突未自动采用，需人工确认适用规则。")
         status = "blocked"
     elif close.get("version") is None:
         conclusion = ["本月能否交付尚未确认：本期间没有月结预检记录。"]
+        if conflicts:
+            conclusion.append(f"另有 {len(conflicts)} 项规则冲突未自动采用，需人工确认适用规则。")
+        status = "partial"
+    elif conflicts:
+        conclusion = ["本月能否交付需人工确认：适用规则存在冲突，未自动采用任何一条。"]
+        conclusion += [
+            f"规则冲突 {conflict.get('rule_key') or '未命名'}："
+            f"{conflict.get('message') or '同名规则存在冲突定义'}"
+            for conflict in conflicts
+        ]
         status = "partial"
     else:
         conclusion = ["本月未发现阻断项，可按既有流程交付。"]
@@ -297,8 +378,32 @@ def why_not_delivered(reader):
             "close_status": close.get("status"),
             "delivery_opened": bool(delivery.get("opened")),
             "rule_ids": [rule["id"] for rule in rules],
+            "rule_resolution_conclusion": resolution.get("conclusion")
+            or ("conflict" if conflicts else "resolved"),
+            "rule_conflicts": [
+                {
+                    "rule_key": conflict.get("rule_key"),
+                    "reason": conflict.get("reason") or "conflicting_rules",
+                    "message": conflict.get("message") or "",
+                    "candidate_ids": [
+                        candidate.get("id")
+                        for candidate in conflict.get("candidates") or []
+                        if candidate.get("id")
+                    ],
+                }
+                for conflict in conflicts
+            ],
+            "rule_excluded": [
+                {
+                    "id": item.get("id"),
+                    "rule_key": item.get("rule_key"),
+                    "reason": item.get("reason"),
+                    "detail": item.get("detail"),
+                }
+                for item in excluded
+            ],
         },
-        "reason": "blockers" if items else None,
+        "reason": "blockers" if items else ("rule_conflict" if conflicts else None),
     }
 
 

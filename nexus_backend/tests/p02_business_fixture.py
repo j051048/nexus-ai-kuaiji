@@ -13,6 +13,13 @@ from zipfile import ZipFile
 
 PERIOD = "2026-10"
 DAY = "2026-10-08"
+# OPT15：跨年连续双账期演练时可替换以下快照参数，默认值保持原单期夹具不变。
+OPENING_FROM = "2026-01"
+OPENING_TO = "2026-12"
+OPENING_DATE = "2026-09-30"
+ORIGINAL_NUMBER = "MVP-2026-001"
+ORIGINAL_DATE = "2026-10-08"
+SERVICE_DUE_ON = "2026-11-10"
 REASON = "P02本机虚构业务逐项核验"
 # 连续账期演练时由测试替换，默认值保持原有单期夹具不变。
 SUFFIX = ""
@@ -38,8 +45,8 @@ def _id(value):
 def original_pdf():
     """Frozen source bytes, never generated from a provider response or OCR result."""
     lines = (
-        "invoice_number: MVP-2026-001",
-        "issued_on: 2026-10-08",
+        f"invoice_number: {ORIGINAL_NUMBER}",
+        f"issued_on: {ORIGINAL_DATE}",
         "seller_name: P02 Synthetic Supplier",
         "seller_tax_id: 913101TESTSELLER",
         "buyer_name: P02 Synthetic Buyer",
@@ -111,8 +118,8 @@ def _opening(client, h, ids, state):
             "standard_kind": "small_enterprise",
             "taxpayer_kind": "small_scale",
             "formal_book_system": "local",
-            "effective_from": "2026-01",
-            "effective_to": "2026-12",
+            "effective_from": OPENING_FROM,
+            "effective_to": OPENING_TO,
             "reason": REASON,
         },
         201,
@@ -135,8 +142,8 @@ def _opening(client, h, ids, state):
                 "name": name,
                 "category": category,
                 "normal_balance": normal,
-                "effective_from": "2026-01",
-                "effective_to": "2026-12",
+                "effective_from": OPENING_FROM,
+                "effective_to": OPENING_TO,
                 "reason": REASON,
             },
             201,
@@ -211,15 +218,16 @@ def _opening(client, h, ids, state):
 
 
 def _report(client, h, state, *, review=True):
+    preparer = h.get("report_preparer", h["accountant"])
     report = call(
         client,
         "POST",
         "/api/reports",
-        h["accountant"],
+        preparer,
         {"book_id": state["book_id"], "period": PERIOD},
         201,
     ).json()["report"]
-    call(client, "POST", f"/api/reports/{report['id']}/validate", h["accountant"], {})
+    call(client, "POST", f"/api/reports/{report['id']}/validate", preparer, {})
     if not review:
         state.update(report_id=report["id"], report_version=report["version"])
         return report
@@ -239,7 +247,7 @@ def _preflight(client, h, state):
         client,
         "POST",
         "/api/b04-close/preflight",
-        h["accountant"],
+        h.get("preflight", h["accountant"]),
         {
             "book_id": state["book_id"],
             "period": PERIOD,
@@ -371,7 +379,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         client,
         "POST",
         f"/api/books/{book}/exports",
-        h["accountant"],
+        h.get("export_check", h["accountant"]),
         {"draft_ids": [draft_id], "idempotency_key": uuid4().hex},
         409,
     )
@@ -387,7 +395,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         client,
         "POST",
         draft_path + "/post",
-        h["accountant"],
+        h.get("poster", h["accountant"]),
         {"command_key": uuid4().hex, "expected_version": approved["version"], "voucher_date": DAY},
         201,
     ).json()
@@ -461,7 +469,11 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         "POST",
         f"/api/books/{book}/ledger/entities",
         h["owner"],
-        {"kind": "counterparty", "code": f"P02-EMPLOYEE{SUFFIX}", "name": f"P02虚构供应商采购往来{SUFFIX}"},
+        {
+            "kind": "counterparty",
+            "code": f"P02-EMPLOYEE{SUFFIX}",
+            "name": f"P02虚构供应商采购往来{SUFFIX}",
+        },
         201,
     ).json()
     state["counterparty_id"] = counterparty["id"]
@@ -475,14 +487,14 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
             "kind": "payable",
             "control_account_id": accounts["2202"]["id"],
             "control_account_version": 1,
-            "effective_from": "2026-01",
+            "effective_from": OPENING_FROM,
             "reason": REASON,
         },
         201,
     )
     items = []
     for source_kind, source_id, amount, original_date in (
-        ("opening", state["opening_version_id"], "10000.00", "2026-09-30"),
+        ("opening", state["opening_version_id"], "10000.00", OPENING_DATE),
         ("voucher", state["voucher_id"], "268.10", DAY),
     ):
         items.append(
@@ -705,7 +717,7 @@ def complete_close_delivery(client, headers, ids, state, *, stop_after_report_va
         client,
         "POST",
         f"/api/books/{book}/exports",
-        h["owner"],
+        h.get("exporter", h["owner"]),
         {"draft_ids": [draft["id"]], "idempotency_key": uuid4().hex},
         200,
     ).json()
@@ -783,7 +795,7 @@ def complete_close_delivery(client, headers, ids, state, *, stop_after_report_va
         {
             "expected_version": 0,
             "contact_user_id": _id(ids["users"]["customer"]),
-            "due_on": "2026-11-10",
+            "due_on": SERVICE_DUE_ON,
             "reason": REASON,
         },
     )

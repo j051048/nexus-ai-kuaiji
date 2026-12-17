@@ -313,6 +313,13 @@
   gap: 6px;
 }
 
+.tw-investigation-entry {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
 @media (max-width: 720px) {
   .tw-panel {
     padding: 12px;

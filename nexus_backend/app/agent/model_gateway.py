@@ -107,9 +107,7 @@ class ModelGateway:
             ),
         }
 
-    def _guard(
-        self, *, expected_tokens: int, expected_cost_micros: int
-    ) -> None:
+    def _guard(self, *, expected_tokens: int, expected_cost_micros: int) -> None:
         if not self.enabled:
             raise ModelGatewayError(
                 "模型网关未启用：本编排器只调用确定性工具，未发送任何模型请求",
@@ -181,10 +179,7 @@ class ModelGateway:
         self.calls += 1
         self.tokens += tokens
         self.cost_micros += cost_micros
-        if (
-            self.tokens > self.budget.max_tokens
-            or self.cost_micros > self.budget.max_cost_micros
-        ):
+        if self.tokens > self.budget.max_tokens or self.cost_micros > self.budget.max_cost_micros:
             raise ModelGatewayError(
                 "模型调用实际消耗超出预算：已记录用量并拒绝该结果，不落库、不参与业务",
                 status=409,

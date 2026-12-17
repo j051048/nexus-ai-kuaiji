@@ -134,9 +134,7 @@ class OperatingAnalysisService:
     # ------------------------------------------------------------------ helpers
     def _check_dimension(self, dimension):
         if dimension not in DIMENSIONS:
-            raise AccountingError(
-                f"维度必须是 {'、'.join(DIMENSIONS)} 之一", 422
-            )
+            raise AccountingError(f"维度必须是 {'、'.join(DIMENSIONS)} 之一", 422)
         return dimension
 
     def _book_summary(self, book):
@@ -358,7 +356,9 @@ class OperatingAnalysisService:
             )
         return result
 
-    def _blank_row(self, dimension, key, label, *, registered=True, subject_id=None, is_unassigned=False):
+    def _blank_row(
+        self, dimension, key, label, *, registered=True, subject_id=None, is_unassigned=False
+    ):
         if dimension == "vehicle":
             breakdown = {"repair_cents": 0, "insurance_cents": 0, "oa_cents": 0, "other_cents": 0}
         else:
@@ -779,8 +779,8 @@ class OperatingAnalysisService:
         }
         if dimension in ("vehicle", "driver"):
             checks["fee_total_reconciles"] = totals["fees_cents"] == source.get("fee_cents", 0)
-            checks["lease_total_reconciles"] = (
-                totals["lease_revenue_cents"] == source.get("lease_cents", 0)
+            checks["lease_total_reconciles"] = totals["lease_revenue_cents"] == source.get(
+                "lease_cents", 0
             )
             checks["arrears_aging_reconciles"] = (
                 sum(slot["amount_cents"] for slot in totals["arrears_aging"].values())
@@ -788,9 +788,9 @@ class OperatingAnalysisService:
             )
             checks["gross_profit_reconciles"] = True
             if dimension == "vehicle":
-                checks["cost_total_reconciles"] = (
-                    totals["cost_cents"] + totals["expense_cents"] == source.get("cost_cents", 0)
-                )
+                checks["cost_total_reconciles"] = totals["cost_cents"] + totals[
+                    "expense_cents"
+                ] == source.get("cost_cents", 0)
             else:
                 checks["cost_total_reconciles"] = totals["cost_cents"] == source.get(
                     "cost_cents", 0
@@ -802,9 +802,7 @@ class OperatingAnalysisService:
             checks["revenue_total_reconciles"] = totals["revenue_cents"] == source.get(
                 "revenue_cents", 0
             )
-            checks["cost_total_reconciles"] = totals["cost_cents"] == source.get(
-                "cost_cents", 0
-            )
+            checks["cost_total_reconciles"] = totals["cost_cents"] == source.get("cost_cents", 0)
             checks["expense_total_reconciles"] = totals["expense_cents"] == source.get(
                 "expense_cents", 0
             )
@@ -837,7 +835,11 @@ class OperatingAnalysisService:
                 "arrears": "欠费 = 规费应收明细金额 - 未冲销核销金额（reversed_at IS NULL），账龄按 created_at 距基准日天数分桶",
                 "unassigned": "租赁收入、无驾驶员标识的规费、未填或未匹配驾驶员主数据的账簿成本/费用进入未归集桶并单列未知辅助核算值",
             }
-        key_label = "departments（id/name）" if dimension == "department" else "company_master_entities(kind=project)（id/code/name）"
+        key_label = (
+            "departments（id/name）"
+            if dimension == "department"
+            else "company_master_entities(kind=project)（id/code/name）"
+        )
         return {
             **base,
             "revenue": f"收入 = 已过账且未红冲凭证中 category=income 的贷-借净额，按辅助核算 {AUX_KEY_BY_DIMENSION[dimension]} 匹配 {key_label}",
@@ -867,7 +869,9 @@ class OperatingAnalysisService:
             "checks": data["checks"],
             "methodology": self._methodology(dimension),
             "scope": {
-                "subjects_considered": len(data["subjects"]) if data["subjects"] else len(data["rows"]),
+                "subjects_considered": len(data["subjects"])
+                if data["subjects"]
+                else len(data["rows"]),
                 "row_count": len(data["rows"]),
                 "unknown_aux_value_count": len(data["unknown_aux_values"]),
             },
@@ -939,18 +943,14 @@ class OperatingAnalysisService:
                 for item in items["business_revenue"]
                 if item["type"] == "lease_revenue"
             ),
-            "cost_rows_cents": sum(
-                int(item.get("amount_cents", 0)) for item in items["costs"]
-            ),
+            "cost_rows_cents": sum(int(item.get("amount_cents", 0)) for item in items["costs"]),
             "ledger_revenue_cents": sum(
                 int(item["net_cents"])
                 for item in items["ledger_lines"]
                 if item["effect"] == "revenue"
             ),
             "ledger_cost_cents": sum(
-                int(item["net_cents"])
-                for item in items["ledger_lines"]
-                if item["effect"] == "cost"
+                int(item["net_cents"]) for item in items["ledger_lines"] if item["effect"] == "cost"
             ),
             "ledger_expense_cents": sum(
                 int(item["net_cents"])
@@ -983,7 +983,9 @@ class OperatingAnalysisService:
             ],
             "methodology": self._methodology(dimension),
             "checks": {
-                "summary_matches_item_totals": self._drilldown_checks(row, items, item_totals, dimension),
+                "summary_matches_item_totals": self._drilldown_checks(
+                    row, items, item_totals, dimension
+                ),
             },
         }
 
@@ -1130,7 +1132,8 @@ class OperatingAnalysisService:
             and sum(day["cost_cents"] for day in days) == totals_dict["cost_cents"]
             and sum(day["expense_cents"] for day in days) == totals_dict["expense_cents"],
             "gross_arithmetic": all(
-                day["gross_profit_cents"] == day["revenue_cents"] - day["cost_cents"] - day["expense_cents"]
+                day["gross_profit_cents"]
+                == day["revenue_cents"] - day["cost_cents"] - day["expense_cents"]
                 for day in days
             ),
         }

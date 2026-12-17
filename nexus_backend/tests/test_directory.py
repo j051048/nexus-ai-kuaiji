@@ -68,8 +68,8 @@ def test_member_identity_and_book_authorization_are_both_required(case):
         "manage": False,
         "voucher_prepare": False,
         "voucher_review": False,
-        # 账套编辑者可以制单（与既有行为一致），但没有付款岗位就仍然不能放款。
-        "pay": True,
+        # OPT02：账套编辑权不再隐含付款制单，须显式授予资金岗位或资金授权。
+        "pay": False,
         "approve_payment": False,
     }
 

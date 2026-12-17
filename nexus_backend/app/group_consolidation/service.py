@@ -25,6 +25,7 @@ from .models import (
     AdjustmentCreate,
     GroupCreate,
     MappingCreate,
+    PublishRequest,
     ReviewRequest,
     ScopeCreate,
     WorkpaperCreate,
@@ -42,6 +43,20 @@ MINORITY_BASIS_NOTE = (
     "与调整后利润向下取整计算，折算余数归母公司；不计算多层间接持股穿透；"
     "未归属具体主体的调整不参与少数股东计算。"
 )
+FRESHNESS_CODES = {
+    "stale": "WORKPAPER_STALE",
+    "legacy": "WORKPAPER_UNFROZEN",
+    "superseded": "WORKPAPER_SUPERSEDED",
+}
+FREEZE_VERSION = 1
+
+
+class WorkpaperFreshnessError(AccountingError):
+    """409 error carrying a machine-readable freshness code for stale workpapers."""
+
+    def __init__(self, detail: str, code: str):
+        super().__init__(detail, 409)
+        self.code = code
 
 
 def _now() -> str:
@@ -172,7 +187,9 @@ class GroupConsolidationService:
             "id": row["id"],
             "name": row["name"],
             "target_standard": row["target_standard"],
-            "target_standard_label": STANDARD_LABELS.get(row["target_standard"], row["target_standard"]),
+            "target_standard_label": STANDARD_LABELS.get(
+                row["target_standard"], row["target_standard"]
+            ),
             "reporting_currency": row["reporting_currency"],
             "status": row["status"],
             "note": row["note"],
@@ -196,7 +213,9 @@ class GroupConsolidationService:
                 "company_id": row["company_id"],
                 "company_name": row["company_name"],
                 "parent_company_id": (
-                    id_to_company.get(row["parent_company_id"]) if row["parent_company_id"] else None
+                    id_to_company.get(row["parent_company_id"])
+                    if row["parent_company_id"]
+                    else None
                 ),
                 "ownership_bp": row["ownership_bp"],
                 "note": row["note"],
@@ -243,7 +262,9 @@ class GroupConsolidationService:
         return {
             "id": row["id"],
             "target_standard": row["target_standard"],
-            "target_standard_label": STANDARD_LABELS.get(row["target_standard"], row["target_standard"]),
+            "target_standard_label": STANDARD_LABELS.get(
+                row["target_standard"], row["target_standard"]
+            ),
             "version": row["version"],
             "status": row["status"],
             "note": row["note"],
@@ -290,7 +311,9 @@ class GroupConsolidationService:
             "debit_total_cents": debit_total,
             "credit_total_cents": credit_total,
             "can_review": (
-                role in FIRM_MANAGERS and row["status"] == "draft" and row["created_by"] != actor.user_id
+                role in FIRM_MANAGERS
+                and row["status"] == "draft"
+                and row["created_by"] != actor.user_id
             ),
         }
         if with_detail:
@@ -339,14 +362,532 @@ class GroupConsolidationService:
         except (KeyError, TypeError, ValueError):
             return None
 
-    def _workpaper_view(self, conn, row, role, actor, with_content=False):
-        content = None
-        if with_content:
-            parsed = _load(row["content_json"])
-            content = parsed
-            summary = self._workpaper_summary(parsed)
+    def _reversal_for_voucher(self, conn, firm_id, company_id, voucher_id):
+        row = conn.execute(
+            "SELECT vr.related_voucher_id AS reversal_voucher_id, vr.created_at AS reversal_at, "
+            "vr.created_by AS reversal_created_by, v.posted_by AS reversal_posted_by "
+            "FROM voucher_relations vr JOIN vouchers v ON v.id=vr.related_voucher_id "
+            "WHERE vr.original_voucher_id=? AND vr.kind='reversal' AND v.firm_id=? "
+            "AND v.company_id=? ORDER BY vr.created_at DESC, vr.id DESC LIMIT 1",
+            (voucher_id, firm_id, company_id),
+        ).fetchone()
+        if not row:
+            return None
+        return {
+            "voucher_id": voucher_id,
+            "company_id": company_id,
+            "reversal_voucher_id": row["reversal_voucher_id"],
+            "reversal_posted_by": row["reversal_posted_by"],
+            "reversal_created_by": row["reversal_created_by"],
+            "reversal_at": row["reversal_at"],
+        }
+
+    def _ledger_book_digest(self, conn, firm_id, book_id):
+        rows = conn.execute(
+            "SELECT * FROM vouchers WHERE firm_id=? AND book_id=? "
+            "ORDER BY voucher_date, voucher_type, voucher_no, id",
+            (firm_id, book_id),
+        ).fetchall()
+        items = []
+        for voucher in rows:
+            lines = conn.execute(
+                "SELECT line_no, account_id, account_version, code_snapshot, name_snapshot, "
+                "debit_cents, credit_cents, aux_json, source_ref FROM voucher_lines "
+                "WHERE voucher_id=? ORDER BY line_no",
+                (voucher["id"],),
+            ).fetchall()
+            items.append(
+                {
+                    "id": voucher["id"],
+                    "voucher_type": voucher["voucher_type"],
+                    "voucher_no": voucher["voucher_no"],
+                    "voucher_date": voucher["voucher_date"],
+                    "description": voucher["description"],
+                    "source_kind": voucher["source_kind"],
+                    "source_id": voucher["source_id"],
+                    "source_version": voucher["source_version"],
+                    "reversal_of": voucher["reversal_of"],
+                    "content_fingerprint": voucher["content_fingerprint"],
+                    "posted_by": voucher["posted_by"],
+                    "posted_at": voucher["posted_at"],
+                    "lines": [
+                        {
+                            "line_no": line["line_no"],
+                            "account_id": line["account_id"],
+                            "account_version": line["account_version"],
+                            "code_snapshot": line["code_snapshot"],
+                            "name_snapshot": line["name_snapshot"],
+                            "debit_cents": line["debit_cents"],
+                            "credit_cents": line["credit_cents"],
+                            "aux_json": line["aux_json"],
+                            "source_ref": line["source_ref"],
+                        }
+                        for line in lines
+                    ],
+                }
+            )
+        return _fingerprint(items)
+
+    def _active_firm_companies(self, conn, firm_id):
+        rows = conn.execute(
+            "SELECT c.id AS company_id, c.name AS company_name FROM firm_clients fc "
+            "JOIN companies c ON c.id=fc.company_id "
+            "WHERE fc.firm_id=? AND fc.status='active' AND c.status='active' ORDER BY c.id",
+            (firm_id,),
+        ).fetchall()
+        return [
+            {"company_id": row["company_id"], "company_name": row["company_name"]} for row in rows
+        ]
+
+    def _freshness_context(self, conn, row):
+        scope_row = self._active_scope(conn, row["firm_id"], row["group_id"])
+        action = {
+            "kind": "regenerate_workpaper",
+            "method": "POST",
+            "path": f"/api/group-consolidation/groups/{row['group_id']}/workpapers",
+            "label": "重新生成底稿",
+            "steps": [
+                "重新生成底稿：按当前合并范围、科目映射、正式报表与已批准调整重新汇总并冻结来源清单",
+                "对重新生成的底稿重新执行独立复核",
+                "复核通过后按需重新发布",
+            ],
+        }
+        regenerate = {
+            "group_id": row["group_id"],
+            "period": row["period"],
+            "current_scope_version": scope_row["version"] if scope_row else None,
+            "request": {"period": row["period"], "note": "重新生成底稿"},
+        }
+        return scope_row, action, regenerate
+
+    @staticmethod
+    def _freshness_result(*, applicable, state, reasons, action, regenerate):
+        fresh = bool(applicable and not reasons)
+        code = None
+        if not fresh:
+            if state == "legacy":
+                code = FRESHNESS_CODES["legacy"]
+            elif state == "superseded":
+                code = FRESHNESS_CODES["superseded"]
+            else:
+                code = FRESHNESS_CODES["stale"]
+        return {
+            "applicable": applicable,
+            "fresh": fresh,
+            "state": state,
+            "code": code,
+            "reasons": reasons,
+            "action": action,
+            "regenerate": regenerate,
+        }
+
+    def _legacy_freshness(self, row, action, regenerate, *, label=None):
+        superseded = row["status"] == "superseded"
+        default_label = (
+            "历史底稿未冻结来源清单（版本升级前生成），不得补造；已由新版本替代，请以最新版本为准"
+            if superseded
+            else "历史底稿未冻结来源清单（版本升级前生成），不得补造；请重新生成底稿"
+        )
+        reasons = [
+            {
+                "code": "legacy_unfrozen" if superseded else "WORKPAPER_UNFROZEN",
+                "label": label or default_label,
+                "responsible": [],
+                "details": {"workpaper_id": row["id"], "version": row["version"]},
+            }
+        ]
+        return self._freshness_result(
+            applicable=False,
+            state="legacy",
+            reasons=reasons,
+            action=action,
+            regenerate=regenerate,
+        )
+
+    def _workpaper_freshness(self, conn, row):
+        scope_row, action, regenerate = self._freshness_context(conn, row)
+        manifest_raw = row["manifest_json"]
+        if manifest_raw is None or row["freeze_version"] is None or row["manifest_sha256"] is None:
+            return self._legacy_freshness(row, action, regenerate)
+        manifest = _load(manifest_raw)
+        if not isinstance(manifest, dict) or _fingerprint(manifest) != row["manifest_sha256"]:
+            return self._legacy_freshness(
+                row,
+                action,
+                regenerate,
+                label="底稿来源清单缺失或摘要不匹配，不得信任也不得补造；请重新生成底稿",
+            )
+        if row["status"] == "superseded":
+            reasons = [
+                {
+                    "code": "superseded",
+                    "label": "该底稿已被更新版本替代，请以最新版本为准",
+                    "responsible": [],
+                    "details": {"workpaper_id": row["id"], "version": row["version"]},
+                }
+            ]
+            return self._freshness_result(
+                applicable=False,
+                state="superseded",
+                reasons=reasons,
+                action=action,
+                regenerate=regenerate,
+            )
+        reasons = []
+        period = manifest.get("period") or row["period"]
+        # 1) 合并范围 / 成员 / 持股比例 / 纳入范围
+        manifest_scope = manifest.get("scope") or {}
+        if scope_row is None:
+            reasons.append(
+                {
+                    "code": "scope_changed",
+                    "label": "合并范围已失效（当前无生效合并范围版本）",
+                    "responsible": [],
+                    "details": {
+                        "previous_scope_id": manifest_scope.get("id"),
+                        "previous_scope_version": manifest_scope.get("version"),
+                        "current_scope_id": None,
+                        "current_scope_version": None,
+                    },
+                }
+            )
+        elif (
+            scope_row["id"] != manifest_scope.get("id")
+            or scope_row["version"] != manifest_scope.get("version")
+            or scope_row["content_sha256"] != manifest_scope.get("content_sha256")
+        ):
+            reasons.append(
+                {
+                    "code": "scope_changed",
+                    "label": (
+                        f"合并范围已变化（版本 {manifest_scope.get('version')} → {scope_row['version']}）"
+                    ),
+                    "responsible": (
+                        [{"user_id": scope_row["created_by"], "role": "范围版本创建人"}]
+                        if scope_row["created_by"]
+                        else []
+                    ),
+                    "details": {
+                        "previous_scope_id": manifest_scope.get("id"),
+                        "previous_scope_version": manifest_scope.get("version"),
+                        "current_scope_id": scope_row["id"],
+                        "current_scope_version": scope_row["version"],
+                        "previous_scope_sha256": manifest_scope.get("content_sha256"),
+                        "current_scope_sha256": scope_row["content_sha256"],
+                    },
+                }
+            )
+        # 2) 科目映射
+        manifest_mapping = manifest.get("mapping")
+        if manifest_mapping:
+            target_standard = (manifest.get("group") or {}).get("target_standard")
+            current_mapping = (
+                self._active_mapping(conn, row["firm_id"], target_standard)
+                if target_standard
+                else None
+            )
+            if current_mapping is None:
+                reasons.append(
+                    {
+                        "code": "mapping_changed",
+                        "label": "科目映射已失效（当前无生效映射版本）",
+                        "responsible": [],
+                        "details": {
+                            "previous_mapping_id": manifest_mapping.get("id"),
+                            "previous_mapping_version": manifest_mapping.get("version"),
+                            "current_mapping_id": None,
+                            "current_mapping_version": None,
+                        },
+                    }
+                )
+            elif (
+                current_mapping["id"] != manifest_mapping.get("id")
+                or current_mapping["version"] != manifest_mapping.get("version")
+                or current_mapping["content_sha256"] != manifest_mapping.get("content_sha256")
+            ):
+                reasons.append(
+                    {
+                        "code": "mapping_changed",
+                        "label": (
+                            f"科目映射已变化（版本 {manifest_mapping.get('version')} → "
+                            f"{current_mapping['version']}）"
+                        ),
+                        "responsible": (
+                            [
+                                {
+                                    "user_id": current_mapping["created_by"],
+                                    "role": "映射版本创建人",
+                                }
+                            ]
+                            if current_mapping["created_by"]
+                            else []
+                        ),
+                        "details": {
+                            "previous_mapping_id": manifest_mapping.get("id"),
+                            "previous_mapping_version": manifest_mapping.get("version"),
+                            "current_mapping_id": current_mapping["id"],
+                            "current_mapping_version": current_mapping["version"],
+                            "previous_mapping_sha256": manifest_mapping.get("content_sha256"),
+                            "current_mapping_sha256": current_mapping["content_sha256"],
+                        },
+                    }
+                )
+        # 3) 子公司正式报表版本 / 复核
+        report_companies = set()
+        for entry in manifest.get("reports") or []:
+            company_id = entry.get("company_id")
+            report_companies.add(company_id)
+            try:
+                report, _report_content, _standard_kind = self._select_formal_report(
+                    conn, row["firm_id"], company_id, period, company_id
+                )
+            except AccountingError as exc:
+                reasons.append(
+                    {
+                        "code": "report_changed",
+                        "label": f"子公司正式报表已失效或不唯一：{company_id}",
+                        "responsible": [],
+                        "details": {
+                            "company_id": company_id,
+                            "previous_report_id": entry.get("report_id"),
+                            "previous_report_version": entry.get("report_version"),
+                            "current_report_version": None,
+                            "reason": exc.detail,
+                        },
+                    }
+                )
+                continue
+            if (
+                report["id"] != entry.get("report_id")
+                or report["version"] != entry.get("report_version")
+                or report["content_hash"] != entry.get("report_content_hash")
+            ):
+                reviewer = report["reviewed_by"] or report["published_by"] or report["created_by"]
+                reasons.append(
+                    {
+                        "code": "report_changed",
+                        "label": (
+                            f"子公司报表版本已变化：{company_id}"
+                            f"（版本 {entry.get('report_version')} → {report['version']}）"
+                        ),
+                        "responsible": (
+                            [{"user_id": reviewer, "role": "报表复核人"}] if reviewer else []
+                        ),
+                        "details": {
+                            "company_id": company_id,
+                            "previous_report_id": entry.get("report_id"),
+                            "current_report_id": report["id"],
+                            "previous_report_version": entry.get("report_version"),
+                            "current_report_version": report["version"],
+                            "previous_report_content_hash": entry.get("report_content_hash"),
+                            "current_report_content_hash": report["content_hash"],
+                        },
+                    }
+                )
+        # 4) 抵销 / 调整
+        current_adjustments = self._approved_adjustments(
+            conn, row["firm_id"], row["group_id"], period
+        )
+        if scope_row is not None:
+            current_included_ids = {
+                item["company_id"] for item in self._scope_entities(conn, scope_row)
+            }
+            current_scope_created_by = scope_row["created_by"]
         else:
-            summary = self._workpaper_summary(_load(row["content_json"]))
+            current_included_ids = None
+            current_scope_created_by = None
+        current_eligible_list, current_excluded_list = self._split_adjustments(
+            conn,
+            row["firm_id"],
+            current_adjustments,
+            included_company_ids=current_included_ids,
+            scope_created_by=current_scope_created_by,
+        )
+        current_eligible = {item["id"]: item for item in current_eligible_list}
+        current_excluded = {item["id"]: item for item in current_excluded_list}
+        manifest_adjustments = {item.get("id"): item for item in manifest.get("adjustments") or []}
+        manifest_excluded = {
+            item.get("id"): item for item in manifest.get("excluded_adjustments") or []
+        }
+        added = [
+            aid
+            for aid in current_eligible
+            if aid not in manifest_adjustments and aid not in manifest_excluded
+        ]
+        removed = [
+            aid
+            for aid in manifest_adjustments
+            if aid not in current_eligible and aid not in current_excluded
+        ]
+        if added or removed:
+            responsible = []
+            added_details = []
+            for aid in added:
+                adj = current_eligible[aid]
+                added_details.append(
+                    {
+                        "adjustment_id": aid,
+                        "kind": adj["kind"],
+                        "description": adj["description"],
+                        "content_sha256": adj["content_sha256"],
+                        "created_by": adj["created_by"],
+                        "reviewed_by": adj["reviewed_by"],
+                    }
+                )
+                if adj["created_by"]:
+                    responsible.append({"user_id": adj["created_by"], "role": "调整编制人"})
+                if adj["reviewed_by"]:
+                    responsible.append({"user_id": adj["reviewed_by"], "role": "调整复核人"})
+            removed_details = [
+                {
+                    "adjustment_id": aid,
+                    "kind": (manifest_adjustments.get(aid) or {}).get("kind"),
+                    "description": (manifest_adjustments.get(aid) or {}).get("description"),
+                    "content_sha256": (manifest_adjustments.get(aid) or {}).get("content_sha256"),
+                }
+                for aid in removed
+            ]
+            reasons.append(
+                {
+                    "code": "adjustment_changed",
+                    "label": "已批准合并抵销调整发生变化，原底稿汇总口径已失效",
+                    "responsible": responsible,
+                    "details": {"added": added_details, "removed": removed_details},
+                }
+            )
+        # 5) 调整来源凭证红冲
+        for item in manifest.get("vouchers") or []:
+            reversal = self._reversal_for_voucher(
+                conn, row["firm_id"], item.get("company_id"), item.get("voucher_id")
+            )
+            if not reversal:
+                continue
+            poster = reversal.get("reversal_posted_by") or reversal.get("reversal_created_by")
+            reasons.append(
+                {
+                    "code": "source_voucher_reversed",
+                    "label": f"调整来源凭证已红冲：{item.get('voucher_id')}",
+                    "responsible": (
+                        [{"user_id": poster, "role": "红冲凭证过账人"}] if poster else []
+                    ),
+                    "details": {
+                        "company_id": item.get("company_id"),
+                        "voucher_id": item.get("voucher_id"),
+                        "adjustment_id": item.get("adjustment_id"),
+                        "reversal_voucher_id": reversal["reversal_voucher_id"],
+                        "reversal_posted_by": reversal.get("reversal_posted_by"),
+                        "reversal_at": reversal.get("reversal_at"),
+                    },
+                }
+            )
+        # 6) 合并范围内账簿凭证变化
+        for item in manifest.get("ledger_books") or []:
+            current_digest = self._ledger_book_digest(conn, row["firm_id"], item.get("book_id"))
+            if current_digest == item.get("digest"):
+                continue
+            latest = conn.execute(
+                "SELECT posted_by FROM vouchers WHERE firm_id=? AND book_id=? "
+                "ORDER BY posted_at DESC, voucher_date DESC, voucher_no DESC, id DESC LIMIT 1",
+                (row["firm_id"], item.get("book_id")),
+            ).fetchone()
+            reasons.append(
+                {
+                    "code": "source_voucher_changed",
+                    "label": (
+                        f"合并范围内账簿凭证已变化："
+                        f"{item.get('company_name') or item.get('company_id')}"
+                    ),
+                    "responsible": (
+                        [{"user_id": latest["posted_by"], "role": "凭证过账人"}]
+                        if latest and latest["posted_by"]
+                        else []
+                    ),
+                    "details": {
+                        "company_id": item.get("company_id"),
+                        "book_id": item.get("book_id"),
+                        "previous_digest": item.get("digest"),
+                        "current_digest": current_digest,
+                    },
+                }
+            )
+        state = "fresh" if not reasons else "stale"
+        return self._freshness_result(
+            applicable=True,
+            state=state,
+            reasons=reasons,
+            action=action,
+            regenerate=regenerate,
+        )
+
+    def _freshness_error(self, row, freshness, action_label):
+        code = freshness.get("code") or FRESHNESS_CODES["stale"]
+        labels = "；".join(
+            str(item.get("label") or item.get("code")) for item in freshness.get("reasons") or []
+        )
+        if freshness.get("state") == "legacy":
+            detail = (
+                f"历史底稿未冻结来源清单，不得补造，不能{action_label}；"
+                f"请重新生成底稿后再{action_label}"
+            )
+        elif freshness.get("state") == "superseded":
+            detail = (
+                f"该合并底稿已被更新版本替代，不能{action_label}；请以最新版本为准或重新生成底稿"
+            )
+        else:
+            detail = f"合并底稿来源已变化，不能{action_label}；请重新生成底稿：{labels}"
+        return WorkpaperFreshnessError(detail, code)
+
+    def _workpaper_content_for_row(self, row):
+        content = _load(row["content_json"])
+        if not isinstance(content, dict):
+            raise AccountingError("合并底稿内容无法解析，请重新生成底稿", 409)
+        return content
+
+    def _evidence_readable(self, conn, actor, book_id):
+        role = self.access.firm_role(conn, actor)
+        if role in FIRM_MANAGERS:
+            return True
+        try:
+            self.access.book(conn, actor, book_id, "read")
+        except AccountingError:
+            return False
+        return True
+
+    def _workpaper_view(self, conn, row, role, actor, with_content=False):
+        parsed = _load(row["content_json"])
+        content = parsed if with_content else None
+        summary = self._workpaper_summary(parsed)
+        freshness = self._workpaper_freshness(conn, row)
+        manifest = _load(row["manifest_json"]) if row["manifest_json"] is not None else None
+        frozen = bool(
+            row["freeze_version"] is not None
+            and row["manifest_sha256"] is not None
+            and isinstance(manifest, dict)
+            and _fingerprint(manifest) == row["manifest_sha256"]
+        )
+        completeness = None
+        if isinstance(parsed, dict):
+            notes = parsed.get("notes")
+            if isinstance(notes, dict):
+                completeness = notes.get("completeness")
+        complete = bool(
+            frozen and isinstance(completeness, dict) and completeness.get("complete") is True
+        )
+        if frozen and complete:
+            disclaimer = (
+                "本底稿覆盖合并范围内全部成员企业，为全集团合并口径（管理口径，不构成法定审计报告）"
+            )
+            report_label = f"{row['period']} 全集团合并底稿（管理口径）"
+        elif frozen:
+            disclaimer = (
+                "本底稿未覆盖全部成员企业，不代表全集团合并结果"
+                "（仅覆盖已纳入合并范围的成员企业；管理口径，不构成法定审计报告）"
+            )
+            report_label = f"{row['period']} 合并底稿（范围不完整，不代表全集团）"
+        else:
+            disclaimer = "历史底稿未冻结来源清单，不代表全集团合并结果，不得补造；请重新生成底稿"
+            report_label = f"{row['period']} 历史底稿（未冻结来源清单，不代表全集团）"
+        published = bool(row["published_at"] is not None and row["published_by"] is not None)
         view = {
             "id": row["id"],
             "group_id": row["group_id"],
@@ -369,11 +910,27 @@ class GroupConsolidationService:
             "review_note": row["review_note"],
             "supersedes_id": row["supersedes_id"],
             "summary": summary,
+            "frozen": frozen,
+            "freeze_version": row["freeze_version"],
+            "frozen_at": row["frozen_at"],
+            "manifest_sha256": row["manifest_sha256"],
+            "freshness": freshness,
+            "scope_complete": complete,
+            "full_group": complete,
+            "disclaimer": disclaimer,
+            "report_label": report_label,
+            "published": published,
+            "published_by": row["published_by"],
+            "published_at": row["published_at"],
+            "publish_note": row["publish_note"],
             "can_review": (
-                role in FIRM_MANAGERS and row["status"] == "draft" and row["created_by"] != actor.user_id
+                role in FIRM_MANAGERS
+                and row["status"] == "draft"
+                and row["created_by"] != actor.user_id
             ),
         }
         if with_content:
+            view["manifest"] = manifest
             view["content"] = content
         return view
 
@@ -614,7 +1171,9 @@ class GroupConsolidationService:
             valid = {row["id"] for row in company_rows}
             for company_id in inputs:
                 if company_id not in valid:
-                    raise AccountingError(f"企业不存在、未启用或不属于当前事务所：{company_id}", 422)
+                    raise AccountingError(
+                        f"企业不存在、未启用或不属于当前事务所：{company_id}", 422
+                    )
             for item in inputs.values():
                 parent = item["parent_company_id"]
                 if parent is not None and parent not in inputs:
@@ -1187,7 +1746,9 @@ class GroupConsolidationService:
             groups.setdefault((row["book_id"], row["template_id"]), []).append(row)
         if len(groups) > 1:
             raise AccountingError(f"子公司正式报表不唯一：{company_name}（{period}）", 409)
-        chosen = max(next(iter(groups.values())), key=lambda row: (row["version"], row["created_at"]))
+        chosen = max(
+            next(iter(groups.values())), key=lambda row: (row["version"], row["created_at"])
+        )
         content = _load(chosen["content_json"])
         if not isinstance(content, dict):
             raise AccountingError(f"正式报表内容无法解析：{company_name}（{period}）", 409)
@@ -1209,7 +1770,10 @@ class GroupConsolidationService:
             raise AccountingError(f"单体报表资产负债表不平衡：{company_name}（{period}）", 409)
         if revenue - expense != profit:
             raise AccountingError(f"单体报表利润表不平衡：{company_name}（{period}）", 409)
-        if checks.get("balance_sheet_passed") is not True or checks.get("profit_statement_passed") is not True:
+        if (
+            checks.get("balance_sheet_passed") is not True
+            or checks.get("profit_statement_passed") is not True
+        ):
             raise AccountingError(f"单体报表校验未通过：{company_name}（{period}）", 409)
         standard_kind = chosen["standard_kind"] or chosen["policy_standard_kind"]
         if standard_kind not in STANDARDS:
@@ -1298,12 +1862,108 @@ class GroupConsolidationService:
             )
         return adjustments
 
+    def _split_adjustments(
+        self, conn, firm_id, adjustments, *, included_company_ids=None, scope_created_by=None
+    ):
+        eligible = []
+        excluded = []
+        for adjustment in adjustments:
+            out_of_scope_companies = []
+            if included_company_ids is not None:
+                candidates = {source["company_id"] for source in adjustment["sources"]} | {
+                    line["entity_company_id"]
+                    for line in adjustment["lines"]
+                    if line.get("entity_company_id")
+                }
+                out_of_scope_companies = sorted(
+                    company_id
+                    for company_id in candidates
+                    if company_id not in included_company_ids
+                )
+            if out_of_scope_companies:
+                responsible = []
+                if adjustment["created_by"]:
+                    responsible.append({"user_id": adjustment["created_by"], "role": "调整编制人"})
+                if adjustment["reviewed_by"]:
+                    responsible.append({"user_id": adjustment["reviewed_by"], "role": "调整复核人"})
+                if scope_created_by:
+                    responsible.append({"user_id": scope_created_by, "role": "范围版本创建人"})
+                excluded_item = dict(adjustment)
+                excluded_item["reason"] = "member_out_of_scope"
+                excluded_item["reason_label"] = (
+                    "调整涉及已移出合并范围的成员企业，历史调整仅保留留痕，不再纳入本次合并"
+                )
+                excluded_item["responsible"] = responsible
+                excluded_item["out_of_scope_companies"] = out_of_scope_companies
+                excluded.append(excluded_item)
+                continue
+            reversed_sources = []
+            for source in adjustment["sources"]:
+                reversal = self._reversal_for_voucher(
+                    conn, firm_id, source["company_id"], source["voucher_id"]
+                )
+                if reversal:
+                    reversed_sources.append(
+                        {
+                            "company_id": source["company_id"],
+                            "voucher_id": source["voucher_id"],
+                            "reversal_voucher_id": reversal["reversal_voucher_id"],
+                            "reversal_posted_by": reversal.get("reversal_posted_by"),
+                            "reversal_at": reversal.get("reversal_at"),
+                        }
+                    )
+            if not reversed_sources:
+                eligible.append(adjustment)
+                continue
+            responsible = []
+            if adjustment["created_by"]:
+                responsible.append({"user_id": adjustment["created_by"], "role": "调整编制人"})
+            if adjustment["reviewed_by"]:
+                responsible.append({"user_id": adjustment["reviewed_by"], "role": "调整复核人"})
+            for item in reversed_sources:
+                if item.get("reversal_posted_by"):
+                    responsible.append(
+                        {"user_id": item["reversal_posted_by"], "role": "红冲凭证过账人"}
+                    )
+            excluded_item = dict(adjustment)
+            excluded_item["reason"] = "source_voucher_reversed"
+            excluded_item["reason_label"] = "调整来源凭证已红冲，原调整不再作为有效抵销依据"
+            excluded_item["responsible"] = responsible
+            excluded_item["reversed_sources"] = reversed_sources
+            excluded.append(excluded_item)
+        return eligible, excluded
+
+    def _completeness(self, conn, firm_id, entities):
+        included = [
+            {"company_id": entity["company_id"], "company_name": entity["company_name"]}
+            for entity in entities
+        ]
+        included_ids = {item["company_id"] for item in included}
+        excluded = [
+            item
+            for item in self._active_firm_companies(conn, firm_id)
+            if item["company_id"] not in included_ids
+        ]
+        return {
+            "complete": len(excluded) == 0,
+            "included": included,
+            "excluded": excluded,
+            "basis": "以事务所当前有效客户（成员企业）为全集；未纳入本合并范围的成员企业需在合并范围中显式说明",
+        }
+
     def _build_workpaper_content(self, conn, actor, group, period):
         scope_row = self._active_scope(conn, actor.firm_id, group["id"])
         if not scope_row:
             raise AccountingError("请先设置合并范围（合并范围版本）", 409)
         scope_view = self._scope_view(conn, scope_row)
-        adjustments = self._approved_adjustments(conn, actor.firm_id, group["id"], period)
+        included_company_ids = {meta["company_id"] for meta in scope_view["entities"]}
+        adjustments, excluded_adjustments = self._split_adjustments(
+            conn,
+            actor.firm_id,
+            self._approved_adjustments(conn, actor.firm_id, group["id"], period),
+            included_company_ids=included_company_ids,
+            scope_created_by=scope_row["created_by"],
+        )
         entity_inputs = []
         needs_mapping = False
         for meta in scope_view["entities"]:
@@ -1383,7 +2043,9 @@ class GroupConsolidationService:
                 if uses_mapping:
                     line = mapping_map.get((standard_kind, source_section, item["code"]))
                     if line is None:
-                        missing.append(f"{company_name} {source_section} {item['code']} {item['name']}")
+                        missing.append(
+                            f"{company_name} {source_section} {item['code']} {item['name']}"
+                        )
                         return
                     target_section = line["target_section"]
                     target_code = line["target_code"]
@@ -1402,7 +2064,9 @@ class GroupConsolidationService:
                         "code": target_code,
                         "name": target_name,
                         "amount_cents": 0,
-                        "mapped": uses_mapping or target_name != item["name"] or target_code != item["code"],
+                        "mapped": uses_mapping
+                        or target_name != item["name"]
+                        or target_code != item["code"],
                         "sources": [],
                     }
                     buckets[key] = bucket
@@ -1439,7 +2103,9 @@ class GroupConsolidationService:
             mapped_bs_items = _sort_items(list(balance_buckets.values()))
             mapped_ps_items = _sort_items(list(profit_buckets.values()))
             assets = sum(i["amount_cents"] for i in mapped_bs_items if i["section"] == "asset")
-            liabilities = sum(i["amount_cents"] for i in mapped_bs_items if i["section"] == "liability")
+            liabilities = sum(
+                i["amount_cents"] for i in mapped_bs_items if i["section"] == "liability"
+            )
             equity = sum(i["amount_cents"] for i in mapped_bs_items if i["section"] == "equity")
             revenue = sum(i["amount_cents"] for i in mapped_ps_items if i["section"] == "income")
             expense = sum(i["amount_cents"] for i in mapped_ps_items if i["section"] == "expense")
@@ -1558,27 +2224,29 @@ class GroupConsolidationService:
             item["amount_cents"] for item in bs_final if item["section"] == "liability"
         )
         equity_total = sum(item["amount_cents"] for item in bs_final if item["section"] == "equity")
-        revenue_total = sum(item["amount_cents"] for item in ps_final if item["section"] == "income")
-        expense_total = sum(item["amount_cents"] for item in ps_final if item["section"] == "expense")
+        revenue_total = sum(
+            item["amount_cents"] for item in ps_final if item["section"] == "income"
+        )
+        expense_total = sum(
+            item["amount_cents"] for item in ps_final if item["section"] == "expense"
+        )
         profit_total = revenue_total - expense_total
-        unclosed_total = (
-            sum(entity["mapped"]["profit_statement"]["profit_cents"] for entity in entity_views)
-            + sum(
-                line["credit_cents"] - line["debit_cents"]
-                for adjustment in adjustments
-                for line in adjustment["lines"]
-                if line["statement"] == "profit_statement"
-            )
+        unclosed_total = sum(
+            entity["mapped"]["profit_statement"]["profit_cents"] for entity in entity_views
+        ) + sum(
+            line["credit_cents"] - line["debit_cents"]
+            for adjustment in adjustments
+            for line in adjustment["lines"]
+            if line["statement"] == "profit_statement"
         )
         checks = {
-            "balance_sheet_balanced": assets_total == liabilities_total + equity_total + unclosed_total,
+            "balance_sheet_balanced": assets_total
+            == liabilities_total + equity_total + unclosed_total,
             "profit_statement_balanced": revenue_total - expense_total == profit_total,
             "unclosed_profit_matches_profit": unclosed_total == profit_total,
             "entities_balanced": True,
         }
-        checks["all_passed"] = all(
-            value for key, value in checks.items() if key != "all_passed"
-        )
+        checks["all_passed"] = all(value for key, value in checks.items() if key != "all_passed")
         if not checks["all_passed"]:
             raise AccountingError("合并底稿勾稽未通过，不能生成底稿", 409)
 
@@ -1590,7 +2258,9 @@ class GroupConsolidationService:
             equity_adjustment = attributed_equity.get(company_id, 0)
             profit_adjustment = attributed_profit.get(company_id, 0)
             adjusted_profit = mapped_profit + profit_adjustment
-            adjusted_net_assets = mapped_equity + mapped_profit + equity_adjustment + profit_adjustment
+            adjusted_net_assets = (
+                mapped_equity + mapped_profit + equity_adjustment + profit_adjustment
+            )
             minority_bp = entity["minority_bp"]
             minority_interests.append(
                 {
@@ -1612,7 +2282,9 @@ class GroupConsolidationService:
             "minority_net_assets_cents": sum(
                 item["minority_net_assets_cents"] for item in minority_interests
             ),
-            "minority_profit_cents": sum(item["minority_profit_cents"] for item in minority_interests),
+            "minority_profit_cents": sum(
+                item["minority_profit_cents"] for item in minority_interests
+            ),
         }
         content = {
             "group": {
@@ -1653,13 +2325,16 @@ class GroupConsolidationService:
             ),
             "entities": entity_views,
             "adjustments": adjustments,
+            "excluded_adjustments": excluded_adjustments,
             "statements": {
                 "balance_sheet": {
                     "assets_cents": assets_total,
                     "liabilities_cents": liabilities_total,
                     "equity_cents": equity_total,
                     "unclosed_profit_cents": unclosed_total,
-                    "total_liabilities_equity_cents": liabilities_total + equity_total + unclosed_total,
+                    "total_liabilities_equity_cents": liabilities_total
+                    + equity_total
+                    + unclosed_total,
                     "items": bs_final,
                 },
                 "profit_statement": {
@@ -1699,6 +2374,7 @@ class GroupConsolidationService:
                 "source": SOURCE_NOTE,
                 "accounting_basis": ACCOUNTING_BASIS_NOTE,
                 "minority_basis": MINORITY_BASIS_NOTE,
+                "completeness": self._completeness(conn, actor.firm_id, entity_views),
             },
         }
         return content
@@ -1714,6 +2390,11 @@ class GroupConsolidationService:
                 raise AccountingError("备注长度不能超过 1000 个字符", 422)
             content = self._build_workpaper_content(conn, actor, group, payload.period)
             sha = _fingerprint(content)
+            manifest = self._build_workpaper_manifest(conn, actor, group, payload.period, content)
+            manifest_json = _dump(manifest)
+            manifest_sha = _fingerprint(manifest)
+            if len(manifest_json) > 2000000:
+                raise AccountingError("合并底稿来源清单过大，无法保存", 409)
             existing = conn.execute(
                 "SELECT * FROM group_consolidation_workpapers WHERE firm_id=? AND group_id=? "
                 "AND period=? AND idempotency_key=?",
@@ -1754,7 +2435,9 @@ class GroupConsolidationService:
                 "(id,firm_id,group_id,period,version,status,scope_id,scope_version,scope_sha256,"
                 "mapping_id,mapping_version,mapping_sha256,content_json,content_sha256,note,"
                 "idempotency_key,created_by,created_at,reviewed_by,reviewed_at,review_note,"
-                "supersedes_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "supersedes_id,freeze_version,frozen_at,manifest_json,manifest_sha256,"
+                "publish_note,published_by,published_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     workpaper_id,
                     actor.firm_id,
@@ -1778,6 +2461,13 @@ class GroupConsolidationService:
                     None,
                     "",
                     previous["id"] if previous else None,
+                    FREEZE_VERSION,
+                    now,
+                    manifest_json,
+                    manifest_sha,
+                    "",
+                    None,
+                    None,
                 ),
             )
             self._event(
@@ -1796,7 +2486,9 @@ class GroupConsolidationService:
                     "mapping_id": mapping["id"] if mapping else None,
                     "mapping_version": mapping["version"] if mapping else None,
                     "assets_cents": content["statements"]["balance_sheet"]["assets_cents"],
-                    "liabilities_cents": content["statements"]["balance_sheet"]["liabilities_cents"],
+                    "liabilities_cents": content["statements"]["balance_sheet"][
+                        "liabilities_cents"
+                    ],
                     "unclosed_profit_cents": content["statements"]["balance_sheet"][
                         "unclosed_profit_cents"
                     ],
@@ -1806,6 +2498,8 @@ class GroupConsolidationService:
                     ],
                     "minority_profit_cents": content["minority_totals"]["minority_profit_cents"],
                     "supersedes_id": previous["id"] if previous else None,
+                    "manifest_sha256": manifest_sha,
+                    "freeze_version": FREEZE_VERSION,
                 },
             )
             row = conn.execute(
@@ -1815,6 +2509,111 @@ class GroupConsolidationService:
             view = self._workpaper_view(conn, row, role, actor, with_content=True)
             view["idempotent_replay"] = False
             return view
+
+    def _build_workpaper_manifest(self, conn, actor, group, period, content):
+        scope = content["scope"]
+        mapping = content["mapping"]
+        reports = []
+        ledger_books = []
+        for entity in content["entities"]:
+            reports.append(
+                {
+                    "company_id": entity["company_id"],
+                    "company_name": entity["company_name"],
+                    "book_id": entity["book_id"],
+                    "report_id": entity["report_id"],
+                    "report_version": entity["report_version"],
+                    "report_status": entity["report_status"],
+                    "report_content_hash": entity["report_content_hash"],
+                    "report_template_id": entity["report_template_id"],
+                    "report_template_version": entity["report_template_version"],
+                    "report_reviewed_by": entity["report_reviewed_by"],
+                    "report_reviewed_at": entity["report_reviewed_at"],
+                }
+            )
+            ledger_books.append(
+                {
+                    "company_id": entity["company_id"],
+                    "company_name": entity["company_name"],
+                    "book_id": entity["book_id"],
+                    "book_name": entity["book_name"],
+                    "digest": self._ledger_book_digest(conn, actor.firm_id, entity["book_id"]),
+                }
+            )
+        adjustments = [
+            {
+                "id": adjustment["id"],
+                "kind": adjustment["kind"],
+                "description": adjustment["description"],
+                "basis_type": adjustment["basis_type"],
+                "basis_ref": adjustment["basis_ref"],
+                "content_sha256": adjustment["content_sha256"],
+                "created_by": adjustment["created_by"],
+                "reviewed_by": adjustment["reviewed_by"],
+            }
+            for adjustment in content["adjustments"]
+        ]
+        excluded_adjustments = [
+            {
+                "id": item["id"],
+                "kind": item["kind"],
+                "description": item["description"],
+                "content_sha256": item["content_sha256"],
+                "reason": item.get("reason"),
+            }
+            for item in content.get("excluded_adjustments") or []
+        ]
+        vouchers = []
+        for adjustment in content["adjustments"]:
+            for source in adjustment["sources"]:
+                voucher_row = conn.execute(
+                    "SELECT content_fingerprint, status FROM vouchers WHERE id=? AND firm_id=? "
+                    "AND company_id=?",
+                    (source["voucher_id"], actor.firm_id, source["company_id"]),
+                ).fetchone()
+                vouchers.append(
+                    {
+                        "company_id": source["company_id"],
+                        "voucher_id": source["voucher_id"],
+                        "adjustment_id": adjustment["id"],
+                        "content_fingerprint": (
+                            voucher_row["content_fingerprint"] if voucher_row else None
+                        ),
+                        "status": voucher_row["status"] if voucher_row else None,
+                    }
+                )
+        return {
+            "manifest_version": 1,
+            "group": {
+                "id": group["id"],
+                "name": group["name"],
+                "target_standard": group["target_standard"],
+                "target_standard_label": STANDARD_LABELS[group["target_standard"]],
+                "reporting_currency": group["reporting_currency"],
+            },
+            "period": period,
+            "scope": {
+                "id": scope["id"],
+                "version": scope["version"],
+                "content_sha256": scope["content_sha256"],
+            },
+            "mapping": (
+                {
+                    "id": mapping["id"],
+                    "version": mapping["version"],
+                    "content_sha256": mapping["content_sha256"],
+                    "target_standard": mapping["target_standard"],
+                }
+                if mapping
+                else None
+            ),
+            "reports": reports,
+            "adjustments": adjustments,
+            "excluded_adjustments": excluded_adjustments,
+            "vouchers": vouchers,
+            "ledger_books": ledger_books,
+            "completeness": content["notes"]["completeness"],
+        }
 
     def list_workpapers(self, actor, group_id, period=None):
         with self.db.transaction(actor=actor) as conn:
@@ -1873,6 +2672,9 @@ class GroupConsolidationService:
                 raise AccountingError("合并底稿版本已变化，请刷新后重试", 409)
             if row["created_by"] == actor.user_id:
                 raise AccountingError("合并底稿编制人与复核人必须分离", 403)
+            freshness = self._workpaper_freshness(conn, row)
+            if not freshness["applicable"] or not freshness["fresh"]:
+                raise self._freshness_error(row, freshness, "复核")
             new_status = "reviewed" if payload.decision == "approve" else "rejected"
             now = _now()
             conn.execute(
@@ -1901,6 +2703,359 @@ class GroupConsolidationService:
             view = self._workpaper_view(conn, updated, role, actor, with_content=True)
             view["permissions"] = self._permissions(role)
             return view
+
+    def publish_workpaper(self, actor, workpaper_id, payload: PublishRequest):
+        with self.db.transaction(write=True, actor=actor) as conn:
+            self.access.require_manager(conn, actor)
+            role = self.access.firm_role(conn, actor)
+            row = conn.execute(
+                "SELECT * FROM group_consolidation_workpapers WHERE id=? AND firm_id=?",
+                (workpaper_id, actor.firm_id),
+            ).fetchone()
+            if not row:
+                raise AccountingError("合并底稿不存在或无权访问", 404)
+            self._group_row(conn, actor, row["group_id"])
+            note = (payload.note or "").strip()
+            if len(note) > 1000:
+                raise AccountingError("备注长度不能超过 1000 个字符", 422)
+            if row["status"] != "reviewed":
+                raise AccountingError("合并底稿须完成独立复核后才能发布", 409)
+            freshness = self._workpaper_freshness(conn, row)
+            if not freshness["applicable"] or not freshness["fresh"]:
+                raise self._freshness_error(row, freshness, "发布")
+            if payload.expected_version != row["version"]:
+                raise AccountingError("合并底稿版本已变化，请刷新后重试", 409)
+            if row["published_at"] is not None or row["published_by"] is not None:
+                raise AccountingError("合并底稿已发布，不能重复发布", 409)
+            now = _now()
+            conn.execute(
+                "UPDATE group_consolidation_workpapers SET publish_note=?, published_by=?, "
+                "published_at=? WHERE id=? AND firm_id=? AND status='reviewed'",
+                (note, actor.user_id, now, workpaper_id, actor.firm_id),
+            )
+            self._event(
+                conn,
+                actor,
+                row["group_id"],
+                "workpaper.publish",
+                workpaper_id,
+                {
+                    "workpaper_id": workpaper_id,
+                    "period": row["period"],
+                    "version": row["version"],
+                    "content_sha256": row["content_sha256"],
+                    "manifest_sha256": row["manifest_sha256"],
+                    "note": note,
+                },
+            )
+            updated = conn.execute(
+                "SELECT * FROM group_consolidation_workpapers WHERE id=? AND firm_id=?",
+                (workpaper_id, actor.firm_id),
+            ).fetchone()
+            view = self._workpaper_view(conn, updated, role, actor, with_content=True)
+            view["permissions"] = self._permissions(role)
+            return view
+
+    def export_workpaper(self, actor, workpaper_id):
+        with self.db.transaction(write=True, actor=actor) as conn:
+            role = self._require_prepare(conn, actor)
+            row = conn.execute(
+                "SELECT * FROM group_consolidation_workpapers WHERE id=? AND firm_id=?",
+                (workpaper_id, actor.firm_id),
+            ).fetchone()
+            if not row:
+                raise AccountingError("合并底稿不存在或无权访问", 404)
+            self._group_row(conn, actor, row["group_id"])
+            freshness = self._workpaper_freshness(conn, row)
+            if not freshness["applicable"] or not freshness["fresh"]:
+                raise self._freshness_error(row, freshness, "导出")
+            if row["published_at"] is None or row["published_by"] is None:
+                raise AccountingError("合并底稿尚未发布，不能导出；请先完成复核并发布", 409)
+            manifest = _load(row["manifest_json"])
+            export_payload = {
+                "workpaper_id": row["id"],
+                "group_id": row["group_id"],
+                "period": row["period"],
+                "version": row["version"],
+                "content_sha256": row["content_sha256"],
+                "manifest_sha256": row["manifest_sha256"],
+                "scope_id": row["scope_id"],
+                "scope_version": row["scope_version"],
+                "mapping_id": row["mapping_id"],
+                "mapping_version": row["mapping_version"],
+                "published_by": row["published_by"],
+                "published_at": row["published_at"],
+                "publish_note": row["publish_note"],
+            }
+            export_sha = _fingerprint(export_payload)
+            self._event(
+                conn,
+                actor,
+                row["group_id"],
+                "workpaper.export",
+                workpaper_id,
+                {
+                    "workpaper_id": workpaper_id,
+                    "version": row["version"],
+                    "export_sha256": export_sha,
+                    "manifest_sha256": row["manifest_sha256"],
+                },
+            )
+            view = self._workpaper_view(conn, row, role, actor, with_content=False)
+            result = dict(view)
+            result.update(export_payload)
+            result["export_sha256"] = export_sha
+            result["manifest"] = manifest
+            result["permissions"] = self._permissions(role)
+            return result
+
+    def get_workpaper_summary(self, actor, workpaper_id):
+        with self.db.transaction(actor=actor) as conn:
+            role = self._require_read(conn, actor)
+            row = conn.execute(
+                "SELECT * FROM group_consolidation_workpapers WHERE id=? AND firm_id=?",
+                (workpaper_id, actor.firm_id),
+            ).fetchone()
+            if not row:
+                raise AccountingError("合并底稿不存在或无权访问", 404)
+            self._group_row(conn, actor, row["group_id"])
+            view = self._workpaper_view(conn, row, role, actor, with_content=False)
+            result = {
+                "id": view["id"],
+                "group_id": view["group_id"],
+                "period": view["period"],
+                "version": view["version"],
+                "status": view["status"],
+                "summary": view["summary"],
+                "freshness": view["freshness"],
+                "frozen": view["frozen"],
+                "manifest_sha256": view["manifest_sha256"],
+                "scope_complete": view["scope_complete"],
+                "full_group": view["full_group"],
+                "disclaimer": view["disclaimer"],
+                "report_label": view["report_label"],
+                "published": view["published"],
+                "published_by": view["published_by"],
+                "published_at": view["published_at"],
+                "publish_note": view["publish_note"],
+                "reviewed_by": view["reviewed_by"],
+                "reviewed_at": view["reviewed_at"],
+                "permissions": self._permissions(role),
+            }
+            return result
+
+    def _workpaper_accessible_row(self, conn, actor, workpaper_id):
+        row = conn.execute(
+            "SELECT * FROM group_consolidation_workpapers WHERE id=? AND firm_id=?",
+            (workpaper_id, actor.firm_id),
+        ).fetchone()
+        if not row:
+            raise AccountingError("合并底稿不存在或无权访问", 404)
+        self._group_row(conn, actor, row["group_id"])
+        return row
+
+    def _evidence_entity(self, content, company_id=None, *, report_id=None, voucher_id=None):
+        entities = content.get("entities") or []
+        if company_id is not None:
+            for entity in entities:
+                if entity.get("company_id") == company_id:
+                    return entity
+            raise AccountingError("该成员企业未纳入本合并底稿范围", 404)
+        if report_id is not None:
+            for entity in entities:
+                if entity.get("report_id") == report_id:
+                    return entity
+            raise AccountingError("该报表不在本合并底稿来源范围内", 404)
+        if voucher_id is not None:
+            for entity in entities:
+                if voucher_id in (entity.get("source_vouchers") or []):
+                    return entity
+            # 允许通过调整来源凭证关联到成员企业
+            for adjustment in content.get("adjustments") or []:
+                for source in adjustment.get("sources") or []:
+                    if source.get("voucher_id") == voucher_id:
+                        for entity in entities:
+                            if entity.get("company_id") == source.get("company_id"):
+                                return entity
+            raise AccountingError("该凭证不在本合并底稿来源范围内", 404)
+        raise AccountingError("缺少证据对象标识", 422)
+
+    def get_workpaper_entity(self, actor, workpaper_id, company_id):
+        with self.db.transaction(actor=actor) as conn:
+            role = self._require_read(conn, actor)
+            row = self._workpaper_accessible_row(conn, actor, workpaper_id)
+            content = self._workpaper_content_for_row(row)
+            entity = self._evidence_entity(content, company_id)
+            if not self._evidence_readable(conn, actor, entity["book_id"]):
+                raise AccountingError("当前账号无权下钻查看该成员企业明细", 403)
+            freshness = self._workpaper_freshness(conn, row)
+            return {
+                "workpaper_id": row["id"],
+                "group_id": row["group_id"],
+                "period": row["period"],
+                "version": row["version"],
+                "company_id": entity["company_id"],
+                "company_name": entity["company_name"],
+                "parent_company_id": entity["parent_company_id"],
+                "ownership_bp": entity["ownership_bp"],
+                "minority_bp": entity["minority_bp"],
+                "standard_kind": entity["standard_kind"],
+                "standard_label": entity["standard_label"],
+                "report_id": entity["report_id"],
+                "report_version": entity["report_version"],
+                "report_status": entity["report_status"],
+                "report_content_hash": entity["report_content_hash"],
+                "report_reviewed_by": entity["report_reviewed_by"],
+                "report_reviewed_at": entity["report_reviewed_at"],
+                "mapped": entity["mapped"],
+                "source": entity["source"],
+                "freshness": freshness,
+                "permissions": self._permissions(role),
+            }
+
+    def get_workpaper_report_original(self, actor, workpaper_id, report_id):
+        with self.db.transaction(actor=actor) as conn:
+            self._require_read(conn, actor)
+            row = self._workpaper_accessible_row(conn, actor, workpaper_id)
+            content = self._workpaper_content_for_row(row)
+            entity = self._evidence_entity(content, report_id=report_id)
+            if not self._evidence_readable(conn, actor, entity["book_id"]):
+                raise AccountingError("当前账号无权下载该成员企业的报表原件", 403)
+            report = conn.execute(
+                "SELECT * FROM report_runs WHERE id=?",
+                (entity["report_id"],),
+            ).fetchone()
+            if not report:
+                raise AccountingError("报表原件不存在", 404)
+            report_content = _load(report["content_json"])
+            if _fingerprint(report_content) != report["content_hash"]:
+                raise AccountingError("报表原件摘要不匹配，不能下载", 409)
+            return {
+                "workpaper_id": row["id"],
+                "report_id": report["id"],
+                "company_id": entity["company_id"],
+                "company_name": entity["company_name"],
+                "book_id": report["book_id"],
+                "period": report["period"],
+                "template_id": report["template_id"],
+                "template_version": report["template_version"],
+                "version": report["version"],
+                "status": report["status"],
+                "content_hash": report["content_hash"],
+                "original_sha256": _fingerprint(
+                    {
+                        "report_id": report["id"],
+                        "content_hash": report["content_hash"],
+                        "version": report["version"],
+                    }
+                ),
+                "reviewed_by": report["reviewed_by"],
+                "reviewed_at": report["reviewed_at"],
+                "content": report_content,
+            }
+
+    def get_workpaper_voucher_original(self, actor, workpaper_id, voucher_id):
+        with self.db.transaction(actor=actor) as conn:
+            self._require_read(conn, actor)
+            row = self._workpaper_accessible_row(conn, actor, workpaper_id)
+            content = self._workpaper_content_for_row(row)
+            voucher = conn.execute(
+                "SELECT * FROM vouchers WHERE id=? AND firm_id=?",
+                (voucher_id, actor.firm_id),
+            ).fetchone()
+            if not voucher:
+                raise AccountingError("凭证原件不存在", 404)
+            # 凭证所属公司必须在本底稿合并范围内（按实体或调整来源）
+            entities = content.get("entities") or []
+            in_scope = {entity["company_id"] for entity in entities}
+            voucher_company = voucher["company_id"]
+            if voucher_company not in in_scope:
+                raise AccountingError("该凭证不在本合并底稿来源范围内", 404)
+            entity = next(item for item in entities if item["company_id"] == voucher_company)
+            if not self._evidence_readable(conn, actor, entity["book_id"]):
+                raise AccountingError("当前账号无权下载该成员企业的凭证原件", 403)
+            lines = conn.execute(
+                "SELECT * FROM voucher_lines WHERE voucher_id=? ORDER BY line_no",
+                (voucher_id,),
+            ).fetchall()
+            document = None
+            doc_row = None
+            if voucher["source_id"]:
+                doc_row = conn.execute(
+                    "SELECT * FROM accounting_documents WHERE id=? AND firm_id=?",
+                    (voucher["source_id"], actor.firm_id),
+                ).fetchone()
+            if doc_row is None:
+                doc_row = conn.execute(
+                    "SELECT d.* FROM accounting_document_vouchers l "
+                    "JOIN accounting_documents d ON d.id=l.document_id "
+                    "WHERE l.voucher_id=? AND l.firm_id=? AND d.firm_id=?",
+                    (voucher_id, actor.firm_id, actor.firm_id),
+                ).fetchone()
+            if doc_row:
+                document = {
+                    key: doc_row[key]
+                    for key in doc_row.keys()
+                    if key
+                    in (
+                        "id",
+                        "firm_id",
+                        "company_id",
+                        "book_id",
+                        "status",
+                        "version",
+                        "document_type",
+                        "title",
+                        "created_by",
+                        "created_at",
+                    )
+                }
+            voucher_view = {
+                "id": voucher["id"],
+                "firm_id": voucher["firm_id"],
+                "company_id": voucher["company_id"],
+                "book_id": voucher["book_id"],
+                "period": voucher["period"],
+                "voucher_type": voucher["voucher_type"],
+                "voucher_no": voucher["voucher_no"],
+                "voucher_date": voucher["voucher_date"],
+                "status": voucher["status"],
+                "description": voucher["description"],
+                "source_kind": voucher["source_kind"],
+                "source_id": voucher["source_id"],
+                "reversal_of": voucher["reversal_of"],
+                "relation_kind": voucher["relation_kind"],
+                "content_fingerprint": voucher["content_fingerprint"],
+                "posted_by": voucher["posted_by"],
+                "posted_at": voucher["posted_at"],
+            }
+            line_views = [
+                {
+                    "line_no": line["line_no"],
+                    "account_id": line["account_id"],
+                    "account_version": line["account_version"],
+                    "code_snapshot": line["code_snapshot"],
+                    "name_snapshot": line["name_snapshot"],
+                    "debit_cents": line["debit_cents"],
+                    "credit_cents": line["credit_cents"],
+                    "aux_json": line["aux_json"],
+                    "source_ref": line["source_ref"],
+                }
+                for line in lines
+            ]
+            original_sha = _fingerprint(
+                {
+                    "voucher": voucher_view,
+                    "lines": line_views,
+                }
+            )
+            return {
+                "workpaper_id": row["id"],
+                "voucher": voucher_view,
+                "lines": line_views,
+                "document": document,
+                "original_sha256": original_sha,
+            }
 
     def list_events(self, actor, group_id, limit=100):
         with self.db.transaction(actor=actor) as conn:

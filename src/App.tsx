@@ -174,6 +174,7 @@ export default function App() {
   const [materialTarget, setMaterialTarget] = useState('');
   const [deliveryTarget, setDeliveryTarget] = useState('');
   const [feeVarianceTarget, setFeeVarianceTarget] = useState('');
+  const [writeoffTarget, setWriteoffTarget] = useState('');
   const [integrationFocus, setIntegrationFocus] = useState('');
   const [proposalTarget, setProposalTarget] = useState('');
   const inlineContext = useRef<{
@@ -234,6 +235,7 @@ export default function App() {
     setMaterialTarget('');
     setDeliveryTarget('');
     setFeeVarianceTarget('');
+    setWriteoffTarget('');
     setIntegrationFocus('');
     setProposalTarget('');
     setInlineTarget(null);
@@ -273,6 +275,12 @@ export default function App() {
     session && auth.homeBootstrap?.scope_key === session.scope_key ? auth.homeBootstrap : null;
   const profile = storedProfile ?? homeBootstrap?.profile ?? null;
   const [workPerspective, setWorkPerspective] = useState<WorkPerspectiveId | null>(null);
+  // scope_key 只在单次页面加载内有效（每次初始化随机生成），刷新后要继续保留岗位视角，
+  // 必须用稳定的「环境+事务所+用户」作为本地存储键。
+  const perspectiveStorageKey = useCallback((current: Session) => {
+    const who = current.user_id || current.user_name || current.scope_key;
+    return `nexus:work-perspective:${current.mode}:${current.firm_id ?? 'nofirm'}:${who}`;
+  }, []);
   useEffect(() => {
     if (!session || !profile) {
       setWorkPerspective(null);
@@ -282,23 +290,29 @@ export default function App() {
     const fallback = defaultWorkPerspective(role);
     let stored: string | null = null;
     try {
-      stored = window.localStorage.getItem(`nexus:work-perspective:${session.scope_key}`);
+      stored = window.localStorage.getItem(perspectiveStorageKey(session));
     } catch {
       stored = null;
     }
     setWorkPerspective(isWorkPerspectiveId(stored) ? stored : fallback);
-  }, [session?.scope_key, profile?.role, profile?.display_role]);
+  }, [
+    session?.scope_key,
+    session?.firm_id,
+    session?.user_id,
+    profile?.role,
+    profile?.display_role,
+  ]);
   const changeWorkPerspective = useCallback(
     (id: WorkPerspectiveId) => {
       setWorkPerspective(id);
       if (!session) return;
       try {
-        window.localStorage.setItem(`nexus:work-perspective:${session.scope_key}`, id);
+        window.localStorage.setItem(perspectiveStorageKey(session), id);
       } catch {
         /* storage may be unavailable in private browsing; perspective still applies */
       }
     },
-    [session],
+    [session, perspectiveStorageKey],
   );
   const defaultLandingFor = useRef('');
   const entryPath = useRef(location.pathname);
@@ -567,6 +581,7 @@ export default function App() {
     jobId: queueJobTarget,
     migrationId: migrationTarget,
     deliveryId: deliveryTarget,
+    writeoffId: writeoffTarget,
     proposalId: proposalTarget,
     reviewBookId: inlineTarget?.bookId ?? '',
     reviewDraftId: inlineTarget?.draftId ?? '',
@@ -635,6 +650,7 @@ export default function App() {
       setDocumentsTarget(undefined);
       setMigrationTarget(route.migrationId);
       setDeliveryTarget(route.deliveryId);
+      setWriteoffTarget(route.writeoffId);
       setProposalTarget(route.proposalId);
       setOperationsTarget(route.view === 'operations' ? route.companyId : '');
       setOperationsAlert(route.view === 'operations' ? route.alertId : '');
@@ -688,6 +704,7 @@ export default function App() {
       explicit.jobId ||
       explicit.migrationId ||
       explicit.deliveryId ||
+      explicit.writeoffId ||
       explicit.proposalId ||
       explicit.materialId ||
       explicit.search,
@@ -697,9 +714,10 @@ export default function App() {
       return;
     }
     const role = presentationRole(profile);
-    const target = defaultWorkPerspective(role) && role !== 'admin'
-      ? 'workbench'
-      : roleHome(role, profile).defaultView;
+    const target =
+      defaultWorkPerspective(role) && role !== 'admin'
+        ? 'workbench'
+        : roleHome(role, profile).defaultView;
     defaultLandingFor.current = key;
     if (target === 'admin') {
       if (me?.permissions.manage_admin || me?.permissions.manage_firm)
@@ -922,6 +940,7 @@ export default function App() {
     setMaterialTarget('');
     setDeliveryTarget('');
     setFeeVarianceTarget('');
+    setWriteoffTarget('');
     setIntegrationFocus('');
     if (view === 'accounting') {
       setFilter('all');
@@ -1018,6 +1037,13 @@ export default function App() {
       setDeliveryTarget('');
       setIntegrationFocus(target.id);
       setRouteView('integration');
+      if (routeUsesBook) void initialize(undefined, target.bookId);
+    } else if (target.type === 'writeoff' && target.bookId) {
+      go('accounting');
+      setBookId(target.bookId);
+      focusBookRef.current = target.bookId;
+      setWriteoffTarget(target.id);
+      setRouteView('writeoff');
       if (routeUsesBook) void initialize(undefined, target.bookId);
     } else if (target.type === 'migration' && target.bookId) {
       go('accounting');
@@ -1529,6 +1555,7 @@ export default function App() {
     materialTarget,
     deliveryTarget,
     feeVarianceTarget,
+    writeoffTarget,
     integrationFocus,
     migrationTarget,
     operationsTarget,
@@ -2002,7 +2029,7 @@ export default function App() {
           presentationNav={
             profile
               ? activeWorkPerspective
-            ? perspectiveNav(activeWorkPerspective, navigationCapabilities, activeRole)
+                ? perspectiveNav(activeWorkPerspective, navigationCapabilities, activeRole)
                 : primaryNav(presentationRole(profile), navigationCapabilities)
               : undefined
           }

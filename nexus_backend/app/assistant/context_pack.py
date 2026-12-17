@@ -62,6 +62,33 @@ def _rows(value):
     return value
 
 
+def _tax_filing(value):
+    """Verified-only tax filing projection; local confirmation is never filed."""
+    if not isinstance(value, dict):
+        return None
+    states = value.get("states") if isinstance(value.get("states"), dict) else {}
+    return {
+        "period": str(value.get("period") or ""),
+        "vat_external_verified": bool(value.get("vat_external_verified")),
+        "surtax_external_verified": bool(value.get("surtax_external_verified")),
+        "external_filing_verified": bool(value.get("external_filing_verified")),
+        "vat_local_confirmed": bool(value.get("vat_local_confirmed")),
+        "surtax_local_confirmed": bool(value.get("surtax_local_confirmed")),
+        "local_confirmed_only_kinds": [
+            str(kind) for kind in (value.get("local_confirmed_only_kinds") or [])[:4]
+        ],
+        "external_verified_kinds": [
+            str(kind) for kind in (value.get("external_verified_kinds") or [])[:4]
+        ],
+        "externally_filed": bool(value.get("externally_filed")),
+        "states": {
+            "vat": str(states.get("vat") or ""),
+            "surtax": str(states.get("surtax") or ""),
+        },
+        "note": str(value.get("note") or ""),
+    }
+
+
 def _failure(error):
     code = "context_too_large" if isinstance(error, BudgetExceeded) else "context_invalid"
     result = ProviderError(
@@ -271,6 +298,7 @@ def build_assistant_context_pack(
                                 "expense_total": str(bk.get("expense_total") or "0.00"),
                                 "net_cashflow": str(bk.get("net_cashflow") or "0.00"),
                                 "draft_counts": dict(bk.get("draft_counts") or {}),
+                                "tax_filing": _tax_filing(bk.get("tax_filing")),
                             }
                             for bk in _rows(comp.get("books", []))[:10]
                         ],
@@ -302,7 +330,10 @@ def build_assistant_context_pack(
                 "target_period": raw_focus.get("target_period"),
                 "latest_available_period": raw_focus.get("latest_available_period"),
                 "missing_target_period": bool(raw_focus.get("missing_target_period", False)),
-                "books": _rows(raw_focus.get("books", []))[:2],
+                "books": [
+                    {**row, "tax_filing": _tax_filing(row.get("tax_filing"))}
+                    for row in _rows(raw_focus.get("books", []))[:2]
+                ],
             }
             add("focused_company", cleaned_focus, kind="focused_company_financials")
         facts.append(Fact("current_question", question, 1, "user_text"))

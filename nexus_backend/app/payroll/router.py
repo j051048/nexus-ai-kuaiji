@@ -48,6 +48,15 @@ def build_payroll_router(actor_dependency):
     ):
         return payroll.overview(actor, book_id, period_value=period)
 
+    @router.get("/inventory")
+    def get_inventory(
+        book_id: str = BOOK_QUERY,
+        actor=Depends(actor_dependency),
+        payroll=Depends(service),
+    ):
+        # 只读盘点：历史已入账合成工资记录只盘点、不改写；纠错走人工凭证路径。
+        return payroll.inventory(actor, book_id)
+
     # ---- policies -------------------------------------------------------
     @router.get("/policies")
     def list_policies(

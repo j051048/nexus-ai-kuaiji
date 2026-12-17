@@ -8,6 +8,8 @@
 历史授权永不删除。所有变更写审计事件。
 """
 
+from __future__ import annotations
+
 import json
 from datetime import datetime, timezone
 from typing import Literal
@@ -38,10 +40,14 @@ ROLE_LABELS = {
 }
 ROLE_DESCRIPTIONS = {
     "accounting_operator": "录入、编辑、提交会计单据并编制凭证草稿（不得复核）。",
-    "funds_operator": "维护付款台账、生成付款单据并制单付款（不得复核或审批付款）。",
+    "funds_operator": (
+        "维护付款台账、生成付款单据；历史兼容账套可制单付款，"
+        "显式资金授权账套须另获 payment_maker 资金授权（不得复核或审批付款）。"
+    ),
     "tax_operator": "维护计提摊销与税务相关台账单据（不得复核）。",
     "review_supervisor": (
-        "独立复核会计单据、凭证与付款审批（仅事务所非管理复核员或企业财务岗可授予；"
+        "独立复核会计单据与凭证（不得审批付款；付款审批须在显式资金授权账套"
+        "另获 payment_approver 授权；仅事务所非管理复核员或企业财务岗可授予；"
         "管理复核分离开启时事务所管理者不得授予；须与经办岗分离）。"
     ),
     "independent_reviewer": (
@@ -55,9 +61,9 @@ ROLE_DESCRIPTIONS = {
 }
 ROLE_CAPABILITIES = {
     "accounting_operator": ["edit"],
-    "funds_operator": ["edit", "pay"],
+    "funds_operator": ["edit"],
     "tax_operator": ["edit"],
-    "review_supervisor": ["review", "approve_payment"],
+    "review_supervisor": ["review"],
     "independent_reviewer": ["review"],
     "archive_manager": ["export"],
 }
@@ -73,6 +79,10 @@ CAPABILITY_LABELS = {
     "voucher_review": "复核凭证/复核红冲",
 }
 PAYMENT_LABELS = {"cashier": "出纳", "treasury_approver": "资金审批人"}
+FUNDING_LABELS = {
+    "payment_maker": "付款制单人（显式资金授权）",
+    "payment_approver": "付款审批人（显式资金授权）",
+}
 VOUCHER_LABELS = {"voucher_maker": "单据凭证制单岗", "voucher_reviewer": "单据凭证复核岗"}
 
 DOCUMENT_TYPES = [
@@ -114,6 +124,8 @@ SEPARATION_RULES = [
     "复核职责岗仅授予事务所非管理复核员或企业财务岗；管理复核分离开启时，事务所管理者不得授予复核职责岗。",
     "档案管理岗仅授予具备出档资格的事务所复核员或企业财务岗（普通经办/查看账号不能授予）。",
     "出纳与资金审批人不得由同一账号兼任；资金审批人不得兼任经办岗。",
+    "出纳不得由具备复核权限的账号担任（含基础复核、复核职责岗、管理者自动管理与临时复核委托）。",
+    "账套编辑权、复核权与临时复核委托均不隐含付款制单或付款审批；显式资金授权账套须另行授予 payment_maker / payment_approver。",
     "档案管理岗不得兼任经办、复核、资金或凭证岗位。",
     "同一账套存在档案管理岗时，导出/出档仅由档案管理岗与管理者执行，复核权限不再隐含导出权。",
     "动作层分离：付款制单人与审批人必须不同；单据制单人与复核人必须不同；单据凭证生成人与复核人按复核政策分离（默认独立复核模式拒绝制单人复核本人凭证，单独办理模式为事务所显式配置的既有例外）。",
@@ -244,6 +256,7 @@ class DutyRoleService:
             ("book_duty_roles", "book_id"),
             ("book_payment_roles", "book_id"),
             ("book_document_voucher_roles", "book_id"),
+            ("book_funding_authorizations", "book_id"),
         ):
             extra = conn.execute(
                 f"SELECT DISTINCT r.user_id,u.name AS user_name FROM {table} r "
@@ -257,6 +270,11 @@ class DutyRoleService:
                 )
         users = []
         now = _now()
+        policy_row = conn.execute(
+            "SELECT * FROM book_funding_policies WHERE book_id=? AND firm_id=?",
+            (book_id, firm_id),
+        ).fetchone()
+        funding_mode = policy_row["mode"] if policy_row else "legacy"
         for user_id, info in sorted(named.items(), key=lambda item: item[1]["user_name"] or ""):
             firm_row = conn.execute(
                 "SELECT role FROM memberships WHERE firm_id=? AND user_id=?",
@@ -283,10 +301,18 @@ class DutyRoleService:
                 is not None
             )
             duty_roles = self._active_roles(conn, "book_duty_roles", firm_id, book_id, user_id)
-            payment_roles = self._active_roles(conn, "book_payment_roles", firm_id, book_id, user_id)
+            payment_roles = self._active_roles(
+                conn, "book_payment_roles", firm_id, book_id, user_id
+            )
             voucher_roles = self._active_roles(
                 conn, "book_document_voucher_roles", firm_id, book_id, user_id
             )
+            funding_rows = conn.execute(
+                "SELECT auth_role FROM book_funding_authorizations "
+                "WHERE book_id=? AND firm_id=? AND user_id=? AND state='active'",
+                (book_id, firm_id, user_id),
+            ).fetchall()
+            funding_roles = frozenset(row["auth_role"] for row in funding_rows)
             permissions = self.access.permissions(
                 firm_role,
                 book_role,
@@ -297,6 +323,8 @@ class DutyRoleService:
                 voucher_roles=voucher_roles,
                 duty_roles=duty_roles,
                 archive_managed=archive_managed,
+                funding_mode=funding_mode,
+                funding_roles=funding_roles,
             )
             users.append(
                 {
@@ -315,10 +343,20 @@ class DutyRoleService:
                         {"role": role, "label": VOUCHER_LABELS.get(role, role)}
                         for role in sorted(voucher_roles)
                     ],
+                    "funding_roles": [
+                        {"role": role, "label": FUNDING_LABELS.get(role, role)}
+                        for role in sorted(funding_roles)
+                    ],
                     "capabilities": permissions,
                     "conflicts": self._conflicts(
-                        firm_role, book_role, company_role, separation, delegated,
-                        duty_roles, payment_roles, voucher_roles,
+                        firm_role,
+                        book_role,
+                        company_role,
+                        separation,
+                        delegated,
+                        duty_roles,
+                        payment_roles,
+                        voucher_roles,
                     ),
                 }
             )
@@ -352,6 +390,20 @@ class DutyRoleService:
             ],
             "document_types": DOCUMENT_TYPES,
             "separation_rules": SEPARATION_RULES,
+            "funding": {
+                "mode": funding_mode,
+                "mode_label": "显式资金授权"
+                if funding_mode == "explicit"
+                else "历史兼容（legacy）",
+                "explicit_requires_grant": True,
+                "note": (
+                    "本账套要求显式资金授权：付款制单与审批仅授予取得 payment_maker / "
+                    "payment_approver 有效授权的账号，编辑、复核与临时委托不隐含资金权限。"
+                    if funding_mode == "explicit"
+                    else "本账套沿用历史兼容策略：按既有出纳/资金审批岗位与资金经办岗判定；"
+                    "改为试点账套时须显式启用资金授权并逐人授予，不批量提权。"
+                ),
+            },
             "users": users,
             "can_grant": bool(book["permissions"].get("manage")),
             "generated_at": now,
@@ -377,8 +429,14 @@ class DutyRoleService:
 
     @staticmethod
     def _conflicts(
-        firm_role, book_role, company_role, separation, delegated,
-        duty_roles, payment_roles, voucher_roles,
+        firm_role,
+        book_role,
+        company_role,
+        separation,
+        delegated,
+        duty_roles,
+        payment_roles,
+        voucher_roles,
     ) -> list[str]:
         conflicts = []
         duty = set(duty_roles)
@@ -402,14 +460,30 @@ class DutyRoleService:
             conflicts.append("资金审批人不得兼任经办岗。")
         if review_duty and "cashier" in payment_roles:
             conflicts.append("出纳不得兼任复核岗。")
+        elif "cashier" in payment_roles:
+            effective = AccessControl.permissions(
+                firm_role,
+                book_role,
+                company_role,
+                management_review_separation=separation,
+                delegated_reviewer=delegated,
+                payment_roles=payment_roles,
+                voucher_roles=voucher_roles,
+                duty_roles=duty_roles,
+            )
+            if effective.get("review"):
+                conflicts.append("出纳不得由具备复核权限的账号担任（复核与出纳职责必须分离）。")
         if "cashier" in payment_roles and "treasury_approver" in payment_roles:
             conflicts.append("出纳与资金审批人不得由同一账号担任。")
         if archive and (
             duty - {"archive_manager"} or payment_roles or voucher_roles or base_review or delegated
         ):
             conflicts.append("档案管理岗不得兼任经办、复核、资金或凭证岗位。")
-        if archive and book_role in {"editor", "reviewer"} and firm_role in FIRM_EDITORS and (
-            base_review or book_role == "reviewer"
+        if (
+            archive
+            and book_role in {"editor", "reviewer"}
+            and firm_role in FIRM_EDITORS
+            and (base_review or book_role == "reviewer")
         ):
             conflicts.append("档案管理岗不得与复核权限并存。")
         if review_duty and separation and firm_role in FIRM_MANAGERS:
@@ -430,9 +504,7 @@ class DutyRoleService:
         ) as conn:
             book = self.access.book(conn, actor, book_id, "read")
             self._require_manager(conn, actor, book, company_id)
-            target = conn.execute(
-                "SELECT id,active FROM users WHERE id=?", (user_id,)
-            ).fetchone()
+            target = conn.execute("SELECT id,active FROM users WHERE id=?", (user_id,)).fetchone()
             if not target or not int(target["active"]):
                 raise AccountingError("被授权账号不存在或已停用", 404)
             try:
@@ -548,45 +620,33 @@ class DutyRoleService:
                     "被授权人不具备这本账的经办基础权限，不能授予经办职责岗位", 409
                 )
             if base["review"] or duties & DUTY_REVIEWERS:
-                raise AccountingError(
-                    "经办职责岗位不得授予已具备复核权限或复核岗位的账号", 409
-                )
+                raise AccountingError("经办职责岗位不得授予已具备复核权限或复核岗位的账号", 409)
             if "treasury_approver" in payments or "voucher_reviewer" in vouchers:
-                raise AccountingError(
-                    "该账号已承担复核或资金审批岗位，不能再授予经办职责岗位", 409
-                )
+                raise AccountingError("该账号已承担复核或资金审批岗位，不能再授予经办职责岗位", 409)
+            if "archive_manager" in duties:
+                raise AccountingError("档案管理岗位必须与经办职责岗位分离，不能在同一账号兼任", 409)
         elif role in DUTY_REVIEWERS:
             if not reviewer_principal:
                 raise AccountingError(
                     "被授权人不具备这本账的复核基础权限，不能授予复核职责岗位", 409
                 )
             if separation and firm_role in FIRM_MANAGERS:
-                raise AccountingError(
-                    "管理复核分离已启用，事务所管理者不得授予复核职责岗位", 409
-                )
+                raise AccountingError("管理复核分离已启用，事务所管理者不得授予复核职责岗位", 409)
             if base["edit"] or duties & DUTY_MAKERS:
                 raise AccountingError(
                     "复核职责岗位必须与经办职责分离，不得授予已具备编辑权限或经办岗位的账号", 409
                 )
             if "cashier" in payments or "voucher_maker" in vouchers:
-                raise AccountingError(
-                    "该账号已承担出纳或凭证制单岗位，不能再授予复核职责岗位", 409
-                )
+                raise AccountingError("该账号已承担出纳或凭证制单岗位，不能再授予复核职责岗位", 409)
+            if "archive_manager" in duties:
+                raise AccountingError("档案管理岗位必须与复核职责岗位分离，不能在同一账号兼任", 409)
         else:  # archive_manager
             if not (firm_role in FIRM_REVIEWERS or company_ledger):
                 raise AccountingError(
                     "档案管理岗位要求被授权人具备事务所复核员或企业财务岗的出档资格", 409
                 )
-            if (
-                base["review"]
-                or base["edit"]
-                or bool(duties)
-                or bool(payments)
-                or bool(vouchers)
-            ):
-                raise AccountingError(
-                    "档案管理岗位必须与经办、复核、资金和凭证岗位分离", 409
-                )
+            if base["review"] or base["edit"] or bool(duties) or bool(payments) or bool(vouchers):
+                raise AccountingError("档案管理岗位必须与经办、复核、资金和凭证岗位分离", 409)
 
     # ---------------------------------------------------------------- helpers
     def _company(self, actor: Actor, book_id: str):

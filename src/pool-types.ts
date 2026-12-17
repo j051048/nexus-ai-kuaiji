@@ -280,6 +280,8 @@ export type MetricDefinition = {
   unit: string;
   time_window: string;
   source: string;
+  version?: string;
+  deprecated_alias_of?: string;
 };
 
 export type RateMetric = {
@@ -291,16 +293,48 @@ export type RateMetric = {
   unit: 'ratio';
   display: string;
   source: string;
+  data_status?: 'sufficient' | 'insufficient_denominator';
+  period?: string;
+  updated_at?: string;
+  caliber_version?: string;
+  numerator_definition?: string;
+  denominator_definition?: string;
 };
 
 export type ManualMinutesMetric = {
   code: string;
   label: string;
   value: number;
-  unit: 'minutes';
+  numerator?: number;
+  denominator?: number;
+  unit: 'minutes' | 'minutes_total';
   display: string;
   document_count: number;
   source: string;
+  is_labour_time?: boolean;
+  deprecated?: boolean;
+  deprecated_alias_of?: string;
+  measure?: string;
+  period?: string;
+  updated_at?: string;
+  note?: string;
+};
+
+export type EffectiveWorkMetric = {
+  code: string;
+  label: string;
+  value: number | null;
+  numerator: number | null;
+  denominator: number;
+  unit: 'minutes_total';
+  display: string;
+  data_status: string;
+  display_reason?: string;
+  waiting_seconds_by_category?: Record<string, number | null>;
+  period?: string;
+  source: string;
+  updated_at: string | null;
+  caliber_version?: string;
 };
 
 export type PendingMetric = {
@@ -338,6 +372,46 @@ export type MetricsGroup = {
   exception_document_count: number;
   exception_rate: number | null;
   exception_display: string;
+  documents_in_scope?: number;
+  automated_handling_count?: number;
+  automated_handling_rate?: number | null;
+  automated_handling_display?: string;
+  first_pass_count?: number;
+  first_pass_rate?: number | null;
+  first_pass_display?: string;
+  formal_completion_count?: number;
+  formal_completion_rate?: number | null;
+  formal_completion_display?: string;
+  manual_change_count?: number;
+  manual_change_rate?: number | null;
+  manual_change_display?: string;
+  rejection_count?: number;
+  rejection_rate?: number | null;
+  rejection_display?: string;
+  exclusion_reasons?: Record<string, number>;
+};
+
+export type MetricsSampleRow = {
+  sample_id: string;
+  document_no: string;
+  company_id: string;
+  book_id: string;
+  document_type?: string;
+  period: string;
+  process_version: string;
+  process_version_recorded?: boolean;
+  source_kind: string;
+  flags: Record<string, boolean>;
+  exclusion_reasons: string[];
+  submitted_at: string;
+  approved_at: string | null;
+  process_elapsed_seconds: number;
+};
+
+export type MetricsExclusions = {
+  excluded_documents: number;
+  reasons: Record<string, number>;
+  reason_labels: Record<string, string>;
 };
 
 export type AutomationMetrics = {
@@ -345,23 +419,43 @@ export type AutomationMetrics = {
   book_id: string | null;
   document_type: string | null;
   period: string | null;
+  caliber_version?: string;
+  caliber_history?: { version: string; note: string }[];
   window: { from: string; to: string; timezone: string; basis: string };
   as_of: string;
   metrics: {
     straight_through_rate: RateMetric;
+    automated_handling_rate: RateMetric;
+    first_pass_rate: RateMetric;
+    formal_completion_rate: RateMetric;
     exception_rate: RateMetric;
+    manual_change_rate: RateMetric;
+    rejection_rate: RateMetric;
+    process_elapsed_minutes: ManualMinutesMetric;
+    effective_work_minutes: EffectiveWorkMetric;
     manual_minutes: ManualMinutesMetric;
     pending_count: PendingMetric;
     overdue_count: OverdueMetric;
   };
+  breakdown?: Record<string, number>;
+  exclusions?: { straight_through_rate: MetricsExclusions };
+  sample_ledger?: MetricsSampleRow[];
   counts: {
     submitted_documents: number;
     straight_through_documents: number;
     exception_documents: number;
     documents_in_scope: number;
+    automated_handling_documents?: number;
+    first_pass_documents?: number;
+    formal_completion_documents?: number;
+    manual_change_documents?: number;
+    rejection_documents?: number;
   };
   by_document_type: MetricsGroup[];
   by_period: MetricsGroup[];
+  by_company?: MetricsGroup[];
+  by_book?: MetricsGroup[];
+  by_process_version?: MetricsGroup[];
   definitions: MetricDefinition[];
   telemetry: { event_count: number; by_type: Record<string, number>; note: string };
   source: string;
@@ -370,6 +464,8 @@ export type AutomationMetrics = {
 
 export type MetricsFilters = {
   company_id?: string;
+  book_id?: string;
+  document_type?: string;
   period?: string;
   from?: string;
   to?: string;
@@ -397,6 +493,8 @@ export function poolQuery(filters: PoolFilters): string {
 export function metricsQuery(filters: MetricsFilters): string {
   const query = buildQueryString({
     company_id: filters.company_id,
+    book_id: filters.book_id,
+    document_type: filters.document_type,
     period: filters.period,
     from: filters.from?.trim(),
     to: filters.to?.trim(),

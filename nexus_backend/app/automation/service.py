@@ -90,9 +90,7 @@ class AutomationService:
         self.access = AccessControl()
         self.documents = documents or DocumentService(db)
         self.invoices = invoices or InvoiceImportService(db, None, None)
-        self.pool = exception_pool or ExceptionPoolService(
-            db, intelligence=_NullIntelligence()
-        )
+        self.pool = exception_pool or ExceptionPoolService(db, intelligence=_NullIntelligence())
 
     # ------------------------------------------------------------- primitives
     def _scope(self, actor, book_id, capability):
@@ -184,7 +182,8 @@ class AutomationService:
         unknown = [item for item in whitelist if item not in rules.AUTOMATION_DOCUMENT_TYPES]
         if unknown:
             raise AccountingError(
-                "L3 白名单只能包含本期支持的单据类型：" + "、".join(rules.AUTOMATION_DOCUMENT_TYPES),
+                "L3 白名单只能包含本期支持的单据类型："
+                + "、".join(rules.AUTOMATION_DOCUMENT_TYPES),
                 422,
             )
         if payload.l3_enabled and not whitelist:
@@ -426,9 +425,7 @@ class AutomationService:
                 ).fetchone()
                 if existing is not None:
                     if existing["request_hash"] != request_hash:
-                        raise AccountingError(
-                            "同一幂等键已用于不同的自动化请求，请更换幂等键", 409
-                        )
+                        raise AccountingError("同一幂等键已用于不同的自动化请求，请更换幂等键", 409)
                     stored = json.loads(existing["result_json"]) if existing["result_json"] else {}
                     response = dict(stored)
                     response["idempotent_replay"] = True
@@ -479,11 +476,7 @@ class AutomationService:
                     stats["suggested_count"] += 1
                 if linked:
                     stats["exception_linked"] += 1
-                if (
-                    not reused
-                    and row["status"] == "suggested"
-                    and row["level"] == "L3"
-                ):
+                if not reused and row["status"] == "suggested" and row["level"] == "L3":
                     l3_candidates.append(row["id"])
                 suggestions.append(self._view(row))
             summary = {
@@ -574,7 +567,10 @@ class AutomationService:
                     refreshed.append(self._view(row))
                 response["suggestions"] = refreshed
                 response["l3_auto_drafts"] = auto_results
-                response["summary"] = {**response["summary"], "l3_auto_draft_count": len(auto_results)}
+                response["summary"] = {
+                    **response["summary"],
+                    "l3_auto_draft_count": len(auto_results),
+                }
                 self._event(
                     conn,
                     actor,
@@ -601,8 +597,7 @@ class AutomationService:
 
     def _store_suggestion(self, conn, actor, book, run_id, task_type, item, at):
         existing = conn.execute(
-            "SELECT * FROM automation_suggestions WHERE firm_id=? AND company_id=? "
-            "AND dedup_key=?",
+            "SELECT * FROM automation_suggestions WHERE firm_id=? AND company_id=? AND dedup_key=?",
             (book["firm_id"], book["company_id"], item["dedup_key"]),
         ).fetchone()
         if existing is not None:
@@ -619,9 +614,7 @@ class AutomationService:
             linked = False
             if exists_manual := existing["status"] == "manual_review":
                 if existing["exception_item_id"] is None:
-                    existing, linked = self._ensure_exception(
-                        conn, actor, book, existing, item, at
-                    )
+                    existing, linked = self._ensure_exception(conn, actor, book, existing, item, at)
             del exists_manual
             return existing, True, linked
         suggestion_id = "asg_" + uuid4().hex[:24]
@@ -875,7 +868,9 @@ class AutomationService:
                         "currency": "CNY",
                         "lines": lines,
                     }
-            label = rules.DOCUMENT_TYPE_LABELS.get(document_type or "", document_type or "未识别单据")
+            label = rules.DOCUMENT_TYPE_LABELS.get(
+                document_type or "", document_type or "未识别单据"
+            )
             if document is not None:
                 title = f"{label}草稿建议：{fields['counterparty']} {fields['amount']}"[:200]
             else:
@@ -893,9 +888,7 @@ class AutomationService:
                     "template": template_brief,
                     "active_templates": [t["code"] for t in active_templates],
                     "required_account_codes": required_codes,
-                    "accounts_active": {
-                        code: active_accounts.get(code) for code in required_codes
-                    },
+                    "accounts_active": {code: active_accounts.get(code) for code in required_codes},
                     "period": period_case,
                 },
                 "reasons": reasons,
@@ -908,15 +901,9 @@ class AutomationService:
                 "template": template_brief,
                 "rejected_draft": None if document is not None else {"fields": fields},
             }
-            whitelist = (
-                json.loads(settings_row["l3_whitelist_json"]) if settings_row else []
-            )
+            whitelist = json.loads(settings_row["l3_whitelist_json"]) if settings_row else []
             l3_enabled = bool(settings_row["l3_enabled"]) if settings_row else False
-            level = (
-                "L3"
-                if auto_eligible and l3_enabled and document_type in whitelist
-                else "L2"
-            )
+            level = "L3" if auto_eligible and l3_enabled and document_type in whitelist else "L2"
             decision = "auto_suggest" if auto_eligible else "manual_review"
             item = {
                 "decision": decision,
@@ -1086,9 +1073,7 @@ class AutomationService:
         account, serial = reference.split("|", 1)
         description = row["description"] or ""
         suffix = " " + serial
-        counterparty = (
-            description[: -len(suffix)] if description.endswith(suffix) else description
-        )
+        counterparty = description[: -len(suffix)] if description.endswith(suffix) else description
         return StatementLine(
             account=account,
             serial=serial,
@@ -1158,15 +1143,13 @@ class AutomationService:
         matched_existing = [
             receipt
             for receipt in receipts
-            if receipt.receipt_id in matches
-            and matches[receipt.receipt_id]["status"] == "matched"
+            if receipt.receipt_id in matches and matches[receipt.receipt_id]["status"] == "matched"
         ]
         remaining = [
             receipt
             for receipt in receipts
             if not (
-                receipt.receipt_id in matches
-                and matches[receipt.receipt_id]["status"] == "matched"
+                receipt.receipt_id in matches and matches[receipt.receipt_id]["status"] == "matched"
             )
         ]
         outcomes = []
@@ -1193,10 +1176,7 @@ class AutomationService:
                 )
             else:
                 verification = match_receipts([receipt], [line])
-                if (
-                    verification.matched
-                    and verification.matched[0][1] == line.line_id
-                ):
+                if verification.matched and verification.matched[0][1] == line.line_id:
                     outcomes.append(
                         {
                             "receipt": receipt,
@@ -1350,7 +1330,9 @@ class AutomationService:
                 items.append(
                     {
                         "decision": "auto_suggest",
-                        "dedup_key": f"bankmatch:{book['id']}:{receipt.receipt_id}:matched:{line.line_id}"[:200],
+                        "dedup_key": f"bankmatch:{book['id']}:{receipt.receipt_id}:matched:{line.line_id}"[
+                            :200
+                        ],
                         "rule_id": "bank-exact-five-fields.v1",
                         "confidence": 1.0,
                         "confidence_band": "high",
@@ -1368,7 +1350,12 @@ class AutomationService:
                 detail = outcome.get("detail") or ""
                 reasons = [{"code": reason, "message": detail}]
                 receipt_brief = None
-                if receipt.account or receipt.serial or receipt.counterparty or receipt.amount_cents:
+                if (
+                    receipt.account
+                    or receipt.serial
+                    or receipt.counterparty
+                    or receipt.amount_cents
+                ):
                     receipt_brief = self._receipt_brief(receipt)
                 payload = {
                     "receipt_record_id": receipt.receipt_id,
@@ -1418,7 +1405,9 @@ class AutomationService:
                 items.append(
                     {
                         "decision": "manual_review",
-                        "dedup_key": f"bankmatch:{book['id']}:{receipt.receipt_id}:manual:{reason}:{state_hash}"[:200],
+                        "dedup_key": f"bankmatch:{book['id']}:{receipt.receipt_id}:manual:{reason}:{state_hash}"[
+                            :200
+                        ],
                         "rule_id": "bank-exact-five-fields.v1",
                         "confidence": 0.3,
                         "confidence_band": "low",
@@ -1617,12 +1606,16 @@ class AutomationService:
                 items.append(
                     {
                         "decision": "manual_review",
-                        "dedup_key": f"invoicevoucher:{book['id']}:{batch_id}:{line}:manual:{state_hash}"[:200],
+                        "dedup_key": f"invoicevoucher:{book['id']}:{batch_id}:{line}:manual:{state_hash}"[
+                            :200
+                        ],
                         "rule_id": "invoice-standard-mapping.v1",
                         "confidence": 0.3,
                         "confidence_band": "low",
                         "level": "L2",
-                        "title": f"发票 {row.get('number') or line} 转凭证建议转人工：科目映射缺失"[:200],
+                        "title": f"发票 {row.get('number') or line} 转凭证建议转人工：科目映射缺失"[
+                            :200
+                        ],
                         "source_ref": f"invoice:{batch_id}:{line}"[:200],
                         "payload": {
                             "batch_id": batch_id,
@@ -1649,7 +1642,9 @@ class AutomationService:
                         },
                         "reasons": [reason],
                         "exception": {
-                            "title": f"自动化发票转凭证待人工确认：发票 {row.get('number') or line}"[:200],
+                            "title": f"自动化发票转凭证待人工确认：发票 {row.get('number') or line}"[
+                                :200
+                            ],
                             "category": "incomplete",
                             "severity": "warning",
                             "priority": "normal",
@@ -1672,7 +1667,9 @@ class AutomationService:
             items.append(
                 {
                     "decision": "auto_suggest",
-                    "dedup_key": f"invoicevoucher:{book['id']}:{batch_id}:{line}:{state_hash}"[:200],
+                    "dedup_key": f"invoicevoucher:{book['id']}:{batch_id}:{line}:{state_hash}"[
+                        :200
+                    ],
                     "rule_id": "invoice-standard-mapping.v1",
                     "confidence": 1.0,
                     "confidence_band": "high",
@@ -2018,9 +2015,7 @@ class AutomationService:
 
     def _finalize_failure(self, actor, book_id, suggestion_id, error, *, source, note):
         error_text = (
-            getattr(error, "detail", None)
-            or str(error)
-            or error.__class__.__name__
+            getattr(error, "detail", None) or str(error) or error.__class__.__name__
         ).strip()[:1000]
         if len(error_text) < 2:
             error_text = "确认动作失败：" + (error_text or "未知错误")
@@ -2071,8 +2066,7 @@ class AutomationService:
                 {"error": error_text, "source": source, "note": note},
             )
         raise AccountingError(
-            "确认失败，建议已标记为确认失败且系统不会自动重发，请人工核对后处理："
-            + error_text,
+            "确认失败，建议已标记为确认失败且系统不会自动重发，请人工核对后处理：" + error_text,
             409,
         )
 

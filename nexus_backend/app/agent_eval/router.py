@@ -27,9 +27,7 @@ def build_agent_eval_router(actor_dependency):
         actor=Depends(actor_dependency),
         agent_eval=Depends(service),
     ):
-        return agent_eval.list_eval_sets(
-            actor, book_id, limit=limit, offset=offset
-        )
+        return agent_eval.list_eval_sets(actor, book_id, limit=limit, offset=offset)
 
     @router.post("/sets")
     def create_set(
@@ -73,9 +71,7 @@ def build_agent_eval_router(actor_dependency):
         actor=Depends(actor_dependency),
         agent_eval=Depends(service),
     ):
-        return agent_eval.list_eval_runs(
-            actor, book_id, limit=limit, offset=offset
-        )
+        return agent_eval.list_eval_runs(actor, book_id, limit=limit, offset=offset)
 
     @router.get("/runs/{run_id}")
     def get_run(

@@ -122,7 +122,9 @@ class PoolManualCreate(InputModel):
     company_id: StrictStr = Field(min_length=1, max_length=100)
     book_id: StrictStr | None = Field(default=None, min_length=1, max_length=100)
     title: StrictStr = Field(min_length=2, max_length=200)
-    category: Literal["incomplete", "amount_mismatch", "source_missing", "approval_missing", "other"]
+    category: Literal[
+        "incomplete", "amount_mismatch", "source_missing", "approval_missing", "other"
+    ]
     severity: PoolSeverity = "warning"
     priority: PoolPriority = "normal"
     assignee_id: StrictStr | None = Field(default=None, min_length=1, max_length=80)

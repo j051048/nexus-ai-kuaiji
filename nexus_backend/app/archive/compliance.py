@@ -70,9 +70,7 @@ ANCHOR_ENV = {
     ),
 }
 
-PEM_CERT_PATTERN = re.compile(
-    r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", re.DOTALL
-)
+PEM_CERT_PATTERN = re.compile(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", re.DOTALL)
 MAX_CHAIN_CERTS = 5
 MAX_SIGNATURE_BYTES = 16384
 FUTURE_SKEW = timedelta(seconds=300)
@@ -194,8 +192,7 @@ def verify_signature_evidence(
 
     root_der = certificates[-1].public_bytes(serialization.Encoding.DER)
     anchor_hit = any(
-        anchor.public_bytes(serialization.Encoding.DER) == root_der
-        for anchor in anchors
+        anchor.public_bytes(serialization.Encoding.DER) == root_der for anchor in anchors
     )
     _run_check(
         checks,
@@ -231,9 +228,7 @@ def verify_signature_evidence(
 
     key_usage_ok = True
     try:
-        constraints = leaf.extensions.get_extension_for_class(
-            x509.BasicConstraints
-        ).value
+        constraints = leaf.extensions.get_extension_for_class(x509.BasicConstraints).value
         if constraints.ca:
             key_usage_ok = False
     except x509.ExtensionNotFound:
@@ -261,10 +256,7 @@ def verify_signature_evidence(
         eku = eku_extension.value
         oids = set(eku)
         if purpose == "timestamp":
-            eku_ok = (
-                ExtendedKeyUsageOID.TIME_STAMPING in oids
-                and bool(eku_extension.critical)
-            )
+            eku_ok = ExtendedKeyUsageOID.TIME_STAMPING in oids and bool(eku_extension.critical)
             eku_detail = "时间戳证书 EKU 含 critical timeStamping"
         else:
             eku_ok = bool(
@@ -566,25 +558,18 @@ def verify_recovery_bundle(
                 target_sha256=str(record.get("target_sha256") or ""),
             )
             payload = str(record.get("payload") or "").encode("utf-8")
-            target_ok = (
-                target_sha is not None and target_sha == record.get("target_sha256")
-            )
+            target_ok = target_sha is not None and target_sha == record.get("target_sha256")
             check(
                 f"signature:{record_id}:target",
                 target_ok,
-                "签名目标摘要与归档/转换产物一致"
-                if target_ok
-                else "签名目标不存在或摘要不一致",
+                "签名目标摘要与归档/转换产物一致" if target_ok else "签名目标不存在或摘要不一致",
             )
             check(
                 f"signature:{record_id}:payload",
-                payload == expected_payload
-                and digest(payload) == record.get("payload_sha256"),
+                payload == expected_payload and digest(payload) == record.get("payload_sha256"),
                 "签名负载与归档元数据一致",
             )
-            signature = base64.b64decode(
-                str(record.get("signature_base64") or ""), validate=True
-            )
+            signature = base64.b64decode(str(record.get("signature_base64") or ""), validate=True)
             result, failures = _verify_evidence(
                 chain_pem=str(record.get("certificate_chain_pem") or ""),
                 algorithm=str(record.get("algorithm") or ""),
@@ -612,9 +597,7 @@ def verify_recovery_bundle(
             target_type, target_id, manifest, conversion_map, manifest_sha
         )
         try:
-            target_ok = (
-                target_sha is not None and target_sha == record.get("target_sha256")
-            )
+            target_ok = target_sha is not None and target_sha == record.get("target_sha256")
             imprint_ok = target_ok and record.get("message_imprint") == target_sha
             check(
                 f"timestamp:{record_id}:target",
@@ -632,9 +615,7 @@ def verify_recovery_bundle(
                 digest(token_payload) == record.get("token_sha256"),
                 "时间戳令牌规范 JSON 摘要一致",
             )
-            signature = base64.b64decode(
-                str(record.get("signature_base64") or ""), validate=True
-            )
+            signature = base64.b64decode(str(record.get("signature_base64") or ""), validate=True)
             result, failures = _verify_evidence(
                 chain_pem=str(record.get("certificate_chain_pem") or ""),
                 algorithm=str(record.get("algorithm") or ""),
@@ -778,9 +759,9 @@ class ArchiveComplianceService:
                 "target_id": row["id"],
                 "target_sha256": row["manifest_sha256"],
                 "label": f"归档清单 {row['archive_no']} v{row['version']}",
-                "payload": self._payload(
-                    row, "manifest", row["id"], row["manifest_sha256"]
-                ).decode("utf-8"),
+                "payload": self._payload(row, "manifest", row["id"], row["manifest_sha256"]).decode(
+                    "utf-8"
+                ),
                 "payload_sha256": digest(
                     self._payload(row, "manifest", row["id"], row["manifest_sha256"])
                 ),
@@ -858,8 +839,7 @@ class ArchiveComplianceService:
                 "permissions": book["permissions"],
                 "archives": archives,
                 "formats": [
-                    {"format": fmt, "label": label}
-                    for fmt, label in FORMAT_LABELS.items()
+                    {"format": fmt, "label": label} for fmt, label in FORMAT_LABELS.items()
                 ],
                 "statement": COMPLIANCE_STATEMENT,
                 "trust": trust_status(),
@@ -934,9 +914,7 @@ class ArchiveComplianceService:
             "SELECT MAX(version) FROM archive_packages WHERE book_id=? AND period=?",
             (book["id"], row["period"]),
         ).fetchone()[0]
-        creator = conn.execute(
-            "SELECT name FROM users WHERE id=?", (row["created_by"],)
-        ).fetchone()
+        creator = conn.execute("SELECT name FROM users WHERE id=?", (row["created_by"],)).fetchone()
         return {
             "title": "电子会计凭证归档包",
             "archive_id": row["id"],
@@ -1019,12 +997,8 @@ class ArchiveComplianceService:
             except RuntimeError as error:
                 raise AccountingError(str(error), 500) from error
             if not validation.get("valid"):
-                failed = [
-                    item["id"] for item in validation.get("checks", []) if not item["ok"]
-                ]
-                raise AccountingError(
-                    f"生成的归档格式未通过结构校验：{', '.join(failed)}", 500
-                )
+                failed = [item["id"] for item in validation.get("checks", []) if not item["ok"]]
+                raise AccountingError(f"生成的归档格式未通过结构校验：{', '.join(failed)}", 500)
             conversion_id = str(uuid4())
             output_sha256 = digest(output)
             conn.execute(
@@ -1117,18 +1091,14 @@ class ArchiveComplianceService:
                 return self._signature_view(existing)
             self.archive._verified_manifest(row)
             self.archive._load_items(conn, row)
-            target_sha256 = self._resolve_target(
-                conn, row, request.target_type, request.target_id
-            )
+            target_sha256 = self._resolve_target(conn, row, request.target_type, request.target_id)
             anchors = trust_anchors("signer")
             if not anchors:
                 raise AccountingError(
                     "未配置签名信任锚；请通过部署环境变量配置测试或生产 CA 根证书", 409
                 )
             try:
-                signature_bytes = base64.b64decode(
-                    request.signature_base64, validate=True
-                )
+                signature_bytes = base64.b64decode(request.signature_base64, validate=True)
             except (binascii.Error, ValueError) as error:
                 raise AccountingError("签名值不是有效的 Base64", 400) from error
             if not signature_bytes or len(signature_bytes) > MAX_SIGNATURE_BYTES:
@@ -1137,9 +1107,7 @@ class ArchiveComplianceService:
                 certificates = parse_certificate_chain(request.certificate_chain_pem)
             except ValueError as error:
                 raise AccountingError(f"证书链无效：{error}", 400) from error
-            payload = self._payload(
-                row, request.target_type, request.target_id, target_sha256
-            )
+            payload = self._payload(row, request.target_type, request.target_id, target_sha256)
             verified_at = now()
             result, failures = _verify_evidence(
                 chain_pem=request.certificate_chain_pem,
@@ -1151,9 +1119,7 @@ class ArchiveComplianceService:
                 purpose="signature",
             )
             if not result["ok"]:
-                raise AccountingError(
-                    f"签名验证失败：{', '.join(failures)}", 400
-                )
+                raise AccountingError(f"签名验证失败：{', '.join(failures)}", 400)
             leaf = certificates[0]
             signature_id = str(uuid4())
             conn.execute(
@@ -1238,9 +1204,7 @@ class ArchiveComplianceService:
                 return self._timestamp_view(existing)
             self.archive._verified_manifest(row)
             self.archive._load_items(conn, row)
-            target_sha256 = self._resolve_target(
-                conn, row, request.target_type, request.target_id
-            )
+            target_sha256 = self._resolve_target(conn, row, request.target_type, request.target_id)
             anchors = trust_anchors("tsa")
             if not anchors:
                 raise AccountingError(
@@ -1258,9 +1222,7 @@ class ArchiveComplianceService:
             if gen_time > _parse_time(now()) + FUTURE_SKEW:
                 raise AccountingError("时间戳生成时间超出允许范围", 400)
             try:
-                signature_bytes = base64.b64decode(
-                    token.signature_base64, validate=True
-                )
+                signature_bytes = base64.b64decode(token.signature_base64, validate=True)
             except (binascii.Error, ValueError) as error:
                 raise AccountingError("时间戳签名值不是有效的 Base64", 400) from error
             if not signature_bytes or len(signature_bytes) > MAX_SIGNATURE_BYTES:
@@ -1284,9 +1246,7 @@ class ArchiveComplianceService:
                 purpose="timestamp",
             )
             if not result["ok"]:
-                raise AccountingError(
-                    f"时间戳验证失败：{', '.join(failures)}", 400
-                )
+                raise AccountingError(f"时间戳验证失败：{', '.join(failures)}", 400)
             leaf = certificates[0]
             timestamp_id = str(uuid4())
             created_at = now()
@@ -1398,11 +1358,7 @@ class ArchiveComplianceService:
                     sha_ok and structure_ok,
                     "转换产物摘要与结构校验通过"
                     if sha_ok and structure_ok
-                    else (
-                        "转换产物摘要不一致"
-                        if not sha_ok
-                        else "转换产物结构校验失败"
-                    ),
+                    else ("转换产物摘要不一致" if not sha_ok else "转换产物结构校验失败"),
                 )
 
             try:
@@ -1425,16 +1381,12 @@ class ArchiveComplianceService:
                         else None
                     )
                 )
-                target_ok = (
-                    target_sha is not None and target_sha == record["target_sha256"]
-                )
+                target_ok = target_sha is not None and target_sha == record["target_sha256"]
                 _run_check(
                     checks,
                     f"signature:{record['id']}:target",
                     target_ok,
-                    "签名目标摘要一致"
-                    if target_ok
-                    else "签名目标不存在或摘要不一致",
+                    "签名目标摘要一致" if target_ok else "签名目标不存在或摘要不一致",
                 )
                 expected_payload = self._payload(
                     row, record["target_type"], record["target_id"], record["target_sha256"]
@@ -1443,8 +1395,7 @@ class ArchiveComplianceService:
                 _run_check(
                     checks,
                     f"signature:{record['id']}:payload",
-                    payload == expected_payload
-                    and digest(payload) == record["payload_sha256"],
+                    payload == expected_payload and digest(payload) == record["payload_sha256"],
                     "签名负载与归档元数据一致",
                 )
                 try:
@@ -1498,9 +1449,7 @@ class ArchiveComplianceService:
                     checks,
                     f"timestamp:{record['id']}:target",
                     target_ok,
-                    "时间戳目标与消息摘要一致"
-                    if target_ok
-                    else "时间戳目标不存在或消息摘要不一致",
+                    "时间戳目标与消息摘要一致" if target_ok else "时间戳目标不存在或消息摘要不一致",
                 )
                 token_payload = record["token_json"].encode("utf-8")
                 _run_check(
@@ -1664,9 +1613,9 @@ class ArchiveComplianceService:
             stamp = now()
             files: dict[str, bytes] = {}
             files["archive_manifest.json"] = row["manifest_json"].encode("utf-8")
-            files["items.json"] = encode(
-                [self.archive._canonical(item) for item in items]
-            ).encode("utf-8")
+            files["items.json"] = encode([self.archive._canonical(item) for item in items]).encode(
+                "utf-8"
+            )
             conversion_records = []
             for conversion in conversions:
                 fmt = conversion["format"]
@@ -1690,9 +1639,7 @@ class ArchiveComplianceService:
                 "statement": COMPLIANCE_STATEMENT,
                 "archive_statement": ARCHIVE_STATEMENT,
                 "conversions": conversion_records,
-                "signatures": [
-                    self._signature_view(record) for record in signatures
-                ],
+                "signatures": [self._signature_view(record) for record in signatures],
                 "timestamps": [self._timestamp_view(record) for record in timestamps],
             }
             files["compliance.json"] = encode(compliance).encode("utf-8")
@@ -1709,9 +1656,7 @@ class ArchiveComplianceService:
                 "items_sha256": row["items_sha256"],
                 "generated_at": stamp,
                 "exported_by": actor.user_id,
-                "files": {
-                    name: digest(content) for name, content in sorted(files.items())
-                },
+                "files": {name: digest(content) for name, content in sorted(files.items())},
             }
             files["compliance_manifest.json"] = encode(manifest_file).encode("utf-8")
             buffer = io.BytesIO()

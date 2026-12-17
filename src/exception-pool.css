@@ -235,3 +235,10 @@
   border: 1px dashed var(--line);
   border-radius: 10px;
 }
+
+.ep-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}

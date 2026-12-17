@@ -361,70 +361,10 @@ def invoice_booking(conn, book_id, batch_id, line):
 
 
 def latest_declared_vat(conn, book_id, period):
-    """E3 申报口径：取本账套本期间最新已确认增值税申报表的 output_net 行合计。"""
-    latest_any = conn.execute(
-        "SELECT id, version_no, status, fingerprint FROM tax_return_runs "
-        "WHERE book_id=? AND period=? AND tax_kind='vat' "
-        "ORDER BY version_no DESC, id DESC LIMIT 1",
-        (book_id, period),
-    ).fetchone()
-    latest_any_summary = (
-        {
-            "id": latest_any["id"],
-            "version_no": int(latest_any["version_no"]),
-            "status": latest_any["status"],
-            "fingerprint": latest_any["fingerprint"],
-        }
-        if latest_any
-        else None
-    )
-    confirmed = conn.execute(
-        "SELECT * FROM tax_return_runs WHERE book_id=? AND period=? AND tax_kind='vat' "
-        "AND status='confirmed' ORDER BY version_no DESC, id DESC LIMIT 1",
-        (book_id, period),
-    ).fetchone()
-    if not confirmed:
-        return {
-            "available": False,
-            "reason": "本期没有已确认的增值税申报表版本；不代申报，仅读取已存在的确认版本，申报口径暂不可比",
-            "amount_cents": None,
-            "run": None,
-            "latest_any": latest_any_summary,
-        }
-    run_summary = {
-        "id": confirmed["id"],
-        "version_no": int(confirmed["version_no"]),
-        "status": confirmed["status"],
-        "fingerprint": confirmed["fingerprint"],
-        "confirmed_by": confirmed["confirmed_by"],
-        "confirmed_at": confirmed["confirmed_at"],
-        "template_key": confirmed["template_key"],
-        "total_cents": int(confirmed["total_cents"] or 0),
-        "line_count": int(confirmed["line_count"] or 0),
-    }
-    lines = parse_json(confirmed["lines_json"], [])
-    values = []
-    for item in lines:
-        if isinstance(item, dict) and item.get("source") == "output_net":
-            try:
-                values.append(int(item.get("amount_cents")))
-            except (TypeError, ValueError):
-                continue
-    if not values:
-        return {
-            "available": False,
-            "reason": "已确认的增值税申报表中没有 output_net（销项净额）口径行次，无法比对",
-            "amount_cents": None,
-            "run": run_summary,
-            "latest_any": latest_any_summary,
-        }
-    amount = sum(values)
-    return {
-        "available": True,
-        "reason": None,
-        "amount_cents": amount,
-        "amount": signed_money(amount),
-        "run": run_summary,
-        "latest_any": latest_any_summary,
-        "line_sources": {"output_net": amount},
-    }
+    """E3 申报口径：只有外部申报回执经独立复核人核验有效时，才读取已申报销项净额。
+
+    本地确认申报表或仅登记外部回执都不构成已申报事实，申报口径保持不可用。
+    """
+    from ..tax_workbench.facts import verified_filing_fact
+
+    return verified_filing_fact(conn, book_id, period, "vat")

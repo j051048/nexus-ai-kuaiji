@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from ..accounting.close_dependencies import close_dependencies
 from ..accounting.domain import AccountingError
+from ..accounting.purpose import book_has_payroll_lineage, book_is_rehearsal, book_purpose
 from ..accounting.service import AccountingService, now
 from ..posting.service import PostingService
 from ..tplus.authority import authority_summary
@@ -439,6 +440,7 @@ class ReportService:
 
     def _formal_reasons(self, conn, book, policy, template, content):
         reasons = []
+        reasons.extend(self._lineage_reasons(conn, book))
         if not policy:
             reasons.append("缺少生效的核算政策")
         else:
@@ -471,6 +473,15 @@ class ReportService:
             or checks.get("unclassified_cash_absolute_cents")
         ):
             reasons.append("存在未分类现金流量")
+        return reasons
+
+    @staticmethod
+    def _lineage_reasons(conn, book):
+        reasons = []
+        if book_is_rehearsal(book):
+            reasons.append("账套用途为演练账套，仅用于内部演练，不可正式出表")
+        if book_has_payroll_lineage(conn, book["id"]):
+            reasons.append("账套存在合成工资演练来源凭证，仅可内部核对，不可正式出表")
         return reasons
 
     @staticmethod
@@ -623,6 +634,12 @@ class ReportService:
                     else "试算报表不能进入复核",
                     409,
                 )
+            book = conn.execute("SELECT * FROM books WHERE id=?", (row["book_id"],)).fetchone()
+            blockers = self._lineage_reasons(conn, book) if book is not None else []
+            if blockers:
+                raise AccountingError(
+                    "演练账套或含合成工资来源的报表不能进入复核：" + "；".join(blockers), 409
+                )
             self._current_in_transaction(conn, actor, report_id)
             if row["status"] != "validated":
                 raise AccountingError("只有核验通过的报表才能复核", 409)
@@ -648,6 +665,12 @@ class ReportService:
                 raise AccountingError(
                     prefix + ("：" + "；".join(reasons) if reasons else ""),
                     409,
+                )
+            book = conn.execute("SELECT * FROM books WHERE id=?", (row["book_id"],)).fetchone()
+            blockers = self._lineage_reasons(conn, book) if book is not None else []
+            if blockers:
+                raise AccountingError(
+                    "演练账套或含合成工资来源的报表不能发布：" + "；".join(blockers), 409
                 )
             self._current_in_transaction(conn, actor, report_id)
             if row["status"] != "reviewed":
@@ -757,6 +780,7 @@ class ReportService:
     def list(self, actor, book_id):
         with self.db.transaction(actor=actor) as conn:
             book, _ = self._book(conn, actor, book_id)
+            blockers = self._lineage_reasons(conn, book)
             rows = conn.execute(
                 "SELECT * FROM report_runs WHERE book_id=? ORDER BY period DESC,version DESC",
                 (book["id"],),
@@ -769,9 +793,14 @@ class ReportService:
                 report = dict(row)
                 report["trial_reasons"] = json.loads(report.get("trial_reasons_json") or "[]")
                 eff_mode, mode_label = self.effective_mode(row)
+                if eff_mode == "formal" and blockers:
+                    eff_mode, mode_label = "trial", "试算，不可对外"
+                    report["trial_reasons"] = [*report["trial_reasons"], *blockers]
                 report["mode"] = eff_mode
                 report["mode_label"] = mode_label
-                report["can_export"] = can_export
+                report["can_export"] = can_export and not blockers
+                report["book_purpose"] = book_purpose(book)
+                report["rehearsal"] = book_is_rehearsal(book)
                 report["ledger_authority"] = ledger_authority
                 reports.append(report)
             return reports
@@ -795,6 +824,12 @@ class ReportService:
 
         with self.db.transaction(actor=actor) as conn:
             row = self._current_in_transaction(conn, actor, report_id)
+            book_row = conn.execute("SELECT * FROM books WHERE id=?", (row["book_id"],)).fetchone()
+            blockers = self._lineage_reasons(conn, book_row) if book_row is not None else []
+            if blockers:
+                raise AccountingError(
+                    "演练账套或含合成工资来源的报表不能导出：" + "；".join(blockers), 409
+                )
             try:
                 self.accounting.access.book(conn, actor, row["book_id"], "export")
             except AccountingError as error:
@@ -828,11 +863,17 @@ class ReportService:
         report = dict(row)
         report["trial_reasons"] = json.loads(report.get("trial_reasons_json") or "[]")
         eff_mode, mode_label = self.effective_mode(row)
+        book = conn.execute(
+            "SELECT id, name, firm_id, company_id, purpose FROM books WHERE id=?", (row["book_id"],)
+        ).fetchone()
+        blockers = self._lineage_reasons(conn, book) if book is not None else []
+        if eff_mode == "formal" and blockers:
+            eff_mode, mode_label = "trial", "试算，不可对外"
+            report["trial_reasons"] = [*report["trial_reasons"], *blockers]
         report["mode"] = eff_mode
         report["mode_label"] = mode_label
-        book = conn.execute(
-            "SELECT firm_id, company_id FROM books WHERE id=?", (row["book_id"],)
-        ).fetchone()
+        report["book_purpose"] = book_purpose(book) if book is not None else None
+        report["rehearsal"] = book_is_rehearsal(book) if book is not None else False
         if book is not None:
             report["ledger_authority"] = authority_summary(
                 conn, book["firm_id"], book["company_id"]

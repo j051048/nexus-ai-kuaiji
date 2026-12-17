@@ -88,9 +88,7 @@ function reconcileItem(
   };
 }
 
-function report(
-  items: DocumentVoucherReconciliationItem[],
-): DocumentVoucherReconciliationResponse {
+function report(items: DocumentVoucherReconciliationItem[]): DocumentVoucherReconciliationResponse {
   return {
     book_id: 'book-1',
     book_name: '演示账套',
@@ -147,14 +145,9 @@ describe('B5 凭证阶段与对账标签', () => {
       failed: 1,
       results: [],
     };
-    expect(voucherBatchSummary(response)).toBe(
-      '批量申请红冲完成：共 2 张，成功 1 张，失败 1 张。',
-    );
+    expect(voucherBatchSummary(response)).toBe('批量申请红冲完成：共 2 张，成功 1 张，失败 1 张。');
     expect(
-      voucherBatchResultLine(
-        batchResult({ attempt: 2, request_version: 2 }),
-        'fallback',
-      ),
+      voucherBatchResultLine(batchResult({ attempt: 2, request_version: 2 }), 'fallback'),
     ).toBe('记-202612-0001：成功（待复核，第 2 次申请，v2）');
     expect(
       voucherBatchResultLine(
@@ -167,9 +160,7 @@ describe('B5 凭证阶段与对账标签', () => {
         }),
         'fallback',
       ),
-    ).toBe(
-      '记-202612-0001：失败（409 单据状态已变化） 当前单据 已红冲 v4 当前凭证阶段 待复核',
-    );
+    ).toBe('记-202612-0001：失败（409 单据状态已变化） 当前单据 已红冲 v4 当前凭证阶段 待复核');
   });
 
   it('重试项沿用最新版本号并保留红冲原因', () => {
@@ -311,9 +302,7 @@ describe('B5 对账表与工作台渲染', () => {
   });
 
   it('工作台首屏包含凭证对账模式与批量凭证申请入口', () => {
-    const html = renderToStaticMarkup(
-      createElement(DocumentsWorkbench, { session }),
-    );
+    const html = renderToStaticMarkup(createElement(DocumentsWorkbench, { session }));
     expect(html).toContain('凭证对账');
     expect(html).toContain('我的待办');
     expect(html).toContain('批量凭证申请');

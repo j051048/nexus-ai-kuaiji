@@ -25,9 +25,7 @@ from .models import LIBRARY_BOUNDARY_NOTE
 # Reuse the established kind taxonomy and taxpayer labels from the assistant
 # rate module so the workbench, assistant and library never drift apart.
 KINDS: dict[str, str] = {code: label for code, label, _ in tax_rates.KINDS}
-KIND_WORDS: dict[str, tuple[str, ...]] = {
-    code: words for code, _, words in tax_rates.KINDS
-}
+KIND_WORDS: dict[str, tuple[str, ...]] = {code: words for code, _, words in tax_rates.KINDS}
 TAXPAYER_LABELS: dict[str, str] = dict(tax_rates.TAXPAYER_LABELS)
 TAXPAYER_LABELS["all"] = "全部纳税人"
 TAXPAYER_TYPES = ("all", "small_scale", "general")
@@ -137,7 +135,9 @@ def present_entry(row, period_value: str | None = None, history: list | None = N
         "effective_from": row["effective_from"],
         "effective_to": effective_to,
         "effective_period_text": (
-            f"{row['effective_from']} 至 {effective_to}" if effective_to else f"{row['effective_from']} 起"
+            f"{row['effective_from']} 至 {effective_to}"
+            if effective_to
+            else f"{row['effective_from']} 起"
         ),
         "status": row["status"],
         "status_label": STATUS_LABELS[row["status"]],
@@ -180,9 +180,7 @@ class TaxPolicyLibraryService:
         )
 
     # ---- query ----------------------------------------------------------
-    def list_entries(
-        self, actor, book_id, kind=None, code=None, status=None, period_value=None
-    ):
+    def list_entries(self, actor, book_id, kind=None, code=None, status=None, period_value=None):
         if kind is not None and kind not in KINDS:
             raise AccountingError("政策税种类型不合法", 422)
         if status is not None and status not in STATUS_LABELS:
@@ -286,7 +284,9 @@ class TaxPolicyLibraryService:
                     refs = []
                 if not isinstance(refs, list):
                     continue
-                if not any(isinstance(ref, dict) and ref.get("entry_id") == entry_id for ref in refs):
+                if not any(
+                    isinstance(ref, dict) and ref.get("entry_id") == entry_id for ref in refs
+                ):
                     continue
                 basis_versions.append(
                     {
@@ -371,9 +371,7 @@ class TaxPolicyLibraryService:
                 last = history[0]
                 version_no = int(last["version_no"]) + 1
                 if data["effective_from"] <= last["effective_from"]:
-                    raise AccountingError(
-                        "新版本生效月份必须晚于上一版本生效月份", 422
-                    )
+                    raise AccountingError("新版本生效月份必须晚于上一版本生效月份", 422)
                 if last["status"] == "active":
                     closed_at = previous_month(data["effective_from"])
                     if closed_at < last["effective_from"]:

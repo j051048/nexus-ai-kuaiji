@@ -20,6 +20,7 @@ from app.business.service import BusinessService
 from app.cases.models import CaseCreate
 from app.cases.service import CaseService
 from app.documents.models import (
+    DocumentApprove,
     DocumentCreate,
     DocumentExceptionCreate,
     DocumentReject,
@@ -629,24 +630,82 @@ def test_metrics_definitions_recompute_from_document_events_and_filters(docs):
     assert report["computed_at"]
     assert report["counts"] == {
         "submitted_documents": 7,
-        "straight_through_documents": 1,
+        "straight_through_documents": 0,
+        "automated_handling_documents": 0,
+        "first_pass_documents": 3,
+        "formal_completion_documents": 1,
+        "manual_change_documents": 0,
+        "rejection_documents": 1,
         "exception_documents": 2,
         "documents_in_scope": 7,
     }
+    assert report["caliber_version"] == "2026-12-OPT05-v2"
+    assert {item["version"] for item in report["caliber_history"]} >= {
+        "2026-12-B8B9-v1",
+        "2026-12-OPT05-v2",
+    }
     metrics = report["metrics"]
     straight_metric = metrics["straight_through_rate"]
-    assert straight_metric["numerator"] == 1
+    # 手工全程录入即使零驳回也不计自动直通；一次通过与正式完成单独拆分
+    assert straight_metric["numerator"] == 0
     assert straight_metric["denominator"] == 7
-    assert straight_metric["value"] == round(1 / 7, 4)
-    assert straight_metric["display"] == "14.3%"
+    assert straight_metric["value"] == 0.0
+    assert straight_metric["display"] == "0.0%"
     assert straight_metric["unit"] == "ratio"
-    assert straight_metric["source"] == "accounting_document_events"
+    assert "accounting_document_events" in straight_metric["source"]
+    assert straight_metric["period"] == "全部"
+    assert straight_metric["updated_at"]
+    assert straight_metric["caliber_version"] == "2026-12-OPT05-v2"
+    assert straight_metric["numerator_definition"]
+    assert straight_metric["denominator_definition"]
+    assert metrics["automated_handling_rate"]["numerator"] == 0
+    assert metrics["first_pass_rate"]["numerator"] == 3
+    assert metrics["first_pass_rate"]["display"] == "42.9%"
+    assert metrics["formal_completion_rate"]["numerator"] == 1
+    assert metrics["manual_change_rate"]["numerator"] == 0
+    assert metrics["rejection_rate"]["numerator"] == 1
+    assert metrics["rejection_rate"]["display"] == "14.3%"
+    assert report["breakdown"] == {
+        "automated_handling": 0,
+        "first_pass": 3,
+        "formal_completion": 1,
+        "exception": 2,
+        "manual_change": 0,
+        "rejection": 1,
+        "straight_through": 0,
+    }
+    exclusions = report["exclusions"]["straight_through_rate"]
+    assert exclusions["excluded_documents"] == 7
+    assert exclusions["reasons"]["manual_source"] == 7
+    assert exclusions["reasons"]["rejected"] == 1
+    assert exclusions["reasons"]["exception_recorded"] == 1
+    assert exclusions["reasons"]["withdrawal"] == 1
+    assert exclusions["reasons"]["not_approved"] == 2
+    assert exclusions["reasons"]["not_posted"] == 6
+    assert "manual_source" in exclusions["reason_labels"]
+    # 样本台账按唯一单据标识列示，含法人/账套/期间/流程版本/排除原因
+    ledger = report["sample_ledger"]
+    assert len(ledger) == 7
+    assert len({row["sample_id"] for row in ledger}) == 7
+    assert {row["company_id"] for row in ledger} == {company_id}
+    assert {row["book_id"] for row in ledger} == {docs.book["id"]}
+    assert {row["period"] for row in ledger} == {"2026-10"}
+    assert all(row["process_version_recorded"] is False for row in ledger)
+    assert all("未记录" in row["process_version"] for row in ledger)
+    assert all(row["source_kind"] == "manual" for row in ledger)
+    for row in ledger:
+        if row["flags"]["straight_through"]:
+            assert "manual_source" not in row["exclusion_reasons"]
+        else:
+            assert "manual_source" in row["exclusion_reasons"]
     exception_metric = metrics["exception_rate"]
     assert exception_metric["numerator"] == 2
     assert exception_metric["denominator"] == 7
     assert exception_metric["value"] == round(2 / 7, 4)
     assert exception_metric["display"] == "28.6%"
     assert exception_metric["source"] == "document_exception_records"
+    assert exception_metric["period"] == "全部"
+    assert exception_metric["updated_at"]
 
     pending = metrics["pending_count"]
     assert pending["components"] == {
@@ -661,27 +720,64 @@ def test_metrics_definitions_recompute_from_document_events_and_filters(docs):
     assert overdue["value"] == 1
     assert overdue["components"] == {"pool_overdue": 1}
     assert metrics["manual_minutes"]["document_count"] == 5
-    assert metrics["manual_minutes"]["unit"] == "minutes"
-
+    assert metrics["manual_minutes"]["unit"] == "minutes_total"
+    assert metrics["manual_minutes"]["deprecated"] is True
+    assert metrics["manual_minutes"]["deprecated_alias_of"] == "process_elapsed_minutes"
+    assert metrics["manual_minutes"]["is_labour_time"] is False
+    process_elapsed = metrics["process_elapsed_minutes"]
+    assert process_elapsed["document_count"] == 5
+    assert process_elapsed["is_labour_time"] is False
+    assert process_elapsed["value"] == metrics["manual_minutes"]["value"]
+    assert process_elapsed["label"] == "流程历时（分钟）"
+    assert process_elapsed["source"] == "accounting_document_events"
+    assert process_elapsed["updated_at"]
+    # 有效工时缺任务事件与抽样核对：留空显示 "—"，不以流程历时推算
+    effective = metrics["effective_work_minutes"]
+    assert effective["value"] is None
+    assert effective["numerator"] is None
+    assert effective["denominator"] == 0
+    assert effective["display"] == "—"
+    assert effective["data_status"] == "insufficient_evidence"
+    assert "留空" in effective["display_reason"]
     by_type = report["by_document_type"]
     assert [group["key"] for group in by_type] == ["income_confirmation"]
     assert by_type[0]["submitted_count"] == 7
-    assert by_type[0]["straight_through_count"] == 1
-    assert by_type[0]["straight_through_rate"] == round(1 / 7, 4)
-    assert by_type[0]["straight_through_display"] == "14.3%"
+    assert by_type[0]["straight_through_count"] == 0
+    assert by_type[0]["straight_through_rate"] == 0.0
+    assert by_type[0]["straight_through_display"] == "0.0%"
+    assert by_type[0]["first_pass_count"] == 3
+    assert by_type[0]["formal_completion_count"] == 1
+    assert by_type[0]["automated_handling_count"] == 0
+    assert by_type[0]["manual_change_count"] == 0
+    assert by_type[0]["rejection_count"] == 1
+    assert by_type[0]["exclusion_reasons"]["manual_source"] == 7
     assert by_type[0]["exception_document_count"] == 2
     assert by_type[0]["exception_rate"] == round(2 / 7, 4)
     assert by_type[0]["exception_display"] == "28.6%"
     by_period = report["by_period"]
     assert [group["key"] for group in by_period] == ["2026-10"]
     assert by_period[0]["submitted_count"] == 7
+    by_company = report["by_company"]
+    assert [group["key"] for group in by_company] == [company_id]
+    assert by_company[0]["submitted_count"] == 7
+    by_book = report["by_book"]
+    assert [group["key"] for group in by_book] == [docs.book["id"]]
+    assert by_book[0]["submitted_count"] == 7
+    assert report["by_process_version"]
 
     # 口径固定：定义常量随响应返回且字段齐全
     assert report["definitions"] == METRIC_DEFINITIONS
     codes = {item["code"] for item in report["definitions"]}
     assert codes == {
         "straight_through_rate",
+        "automated_handling_rate",
+        "first_pass_rate",
+        "formal_completion_rate",
         "exception_rate",
+        "manual_change_rate",
+        "rejection_rate",
+        "process_elapsed_minutes",
+        "effective_work_minutes",
         "manual_minutes",
         "pending_count",
         "overdue_count",
@@ -695,6 +791,7 @@ def test_metrics_definitions_recompute_from_document_events_and_filters(docs):
             "unit",
             "time_window",
             "source",
+            "version",
         ):
             assert item[field]
 
@@ -758,9 +855,33 @@ def test_metrics_definitions_recompute_from_document_events_and_filters(docs):
             ).fetchall()
         }
         expected_exception = submitted_ids & (exception_ids | withdrawn_ids)
-        expected_straight = (submitted_ids - rejected_ids - exception_ids - withdrawn_ids) & posted_ids
+        manual_source_ids = {
+            row["document_id"]
+            for row in conn.execute(
+                "SELECT document_id FROM payment_ledger_entries WHERE document_id IS NOT NULL "
+                "UNION SELECT document_id FROM accrual_plans "
+                "UNION SELECT document_id FROM arrears_settlement_profiles"
+            ).fetchall()
+        }
+        updated_ids = {
+            row["document_id"]
+            for row in conn.execute(
+                "SELECT DISTINCT document_id FROM accounting_document_events "
+                "WHERE action = 'updated'"
+            ).fetchall()
+        }
+        system_ids = submitted_ids & manual_source_ids
+        expected_straight = (
+            system_ids
+            - rejected_ids
+            - exception_ids
+            - withdrawn_ids
+            - (updated_ids & system_ids)
+        ) & posted_ids
         assert len(expected_exception) == report["counts"]["exception_documents"] == 2
-        assert len(expected_straight) == report["counts"]["straight_through_documents"] == 1
+        # 本组全部为手工工作台制单：即使零驳回并已记账，也不计入自动直通
+        assert system_ids == set()
+        assert len(expected_straight) == report["counts"]["straight_through_documents"] == 0
         events = conn.execute(
             "SELECT document_id, action, created_at FROM accounting_document_events "
             "WHERE document_id IN (" + ",".join("?" * len(all_ids)) + ") "
@@ -784,12 +905,23 @@ def test_metrics_definitions_recompute_from_document_events_and_filters(docs):
                         manual_documents += 1
         expected_minutes = round(manual_seconds / 60.0, 1)
         assert expected_minutes == metrics["manual_minutes"]["value"]
+        assert expected_minutes == metrics["process_elapsed_minutes"]["value"]
         assert manual_documents == metrics["manual_minutes"]["document_count"] == 5
+        assert manual_documents == metrics["process_elapsed_minutes"]["document_count"] == 5
+        # 有效工时未采集：不得用流程历时冒充
+        assert metrics["effective_work_minutes"]["value"] is None
+        assert metrics["effective_work_minutes"]["display"] == "—"
 
     # 按账套/公司/单据类型/期间过滤
     by_book = service.compute(docs.manager, book_id=docs.book["id"])
     assert by_book["counts"] == report["counts"]
     assert by_book["book_id"] == docs.book["id"]
+    by_book_company = service.compute(docs.manager, company_id=company_id, book_id=docs.book["id"])
+    assert by_book_company["counts"] == report["counts"]
+    assert by_book_company["book_id"] == docs.book["id"]
+    with pytest.raises(AccountingError) as wrong_book:
+        service.compute(docs.manager, company_id="other-company", book_id=docs.book["id"])
+    assert wrong_book.value.status == 422
     by_type_filter = service.compute(
         docs.manager,
         company_id=company_id,
@@ -805,8 +937,15 @@ def test_metrics_definitions_recompute_from_document_events_and_filters(docs):
     assert empty["metrics"]["straight_through_rate"]["denominator"] == 0
     assert empty["metrics"]["exception_rate"]["value"] is None
     assert empty["metrics"]["exception_rate"]["display"] == "—"
+    assert empty["metrics"]["first_pass_rate"]["value"] is None
+    assert empty["metrics"]["effective_work_minutes"]["value"] is None
+    assert empty["metrics"]["effective_work_minutes"]["display"] == "—"
+    assert empty["sample_ledger"] == []
     assert empty["by_document_type"] == []
     assert empty["by_period"] == []
+    assert empty["by_company"] == []
+    assert empty["by_book"] == []
+    assert empty["by_process_version"] == []
 
     # 无企业访问权限的账号不能读取指标（不绕过既有访问控制）
     directory = DirectoryService(docs.db)
@@ -878,6 +1017,9 @@ def test_metrics_window_is_fixed_half_open_and_validated(docs):
     assert past["metrics"]["exception_rate"]["display"] == "—"
     assert past["metrics"]["manual_minutes"]["value"] == 0.0
     assert past["metrics"]["manual_minutes"]["document_count"] == 0
+    assert past["metrics"]["process_elapsed_minutes"]["value"] == 0.0
+    assert past["metrics"]["effective_work_minutes"]["value"] is None
+    assert past["metrics"]["straight_through_rate"]["data_status"] == "insufficient_denominator"
     assert [group["submitted_count"] for group in past["by_document_type"]] == [0]
     assert [group["submitted_count"] for group in past["by_period"]] == [0]
 
@@ -1597,3 +1739,216 @@ def test_http_merge_duplicate_exception_items_across_sources(tmp_path):
             metrics.json()["metrics"]["pending_count"]["components"]["pool_open"]
             == after["counts"]["open"]
         )
+
+
+def _ledger_source_row(conn, docs, document):
+    from uuid import uuid4
+
+    at = datetime.now(timezone.utc).isoformat()
+    book_row = conn.execute(
+        "SELECT firm_id, company_id FROM books WHERE id = ?", (docs.book["id"],)
+    ).fetchone()
+    firm_id = book_row["firm_id"]
+    company_id = book_row["company_id"]
+    conn.execute(
+        "INSERT INTO payment_ledger_entries (id, firm_id, company_id, book_id, period, "
+        "source_type, source_ref, supplier_name, amount_cents, payment_date, dedupe_key, "
+        "document_id, created_by, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, '2026-10', 'manual', ?, '合成供应商', 11357, '2026-10-16', ?, ?, ?, ?, ?)",
+        (
+            f"ple_{uuid4().hex[:24]}",
+            firm_id,
+            company_id,
+            docs.book["id"],
+            f"SRC-{uuid4().hex[:10]}",
+            uuid4().hex + uuid4().hex,
+            document["id"],
+            docs.creator.user_id,
+            at,
+            at,
+        ),
+    )
+
+
+def test_opt05_effective_work_estimator_separates_wait_idle_parallel_and_cross_day():
+    from app.exception_pool.metrics import estimate_effective_work_seconds
+
+    # 隔夜等待（排队/待审批）不计有效工时，但计入流程历时
+    overnight = estimate_effective_work_seconds(
+        [
+            {
+                "sample_id": "s1",
+                "operator_ref": "u1",
+                "events": [
+                    {"kind": "start", "at": "2026-10-15T09:00:00+08:00"},
+                    {"kind": "pause", "at": "2026-10-15T10:30:00+08:00", "category": "wait_queue"},
+                    {"kind": "resume", "at": "2026-10-16T09:00:00+08:00"},
+                    {"kind": "complete", "at": "2026-10-16T11:00:00+08:00"},
+                ],
+            }
+        ]
+    )
+    assert overnight["sufficient"] is True
+    assert overnight["effective_seconds"] == 3.5 * 3600
+    assert overnight["effective_minutes"] == 210.0
+    assert overnight["process_elapsed_seconds"] == 26 * 3600
+    assert overnight["waiting_seconds_by_category"]["wait_queue"] == 22.5 * 3600
+    assert overnight["idle_excluded_seconds"] == 0.0
+
+    # 连续活动 3 小时封顶 2 小时（切后台/闲置），跨本地午夜拆分；同人并行窗口并集去重
+    combined = estimate_effective_work_seconds(
+        [
+            {
+                "sample_id": "s1",
+                "operator_ref": "u1",
+                "events": [
+                    {"kind": "start", "at": "2026-10-15T23:30:00+08:00"},
+                    {"kind": "complete", "at": "2026-10-16T02:30:00+08:00"},
+                ],
+            },
+            {
+                "sample_id": "s2",
+                "operator_ref": "u1",
+                "events": [
+                    {"kind": "start", "at": "2026-10-16T01:00:00+08:00"},
+                    {"kind": "complete", "at": "2026-10-16T03:00:00+08:00"},
+                ],
+            },
+        ]
+    )
+    assert combined["sufficient"] is True
+    assert combined["idle_excluded_seconds"] == 3600.0
+    assert combined["cross_day_segment_count"] == 1
+    # s1 封顶后 23:30-01:30 与 s2 01:00-03:00 重叠 30 分钟，仅计一次
+    assert combined["parallel_overlap_excluded_seconds"] == 1800.0
+    assert combined["effective_seconds"] == 3.5 * 3600
+    assert combined["process_elapsed_seconds"] == 5 * 3600
+
+    # 缺完成事件：有效工时留空，不猜
+    missing = estimate_effective_work_seconds(
+        [
+            {
+                "sample_id": "s3",
+                "operator_ref": "u1",
+                "events": [{"kind": "start", "at": "2026-10-15T09:00:00+08:00"}],
+            }
+        ]
+    )
+    assert missing["sufficient"] is False
+    assert missing["effective_seconds"] is None
+    assert missing["effective_minutes"] is None
+    assert "缺少任务开始或完成事件" in missing["reason"]
+
+
+def test_opt05_automated_source_manual_change_and_straight_through(docs):
+    from uuid import uuid4
+
+    from app.documents.models import DocumentUpdate
+
+    company_id = _company_id(docs)
+    service = AutomationMetricsService(docs.db)
+
+    def create_ledger_doc(summary):
+        created = docs.service.create(
+            docs.creator,
+            docs.book["id"],
+            DocumentCreate(
+                document_type="payment_ledger",
+                document_date="2026-10-16",
+                summary=summary,
+                counterparty="合成供应商",
+                lines=_balanced_lines(),
+            ),
+        )
+        return created
+
+    # 系统来源（付款台账行）自动制单，无人工改动，一次通过并记账 → 自动直通
+    auto_doc = create_ledger_doc("自动来源单据")
+    submitted = docs.service.submit(
+        docs.creator,
+        docs.book["id"],
+        auto_doc["id"],
+        DocumentSubmit(expected_version=auto_doc["version"]),
+    )
+    approved = docs.service.approve(
+        docs.reviewer,
+        docs.book["id"],
+        auto_doc["id"],
+        DocumentApprove(expected_version=submitted["version"], note="核对无误"),
+    )
+    _generate_and_post(docs, approved)
+    with docs.db.transaction(write=True, actor=docs.manager) as conn:
+        _ledger_source_row(conn, docs, approved)
+
+    # 系统来源但提交前人工修改草稿 → 计人工改动，不计自动直通/自动处理/一次通过
+    changed_doc = create_ledger_doc("人工改动单据")
+    updated = docs.service.update(
+        docs.creator,
+        docs.book["id"],
+        changed_doc["id"],
+        DocumentUpdate(expected_version=changed_doc["version"], summary="人工改动后的摘要"),
+    )
+    submitted2 = docs.service.submit(
+        docs.creator,
+        docs.book["id"],
+        changed_doc["id"],
+        DocumentSubmit(expected_version=updated["version"]),
+    )
+    approved2 = docs.service.approve(
+        docs.reviewer,
+        docs.book["id"],
+        changed_doc["id"],
+        DocumentApprove(expected_version=submitted2["version"], note="核对无误"),
+    )
+    _generate_and_post(docs, approved2)
+    with docs.db.transaction(write=True, actor=docs.manager) as conn:
+        _ledger_source_row(conn, docs, approved2)
+
+    # 再提交一张手工来源且经草稿修改的单据：手工全程录入不算自动直通，也不算自动后改动
+    manual_doc = _approved_document(docs, summary="手工来源无驳回单据")
+    _generate_and_post(docs, manual_doc)
+    manual_updated = _create_submitted(docs, "手工来源待修改")
+    assert manual_updated
+
+    report = service.compute(docs.manager, company_id=company_id, period="2026-10")
+    assert report["counts"]["submitted_documents"] == 4
+    assert report["counts"]["straight_through_documents"] == 1
+    assert report["counts"]["automated_handling_documents"] == 1
+    assert report["counts"]["first_pass_documents"] == 2  # 自动直通 + 手工零驳回已记账
+    assert report["counts"]["formal_completion_documents"] == 3
+    assert report["counts"]["manual_change_documents"] == 1
+    assert report["metrics"]["straight_through_rate"]["numerator"] == 1
+    assert report["metrics"]["straight_through_rate"]["denominator"] == 4
+    assert report["metrics"]["straight_through_rate"]["display"] == "25.0%"
+    assert report["metrics"]["manual_change_rate"]["numerator"] == 1
+    assert report["metrics"]["manual_change_rate"]["display"] == "25.0%"
+    ledger = {row["sample_id"]: row for row in report["sample_ledger"]}
+    assert ledger[auto_doc["id"]]["source_kind"] == "payment_ledger"
+    assert ledger[auto_doc["id"]]["flags"]["straight_through"] is True
+    assert ledger[changed_doc["id"]]["source_kind"] == "payment_ledger"
+    assert ledger[changed_doc["id"]]["flags"]["manual_change"] is True
+    assert ledger[changed_doc["id"]]["flags"]["straight_through"] is False
+    assert "manual_change" in ledger[changed_doc["id"]]["exclusion_reasons"]
+    assert ledger[manual_doc["id"]]["source_kind"] == "manual"
+    assert ledger[manual_doc["id"]]["flags"]["first_pass"] is True
+    assert ledger[manual_doc["id"]]["flags"]["straight_through"] is False
+    assert "manual_source" in ledger[manual_doc["id"]]["exclusion_reasons"]
+    # 按法人/账套/流程版本分组均按基础量重算，单个唯一标识只计一次
+    for group in report["by_company"] + report["by_book"]:
+        assert group["submitted_count"] == 4
+        assert group["straight_through_count"] == 1
+        assert group["straight_through_rate"] == 0.25
+        assert group["first_pass_count"] == 2
+        assert group["manual_change_count"] == 1
+    version_groups = report["by_process_version"]
+    assert sum(group["submitted_count"] for group in version_groups) == 4
+    assert sum(group["straight_through_count"] for group in version_groups) == 1
+    for group in version_groups:
+        expected = round(group["straight_through_count"] / group["submitted_count"], 4)
+        assert group["straight_through_rate"] == expected
+        assert group["straight_through_display"] == f"{expected * 100:.1f}%"
+    # 重复调用与样本唯一标识去重：事件重复不放大分母
+    again = service.compute(docs.manager, company_id=company_id, period="2026-10")
+    assert again["counts"]["submitted_documents"] == 4
+    assert len({row["sample_id"] for row in again["sample_ledger"]}) == 4
+    assert uuid4().hex  # keep import deterministic usage

@@ -262,6 +262,9 @@ def env(tmp_path):
     PaymentRoleService(db).grant(
         manager, book["id"], observer.user_id, role="cashier", reason="B2 付款制单岗位"
     )
+    PaymentRoleService(db).grant(
+        manager, book["id"], reviewer.user_id, role="treasury_approver", reason="B2 付款审批岗位"
+    )
 
     subledger = SubledgerService(db)
     ledgers = LedgersService(db)
@@ -1144,7 +1147,7 @@ def test_b2_oa_snapshot_document_approval_and_payment_order(env):
     assert frozen_mapping.value.status == 409
     assert "核算映射" in frozen_mapping.value.detail
 
-    # 付款制单与审批分离：制单前必须完成单据独立复核批准
+    # OPT02 付款来源与资金授权：已付来源不得重新发起付款指令。
     with pytest.raises(AccountingError) as not_approved:
         ledger.create_payment_order(
             env.observer,
@@ -1178,17 +1181,102 @@ def test_b2_oa_snapshot_document_approval_and_payment_order(env):
     )
     assert approved["status"] == "approved"
 
+    with pytest.raises(AccountingError) as paid_source:
+        ledger.create_payment_order(
+            env.observer,
+            book_id,
+            entry["id"],
+            PaymentLedgerPaymentOrderRequest(expected_version=2),
+        )
+    assert paid_source.value.status == 409
+    assert "已付款" in paid_source.value.detail
+    with env.db.transaction() as conn:
+        assert conn.execute("SELECT COUNT(*) AS n FROM payment_orders").fetchone()["n"] == 0
+        source = conn.execute(
+            "SELECT * FROM payment_sources WHERE id=?", (entry["funding_source_id"],)
+        ).fetchone()
+        assert source["source_status"] == "already_paid"
+        assert source["settlement_status"] == "paid"
+
+    # 未付审批应付来源：须取得已核准快照，经制单/复核后生成唯一付款指令。
+    unpaid_snapshot = env.oa_snapshots.register(
+        env.manager,
+        book_id,
+        OASnapshotWrite(
+            oa_event_id="OA-EVENT-20261010-888",
+            oa_version=1,
+            period="2026-10",
+            title="十月合成未付付款审批",
+            approved_by="合成审批人",
+            approved_at="2026-10-10T10:00:00+08:00",
+            lines=[OALine(account_code="6602", amount_cents=30000, description="合成服务费")],
+        ),
+    )
+    unpaid = ledger.import_rows(
+        env.creator,
+        book_id,
+        PaymentLedgerImport(
+            source_type="payment_request",
+            rows=[
+                _row(
+                    source_ref="",
+                    oa_snapshot_id=unpaid_snapshot["id"],
+                    supplier_name="合成供应商丁",
+                    supplier_code="SUP-D",
+                    payee_account="6222000033334444",
+                    amount="300.00",
+                    payment_date="2026-10-10",
+                    invoice_status="none",
+                    invoice_no="",
+                    invoice_amount="0.00",
+                    budget_code="",
+                    budget_amount="0.00",
+                    source_url="",
+                )
+            ],
+        ),
+    )
+    unpaid_entry = unpaid["items"][0]
+    assert unpaid_entry["status"] == "imported"
+    assert unpaid_entry["funding_source_id"]
+    with env.db.transaction() as conn:
+        ps = conn.execute(
+            "SELECT * FROM payment_sources WHERE id=?", (unpaid_entry["funding_source_id"],)
+        ).fetchone()
+        assert ps["source_status"] == "payable"
+        assert ps["settlement_status"] == "unpaid"
+        assert ps["approval_status"] == "approved"
+    unpaid_document = ledger.create_document(
+        env.creator,
+        book_id,
+        unpaid_entry["id"],
+        PaymentLedgerDocumentRequest(expected_version=1),
+    )["document"]
+    unpaid_submitted = env.documents.submit(
+        env.creator,
+        book_id,
+        unpaid_document["id"],
+        DocumentSubmit(expected_version=unpaid_document["version"]),
+    )
+    unpaid_approved = env.documents.approve(
+        env.reviewer,
+        book_id,
+        unpaid_document["id"],
+        DocumentApprove(expected_version=unpaid_submitted["version"], note="独立复核"),
+    )
+    assert unpaid_approved["status"] == "approved"
     ordered = ledger.create_payment_order(
         env.observer,
         book_id,
-        entry["id"],
+        unpaid_entry["id"],
         PaymentLedgerPaymentOrderRequest(expected_version=2),
     )
     order = ordered["payment_order"]
     assert order["id"].startswith("po-")
     assert order["status"] == "pending_approval"
     assert order["maker_user_id"] == env.observer.user_id
-    assert order["amount_cents"] == 20000
+    assert order["funding_source_id"] == unpaid_entry["funding_source_id"]
+    assert order["amount_cents"] == 30000
     assert order["payee"] == "合成供应商丁"
     assert order["payee_account"] == "6222000033334444"
     assert order["period"] == "2026-10"
@@ -1196,18 +1284,20 @@ def test_b2_oa_snapshot_document_approval_and_payment_order(env):
     assert ordered["entry"]["payment_order_id"] == order["id"]
     assert ordered["entry"]["version"] == 3
     assert ordered["entry"]["payment_order"]["id"] == order["id"]
-    after_order = ledger.detail(env.creator, book_id, entry["id"])
+    after_order = ledger.detail(env.creator, book_id, unpaid_entry["id"])
     assert after_order["events"][-1]["action"] == "payment_order_created"
 
-    with pytest.raises(AccountingError) as repeated_order:
-        ledger.create_payment_order(
-            env.observer,
-            book_id,
-            entry["id"],
-            PaymentLedgerPaymentOrderRequest(expected_version=3),
-        )
-    assert repeated_order.value.status == 409
-    assert "已生成付款指令" in repeated_order.value.detail
+    # 同一入口重放：按台账已绑定指令幂等恢复，不再创建第二笔。
+    replayed = ledger.create_payment_order(
+        env.observer,
+        book_id,
+        unpaid_entry["id"],
+        PaymentLedgerPaymentOrderRequest(expected_version=3),
+    )
+    assert replayed["payment_order"]["id"] == order["id"]
+    assert replayed.get("recovered") is True
+    with env.db.transaction() as conn:
+        assert conn.execute("SELECT COUNT(*) AS n FROM payment_orders").fetchone()["n"] == 1
 
     with pytest.raises(AccountingError) as cashier_cannot_approve:
         env.payments.approve(env.observer, order["id"])
@@ -1217,107 +1307,21 @@ def test_b2_oa_snapshot_document_approval_and_payment_order(env):
     assert approved_order["approver_user_id"] == env.reviewer.user_id
     assert approved_order["maker_user_id"] != approved_order["approver_user_id"]
 
-    # 第二笔：复核人自行制单后不得自批付款指令（职责分离）
-    second = ledger.import_rows(
-        env.creator,
-        book_id,
-        PaymentLedgerImport(
-            source_type="oa_paid_list",
-            rows=[
-                _row(
-                    source_ref="OA-PAY-20261011-010",
-                    supplier_name="合成供应商戊",
-                    supplier_code="SUP-E",
-                    amount="60.00",
-                    payment_date="2026-10-11",
-                    invoice_status="none",
-                    invoice_no="",
-                    invoice_amount="0.00",
-                    source_url="https://oa.example.test/events/OA-PAY-20261011-010",
-                )
-            ],
-        ),
-    )
-    second_entry = second["items"][0]
-    assert second_entry["status"] == "imported"
-    second_document = ledger.create_document(
-        env.creator,
-        book_id,
-        second_entry["id"],
-        PaymentLedgerDocumentRequest(expected_version=1),
-    )["document"]
-    second_submitted = env.documents.submit(
-        env.creator,
-        book_id,
-        second_document["id"],
-        DocumentSubmit(expected_version=second_document["version"]),
-    )
-    second_approved = env.documents.approve(
-        env.reviewer,
-        book_id,
-        second_document["id"],
-        DocumentApprove(expected_version=second_submitted["version"], note="独立复核"),
-    )
-    assert second_approved["status"] == "approved"
-    reviewer_order = ledger.create_payment_order(
-        env.reviewer,
-        book_id,
-        second_entry["id"],
-        PaymentLedgerPaymentOrderRequest(expected_version=2),
-    )["payment_order"]
-    assert reviewer_order["maker_user_id"] == env.reviewer.user_id
-    assert reviewer_order["status"] == "pending_approval"
-    with pytest.raises(AccountingError) as self_payment_approval:
-        env.payments.approve(env.reviewer, reviewer_order["id"])
-    assert self_payment_approval.value.status == 403
-    still_pending = ledger.detail(env.creator, book_id, second_entry["id"])
-    assert still_pending["entry"]["payment_order"]["status"] == "pending_approval"
-
-    # 未授付款制单岗位的观察者不能创建付款指令
-    third = ledger.import_rows(
-        env.creator,
-        book_id,
-        PaymentLedgerImport(
-            source_type="manual",
-            rows=[
-                _row(
-                    source_ref="MANUAL-001",
-                    supplier_name="合成供应商己",
-                    supplier_code="SUP-F",
-                    amount="40.00",
-                    payment_date="2026-10-12",
-                    invoice_status="none",
-                    invoice_no="",
-                    invoice_amount="0.00",
-                )
-            ],
-        ),
-    )
-    third_entry = third["items"][0]
-    third_document = ledger.create_document(
-        env.creator,
-        book_id,
-        third_entry["id"],
-        PaymentLedgerDocumentRequest(expected_version=1),
-    )["document"]
-    third_submitted = env.documents.submit(
-        env.creator,
-        book_id,
-        third_document["id"],
-        DocumentSubmit(expected_version=third_document["version"]),
-    )
-    env.documents.approve(
-        env.reviewer,
-        book_id,
-        third_document["id"],
-        DocumentApprove(expected_version=third_submitted["version"], note="独立复核"),
-    )
+    # 未授付款制单岗位的复核人不能制单；未授任何资金岗位的查看者同样被拒。
+    with pytest.raises(AccountingError) as reviewer_cannot_make:
+        ledger.create_payment_order(
+            env.reviewer,
+            book_id,
+            unpaid_entry["id"],
+            PaymentLedgerPaymentOrderRequest(expected_version=3),
+        )
+    assert reviewer_cannot_make.value.status == 403
     with pytest.raises(AccountingError) as no_pay_role:
         ledger.create_payment_order(
             env.readonly,
             book_id,
-            third_entry["id"],
-            PaymentLedgerPaymentOrderRequest(expected_version=2),
+            unpaid_entry["id"],
+            PaymentLedgerPaymentOrderRequest(expected_version=3),
         )
     assert no_pay_role.value.status == 403
 

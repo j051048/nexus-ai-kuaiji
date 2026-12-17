@@ -4,13 +4,18 @@ import type { MonthlyDestination } from './monthly-workbench-types';
 import type { InboxProgress } from './workspace-progress';
 import { useMonthlyData } from './useMonthlyData';
 import {
+  firmTaskTarget,
   parseFirmInbox,
   updateFirmSelection,
   type FirmItem as Item,
   type Bucket,
 } from './firm-inbox-contract';
-import type { WorkspaceTask } from './workspace-types';
-import { Bell, CheckCircle2, RefreshCw, UserRoundCheck } from 'lucide-react';
+import type { WorkspaceProfile, WorkspaceTask } from './workspace-types';
+import { formatTaskAmount } from './workspace-types';
+import { taskPresentation, taskTitle } from './task-presentation';
+import { continueTaskRow, nextTaskKeyAfter } from './task-queue-nav';
+import { useTaskQueueKeys } from './useTaskQueueKeys';
+import { ArrowRight, Bell, CheckCircle2, RefreshCw, UserRoundCheck } from 'lucide-react';
 import { api, ApiError, errorMessage } from './api';
 import { taskOpenErrorMessage, taskStale } from './task-availability';
 import {
@@ -42,6 +47,7 @@ const labels: Record<Bucket, string> = {
 
 export function FirmInbox({
   session,
+  profile = null,
   onOpen,
   onOpenMonthly,
   locked = false,
@@ -52,6 +58,7 @@ export function FirmInbox({
   onDirtyChange,
 }: {
   session: Session;
+  profile?: WorkspaceProfile | null;
   onOpen?: (task: WorkspaceTask) => void;
   onOpenMonthly?: (target: MonthlyDestination) => void;
   locked?: boolean;
@@ -88,6 +95,10 @@ export function FirmInbox({
     detail?: string;
   } | null>(null);
   const [latestBusy, setLatestBusy] = useState(false);
+  const [nextKey, setNextKey] = useState(initialProgress?.nextTaskKey ?? '');
+  const [continueDismissed, setContinueDismissed] = useState(false);
+  const [notice, setNotice] = useState('');
+  const assignRef = useRef<HTMLSelectElement | null>(null);
   const [revision, setRevision] = useState(0);
   const inbox = useMonthlyData<unknown>(
     session,
@@ -116,9 +127,16 @@ export function FirmInbox({
 
   const key = (item: Item) => `${item.kind}:${item.ref}`;
   const selectedKeys = new Set(selected.map((item) => item.key));
+  const rows = data?.items ?? [];
+  const queueRows = rows.map((item) => ({ key: key(item), item }));
+  const continueRow =
+    initialProgress?.taskKey && !continueDismissed
+      ? continueTaskRow(queueRows, nextKey)?.item
+      : undefined;
+  useTaskQueueKeys(queueRows, !locked && !busy && !panelBusy);
   useEffect(() => {
-    onProgress?.({ bucket, offset, deliveryPages });
-  }, [bucket, offset, deliveryPages, onProgress]);
+    onProgress?.({ bucket, offset, deliveryPages, nextTaskKey: nextKey });
+  }, [bucket, offset, deliveryPages, nextKey, onProgress]);
   useEffect(() => {
     if (data && offset > 0 && offset >= data.pagination.total)
       setOffset(Math.max(0, Math.floor((data.pagination.total - 1) / 20) * 20));
@@ -139,11 +157,32 @@ export function FirmInbox({
   }, [inbox.revoked, feed.revoked]);
   const restored = useRef(false);
   useEffect(() => {
-    if (!inbox.loading && !feed.loading && !restored.current) {
-      restored.current = true;
+    if (inbox.loading || feed.loading || restored.current) return;
+    restored.current = true;
+    const frame = requestAnimationFrame(() => {
       window.scrollTo(0, initialProgress?.scrollY ?? 0);
-    }
-  }, [inbox.loading, feed.loading, initialProgress?.scrollY]);
+      const handled = initialProgress?.taskKey
+        ? document.querySelector<HTMLElement>(
+            `[data-task-key="${CSS.escape(initialProgress.taskKey)}"] .task-open-button`,
+          )
+        : null;
+      const target =
+        handled ??
+        (continueRow
+          ? document.querySelector<HTMLElement>(
+              `[data-task-key="${CSS.escape(key(continueRow))}"] .task-open-button`,
+            )
+          : null);
+      target?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    inbox.loading,
+    feed.loading,
+    initialProgress?.scrollY,
+    initialProgress?.taskKey,
+    continueRow,
+  ]);
   function back() {
     setFollowup(null);
     setRevision((n) => n + 1);
@@ -194,6 +233,10 @@ export function FirmInbox({
         (item.object_version && current.object_version !== item.object_version)
       )
         throw new Error('待办内容已更新，请刷新列表后重新打开。');
+      const next = nextTaskKeyAfter(queueRows, key(item));
+      setNextKey(next);
+      setContinueDismissed(false);
+      onProgress?.({ bucket, offset, deliveryPages, nextTaskKey: next });
       onOpen?.(current);
     } catch (caught) {
       if (stamp === epoch.current) {
@@ -303,6 +346,32 @@ export function FirmInbox({
     }
   }
 
+  async function remindOne(item: Item) {
+    setBusy(`remind:${key(item)}`);
+    setError('');
+    setNotice('');
+    try {
+      await api('/firm/tasks/remind', session, {
+        method: 'POST',
+        body: {
+          tasks: [{ kind: item.kind, ref: item.ref }],
+          message: '请在今天完成当前待办，如缺少资料请直接反馈。',
+        },
+      });
+      setNotice(`已向 ${item.assignee_name || '当前经办人'} 发送催办。`);
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  function dismissContinue() {
+    setContinueDismissed(true);
+    setNextKey('');
+    onProgress?.({ bucket, offset, deliveryPages, nextTaskKey: '' });
+  }
+
   const deliveryRows = followupRows(followups, 8);
   const delivery = followupSummary(deliveryRows);
 
@@ -337,6 +406,8 @@ export function FirmInbox({
               setBucket(id);
               setOffset(0);
               setSelected([]);
+              setNextKey('');
+              setContinueDismissed(false);
             }}
           >
             {labels[id]}
@@ -347,6 +418,11 @@ export function FirmInbox({
       {error && (
         <p className="form-error" role="alert">
           {error}
+        </p>
+      )}
+      {notice && (
+        <p className="form-success" role="status">
+          {notice}
         </p>
       )}
       {followup && (
@@ -367,7 +443,11 @@ export function FirmInbox({
           <p>提交时由服务端逐项重核资格，失效项会明确失败。</p>
           <label>
             指派给
-            <select value={assignee} onChange={(event) => setAssignee(event.target.value)}>
+            <select
+              ref={assignRef}
+              value={assignee}
+              onChange={(event) => setAssignee(event.target.value)}
+            >
               <option value="">请选择接单人</option>
               {data?.assignees.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -487,66 +567,153 @@ export function FirmInbox({
         )}
       </section>
 
+      {continueRow && (
+        <div className="firm-inbox-continue" role="status">
+          <div>
+            <strong>已返回事务所待办</strong>
+            <p>
+              下一条：
+              {taskTitle(
+                firmTaskTarget(continueRow),
+                taskPresentation(firmTaskTarget(continueRow), profile),
+              )}
+              。打开时仍会按最新授权读取原事项，不会自动确认。
+            </p>
+          </div>
+          <div className="workspace-continue-actions">
+            <button
+              className="button primary small"
+              type="button"
+              disabled={!!busy || locked || panelBusy}
+              onClick={() => void openTask(continueRow)}
+            >
+              继续下一条
+              <ArrowRight size={14} />
+            </button>
+            <button
+              className="text-button"
+              type="button"
+              disabled={!!busy || locked || panelBusy}
+              onClick={dismissContinue}
+            >
+              暂不继续
+            </button>
+          </div>
+        </div>
+      )}
       <section className="firm-inbox-list" aria-busy={inbox.loading}>
+        <span className="task-key-hint" aria-hidden="true">
+          <kbd>J</kbd>
+          <kbd>K</kbd> 切换 · <kbd>Enter</kbd> 打开
+        </span>
         {inbox.loading ? (
           <div className="loading-block">
             <Spinner />
             正在汇总全所待办…
           </div>
         ) : !inbox.error && data?.items.length ? (
-          data.items.map((item) => (
-            <article key={key(item)} className={'firm-inbox-row ' + item.bucket}>
-              <label className="checkbox-cell">
-                <input
-                  type="checkbox"
-                  disabled={!item.permissions.assign || !!busy}
-                  aria-label={`选择 ${item.title}`}
-                  checked={selectedKeys.has(key(item))}
-                  onChange={(event) =>
-                    setSelected((current) =>
-                      updateFirmSelection(
-                        current,
-                        { key: key(item), kind: item.kind, ref: item.ref, title: item.title },
-                        event.target.checked,
-                      ),
-                    )
-                  }
-                />
-              </label>
-              <div>
-                <span className={'firm-inbox-badge ' + item.bucket}>{labels[item.bucket]}</span>
-                <h2>{item.title}</h2>
-                {onOpen && (
-                  <button
-                    className="text-button"
-                    type="button"
-                    disabled={!!busy || locked || panelBusy}
-                    onClick={() => void openTask(item)}
-                  >
-                    {item.action_label || '打开原事项'}
-                  </button>
-                )}
-                <p>
-                  {item.company_name} · {item.responsible}
-                </p>
-              </div>
-              <div className="firm-inbox-meta">
-                <strong>{item.assignee_name || '未分派'}</strong>
-                <span>{item.due_on ? `截止 ${item.due_on}` : '未设置截止日期'}</span>
-                {item.permissions.claim && (
-                  <button
-                    className="text-button"
-                    type="button"
-                    disabled={!!busy}
-                    onClick={() => void claim(item)}
-                  >
-                    <CheckCircle2 size={14} />
-                    由我领取
-                  </button>
-                )}
-              </div>
-            </article>
-          ))
+          data.items.map((item) => {
+            const task = firmTaskTarget(item);
+            const summary = taskPresentation(task, profile);
+            const amount = formatTaskAmount(item.amount);
+            const assignedToOther = !!item.assignee_id && item.assignee_id !== session.user_id;
+            return (
+              <article
+                key={key(item)}
+                className={'firm-inbox-row ' + item.bucket}
+                data-task-key={key(item)}
+              >
+                <label className="checkbox-cell">
+                  <input
+                    type="checkbox"
+                    disabled={!item.permissions.assign || !!busy}
+                    aria-label={`选择 ${item.title}`}
+                    checked={selectedKeys.has(key(item))}
+                    onChange={(event) =>
+                      setSelected((current) =>
+                        updateFirmSelection(
+                          current,
+                          { key: key(item), kind: item.kind, ref: item.ref, title: item.title },
+                          event.target.checked,
+                        ),
+                      )
+                    }
+                  />
+                </label>
+                <div>
+                  <span className={'firm-inbox-badge ' + item.bucket}>{labels[item.bucket]}</span>
+                  <h2>{taskTitle(task, summary)}</h2>
+                  <p className="firm-inbox-facts">
+                    {item.company_name} · {summary.kindLabel}
+                    {amount !== '—' ? ` · 金额 ${amount}` : ' · 金额待核对'} · 负责人{' '}
+                    {summary.responsible || item.responsible}
+                  </p>
+                  <p className="firm-inbox-next-step">
+                    <span>
+                      <strong>卡点</strong> {summary.label}：{summary.detail}
+                    </span>
+                    <span>
+                      <strong>下一步</strong> {summary.next}
+                    </span>
+                  </p>
+                  {onOpen && (
+                    <button
+                      className="text-button task-open-button"
+                      type="button"
+                      disabled={!!busy || locked || panelBusy}
+                      onClick={() => void openTask(item)}
+                    >
+                      {item.action_label || summary.actionLabel}
+                    </button>
+                  )}
+                </div>
+                <div className="firm-inbox-meta">
+                  <strong>{item.assignee_name ? `${item.assignee_name} 处理中` : '未分派'}</strong>
+                  <span>{item.due_on ? `截止 ${item.due_on}` : '未设置截止日期'}</span>
+                  {item.permissions.claim && (
+                    <button
+                      className="text-button"
+                      type="button"
+                      disabled={!!busy}
+                      onClick={() => void claim(item)}
+                    >
+                      <CheckCircle2 size={14} />
+                      由我领取
+                    </button>
+                  )}
+                  {item.permissions.assign && (
+                    <button
+                      className="text-button"
+                      type="button"
+                      disabled={!!busy}
+                      onClick={() => {
+                        setSelected([
+                          { key: key(item), kind: item.kind, ref: item.ref, title: item.title },
+                        ]);
+                        requestAnimationFrame(() => {
+                          assignRef.current?.scrollIntoView({ block: 'center' });
+                          assignRef.current?.focus();
+                        });
+                      }}
+                    >
+                      转交他人
+                    </button>
+                  )}
+                  {item.permissions.remind && assignedToOther && (
+                    <button
+                      className="text-button"
+                      type="button"
+                      disabled={!!busy}
+                      onClick={() => void remindOne(item)}
+                    >
+                      <Bell size={14} />
+                      催办
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })
         ) : (
           <div className="empty-state">
             <CheckCircle2 size={28} />

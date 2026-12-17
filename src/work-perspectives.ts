@@ -13,7 +13,8 @@ import type { PresentationRole } from './workspace-types';
  * and never grant API permissions: every action is still authorized by the
  * signed-in capability role on the server.
  */
-export type WorkPerspectiveId = 'cashier' | 'accountant' | 'tax' | 'reviewer' | 'archive' | 'management';
+export type WorkPerspectiveId =
+  'cashier' | 'accountant' | 'tax' | 'reviewer' | 'archive' | 'management';
 
 export type WorkPerspective = {
   id: WorkPerspectiveId;

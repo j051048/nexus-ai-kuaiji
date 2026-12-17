@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { choosePersona, openNavigation } from './ui-navigation';
+import { seedBookId, selectSeedBook } from './seed-book';
 
 test.setTimeout(90_000);
 const output = 'tmp_test/p1-documents';
@@ -34,7 +35,7 @@ async function openDocumentsFromNav(page: Page) {
   });
 }
 
-test('P1 单据工作台：草稿编辑、提交、独立复核批准与驳回后作废', async ({ page }) => {
+test('P1 单据工作台：草稿编辑、提交、独立复核批准与驳回后作废', async ({ page, request }) => {
   await page.setViewportSize({ width: 1366, height: 900 });
   mkdirSync(output, { recursive: true });
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
@@ -45,6 +46,8 @@ test('P1 单据工作台：草稿编辑、提交、独立复核批准与驳回�
   const book = page.getByLabel('当前账套');
   await expect(book).toBeEnabled({ timeout: 30_000 });
   await expect(book.locator('option')).not.toHaveCount(0);
+  const seedBook = await seedBookId(request);
+  await selectSeedBook(page, seedBook);
   await expect(page.getByText('Demo 业务菜单（11 项）', { exact: true })).toBeVisible();
   await page.screenshot({ path: `${output}/documents-empty.png`, fullPage: true });
 
@@ -61,25 +64,36 @@ test('P1 单据工作台：草稿编辑、提交、独立复核批准与驳回�
   await expect(page.getByRole('status')).toContainText('草稿已保存，版本已更新');
   await page.getByRole('button', { name: '提交复核', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('已提交复核');
-  await expect(page.locator('.dw-table .dw-status').filter({ hasText: '待复核' })).toBeVisible();
+  await expect(
+    page
+      .locator('.dw-table tr')
+      .filter({ hasText: `${firstSummary}（修订）` })
+      .locator('.dw-status'),
+  ).toContainText('待复核');
 
   await choosePersona(page, 'reviewer');
   await openDocumentsFromNav(page);
   await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
     timeout: 30_000,
   });
-  await expect(page.getByLabel('当前账套')).toBeEnabled({ timeout: 30_000 });
+  await selectSeedBook(page, seedBook);
   await selectDocument(page, `${firstSummary}（修订）`);
   await page.getByLabel('复核意见或作废原因').fill('独立复核通过');
   await page.getByRole('button', { name: '复核批准', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('已复核批准');
-  await expect(page.locator('.dw-table .dw-status').filter({ hasText: '已批准' })).toBeVisible();
+  await expect(
+    page
+      .locator('.dw-table tr')
+      .filter({ hasText: `${firstSummary}（修订）` })
+      .locator('.dw-status'),
+  ).toContainText('已批准');
 
   await choosePersona(page, 'accountant');
   await openDocumentsFromNav(page);
   await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
     timeout: 30_000,
   });
+  await selectSeedBook(page, seedBook);
   const secondSummary = `E2E 收款核销 ${Date.now()}`;
   await fillDraft(page, secondSummary);
   await expect(page.getByRole('status')).toContainText('草稿已创建：记-');
@@ -91,6 +105,7 @@ test('P1 单据工作台：草稿编辑、提交、独立复核批准与驳回�
   await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
     timeout: 30_000,
   });
+  await selectSeedBook(page, seedBook);
   await selectDocument(page, secondSummary);
   await page.getByLabel('复核意见或作废原因').fill('资料不完整退回');
   await page.getByRole('button', { name: '驳回', exact: true }).click();
@@ -98,7 +113,9 @@ test('P1 单据工作台：草稿编辑、提交、独立复核批准与驳回�
   await page.getByLabel('复核意见或作废原因').fill('重复录入作废');
   await page.getByRole('button', { name: '作废', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('单据已作废，全部记录保留');
-  await expect(page.locator('.dw-table .dw-status').filter({ hasText: '已作废' })).toBeVisible();
+  await expect(
+    page.locator('.dw-table tr').filter({ hasText: secondSummary }).locator('.dw-status'),
+  ).toContainText('已作废');
   await page.screenshot({ path: `${output}/documents-approved-and-cancelled.png`, fullPage: true });
 });
 
@@ -190,7 +207,7 @@ test('P1 单据证据附件：上传、展示、下载与封存', async ({ page 
   await page.screenshot({ path: `${output}/documents-evidence-attachments.png`, fullPage: true });
 });
 
-test('P1 单据凭证岗位：授予与撤销记录保留', async ({ page }) => {
+test('P1 单据凭证岗位：授予与撤销记录保留', async ({ page, request }) => {
   await page.setViewportSize({ width: 1366, height: 1000 });
   mkdirSync(output, { recursive: true });
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
@@ -199,6 +216,8 @@ test('P1 单据凭证岗位：授予与撤销记录保留', async ({ page }) => 
     timeout: 30_000,
   });
   await expect(page.getByLabel('当前账套')).toBeEnabled({ timeout: 30_000 });
+  const seedBook = await seedBookId(request);
+  await selectSeedBook(page, seedBook);
 
   const panel = page.locator('details.dw-roles');
   await expect(panel).toBeVisible();

@@ -63,9 +63,7 @@ AMOUNT_RE = re.compile(
     r"(价税合计|合计金额|金额|总额|原值|本金)\s*[：:为]?\s*[¥￥]?\s*"
     r"([0-9][0-9,]*(?:\.[0-9]{1,2})?)"
 )
-TAX_RE = re.compile(
-    r"(税额|增值税额)\s*[：:为]?\s*[¥￥]?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)"
-)
+TAX_RE = re.compile(r"(税额|增值税额)\s*[：:为]?\s*[¥￥]?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)")
 PARTY_RE = re.compile(
     r"(客户|供应商|对方户名|对方|收款方|付款方|往来单位|承租方|出租方)"
     r"\s*[：:]\s*([^\s，,；;。]{1,60})"
@@ -109,9 +107,7 @@ def _reason(code: str, message: str) -> dict:
 def infer_template_kinds(text: str) -> list[str]:
     body = text or ""
     return [
-        kind
-        for kind, words in SOURCE_KIND_KEYWORDS.items()
-        if any(word in body for word in words)
+        kind for kind, words in SOURCE_KIND_KEYWORDS.items() if any(word in body for word in words)
     ]
 
 
@@ -122,9 +118,7 @@ def classify_document_request(data: dict) -> dict:
     reasons: list[dict] = []
     explicit_type = data.get("document_type")
     type_hits = [
-        doc_type
-        for doc_type, words in KEYWORDS.items()
-        if any(word in text for word in words)
+        doc_type for doc_type, words in KEYWORDS.items() if any(word in text for word in words)
     ]
     document_type: str | None = None
     method = "none"
@@ -150,8 +144,7 @@ def classify_document_request(data: dict) -> dict:
             reasons.append(
                 _reason(
                     "unsupported_document_type",
-                    f"单据类型 {explicit_type} 不在本期自动化模板范围"
-                    "（仅收入确认单、计提摊销单）",
+                    f"单据类型 {explicit_type} 不在本期自动化模板范围（仅收入确认单、计提摊销单）",
                 )
             )
     elif len(type_hits) == 1:
@@ -167,9 +160,7 @@ def classify_document_request(data: dict) -> dict:
         )
         base = 0.4
     else:
-        reasons.append(
-            _reason("type_missing", "无法从描述唯一确定单据类型，转人工核对")
-        )
+        reasons.append(_reason("type_missing", "无法从描述唯一确定单据类型，转人工核对"))
 
     document_date = data.get("document_date")
     if not document_date:
@@ -236,9 +227,7 @@ def classify_document_request(data: dict) -> dict:
             )
         if "tax_ambiguous" not in {item["code"] for item in reasons}:
             tax_cents = 0 if tax_cents is None else tax_cents
-    elif tax_cents is None and "tax_ambiguous" not in {
-        item["code"] for item in reasons
-    }:
+    elif tax_cents is None and "tax_ambiguous" not in {item["code"] for item in reasons}:
         reasons.append(
             _reason(
                 "tax_missing",
@@ -255,8 +244,9 @@ def classify_document_request(data: dict) -> dict:
 
     counterparty = (data.get("counterparty") or "").strip()
     if not counterparty:
-        parties = [match.group(2).strip() for match in PARTY_RE.finditer(text)
-                   if match.group(2).strip()]
+        parties = [
+            match.group(2).strip() for match in PARTY_RE.finditer(text) if match.group(2).strip()
+        ]
         unique_parties = list(dict.fromkeys(parties))
         if len(unique_parties) == 1:
             counterparty = unique_parties[0]

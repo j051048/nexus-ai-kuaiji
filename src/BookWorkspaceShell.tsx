@@ -57,6 +57,11 @@ const focusedViewHeadings: Partial<Record<WorkspaceView, { title: string; subtit
     title: '收付款核销',
     subtitle: '核对收付款流水与往来单据，完成核销并复核余额。',
   },
+  writeoff: {
+    title: '回单与往来核销',
+    subtitle:
+      '导入银行回单与流水，按候选分摊核销应收应付；接受建议、确认核销、凭证复核与过账分别留痕。',
+  },
   balances: {
     title: '月度余额核对',
     subtitle: '比对账面余额与外部参考余额，定位并核清差异项。',

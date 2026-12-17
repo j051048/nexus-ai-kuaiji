@@ -1,0 +1,129 @@
+from fastapi import APIRouter, Depends, Request
+
+from .bank_formats import bank_format_catalog
+from .models import (
+    WriteoffConfirm,
+    WriteoffImportCreate,
+    WriteoffOrderCreate,
+    WriteoffPost,
+    WriteoffReject,
+    WriteoffReview,
+    WriteoffReverse,
+    WriteoffSuggestionQuery,
+    WriteoffVersionRequest,
+)
+
+
+def build_writeoff_router(actor_dependency):
+    router = APIRouter(prefix="/api/writeoff", tags=["银行回单与往来核销"])
+
+    def service(request: Request):
+        return request.app.state.writeoff
+
+    @router.get("/banks")
+    def banks(current=Depends(actor_dependency), writeoff=Depends(service)):
+        return {"banks": bank_format_catalog()}
+
+    @router.get("/overview")
+    def overview(
+        book_id: str,
+        current=Depends(actor_dependency),
+        writeoff=Depends(service),
+    ):
+        return writeoff.overview(current, book_id)
+
+    @router.post("/imports")
+    def import_file(
+        payload: WriteoffImportCreate,
+        current=Depends(actor_dependency),
+        writeoff=Depends(service),
+    ):
+        return writeoff.import_file(current, payload)
+
+    @router.post("/suggestions")
+    def suggestions(
+        payload: WriteoffSuggestionQuery,
+        current=Depends(actor_dependency),
+        writeoff=Depends(service),
+    ):
+        return writeoff.suggestions(current, payload)
+
+    @router.post("/orders")
+    def create_order(
+        payload: WriteoffOrderCreate,
+        current=Depends(actor_dependency),
+        writeoff=Depends(service),
+    ):
+        return writeoff.create_order(current, payload)
+
+    @router.get("/orders")
+    def list_orders(
+        book_id: str,
+        current=Depends(actor_dependency),
+        writeoff=Depends(service),
+    ):
+        return writeoff.list_orders(current, book_id)
+
+    @router.get("/orders/{order_id}")
+    def get_order(
+        order_id: str,
+        current=Depends(actor_dependency),
+        writeoff=Depends(service),
+    ):
+        return writeoff.get_order(current, order_id)
+
+    @router.post("/orders/{order_id}/accept")
+    def accept(
+        order_id: str,
+        payload: WriteoffVersionRequest,
+        current=Depends(actor_dependency),
+        writeoff=Depends(service),
+    ):
+        return writeoff.accept(current, order_id, payload)
+
+    @router.post("/orders/{order_id}/reject")
+    def reject(
+        order_id: str,
+        payload: WriteoffReject,
+        current=Depends(actor_dependency),
+        writeoff=Depends(service),
+    ):
+        return writeoff.reject(current, order_id, payload)
+
+    @router.post("/orders/{order_id}/confirm")
+    def confirm(
+        order_id: str,
+        payload: WriteoffConfirm,
+        current=Depends(actor_dependency),
+        writeoff=Depends(service),
+    ):
+        return writeoff.confirm(current, order_id, payload)
+
+    @router.post("/orders/{order_id}/review")
+    def review(
+        order_id: str,
+        payload: WriteoffReview,
+        current=Depends(actor_dependency),
+        writeoff=Depends(service),
+    ):
+        return writeoff.review(current, order_id, payload)
+
+    @router.post("/orders/{order_id}/post")
+    def post(
+        order_id: str,
+        payload: WriteoffPost,
+        current=Depends(actor_dependency),
+        writeoff=Depends(service),
+    ):
+        return writeoff.post(current, order_id, payload)
+
+    @router.post("/orders/{order_id}/reverse")
+    def reverse(
+        order_id: str,
+        payload: WriteoffReverse,
+        current=Depends(actor_dependency),
+        writeoff=Depends(service),
+    ):
+        return writeoff.reverse(current, order_id, payload)
+
+    return router

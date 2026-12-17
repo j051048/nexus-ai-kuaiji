@@ -52,7 +52,8 @@ export type TaskKind =
   | 'migration'
   | 'material'
   | 'fee_variance'
-  | 'bridge_return';
+  | 'bridge_return'
+  | 'writeoff';
 export type WorkspaceTask = {
   key: string;
   kind: TaskKind;
@@ -228,5 +229,7 @@ export function taskDestination(task: WorkspaceTask, client = false) {
       return { type: 'fee_variance' as const, id: task.ref, bookId: task.book_id };
     case 'bridge_return':
       return { type: 'bridge_return' as const, id: task.ref, bookId: task.book_id };
+    case 'writeoff':
+      return { type: 'writeoff' as const, id: task.ref, bookId: task.book_id };
   }
 }

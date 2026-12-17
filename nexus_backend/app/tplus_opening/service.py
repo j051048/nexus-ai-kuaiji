@@ -185,10 +185,11 @@ class TplusOpeningService:
         ).fetchone()
         receipt = dict(receipt_row) if receipt_row else None
         permissions = {
-            "edit": bool(batch_row["status"] != "frozen" and self._book_can(conn, actor, batch_row, "edit")),
+            "edit": bool(
+                batch_row["status"] != "frozen" and self._book_can(conn, actor, batch_row, "edit")
+            ),
             "review": bool(
-                batch_row["status"] != "frozen"
-                and self._book_can(conn, actor, batch_row, "review")
+                batch_row["status"] != "frozen" and self._book_can(conn, actor, batch_row, "review")
             ),
         }
         independent = actor.user_id != batch_row["created_by"] and not any(
@@ -332,7 +333,9 @@ class TplusOpeningService:
             ).fetchone()[0]
             rows = conn.execute(
                 "SELECT id,category,external_key,fingerprint,payload_json,row_number,created_at "
-                "FROM tplus_opening_records " + clause + " ORDER BY category, row_number, external_key "
+                "FROM tplus_opening_records "
+                + clause
+                + " ORDER BY category, row_number, external_key "
                 "LIMIT ? OFFSET ?",
                 (*params, limit, offset),
             ).fetchall()
@@ -485,7 +488,9 @@ class TplusOpeningService:
                     stamp,
                 ),
             )
-            row = conn.execute("SELECT * FROM tplus_opening_batches WHERE id=?", (batch_id,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM tplus_opening_batches WHERE id=?", (batch_id,)
+            ).fetchone()
             self._event(
                 conn,
                 row,
@@ -706,14 +711,21 @@ class TplusOpeningService:
     def _add_record(records, seen, category, key, payload, row_number, add_diff):
         key = (key or "").strip()
         if not 1 <= len(key) <= 200:
-            add_diff(category, key[:200], "INVALID_ROW", "blocking", "外部键须为 1–200 字符", row_number)
+            add_diff(
+                category, key[:200], "INVALID_ROW", "blocking", "外部键须为 1–200 字符", row_number
+            )
             return False
         if key in seen:
             add_diff(category, key, "DUPLICATE_KEY", "blocking", f"外部键 {key} 重复", row_number)
             return False
         seen.add(key)
         records.append(
-            {"category": category, "external_key": key, "payload": payload, "row_number": row_number}
+            {
+                "category": category,
+                "external_key": key,
+                "payload": payload,
+                "row_number": row_number,
+            }
         )
         return True
 
@@ -780,7 +792,14 @@ class TplusOpeningService:
                 if len(auxiliary) > 60:
                     raise ValueError("辅助核算不超过 60 字")
             except ValueError as exc:
-                add_diff(category, code[:200], "INVALID_ROW", "blocking", f"第 {row_number} 行：{exc}", row_number)
+                add_diff(
+                    category,
+                    code[:200],
+                    "INVALID_ROW",
+                    "blocking",
+                    f"第 {row_number} 行：{exc}",
+                    row_number,
+                )
                 continue
             payload = {
                 "code": code,
@@ -847,7 +866,14 @@ class TplusOpeningService:
                 if len(auxiliary_type) > 30 or len(auxiliary_code) > 60:
                     raise ValueError("辅助核算字段过长")
             except ValueError as exc:
-                add_diff(category, key[:200], "INVALID_ROW", "blocking", f"第 {row_number} 行：{exc}", row_number)
+                add_diff(
+                    category,
+                    key[:200],
+                    "INVALID_ROW",
+                    "blocking",
+                    f"第 {row_number} 行：{exc}",
+                    row_number,
+                )
                 continue
             payload = {
                 "account_code": account,
@@ -879,9 +905,7 @@ class TplusOpeningService:
                 row_number,
                 {"account_code": account},
             )
-        totals["opening_net_cents"] = (
-            totals["debit_opening_cents"] - totals["credit_opening_cents"]
-        )
+        totals["opening_net_cents"] = totals["debit_opening_cents"] - totals["credit_opening_cents"]
         if totals["count"] and totals["debit_opening_cents"] != totals["credit_opening_cents"]:
             debit, credit = totals["debit_opening_cents"], totals["credit_opening_cents"]
             add_diff(
@@ -900,7 +924,9 @@ class TplusOpeningService:
             )
         return records, totals, balance_keys
 
-    def _parse_open_items(self, headers, cells_list, positions, cutover_period, accounts, balances, add_diff):
+    def _parse_open_items(
+        self, headers, cells_list, positions, cutover_period, accounts, balances, add_diff
+    ):
         category = "open_items"
         index = {name: position for position, name in enumerate(headers)}
         records, seen = [], set()
@@ -942,7 +968,14 @@ class TplusOpeningService:
                 if len(source_ref) > 80:
                     raise ValueError("来源编号不超过 80 字")
             except ValueError as exc:
-                add_diff(category, key[:200], "INVALID_ROW", "blocking", f"第 {row_number} 行：{exc}", row_number)
+                add_diff(
+                    category,
+                    key[:200],
+                    "INVALID_ROW",
+                    "blocking",
+                    f"第 {row_number} 行：{exc}",
+                    row_number,
+                )
                 continue
             payload = {
                 "kind": kind,
@@ -1039,7 +1072,14 @@ class TplusOpeningService:
                 if len(source_ref) > 80:
                     raise ValueError("来源编号不超过 80 字")
             except ValueError as exc:
-                add_diff(category, key[:200], "INVALID_ROW", "blocking", f"第 {row_number} 行：{exc}", row_number)
+                add_diff(
+                    category,
+                    key[:200],
+                    "INVALID_ROW",
+                    "blocking",
+                    f"第 {row_number} 行：{exc}",
+                    row_number,
+                )
                 continue
             payload = {
                 "asset_code": asset_code,
@@ -1129,7 +1169,14 @@ class TplusOpeningService:
                 if len(source_ref) > 80:
                     raise ValueError("来源编号不超过 80 字")
             except ValueError as exc:
-                add_diff(category, key[:200], "INVALID_ROW", "blocking", f"第 {row_number} 行：{exc}", row_number)
+                add_diff(
+                    category,
+                    key[:200],
+                    "INVALID_ROW",
+                    "blocking",
+                    f"第 {row_number} 行：{exc}",
+                    row_number,
+                )
                 continue
             payload = {
                 "contract_no": contract_no,
@@ -1332,22 +1379,20 @@ class TplusOpeningService:
                     inspected = inspect_file(item["filename"], data)
                 except AccountingError as exc:
                     raise AccountingError(
-                        f"{CATEGORY_LABELS[item['category']]}文件格式无效：" + exc.detail, exc.status
+                        f"{CATEGORY_LABELS[item['category']]}文件格式无效：" + exc.detail,
+                        exc.status,
                     ) from None
                 headers = inspected["headers"]
                 required = TEMPLATES[item["category"]]["required_headers"]
                 missing = [name for name in required if name not in headers]
                 if missing:
                     raise AccountingError(
-                        f"{CATEGORY_LABELS[item['category']]}模板缺少必填列：{'、'.join(missing)}", 422
+                        f"{CATEGORY_LABELS[item['category']]}模板缺少必填列：{'、'.join(missing)}",
+                        422,
                     )
-                positions = inspected.get("positions") or list(
-                    range(2, len(inspected["rows"]) + 2)
-                )
+                positions = inspected.get("positions") or list(range(2, len(inspected["rows"]) + 2))
                 parsed[item["category"]] = (headers, inspected["rows"], positions)
-            records, differences, report = self._build_version_data(
-                row["cutover_period"], parsed
-            )
+            records, differences, report = self._build_version_data(row["cutover_period"], parsed)
             if len(records) > MAX_RECORDS:
                 raise AccountingError("单版本迁移记录最多 50000 条，请拆分批次", 413)
             version_no = row["latest_version"] + 1
@@ -1464,7 +1509,9 @@ class TplusOpeningService:
             )
             if cur.rowcount != 1:
                 raise AccountingError("迁移批次已更新，请刷新后重试", 409)
-            fresh = conn.execute("SELECT * FROM tplus_opening_batches WHERE id=?", (batch_id,)).fetchone()
+            fresh = conn.execute(
+                "SELECT * FROM tplus_opening_batches WHERE id=?", (batch_id,)
+            ).fetchone()
             self._event(
                 conn,
                 fresh,
@@ -1567,7 +1614,9 @@ class TplusOpeningService:
             )
             if cur.rowcount != 1:
                 raise AccountingError("迁移批次已更新，请刷新后重试", 409)
-            fresh = conn.execute("SELECT * FROM tplus_opening_batches WHERE id=?", (batch_id,)).fetchone()
+            fresh = conn.execute(
+                "SELECT * FROM tplus_opening_batches WHERE id=?", (batch_id,)
+            ).fetchone()
             self._event(
                 conn,
                 fresh,

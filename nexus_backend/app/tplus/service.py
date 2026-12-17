@@ -110,9 +110,7 @@ def _row_dict(row) -> dict:
 
 def _parse_money_cents(value: str, label: str, index: int, *, allow_negative: bool) -> int:
     if not MONEY_PATTERN.fullmatch(value or ""):
-        raise AccountingError(
-            f"回执第 {index} 行{label}格式无效：须为最多两位小数的金额", 422
-        )
+        raise AccountingError(f"回执第 {index} 行{label}格式无效：须为最多两位小数的金额", 422)
     negative = value.startswith("-")
     body = value[1:] if negative else value
     whole, _, frac = body.partition(".")
@@ -264,9 +262,7 @@ class TplusService:
                     {
                         "id": row["id"],
                         "action": row["action"],
-                        "action_label": AUTHORITY_ACTION_LABELS.get(
-                            row["action"], row["action"]
-                        ),
+                        "action_label": AUTHORITY_ACTION_LABELS.get(row["action"], row["action"]),
                         "from_authority": row["from_authority"],
                         "from_label": AUTHORITY_LABELS.get(
                             row["from_authority"], row["from_authority"]
@@ -318,7 +314,37 @@ class TplusService:
                         for item in gate["items"]
                         if not item["ok"]
                     )
-                    raise AccountingError(f"停用 T+ 记账前检查未通过：{blocked}", 409)
+                    detail = f"停用 T+ 记账前检查未通过：{blocked}"
+                    stale_items = gate.get("stale_recon") or []
+                    if stale_items:
+                        stale_hint = "；".join(
+                            f"对账任务 {item['scope_key']}（任务 ID {item['task_id']}）"
+                            f"签认后来源已变化，请通过重新对账入口重新运行对账并独立签认"
+                            for item in stale_items[:5]
+                        )
+                        detail = f"{detail}。{stale_hint}"
+                    error = AccountingError(detail, 409)
+                    if stale_items:
+                        error.code = "RECON_STALE"
+                        error.details = {
+                            "code": "RECON_STALE",
+                            "purpose": "switch",
+                            "action": "rerun_recon",
+                            "action_label": "重新对账",
+                            "stale_recon": stale_items,
+                            "gate": gate,
+                            "message": detail,
+                            "note": "请重新对账并独立签认；系统不会自动调账，也不会补造历史指纹",
+                        }
+                    else:
+                        error.code = "DEACTIVATION_BLOCKED"
+                        error.details = {
+                            "code": "DEACTIVATION_BLOCKED",
+                            "purpose": "switch",
+                            "gate": gate,
+                            "message": detail,
+                        }
+                    raise error
             stamp = now()
             new_version = current_version + 1
             if row is None:
@@ -356,9 +382,7 @@ class TplusService:
                 check_row = self._authority_row(conn, actor.firm_id, payload.company_id)
                 if check_row is None or int(check_row["version"]) != new_version:
                     raise AccountingError("账务权威设置已被更新，请刷新后重试", 409)
-            action = (
-                "switch_to_external" if payload.authority == "external" else "switch_to_ours"
-            )
+            action = "switch_to_external" if payload.authority == "external" else "switch_to_ours"
             event_id = uuid4().hex
             event_checks = dict(checks)
             if gate is not None:
@@ -537,9 +561,7 @@ class TplusService:
                     "debit_cents": int(row["debit_cents"]),
                     "credit_cents": int(row["credit_cents"]),
                     "amount_cents": int(row["closing_cents"]),
-                    "content_hash": _sha256(
-                        json.dumps(row, ensure_ascii=False, sort_keys=True)
-                    ),
+                    "content_hash": _sha256(json.dumps(row, ensure_ascii=False, sort_keys=True)),
                 }
             )
         return {
@@ -658,9 +680,7 @@ class TplusService:
             "note": row["note"],
             "exception_item_id": row["exception_item_id"],
             "exception_status": exception_status,
-            "exception_status_label": POOL_STATUSES.get(
-                exception_status, exception_status
-            )
+            "exception_status_label": POOL_STATUSES.get(exception_status, exception_status)
             if exception_status
             else None,
         }
@@ -743,9 +763,7 @@ class TplusService:
             "boundary_note": TPLUS_CONNECTIVITY_NOTE,
         }
 
-    def list_batches(
-        self, actor, book_id, dataset=None, status=None, limit=20, offset=0
-    ):
+    def list_batches(self, actor, book_id, dataset=None, status=None, limit=20, offset=0):
         page_bounds(limit, offset)
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, book_id, "read")
@@ -776,9 +794,7 @@ class TplusService:
                     "total": int(total),
                     "has_more": offset + len(rows) < int(total),
                 },
-                "ledger_authority": authority_summary(
-                    conn, actor.firm_id, book["company_id"]
-                ),
+                "ledger_authority": authority_summary(conn, actor.firm_id, book["company_id"]),
                 "connectivity": "batch_file_no_realtime",
                 "boundary_note": TPLUS_CONNECTIVITY_NOTE,
             }
@@ -849,9 +865,7 @@ class TplusService:
                 "period": book["period"],
                 "can_export": bool(book["permissions"]["review"]),
                 "can_manage_authority": self._can_manage(conn, actor, book["company_id"]),
-                "ledger_authority": authority_summary(
-                    conn, actor.firm_id, book["company_id"]
-                ),
+                "ledger_authority": authority_summary(conn, actor.firm_id, book["company_id"]),
                 "batches": counts,
                 "open_differences": open_differences,
                 "connectivity": "batch_file_no_realtime",
@@ -891,9 +905,7 @@ class TplusService:
             write=True, actor=actor, company_id=pre["company_id"], write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, payload.book_id, "review")
-            request_fp = self._request_fingerprint(
-                book["id"], book["period"], payload.dataset
-            )
+            request_fp = self._request_fingerprint(book["id"], book["period"], payload.dataset)
             existing = conn.execute(
                 "SELECT * FROM tplus_export_batches WHERE firm_id=? AND company_id=? "
                 "AND book_id=? AND idempotency_key=?",
@@ -909,12 +921,8 @@ class TplusService:
             batch_id = uuid4().hex
             stamp = now()
             content_sha = _sha256(build["content_text"])
-            filename = self._filename(
-                payload.dataset, book["period"], batch_id, 1
-            )
-            authority_mode = authority_summary(
-                conn, actor.firm_id, book["company_id"]
-            )["authority"]
+            filename = self._filename(payload.dataset, book["period"], batch_id, 1)
+            authority_mode = authority_summary(conn, actor.firm_id, book["company_id"])["authority"]
             conn.execute(
                 "INSERT INTO tplus_export_batches "
                 "(id, firm_id, company_id, book_id, period, dataset, format_version, "
@@ -1021,9 +1029,7 @@ class TplusService:
             if int(row["version"]) != int(payload.expected_version):
                 raise AccountingError("导出批次已被更新，请刷新后重试", 409)
             if row["status"] == "receipt_matched":
-                raise AccountingError(
-                    "已回执匹配的批次不能重建；如确有变化请新建导出批次", 409
-                )
+                raise AccountingError("已回执匹配的批次不能重建；如确有变化请新建导出批次", 409)
             build = self._build_export(conn, actor, book, row["dataset"])
             content_sha = _sha256(build["content_text"])
             latest = conn.execute(
@@ -1043,9 +1049,7 @@ class TplusService:
                 return detail
             new_version = int(row["current_version"]) + 1
             stamp = now()
-            filename = self._filename(
-                row["dataset"], row["period"], batch_id, new_version
-            )
+            filename = self._filename(row["dataset"], row["period"], batch_id, new_version)
             conn.execute(
                 "INSERT INTO tplus_export_versions "
                 "(id, firm_id, company_id, batch_id, version, content_text, content_sha256, "
@@ -1154,9 +1158,7 @@ class TplusService:
                 raise AccountingError(f"回执第 {index} 行对象键重复：{key}", 422)
             seen.add(key)
             if record["回执状态"] not in RECEIPT_STATUSES:
-                raise AccountingError(
-                    f"回执第 {index} 行回执状态无效：须为 成功/失败", 422
-                )
+                raise AccountingError(f"回执第 {index} 行回执状态无效：须为 成功/失败", 422)
             note = record["回执说明"]
             if len(note) > 500:
                 raise AccountingError(f"回执第 {index} 行回执说明过长", 422)
@@ -1209,7 +1211,9 @@ class TplusService:
             return f"科目 {payload.get('code', '')} {payload.get('name', '')}".strip()
         return item_key
 
-    def _pool_event(self, conn, firm_id, company_id, item_id, action, actor, note, at, payload=None):
+    def _pool_event(
+        self, conn, firm_id, company_id, item_id, action, actor, note, at, payload=None
+    ):
         sequence = conn.execute(
             "SELECT COALESCE(MAX(sequence), 0) + 1 FROM exception_pool_events WHERE item_id=?",
             (item_id,),
@@ -1397,18 +1401,14 @@ class TplusService:
                         "boundary_note": TPLUS_CONNECTIVITY_NOTE,
                     }
             if any(item["result_status"] == "matched" for item in existing_rows):
-                raise AccountingError(
-                    "该批次版本回执已逐项匹配，无需重复登记", 409
-                )
+                raise AccountingError("该批次版本回执已逐项匹配，无需重复登记", 409)
             version_row = conn.execute(
                 "SELECT * FROM tplus_export_versions WHERE batch_id=? AND version=?",
                 (batch_id, batch_version),
             ).fetchone()
             if version_row is None:
                 raise AccountingError("导出批次版本不存在", 409)
-            parsed_rows = self._parse_receipt(
-                payload.content, row, version_row, row["dataset"]
-            )
+            parsed_rows = self._parse_receipt(payload.content, row, version_row, row["dataset"])
             parsed_by_key = {entry["item_key"]: entry for entry in parsed_rows}
             export_items = conn.execute(
                 "SELECT * FROM tplus_export_items WHERE batch_id=? AND batch_version=? "
@@ -1443,10 +1443,9 @@ class TplusService:
                 if parsed["receipt_status"] == "失败":
                     result = "rejected"
                 elif row["dataset"] == "vouchers":
-                    if (
-                        parsed["debit_cents"] != int(item["debit_cents"])
-                        or parsed["credit_cents"] != int(item["credit_cents"])
-                    ):
+                    if parsed["debit_cents"] != int(item["debit_cents"]) or parsed[
+                        "credit_cents"
+                    ] != int(item["credit_cents"]):
                         result = "amount_diff"
                     else:
                         result = "matched"
@@ -1456,9 +1455,7 @@ class TplusService:
                     else:
                         result = "matched"
                 detail = (
-                    self._difference_text(
-                        row["dataset"], result, item, parsed, payload_json
-                    )
+                    self._difference_text(row["dataset"], result, item, parsed, payload_json)
                     if result != "matched"
                     else ""
                 )
@@ -1509,12 +1506,9 @@ class TplusService:
                     continue
                 category = DIFF_CATEGORY[result["result"]]
                 title = (
-                    f"T+ 回执差异（{RECEIPT_RESULT_LABELS[result['result']]}）："
-                    f"{result['label']}"
+                    f"T+ 回执差异（{RECEIPT_RESULT_LABELS[result['result']]}）：{result['label']}"
                 )
-                dedup_key = (
-                    f"tplus_export:{batch_id}:v{batch_version}:{result['item_key']}"
-                )[:200]
+                dedup_key = (f"tplus_export:{batch_id}:v{batch_version}:{result['item_key']}")[:200]
                 source_ref = (
                     f"T+批次 {batch_id} v{batch_version} 回执 {payload.receipt_ref} "
                     f"对象 {result['item_key']}"
@@ -1621,9 +1615,7 @@ class TplusService:
                 "receipt": receipt,
                 "differences": receipt["differences"],
                 "idempotent_replay": False,
-                "ledger_authority": authority_summary(
-                    conn, actor.firm_id, row["company_id"]
-                ),
+                "ledger_authority": authority_summary(conn, actor.firm_id, row["company_id"]),
                 "connectivity": "batch_file_no_realtime",
                 "boundary_note": TPLUS_CONNECTIVITY_NOTE,
             }

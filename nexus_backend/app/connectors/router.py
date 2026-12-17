@@ -95,9 +95,7 @@ def build_connectors_router(actor_dependency):
     ):
         if state is not None and state not in IMPORT_STATE_NAMES:
             raise AccountingError("导入任务状态筛选无效", 422)
-        return connectors.list_imports(
-            actor, company_id, channel, state, limit, offset
-        )
+        return connectors.list_imports(actor, company_id, channel, state, limit, offset)
 
     @router.post("/imports/run-due")
     def run_due(
@@ -136,9 +134,7 @@ def build_connectors_router(actor_dependency):
     ):
         if state is not None and state not in ERROR_STATE_NAMES:
             raise AccountingError("错误状态筛选无效", 422)
-        return connectors.list_errors(
-            actor, company_id, channel, state, import_id, limit, offset
-        )
+        return connectors.list_errors(actor, company_id, channel, state, import_id, limit, offset)
 
     @router.get("/errors/{error_id}")
     def error_detail(
@@ -186,9 +182,7 @@ def build_connectors_router(actor_dependency):
         actor=Depends(actor_dependency),
         connectors=Depends(service),
     ):
-        return connectors.list_records(
-            actor, company_id, channel, book_id, search, limit, offset
-        )
+        return connectors.list_records(actor, company_id, channel, book_id, search, limit, offset)
 
     @router.get("/bank-matches")
     def bank_matches(
@@ -202,9 +196,7 @@ def build_connectors_router(actor_dependency):
     ):
         if status is not None and status not in ("matched", "manual"):
             raise AccountingError("银行匹配状态筛选无效", 422)
-        return connectors.list_bank_matches(
-            actor, company_id, book_id, status, limit, offset
-        )
+        return connectors.list_bank_matches(actor, company_id, book_id, status, limit, offset)
 
     @router.post("/bank-matches/{match_id}/confirm-writeoff")
     def confirm_bank_writeoff(

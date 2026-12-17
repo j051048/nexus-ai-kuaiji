@@ -13,6 +13,7 @@ import pytest
 
 from app.accounting.access import AccessControl
 from app.accounting.domain import AccountingError, Actor
+from app.accounting.duty_roles import DutyRoleService
 from app.accounting.models import BookMemberGrant, FirmMemberGrant
 from app.treasury.roles import PaymentRoleService
 from app.treasury.service import PaymentService
@@ -150,14 +151,24 @@ def test_revoking_a_payment_role_takes_effect_on_the_next_request(business):
         service.submit(cashier, order["id"])
     # 撤销不删记录：历史授权还在，能查到谁撤的、为什么撤。
     listed = roles.list(case.manager, case.book["id"])
-    assert [(item["role"], item["state"]) for item in listed["roles"]] == [("cashier", "revoked")]
-    assert listed["roles"][0]["revoked_by"] == case.manager.user_id
+    own_roles = [item for item in listed["roles"] if item["user_id"] == cashier.user_id]
+    assert [(item["role"], item["state"]) for item in own_roles] == [("cashier", "revoked")]
+    assert own_roles[0]["revoked_by"] == case.manager.user_id
     # 再次授权是「恢复同一条」，不会出现两条互相矛盾的记录。
     again = roles.grant(
         case.manager, case.book["id"], cashier.user_id, role="cashier", reason="恢复出纳岗位"
     )
     assert again["id"] == granted["id"] and again["state"] == "active"
-    assert len(roles.list(case.manager, case.book["id"])["roles"]) == 1
+    assert (
+        len(
+            [
+                item
+                for item in roles.list(case.manager, case.book["id"])["roles"]
+                if item["user_id"] == cashier.user_id
+            ]
+        )
+        == 1
+    )
 
 
 def test_only_managers_can_hand_out_payment_duties(business):
@@ -180,7 +191,12 @@ def test_only_managers_can_hand_out_payment_duties(business):
             editor, case.book["id"], cashier.user_id, role="cashier", reason="编辑者代授岗位"
         )
     with case.db.transaction(actor=case.manager) as conn:
-        assert conn.execute("SELECT COUNT(*) FROM book_payment_roles").fetchone()[0] == 0
+        assert (
+            conn.execute(
+                "SELECT COUNT(*) FROM book_payment_roles WHERE user_id=?", (cashier.user_id,)
+            ).fetchone()[0]
+            == 0
+        )
 
 
 def test_a_book_without_any_grant_cannot_be_worked_from_a_payment_role(business):
@@ -305,3 +321,117 @@ def test_http_grant_desk_and_revoke_roundtrip(business):
         ).status_code
         == 403
     )
+
+
+def test_cashier_grant_denied_for_review_capable_accounts(business):
+    """复核与出纳职责必须分离：具备复核权限的账号不得被授予出纳岗位。"""
+    case = business
+    roles = _roles(case)
+    with case.db.transaction() as conn:
+        before_audit = conn.execute(
+            "SELECT COUNT(*) AS n FROM audit_events WHERE action='payment_role.grant'"
+        ).fetchone()["n"]
+    denied_accounts = (
+        ("reviewer", "reviewer"),  # 事务所复核员 + 账套基础复核角色
+        ("admin", "reviewer"),  # 管理者自动管理即具备复核权
+    )
+    denied_targets = []
+    for firm_role, book_role in denied_accounts:
+        target = _user(case, firm_role=firm_role, book_role=book_role)
+        denied_targets.append(target)
+        with pytest.raises(AccountingError) as caught:
+            roles.grant(
+                case.manager,
+                case.book["id"],
+                target.user_id,
+                role="cashier",
+                reason="尝试给具备复核权限的账号授予出纳岗",
+            )
+        assert caught.value.status == 409
+        assert "复核与出纳职责必须分离" in caught.value.detail
+        # 拒绝后不得留下岗位记录或审计残留。
+        with case.db.transaction() as conn:
+            assert (
+                conn.execute(
+                    "SELECT COUNT(*) AS n FROM book_payment_roles "
+                    "WHERE book_id=? AND user_id=? AND role='cashier'",
+                    (case.book["id"], target.user_id),
+                ).fetchone()["n"]
+                == 0
+            )
+    # 纯函数冲突检查：基础复核、管理者自动管理、临时复核委托与复核职责岗
+    # 都不得与出纳并存；无复核权限的经办/查看账号不受影响。
+    assert DutyRoleService._conflicts(
+        "reviewer", "reviewer", None, False, False, frozenset(), frozenset({"cashier"}), frozenset()
+    )
+    assert any(
+        "复核与出纳职责必须分离" in item
+        for item in DutyRoleService._conflicts(
+            "reviewer",
+            "viewer",
+            None,
+            False,
+            True,
+            frozenset(),
+            frozenset({"cashier"}),
+            frozenset(),
+        )
+    )
+    assert any(
+        "复核与出纳职责必须分离" in item
+        for item in DutyRoleService._conflicts(
+            "owner", "viewer", None, False, False, frozenset(), frozenset({"cashier"}), frozenset()
+        )
+    )
+    assert (
+        DutyRoleService._conflicts(
+            "operator",
+            "viewer",
+            None,
+            False,
+            False,
+            frozenset(),
+            frozenset({"cashier"}),
+            frozenset(),
+        )
+        == []
+    )
+    with case.db.transaction() as conn:
+        after_audit = conn.execute(
+            "SELECT COUNT(*) AS n FROM audit_events WHERE action='payment_role.grant'"
+        ).fetchone()["n"]
+    assert after_audit == before_audit
+    # 改权降级后不再具备复核能力，可按既有流程授予出纳；撤销后亦可恢复同一岗位。
+    target = denied_targets[0]
+    case.directory.grant_book_member(
+        case.manager, case.book["id"], target.user_id, BookMemberGrant(role="viewer")
+    )
+    granted = roles.grant(
+        case.manager,
+        case.book["id"],
+        target.user_id,
+        role="cashier",
+        reason="账套角色降级为查看后不再具备复核权限",
+    )
+    assert granted["state"] == "active"
+    with case.db.transaction() as conn:
+        book = PaymentService(case.db).access.book(conn, target, case.book["id"])
+    assert book["permissions"]["review"] is False
+    assert book["permissions"]["pay"] is True
+    revoked = roles.revoke(case.manager, case.book["id"], granted["id"], reason="岗位调整暂停出纳")
+    assert revoked["state"] == "revoked"
+    restored = roles.grant(
+        case.manager,
+        case.book["id"],
+        target.user_id,
+        role="cashier",
+        reason="恢复出纳岗位（仍无复核权限）",
+    )
+    assert restored["id"] == granted["id"] and restored["state"] == "active"
+    # 之后再改权升级回基础复核角色，权限矩阵必须披露该遗留组合冲突。
+    case.directory.grant_book_member(
+        case.manager, case.book["id"], target.user_id, BookMemberGrant(role="reviewer")
+    )
+    matrix = DutyRoleService(case.db).permission_matrix(case.manager, case.book["id"])
+    row = next(item for item in matrix["users"] if item["user_id"] == target.user_id)
+    assert any("复核与出纳职责必须分离" in item for item in row["conflicts"])

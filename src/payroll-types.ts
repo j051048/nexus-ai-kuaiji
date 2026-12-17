@@ -1,13 +1,7 @@
 /** H1 工资/社保通用引擎前端类型、标签与边界文案（仅合成员工数据）。 */
 
 export type PayrollTab =
-  | 'overview'
-  | 'policies'
-  | 'items'
-  | 'employees'
-  | 'runs'
-  | 'payments'
-  | 'vouchers';
+  'overview' | 'policies' | 'items' | 'employees' | 'runs' | 'payments' | 'vouchers';
 
 export const payrollTabs: readonly { id: PayrollTab; label: string }[] = [
   { id: 'overview', label: '工资概览' },
@@ -170,7 +164,33 @@ export type PayrollScope = {
   period: string;
   period_status: string;
   permissions: Record<string, boolean>;
+  purpose?: 'formal' | 'rehearsal' | string;
+  purpose_label?: string;
+  is_rehearsal?: boolean;
+  rehearsal_allowed?: boolean;
 };
+
+/** OPT04：只有明确标识为 rehearsal 的账套才运行合成工资演练链路。 */
+export function payrollBookIsRehearsal(
+  book: { purpose?: string | null } | null | undefined,
+): boolean {
+  return Boolean(book && book.purpose === 'rehearsal');
+}
+
+export function payrollBookPurposeLabel(
+  book: { purpose?: string | null } | null | undefined,
+): string {
+  return payrollBookIsRehearsal(book) ? '演练账套' : '正式账套';
+}
+
+export const payrollRehearsalNotice =
+  '演练账套：合成工资完整演练链路仅在本账套内运行，政策版本、批次、发放、凭证申请、报表与导出均带演练标识；演练输出仅用于演练与内部核对，不得进入正式出表、正式导出、归档、交付或批量任务链路。';
+
+export const payrollFormalNotice =
+  '正式账套（含历史与未标识用途账套）：服务端拒绝合成工资数据流入，本模块仅提供只读盘点。历史已入账的合成工资记录不自动修改、不删除、不重置；如需纠错，请由有权人员通过现有手工凭证调整/红字冲销并经独立复核与过账办理。演练请新建明确隔离的演练账套。';
+
+export const payrollFormalWriteHint =
+  '当前账套为正式账套（或用途未标识）：合成工资演练写入已被服务端拒绝，本分区仅可只读查看与盘点；历史已入账记录不自动修改，如需纠错请走人工凭证调整/冲销流程。';
 
 export type PayrollBracket = {
   seq: number;
@@ -448,6 +468,64 @@ export type PayrollOverview = {
   latest_reviewed_run: PayrollRunSummary | null;
   payments: PayrollPayment[];
   voucher_links: PayrollVoucherLink[];
+  boundary: string;
+  purpose?: 'formal' | 'rehearsal' | string;
+  purpose_label?: string;
+  is_rehearsal?: boolean;
+  inventory?: PayrollInventory;
+};
+
+export type PayrollInventoryRequest = {
+  id: string;
+  version: number;
+  status: string;
+  command_key: string;
+  prepared_by: string;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  posted: boolean;
+};
+
+export type PayrollInventoryVoucher = {
+  id: string;
+  voucher_no: string;
+  voucher_date: string;
+  description: string;
+  status: string;
+  source_kind: string;
+  review_request_id: string;
+  posted_at: string | null;
+  command_key: string;
+  voucher_kind: string | null;
+  run_id: string | null;
+  period: string | null;
+  debit_cents: number;
+  credit_cents: number;
+};
+
+export type PayrollInventoryMarker = {
+  kind: string;
+  label: string;
+  version: number;
+  status: string;
+  detail: string;
+};
+
+export type PayrollInventory = {
+  book_id: string;
+  purpose: string;
+  purpose_label: string;
+  is_rehearsal: boolean;
+  rehearsal_allowed: boolean;
+  production_environment: boolean;
+  read_only: boolean;
+  has_payroll_lineage: boolean;
+  counts: Record<string, number>;
+  requests: PayrollInventoryRequest[];
+  vouchers: PayrollInventoryVoucher[];
+  other_synthetic_markers: PayrollInventoryMarker[];
+  correction_path: string;
   boundary: string;
 };
 

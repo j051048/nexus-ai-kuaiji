@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { choosePersona } from './ui-navigation';
+import { seedBookId, selectSeedBook } from './seed-book';
 
 test.setTimeout(240_000);
 const output = 'tmp_test/b4-documents-workbench';
@@ -35,20 +36,11 @@ async function waitDocuments(page: Page) {
   await expect(book.locator('option')).not.toHaveCount(0);
 }
 
-async function selectBookByLabel(page: Page, label: string) {
-  const book = page.getByLabel('当前账套');
-  await expect(book).toBeEnabled({ timeout: 30_000 });
-  const option = book.locator('option').filter({ hasText: label });
-  await expect(option).toHaveCount(1, { timeout: 30_000 });
-  const value = await option.getAttribute('value');
-  if ((await book.inputValue()) !== value) await book.selectOption(value ?? '');
-  await expect(book.locator('option:checked')).toContainText(label);
-}
-
-async function switchToDocuments(page: Page, persona: string) {
+async function switchToDocuments(page: Page, persona: string, bookId: string) {
   await choosePersona(page, persona);
   await openDocumentsFromNav(page);
   await waitDocuments(page);
+  await selectSeedBook(page, bookId);
 }
 
 async function createDraft(page: Page, summary: string): Promise<string> {
@@ -88,6 +80,7 @@ async function selectRow(page: Page, summary: string) {
 test('B4 单据工作台：我的待办筛选、权限隔离与批量复核/退回部分失败回显', async ({
   page,
   context,
+  request,
 }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1366, height: 1000 });
@@ -102,7 +95,8 @@ test('B4 单据工作台：我的待办筛选、权限隔离与批量复核/退�
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'accountant');
   await waitDocuments(page);
-  const bookLabel = (await page.getByLabel('当前账套').locator('option:checked').innerText()).trim();
+  const seedBook = await seedBookId(request);
+  await selectSeedBook(page, seedBook);
 
   const noA = await createDraft(page, summaryA);
   await submitCurrentDraft(page);
@@ -121,7 +115,7 @@ test('B4 单据工作台：我的待办筛选、权限隔离与批量复核/退�
   await page.screenshot({ path: `${output}/01-accountant-todos.png`, fullPage: true });
 
   // 独立复核人：我的待办只显示其有权复核的待复核单据。
-  await switchToDocuments(page, 'reviewer');
+  await switchToDocuments(page, 'reviewer', seedBook);
   await page.getByRole('button', { name: '我的待办', exact: true }).click();
   await expect(todoRow(page, summaryA)).toBeVisible();
   await expect(todoRow(page, summaryB)).toBeVisible();
@@ -185,8 +179,7 @@ test('B4 单据工作台：我的待办筛选、权限隔离与批量复核/退�
   page2.setViewportSize({ width: 1366, height: 1000 });
   traceApi(page2);
   await page2.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
-  await switchToDocuments(page2, 'reviewer');
-  await selectBookByLabel(page2, bookLabel);
+  await switchToDocuments(page2, 'reviewer', seedBook);
   await selectRow(page2, summaryA);
   await page2.getByLabel('复核意见或作废原因').fill('另一会话先行复核通过');
   await page2.getByRole('button', { name: '复核批准', exact: true }).click();
@@ -210,17 +203,18 @@ test('B4 单据工作台：我的待办筛选、权限隔离与批量复核/退�
   await page.screenshot({ path: `${output}/03-batch-partial-failure.png`, fullPage: true });
 
   // 批量退回：先验证退回意见必填，再填写意见退回。
-  await switchToDocuments(page, 'accountant');
-  await selectBookByLabel(page, bookLabel);
+  await switchToDocuments(page, 'accountant', seedBook);
   await page.getByRole('button', { name: '全部单据', exact: true }).click();
   const noD = await createDraft(page, summaryD);
   await submitCurrentDraft(page);
-  await switchToDocuments(page, 'reviewer');
+  await switchToDocuments(page, 'reviewer', seedBook);
   await page.getByRole('button', { name: '我的待办', exact: true }).click();
   await expect(todoRow(page, summaryD)).toBeVisible();
   await todoRow(page, summaryD).getByRole('checkbox').check();
   await page.getByRole('button', { name: '批量退回', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: '批量退回需要填写不少于 2 个字的退回意见。' })).toBeVisible();
+  await expect(
+    page.getByRole('alert').filter({ hasText: '批量退回需要填写不少于 2 个字的退回意见。' }),
+  ).toBeVisible();
   await page.getByLabel('批量退回意见').fill('附件不清晰，退回补充');
   await page.getByRole('button', { name: '批量退回', exact: true }).click();
   await expect(batchResult).toContainText('成功 1 张，失败 0 张');
@@ -229,7 +223,7 @@ test('B4 单据工作台：我的待办筛选、权限隔离与批量复核/退�
   await page.screenshot({ path: `${output}/04-batch-rejected.png`, fullPage: true });
 
   // 制单人待办中出现被退回的单据，可继续完善后重新提交。
-  await switchToDocuments(page, 'accountant');
+  await switchToDocuments(page, 'accountant', seedBook);
   await page.getByRole('button', { name: '我的待办', exact: true }).click();
   await expect(todoRow(page, summaryD)).toBeVisible();
   await expect(todoRow(page, summaryD).locator('.dw-status')).toContainText('已驳回');
@@ -238,6 +232,7 @@ test('B4 单据工作台：我的待办筛选、权限隔离与批量复核/退�
 
 test('B4 单据工作台：异常原因审计、附件跳转、来源/凭证跳转与详情加载失败可见', async ({
   page,
+  request,
 }) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1366, height: 1000 });
@@ -249,7 +244,8 @@ test('B4 单据工作台：异常原因审计、附件跳转、来源/凭证跳�
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'accountant');
   await waitDocuments(page);
-  const bookLabel = (await page.getByLabel('当前账套').locator('option:checked').innerText()).trim();
+  const seedBook = await seedBookId(request);
+  await selectSeedBook(page, seedBook);
   await createDraft(page, summaryE);
   await expect(page.locator('.dw-detail')).toBeVisible();
 
@@ -257,7 +253,9 @@ test('B4 单据工作台：异常原因审计、附件跳转、来源/凭证跳�
   const sourceBlock = page.getByLabel('原始来源');
   await expect(sourceBlock.locator('.dw-type-badge')).toContainText('工作台手工制单');
   await expect(sourceBlock.getByRole('link')).toHaveCount(0);
-  await expect(sourceBlock.getByRole('button', { name: '跳转到付款台账', exact: true })).toHaveCount(0);
+  await expect(
+    sourceBlock.getByRole('button', { name: '跳转到付款台账', exact: true }),
+  ).toHaveCount(0);
   await sourceBlock.getByRole('button', { name: '跳转到附件证据', exact: true }).click();
   await expect
     .poll(async () =>
@@ -277,7 +275,9 @@ test('B4 单据工作台：异常原因审计、附件跳转、来源/凭证跳�
   const reason = '缺少发票复印件，待补充';
   await exceptionBlock.getByLabel('异常原因').fill(reason);
   await exceptionBlock.getByRole('button', { name: '登记异常原因', exact: true }).click();
-  await expect(exceptionBlock.getByRole('status')).toContainText('异常原因已登记，并写入单据流转记录。');
+  await expect(exceptionBlock.getByRole('status')).toContainText(
+    '异常原因已登记，并写入单据流转记录。',
+  );
   await expect(exceptionBlock.locator('.dw-exception-list')).toContainText('资料不完整');
   await expect(exceptionBlock.locator('.dw-exception-list')).toContainText(reason);
   await expect(page.locator('.dw-events')).toContainText('登记异常');
@@ -297,7 +297,8 @@ test('B4 单据工作台：异常原因审计、附件跳转、来源/凭证跳�
   await page.route(detailPattern, async (route) => {
     const request = route.request();
     const isDetailGet =
-      request.method() === 'GET' && /\/documents\/[^/?]+(?:\?|$)/.test(new URL(request.url()).pathname);
+      request.method() === 'GET' &&
+      /\/documents\/[^/?]+(?:\?|$)/.test(new URL(request.url()).pathname);
     if (!isDetailGet) {
       await route.continue();
       return;
@@ -357,7 +358,7 @@ test('B4 单据工作台：异常原因审计、附件跳转、来源/凭证跳�
   await choosePersona(page, 'accountant');
   await openDocumentsFromNav(page);
   await waitDocuments(page);
-  await selectBookByLabel(page, bookLabel);
+  await selectSeedBook(page, seedBook);
   const listRow = page.locator('.dw-table tr').filter({ hasText: summaryE });
   await expect(listRow).toBeVisible({ timeout: 20_000 });
   await listRow.getByRole('button', { name: '查看', exact: true }).click();
@@ -393,7 +394,7 @@ test('B4 单据工作台：异常原因审计、附件跳转、来源/凭证跳�
   // 回到单据工作台：来源台账跳转把用户带到付款台账分区。
   await openDocumentsFromNav(page);
   await waitDocuments(page);
-  await selectBookByLabel(page, bookLabel);
+  await selectSeedBook(page, seedBook);
   await selectRow(page, summaryE);
   await page.getByRole('button', { name: '跳转到付款台账', exact: true }).click();
   await expect(page.getByRole('heading', { name: '付款台账', exact: true })).toBeVisible({

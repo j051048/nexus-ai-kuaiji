@@ -317,8 +317,7 @@ class DocumentService:
             if not isinstance(line, dict):
                 continue
             account = conn.execute(
-                "SELECT code, name FROM ledger_account_versions "
-                "WHERE account_id=? AND version=?",
+                "SELECT code, name FROM ledger_account_versions WHERE account_id=? AND version=?",
                 (line.get("account_id"), line.get("account_version")),
             ).fetchone()
             preview_lines.append(
@@ -434,8 +433,7 @@ class DocumentService:
         if link["voucher_id"] is not None:
             raise AccountingError("单据凭证已记账，不能重新申请", 409)
         conn.execute(
-            "UPDATE accounting_document_vouchers SET attempt=?, review_request_id=? "
-            "WHERE id=?",
+            "UPDATE accounting_document_vouchers SET attempt=?, review_request_id=? WHERE id=?",
             (attempt, review_request_id, link["id"]),
         )
 
@@ -458,18 +456,12 @@ class DocumentService:
         for line in lines:
             code = (line["account_code"] or "").strip()
             if not code:
-                raise AccountingError(
-                    f"第 {line['line_no']} 行缺少科目编码，不能生成凭证", 422
-                )
+                raise AccountingError(f"第 {line['line_no']} 行缺少科目编码，不能生成凭证", 422)
             choices = by_code.get(code, [])
             if not choices:
-                raise AccountingError(
-                    f"科目 {code} 在当前长期账套中未启用或不是末级科目", 422
-                )
+                raise AccountingError(f"科目 {code} 在当前长期账套中未启用或不是末级科目", 422)
             if len(choices) > 1:
-                raise AccountingError(
-                    f"科目 {code} 在当前长期账套中不唯一，无法生成凭证", 409
-                )
+                raise AccountingError(f"科目 {code} 在当前长期账套中不唯一，无法生成凭证", 409)
             account = choices[0]
             auxiliary = line["payload"] if isinstance(line["payload"], dict) else {}
             auxiliary_key = json.dumps(
@@ -597,14 +589,10 @@ class DocumentService:
                 command_key=request["command_key"],
             ),
         )
-        self.finalize_voucher_link_transaction(
-            conn, actor, request["id"], result["voucher"]["id"]
-        )
+        self.finalize_voucher_link_transaction(conn, actor, request["id"], result["voucher"]["id"])
         return result
 
-    def finalize_voucher_link_transaction(
-        self, conn, actor, review_request_id, voucher_id
-    ):
+    def finalize_voucher_link_transaction(self, conn, actor, review_request_id, voucher_id):
         """Called by manual review posting so a linked document stays in sync.
 
         Handles both requests reviewed from the document workspace and the same
@@ -1238,7 +1226,9 @@ class DocumentService:
             row = self._require_document(conn, book, document_id)
             result = self._detail(conn, row)
         self._emit_metric_safe(
-            actor, "document_approved" if approve else "document_rejected", result,
+            actor,
+            "document_approved" if approve else "document_rejected",
+            result,
             payload={"note": note},
         )
         return result
@@ -1306,9 +1296,7 @@ class DocumentService:
                 note=payload.note,
             )
             try:
-                detail = self._review(
-                    actor, book_id, item.document_id, single, approve=approve
-                )
+                detail = self._review(actor, book_id, item.document_id, single, approve=approve)
             except AccountingError as exc:
                 failed += 1
                 state = self._document_state(actor, book_id, item.document_id)
@@ -1384,9 +1372,7 @@ class DocumentService:
                     "attempt": view["attempt"],
                     "review_request_id": view["review_request_id"],
                     "request_version": view["request_version"],
-                    "voucher_no_label": (view["voucher"] or {}).get(
-                        "voucher_no_label"
-                    ),
+                    "voucher_no_label": (view["voucher"] or {}).get("voucher_no_label"),
                     "withdrawn": view["withdrawn"],
                     "withdrawal_reason": view["withdrawal_reason"],
                 }
@@ -1425,9 +1411,7 @@ class DocumentService:
             key = (book_id, item.document_id, kind)
             if key in seen:
                 failed += 1
-                state = self._voucher_document_state(
-                    actor, book_id, item.document_id, kind
-                )
+                state = self._voucher_document_state(actor, book_id, item.document_id, kind)
                 results.append(
                     {
                         "book_id": book_id,
@@ -1462,9 +1446,7 @@ class DocumentService:
                     )
             except AccountingError as exc:
                 failed += 1
-                state = self._voucher_document_state(
-                    actor, book_id, item.document_id, kind
-                )
+                state = self._voucher_document_state(actor, book_id, item.document_id, kind)
                 results.append(
                     {
                         "book_id": book_id,
@@ -1498,9 +1480,7 @@ class DocumentService:
                     "review_request_id": voucher.get("review_request_id"),
                     "request_version": voucher.get("request_version"),
                     "attempt": voucher.get("attempt"),
-                    "voucher_no_label": (voucher.get("voucher") or {}).get(
-                        "voucher_no_label"
-                    ),
+                    "voucher_no_label": (voucher.get("voucher") or {}).get("voucher_no_label"),
                 }
             )
         return results, succeeded, failed
@@ -1558,9 +1538,7 @@ class DocumentService:
 
     def retry_voucher_batch(self, actor, payload):
         """Retry failed voucher preparation items, possibly across books."""
-        results, succeeded, failed = self._run_voucher_batch(
-            actor, payload.items
-        )
+        results, succeeded, failed = self._run_voucher_batch(actor, payload.items)
         return {
             "action": "retry",
             "total": len(payload.items),
@@ -1618,7 +1596,9 @@ class DocumentService:
             row = self._require_document(conn, book, document_id)
             result = self._detail(conn, row)
         self._emit_metric_safe(
-            actor, "document_exception_recorded", result,
+            actor,
+            "document_exception_recorded",
+            result,
             payload={"category": payload.category},
         )
         return result
@@ -1690,9 +1670,7 @@ class DocumentService:
             attempt = 1 if link is None else int(link["attempt"]) + 1
             policy = self.review_policy.policy_in_transaction(conn, book_id)
             voucher = self._build_document_voucher(conn, row, policy, attempt)
-            prepared = ManualReviewService(self.db).prepare_in_transaction(
-                conn, actor, voucher
-            )
+            prepared = ManualReviewService(self.db).prepare_in_transaction(conn, actor, voucher)
             self._store_voucher_request(
                 conn,
                 actor,
@@ -1704,9 +1682,7 @@ class DocumentService:
             )
             row = self._require_document(conn, book, document_id)
             result = self._detail(conn, row)
-        self._emit_metric_safe(
-            actor, "voucher_requested", result, payload={"kind": "generation"}
-        )
+        self._emit_metric_safe(actor, "voucher_requested", result, payload={"kind": "generation"})
         return result
 
     def review_voucher(self, actor, book_id, document_id, payload):
@@ -1728,9 +1704,7 @@ class DocumentService:
             self._post_voucher_request(conn, actor, book_id, link, payload)
             row = self._require_document(conn, book, document_id)
             result = self._detail(conn, row)
-        self._emit_metric_safe(
-            actor, "voucher_posted", result, payload={"kind": "generation"}
-        )
+        self._emit_metric_safe(actor, "voucher_posted", result, payload={"kind": "generation"})
         return result
 
     def request_reversal(self, actor, book_id, document_id, payload):
@@ -1758,12 +1732,8 @@ class DocumentService:
                 raise AccountingError("单据凭证尚未记账，不能申请红冲", 409)
             link = self._voucher_link(conn, row["id"], "reversal")
             attempt = 1 if link is None else int(link["attempt"]) + 1
-            voucher = self._build_reversal_voucher(
-                conn, row, original, payload.reason, attempt
-            )
-            prepared = ManualReviewService(self.db).prepare_in_transaction(
-                conn, actor, voucher
-            )
+            voucher = self._build_reversal_voucher(conn, row, original, payload.reason, attempt)
+            prepared = ManualReviewService(self.db).prepare_in_transaction(conn, actor, voucher)
             self._store_voucher_request(
                 conn,
                 actor,
@@ -1818,11 +1788,7 @@ class DocumentService:
             row = self._require_document(conn, book, document_id)
             link = self._voucher_link(conn, row["id"], kind)
             if link is None:
-                message = (
-                    "单据尚未申请生成凭证"
-                    if kind == "generation"
-                    else "单据尚未申请红冲"
-                )
+                message = "单据尚未申请生成凭证" if kind == "generation" else "单据尚未申请红冲"
                 raise AccountingError(message, 409)
             request = self._voucher_request(conn, link)
             request_id = request["id"]
@@ -1890,9 +1856,7 @@ class DocumentService:
         links = {}
         for kind in ("generation", "reversal"):
             link = self._voucher_link(conn, row["id"], kind)
-            links[kind] = (
-                self._voucher_report_view(conn, link) if link is not None else None
-            )
+            links[kind] = self._voucher_report_view(conn, link) if link is not None else None
         generation = links["generation"]
         reversal = links["reversal"]
         generation_status = generation["status"] if generation else "not_requested"
@@ -1904,14 +1868,12 @@ class DocumentService:
         amount_matched = None
         if generation_status == "posted":
             amount_matched = (
-                bool(generation_voucher)
-                and int(generation_voucher["amount_cents"]) == total_cents
+                bool(generation_voucher) and int(generation_voucher["amount_cents"]) == total_cents
             )
         reversal_amount_matched = None
         if reversal_status == "posted":
             reversal_amount_matched = (
-                bool(reversal_voucher)
-                and int(reversal_voucher["amount_cents"]) == total_cents
+                bool(reversal_voucher) and int(reversal_voucher["amount_cents"]) == total_cents
             )
         anomalies = []
         if generation_status == "posted" and amount_matched is False:
@@ -1945,9 +1907,7 @@ class DocumentService:
                 ),
                 "reversal_status": reversal_status,
                 "reversal_status_label": (
-                    reversal["status_label"]
-                    if reversal
-                    else REPORT_STAGE_LABELS["not_requested"]
+                    reversal["status_label"] if reversal else REPORT_STAGE_LABELS["not_requested"]
                 ),
                 "generation": generation,
                 "reversal": reversal,
@@ -2008,10 +1968,7 @@ class DocumentService:
                 stage_amounts[item["stage"]] += cents
                 if item["needs_attention"]:
                     summary["needs_attention"] += 1
-                if (
-                    item["amount_matched"] is False
-                    or item["reversal_amount_matched"] is False
-                ):
+                if item["amount_matched"] is False or item["reversal_amount_matched"] is False:
                     summary["amount_mismatch"] += 1
                 if item["reversal_pending"]:
                     summary["reversal_pending"] += 1
@@ -2029,16 +1986,10 @@ class DocumentService:
             summary["posted_amount"] = cents_to_money(stage_amounts["posted"])
             summary["reversed_amount_cents"] = stage_amounts["reversed"]
             summary["reversed_amount"] = cents_to_money(stage_amounts["reversed"])
-            summary["pending_amount_cents"] = (
-                stage_amounts["pending"] + stage_amounts["approved"]
-            )
-            summary["pending_amount"] = cents_to_money(
-                summary["pending_amount_cents"]
-            )
+            summary["pending_amount_cents"] = stage_amounts["pending"] + stage_amounts["approved"]
+            summary["pending_amount"] = cents_to_money(summary["pending_amount_cents"])
             summary["not_requested_amount_cents"] = stage_amounts["not_requested"]
-            summary["not_requested_amount"] = cents_to_money(
-                stage_amounts["not_requested"]
-            )
+            summary["not_requested_amount"] = cents_to_money(stage_amounts["not_requested"])
             summary["withdrawn_amount_cents"] = stage_amounts["withdrawn"]
             summary["withdrawn_amount"] = cents_to_money(stage_amounts["withdrawn"])
         return {

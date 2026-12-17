@@ -28,7 +28,7 @@ export function bookPipelineStep(
   if (view === 'accounting')
     return listTab === 'sources' ? 'intake' : listTab === 'exports' ? 'delivery' : 'queue';
   if (view === 'recurring' || view === 'materials') return 'intake';
-  if (view === 'reconciliation' || view === 'settlement') return 'matching';
+  if (view === 'reconciliation' || view === 'settlement' || view === 'writeoff') return 'matching';
   if (view === 'balances' || view === 'closing' || view === 'formal-books') return 'closing';
   if (view === 'delivery' || view === 'integration') return 'delivery';
   if (view === 'briefing') return 'delivery';
@@ -45,7 +45,10 @@ const pipelineGroups: { label: string; actions: BookAction[] }[] = [
   },
   {
     label: '② 匹配与核销',
-    actions: [{ view: 'settlement', label: '收付款核销', reviewer: true, protectChanges: true }],
+    actions: [
+      { view: 'settlement', label: '收付款核销', reviewer: true, protectChanges: true },
+      { view: 'writeoff', label: '回单与往来核销', protectChanges: true },
+    ],
   },
   {
     label: '④ 对账与月结',

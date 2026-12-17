@@ -137,9 +137,7 @@ def _normalize_lines(raw_lines):
             raise AccountingError("模板行来源不合法，只能是底稿的确定性汇总字段", 422)
         if type(sign) is not int or sign not in (1, -1):
             raise AccountingError("模板行符号只能是 1 或 -1", 422)
-        lines.append(
-            {"code": code, "label": label.strip(), "source": source, "sign": sign}
-        )
+        lines.append({"code": code, "label": label.strip(), "source": source, "sign": sign})
     return lines
 
 
@@ -148,9 +146,7 @@ def _validated_template(data) -> dict:
         raise AccountingError("请求内容不合法", 422)
     template_key = _required_text(data, "template_key", "模板编码", 2, 60)
     if not TEMPLATE_KEY_PATTERN.fullmatch(template_key):
-        raise AccountingError(
-            "模板编码需为 2-60 位小写字母、数字、下划线或短横线", 422
-        )
+        raise AccountingError("模板编码需为 2-60 位小写字母、数字、下划线或短横线", 422)
     tax_kind = data.get("tax_kind")
     if tax_kind not in TAX_KIND_LABELS:
         raise AccountingError("模板税种只能是 vat 或 surtax", 422)
@@ -306,13 +302,9 @@ class TaxWorkbenchService:
 
     def _guard_period(self, conn, book, period):
         if period != book["period"]:
-            raise AccountingError(
-                "申报表期间必须与当前账套月份一致，跨期处理请交人工核验", 409
-            )
+            raise AccountingError("申报表期间必须与当前账套月份一致，跨期处理请交人工核验", 409)
         if book["period_status"] != "open":
-            raise AccountingError(
-                "该账套当前期间已关闭，不能在关闭期间办理申报表", 409
-            )
+            raise AccountingError("该账套当前期间已关闭，不能在关闭期间办理申报表", 409)
         locked = conn.execute(
             "SELECT 1 FROM internal_period_locks WHERE book_id=? AND period=?",
             (book["id"], period),
@@ -555,7 +547,9 @@ class TaxWorkbenchService:
                 raise AccountingError("申报口径的税种必须与所选模板的税种一致", 422)
             if not (
                 template["effective_from"] <= applicable_from
-                and (template["effective_to"] is None or template["effective_to"] >= applicable_from)
+                and (
+                    template["effective_to"] is None or template["effective_to"] >= applicable_from
+                )
             ):
                 raise AccountingError(
                     "模板在适用起始月份未生效，请选择适用月份覆盖该模板的版本", 422
@@ -721,7 +715,11 @@ class TaxWorkbenchService:
                 book,
                 "tax.basis.close",
                 basis_id,
-                {"tax_kind": row["tax_kind"], "version_no": int(row["version_no"]), "effective_to": effective_to},
+                {
+                    "tax_kind": row["tax_kind"],
+                    "version_no": int(row["version_no"]),
+                    "effective_to": effective_to,
+                },
             )
         return {"basis": self.get_basis(actor, book_id, basis_id)["basis"]}
 
@@ -817,9 +815,7 @@ class TaxWorkbenchService:
                 (book["id"], period_value),
             ).fetchone()
             if not wp:
-                raise AccountingError(
-                    "尚无税务底稿，无法生成申报表；请先生成并复核增值税底稿", 409
-                )
+                raise AccountingError("尚无税务底稿，无法生成申报表；请先生成并复核增值税底稿", 409)
             if wp["status"] != "reviewed":
                 raise AccountingError("最新税务底稿尚未完成独立复核，不能生成申报表", 409)
             totals = self._verify_workpaper(wp)
@@ -974,7 +970,10 @@ class TaxWorkbenchService:
                     "reason": reason,
                 },
             )
-        return {"return": self.get_return(actor, book_id, return_id)["return"], "boundary": dict(BOUNDARY)}
+        return {
+            "return": self.get_return(actor, book_id, return_id)["return"],
+            "boundary": dict(BOUNDARY),
+        }
 
     def confirm_return(self, actor, return_id, payload):
         if not isinstance(payload, dict):
@@ -987,7 +986,8 @@ class TaxWorkbenchService:
             raise AccountingError("必须提供正整数申报表版本", 422)
         if payload.get("confirmed") is not True:
             raise AccountingError(
-                "必须显式 confirmed=true 确认申报表已由独立复核人核对；系统不代申报、不自动确认", 422
+                "必须显式 confirmed=true 确认申报表已由独立复核人核对；系统不代申报、不自动确认",
+                422,
             )
         note = _optional_text(payload, "note", "确认说明", 500)
         book = self._scope(actor, book_id, "review")
@@ -1031,7 +1031,10 @@ class TaxWorkbenchService:
                     "filing_status": "not_filed",
                 },
             )
-        return {"return": self.get_return(actor, book_id, return_id)["return"], "boundary": dict(BOUNDARY)}
+        return {
+            "return": self.get_return(actor, book_id, return_id)["return"],
+            "boundary": dict(BOUNDARY),
+        }
 
     def list_returns(self, actor, book_id, period_value=None, tax_kind=None, status=None):
         if tax_kind is not None and tax_kind not in TAX_KIND_LABELS:
@@ -1073,7 +1076,11 @@ class TaxWorkbenchService:
     def _verify_return(self, row):
         lines = _parse_json(row["lines_json"], None)
         refs = _parse_json(row["policy_refs_json"], None)
-        if not isinstance(lines, list) or not isinstance(refs, list) or len(lines) != int(row["line_count"]):
+        if (
+            not isinstance(lines, list)
+            or not isinstance(refs, list)
+            or len(lines) != int(row["line_count"])
+        ):
             raise AccountingError("申报表内容损坏，请重新生成", 409)
         record = {
             "book_id": row["book_id"],
@@ -1100,16 +1107,23 @@ class TaxWorkbenchService:
         if _return_fingerprint(record) != row["fingerprint"]:
             raise AccountingError("申报表内容与指纹不一致，请重新生成", 409)
         total_line = next(
-            (line for line in lines if isinstance(line, dict) and line.get("code") == row["total_line_code"]),
+            (
+                line
+                for line in lines
+                if isinstance(line, dict) and line.get("code") == row["total_line_code"]
+            ),
             None,
         )
-        if not isinstance(total_line, dict) or total_line.get("amount_cents") != int(row["total_cents"]):
+        if not isinstance(total_line, dict) or total_line.get("amount_cents") != int(
+            row["total_cents"]
+        ):
             raise AccountingError("申报表合计行与合计数不一致，请重新生成", 409)
         return lines, refs
 
     def _assert_return_basis_current(self, conn, book, row):
         wp = conn.execute(
-            "SELECT * FROM tax_workpapers WHERE id=? AND book_id=?", (row["workpaper_id"], book["id"])
+            "SELECT * FROM tax_workpapers WHERE id=? AND book_id=?",
+            (row["workpaper_id"], book["id"]),
         ).fetchone()
         if (
             not wp
@@ -1326,9 +1340,7 @@ class TaxWorkbenchService:
                 )
             header = [str(cell).strip() for cell in header]
             if header != RECEIPT_CSV_COLUMNS:
-                raise AccountingError(
-                    "导入文件表头必须为 " + ",".join(RECEIPT_CSV_COLUMNS), 422
-                )
+                raise AccountingError("导入文件表头必须为 " + ",".join(RECEIPT_CSV_COLUMNS), 422)
             data_rows = []
             for raw in reader:
                 if not raw or all(not str(cell).strip() for cell in raw):
@@ -1388,10 +1400,13 @@ class TaxWorkbenchService:
                             self._verify_return(ret)
                         except AccountingError:
                             row_error = "申报表内容校验失败，请重新生成后再登记"
-                if row_error is None and conn.execute(
-                    "SELECT 1 FROM tax_filing_receipts WHERE return_id=? AND receipt_type=? AND external_ref=?",
-                    (return_id, receipt_type, external_ref),
-                ).fetchone():
+                if (
+                    row_error is None
+                    and conn.execute(
+                        "SELECT 1 FROM tax_filing_receipts WHERE return_id=? AND receipt_type=? AND external_ref=?",
+                        (return_id, receipt_type, external_ref),
+                    ).fetchone()
+                ):
                     row_error = "同一申报表已登记相同类型与编号的回执"
                 if row_error is not None:
                     errors.append({"row": index, "error": row_error})
@@ -1504,9 +1519,7 @@ class TaxWorkbenchService:
             if tax_kind:
                 sql += " AND tax_kind=?"
                 params.append(tax_kind)
-            rows = conn.execute(
-                sql + " ORDER BY created_at DESC, id LIMIT 500", params
-            ).fetchall()
+            rows = conn.execute(sql + " ORDER BY created_at DESC, id LIMIT 500", params).fetchall()
             items = [self._present_receipt(row) for row in rows]
         return {"items": items, "as_of": as_of}
 
@@ -1613,9 +1626,7 @@ class TaxWorkbenchService:
             if not ret:
                 raise AccountingError("申报表不存在或无权访问", 404)
             if ret["status"] != "confirmed":
-                raise AccountingError(
-                    "差异复算只能针对已确认的申报表；草稿请先完成独立确认", 409
-                )
+                raise AccountingError("差异复算只能针对已确认的申报表；草稿请先完成独立确认", 409)
             lines_ret, refs_ret = self._verify_return(ret)
             period_value = ret["period"]
             tax_kind = ret["tax_kind"]
@@ -1629,7 +1640,10 @@ class TaxWorkbenchService:
             wp_totals = None
             if wp is None:
                 differences.append(
-                    _diff("workpaper_missing", f"{period_value} 当前没有可用的税务底稿，无法复算申报差异")
+                    _diff(
+                        "workpaper_missing",
+                        f"{period_value} 当前没有可用的税务底稿，无法复算申报差异",
+                    )
                 )
             else:
                 try:
@@ -1743,7 +1757,9 @@ class TaxWorkbenchService:
             template_eff = current_period_templates[0] if current_period_templates else None
             if template_eff is None:
                 differences.append(
-                    _diff("template_not_effective", f"申报期间 {period_value} 没有生效中的申报表模板")
+                    _diff(
+                        "template_not_effective", f"申报期间 {period_value} 没有生效中的申报表模板"
+                    )
                 )
             else:
                 template_same = (
@@ -1777,13 +1793,17 @@ class TaxWorkbenchService:
             if wp_valid and wp_totals is not None and current_template is not None:
                 raw_lines = _parse_json(current_template["lines_json"], None)
                 if not isinstance(raw_lines, list) or not raw_lines:
-                    differences.append(_diff("template_not_effective", "当前适用模板行数据损坏，无法复算"))
+                    differences.append(
+                        _diff("template_not_effective", "当前适用模板行数据损坏，无法复算")
+                    )
                 else:
                     for raw in raw_lines:
                         source = raw.get("source")
                         sign = raw.get("sign")
                         if source not in LINE_SOURCES or sign not in (1, -1):
-                            differences.append(_diff("template_not_effective", "当前适用模板行数据损坏，无法复算"))
+                            differences.append(
+                                _diff("template_not_effective", "当前适用模板行数据损坏，无法复算")
+                            )
                             current_lines = []
                             break
                         cents = int(sign) * int(wp_totals[source])
@@ -1799,16 +1819,24 @@ class TaxWorkbenchService:
                         )
                     else:
                         total_line = next(
-                            (line for line in current_lines if line["code"] == current_template["total_line_code"]),
+                            (
+                                line
+                                for line in current_lines
+                                if line["code"] == current_template["total_line_code"]
+                            ),
                             None,
                         )
                         if total_line is None:
-                            differences.append(_diff("template_not_effective", "当前适用模板缺少合计行，无法复算"))
+                            differences.append(
+                                _diff("template_not_effective", "当前适用模板缺少合计行，无法复算")
+                            )
                         else:
                             current_total = total_line["amount_cents"]
 
             if current_lines and current_template is not None:
-                ret_by_code = {line.get("code"): line for line in lines_ret if isinstance(line, dict)}
+                ret_by_code = {
+                    line.get("code"): line for line in lines_ret if isinstance(line, dict)
+                }
                 cur_by_code = {line["code"]: line for line in current_lines}
                 for current in current_lines:
                     original = ret_by_code.get(current["code"])
@@ -1826,7 +1854,10 @@ class TaxWorkbenchService:
                             _diff(
                                 "line_amount_diff",
                                 f"第 {current['code']} 行金额与按当前底稿复算金额不一致",
-                                {"code": current["code"], "amount_cents": original.get("amount_cents")},
+                                {
+                                    "code": current["code"],
+                                    "amount_cents": original.get("amount_cents"),
+                                },
                                 {"code": current["code"], "amount_cents": current["amount_cents"]},
                             )
                         )
@@ -1836,7 +1867,10 @@ class TaxWorkbenchService:
                             _diff(
                                 "line_missing_in_current",
                                 f"申报表存在当前模板之外的行 {original.get('code')}",
-                                {"code": original.get("code"), "amount_cents": original.get("amount_cents")},
+                                {
+                                    "code": original.get("code"),
+                                    "amount_cents": original.get("amount_cents"),
+                                },
                                 None,
                             )
                         )
@@ -1986,7 +2020,9 @@ class TaxWorkbenchService:
                     "reason": reason,
                 },
             )
-            row = conn.execute("SELECT * FROM tax_variance_runs WHERE id=?", (variance_id,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM tax_variance_runs WHERE id=?", (variance_id,)
+            ).fetchone()
         return {"variance": self._present_variance(row)}
 
     def list_variances(self, actor, book_id, period_value=None, tax_kind=None, return_id=None):
@@ -2055,3 +2091,21 @@ class TaxWorkbenchService:
             "created_by": row["created_by"],
             "created_at": row["created_at"],
         }
+
+    # ---- OPT08: external tax facts projection & verification ------------
+    def get_facts(self, actor, book_id):
+        from . import facts
+
+        with self.db.transaction(actor=actor) as conn:
+            book = self.access.book(conn, actor, book_id, "read")
+            return facts.project(conn, book, book["period"])
+
+    def verify_receipt(self, actor, payload):
+        from . import facts
+
+        return facts.verify_receipt(self, actor, payload)
+
+    def verify_fund(self, actor, payload):
+        from . import facts
+
+        return facts.verify_fund(self, actor, payload)

@@ -5,6 +5,9 @@ export type FirmItem = Omit<WorkspaceTask, 'key' | 'bucket' | 'overdue' | 'prior
   assignee_name: string | null;
   assignment_version: number;
   assignment_note: string;
+  /** Optional envelope fields: older servers omit them and the UI degrades gracefully. */
+  priority?: number;
+  overdue?: boolean;
   bucket: Exclude<Bucket, 'all'>;
   task_bucket: 'action' | 'waiting';
   permissions: { assign: boolean; remind: boolean; claim: boolean };
@@ -89,6 +92,12 @@ export function parseFirmInbox(
         !object(r.permissions)
       )
         return false;
+      if (
+        (r.amount !== undefined && r.amount !== null && !text(r.amount)) ||
+        (r.priority !== undefined && !count(r.priority)) ||
+        (r.overdue !== undefined && typeof r.overdue !== 'boolean')
+      )
+        return false;
       return ['assign', 'remind', 'claim'].every(
         (k) => object(r.permissions) && typeof r.permissions[k] === 'boolean',
       );
@@ -113,8 +122,8 @@ export function firmTaskTarget(row: FirmItem): WorkspaceTask {
     kind: row.kind as TaskKind,
     key: `${row.kind}:${row.ref}`,
     bucket: row.task_bucket,
-    priority: 0,
-    overdue: row.bucket === 'overdue',
+    priority: row.priority ?? 0,
+    overdue: row.overdue ?? row.bucket === 'overdue',
   };
 }
 

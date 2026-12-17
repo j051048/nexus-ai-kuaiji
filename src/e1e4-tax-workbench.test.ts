@@ -140,9 +140,7 @@ describe('E1 税务工作台类型与边界文案', () => {
       JSON.stringify([{ code: '1', label: '应纳税额', source: 'tax_cents', sign: 1 }]),
     );
     expect(parsed.error).toBe('');
-    expect(parsed.lines).toEqual([
-      { code: '1', label: '应纳税额', source: 'tax_cents', sign: 1 },
-    ]);
+    expect(parsed.lines).toEqual([{ code: '1', label: '应纳税额', source: 'tax_cents', sign: 1 }]);
     expect(parseTemplateLines('not-json').error).toContain('合法 JSON');
     expect(parseTemplateLines('[]').error).toContain('至少包含 1 行');
     expect(parseTemplateLines('[{"code":"1"}]').error).toContain('code 或 label');

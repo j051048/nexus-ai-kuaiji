@@ -31,6 +31,7 @@ import ConsolidationWorksheetPanel, {
   worksheetCompanyIds,
   worksheetCompanyNames,
 } from './firm-insights-consolidation';
+import GroupConsolidationPanel from './group-consolidation';
 import { CompanyComparison, CompanyProfile, DeliveryTimeline } from './FirmInsightsViews';
 import {
   CoverageCounts,
@@ -1276,6 +1277,7 @@ export function FirmInsights({
               companyIds={worksheetCompanyIds(data.financial)}
               companyNames={worksheetCompanyNames(data.financial)}
             />
+            <GroupConsolidationPanel session={session} period={period} />
           </section>
 
           <section className="firm-insights-grid">

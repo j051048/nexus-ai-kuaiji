@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from app.accounting.domain import AccountingError
 
 from app.treasury.router import build_treasury_router
+from app.treasury.roles import PaymentRoleService
 from app.treasury.service import PaymentService
 from review_policy_fixtures import ensure_independent_reviewer
 from test_business import business  # noqa: F401
@@ -37,7 +38,7 @@ def _body(business, *, key="http-1", amount=120_000):
 
 
 def test_http_create_list_and_approve_separation(business):
-    actor = business.actors["accountant"]
+    actor = business.actors["cashier"]
     client = _client(business, actor)
     created = client.post("/api/treasury/payment-orders", json=_body(business))
     assert created.status_code == 200, created.text
@@ -51,12 +52,19 @@ def test_http_create_list_and_approve_separation(business):
     assert client.post(f"/api/treasury/payment-orders/{order['id']}/submit").status_code == 200
     denied = client.post(f"/api/treasury/payment-orders/{order['id']}/approve", json={})
     assert denied.status_code == 403
-    assert "制单人不能审批自己发起的付款" in denied.json()["detail"]
+    assert "付款审批权限" in denied.json()["detail"]
 
 
 def test_http_approval_by_second_person_and_illegal_transition(business):
-    actor = business.actors["accountant"]
+    actor = business.actors["cashier"]
     approver = ensure_independent_reviewer(business.db, actor, business.book["id"])
+    PaymentRoleService(business.db).grant(
+        business.manager,
+        business.book["id"],
+        approver.user_id,
+        role="treasury_approver",
+        reason="测试夹具：独立付款审批岗位",
+    )
     client = _client(business, actor)
     order = client.post("/api/treasury/payment-orders", json=_body(business, key="http-2")).json()
     client.post(f"/api/treasury/payment-orders/{order['id']}/submit")

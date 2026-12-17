@@ -141,15 +141,7 @@ export function ConnectorsWorkbench({
   );
 }
 
-function ConnectorPanel({
-  session,
-  book,
-  books,
-}: {
-  session: Session;
-  book: Book;
-  books: Book[];
-}) {
+function ConnectorPanel({ session, book, books }: { session: Session; book: Book; books: Book[] }) {
   const companyId = book.company_id ?? '';
   const [tab, setTab] = useState<ConnectorTab>('overview');
   const [revision, setRevision] = useState(0);
@@ -409,7 +401,8 @@ function ConnectorOverviewPanel({
                       checked={enabled}
                       onChange={(event) => setEnabled(event.target.checked)}
                     />
-                    启用到期调度（仅调度已登记的排队导入任务，不主动拉取外部系统；须由外部 cron 或操作员调用 run-due 触发，本项不内置定时器）
+                    启用到期调度（仅调度已登记的排队导入任务，不主动拉取外部系统；须由外部 cron
+                    或操作员调用 run-due 触发，本项不内置定时器）
                   </label>
                   <div className="lw-form-grid">
                     <label className="dw-field">
@@ -879,7 +872,9 @@ function ConnectorImportsPanel({
         <div className="lw-section-head">
           <h3>登记导入任务</h3>
           <small className="lw-muted">
-            仅解析你登记的 CSV 文本并按通道契约登记；业务联动通道写入对应业务表或登记关联（付款台账、银行流水行、银行回单匹配、出管/OA 记录与异常池），不连接外部系统，不自动审批或生成凭证。
+            仅解析你登记的 CSV
+            文本并按通道契约登记；业务联动通道写入对应业务表或登记关联（付款台账、银行流水行、银行回单匹配、出管/OA
+            记录与异常池），不连接外部系统，不自动审批或生成凭证。
           </small>
         </div>
         {formError ? (
@@ -990,7 +985,8 @@ function ConnectorImportsPanel({
               checked={autoRun}
               onChange={(event) => setAutoRun(event.target.checked)}
             />
-            创建后立即处理（取消勾选则保持排队，可稍后手动执行；到期调度须由外部 cron 或操作员调用 run-due）
+            创建后立即处理（取消勾选则保持排队，可稍后手动执行；到期调度须由外部 cron 或操作员调用
+            run-due）
           </label>
           <div className="lw-actions">
             <button type="button" disabled={busy} onClick={() => void createImport()}>
@@ -1083,7 +1079,12 @@ function ConnectorImportsPanel({
                         item.channel_label ??
                         item.channel}
                     </td>
-                    <td>{item.sync_mode_label ?? connectorSyncModeLabels[item.sync_mode as ConnectorSyncMode] ?? item.sync_mode ?? '—'}</td>
+                    <td>
+                      {item.sync_mode_label ??
+                        connectorSyncModeLabels[item.sync_mode as ConnectorSyncMode] ??
+                        item.sync_mode ??
+                        '—'}
+                    </td>
                     <td>
                       <span className={`cn-tag cn-tone-${connectorImportTone(item.state)}`}>
                         {item.state_label ?? connectorImportStateLabels[item.state] ?? item.state}
@@ -1483,8 +1484,8 @@ function ConnectorRecordsPanel({
               上一页
             </button>
             <span>
-              第 {recordsTotal === 0 ? 0 : offset + 1}–{Math.min(offset + records.length, recordsTotal)} 条，共{' '}
-              {recordsTotal} 条
+              第 {recordsTotal === 0 ? 0 : offset + 1}–
+              {Math.min(offset + records.length, recordsTotal)} 条，共 {recordsTotal} 条
             </span>
             <button
               type="button"
@@ -1589,8 +1590,8 @@ function ConnectorRecordsPanel({
               上一页
             </button>
             <span>
-              第 {matchesTotal === 0 ? 0 : offset + 1}–{Math.min(offset + matches.length, matchesTotal)} 条，共{' '}
-              {matchesTotal} 条
+              第 {matchesTotal === 0 ? 0 : offset + 1}–
+              {Math.min(offset + matches.length, matchesTotal)} 条，共 {matchesTotal} 条
             </span>
             <button
               type="button"

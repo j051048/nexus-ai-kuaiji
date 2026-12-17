@@ -15,6 +15,12 @@ from pydantic import ValidationError
 from ..accounting.access import AccessControl
 from ..accounting.audit import write_download_audit
 from ..accounting.domain import AccountingError
+from ..accounting.purpose import (
+    book_has_payroll_lineage,
+    book_is_rehearsal,
+    book_purpose,
+    require_formal_output_allowed,
+)
 from ..accounting.models import cents_to_money
 from ..accounting.queries import page_bounds
 from ..accounting.service import fingerprint, now, safe_csv_text
@@ -394,6 +400,7 @@ class DeliveryService:
                         "manifest_status": "captured"
                         if row["manifest_origin"]
                         else "pending_legacy",
+                        "rehearsal": str(row["filename"]).startswith("rehearsal-"),
                         "receipt_count": receipt_count,
                     }
                 )
@@ -404,10 +411,13 @@ class DeliveryService:
                 "company_name": book["company_name"],
                 "period": book["period"],
                 "period_status": book["period_status"],
-                "can_import": book["permissions"]["review"],
-                "ledger_authority": authority_summary(
-                    conn, actor.firm_id, book["company_id"]
-                ),
+                "purpose": book_purpose(book),
+                "rehearsal": book_is_rehearsal(book),
+                "synthetic_lineage": book_has_payroll_lineage(conn, book_id),
+                "can_import": book["permissions"]["review"]
+                and not book_is_rehearsal(book)
+                and not book_has_payroll_lineage(conn, book_id),
+                "ledger_authority": authority_summary(conn, actor.firm_id, book["company_id"]),
                 "exports": exports,
                 "pagination": {
                     "limit": limit,
@@ -432,7 +442,12 @@ class DeliveryService:
             ).fetchall()
             return {
                 "manifest": self._manifest(conn, export),
-                "can_import": book["permissions"]["review"],
+                "purpose": book_purpose(book),
+                "rehearsal": book_is_rehearsal(book),
+                "synthetic_lineage": book_has_payroll_lineage(conn, book_id),
+                "can_import": book["permissions"]["review"]
+                and not book_is_rehearsal(book)
+                and not book_has_payroll_lineage(conn, book_id),
                 "receipts": [self._receipt_json(conn, actor, export, row) for row in rows],
                 "pagination": {
                     "limit": limit,
@@ -605,6 +620,7 @@ class DeliveryService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book, export = self._export(conn, actor, book_id, export_id, write=True)
+            require_formal_output_allowed(conn, book, action="登记客户交付回执")
             prior = conn.execute(
                 "SELECT * FROM delivery_receipts WHERE firm_id=? AND created_by=? AND idempotency_key=?",
                 (actor.firm_id, actor.user_id, request.idempotency_key),
@@ -673,7 +689,8 @@ class DeliveryService:
             raise AccountingError("回执文件最多 2 MB", 413)
         # Authorization precedes parsing or retaining customer data.
         with self.db.transaction(actor=actor) as conn:
-            self._export(conn, actor, book_id, export_id, write=True)
+            book, _ = self._export(conn, actor, book_id, export_id, write=True)
+            require_formal_output_allowed(conn, book, action="导入客户交付回执")
         try:
             if request.format == "json":
                 facts = ReceiptFacts.model_validate(json.loads(request.content.lstrip("\ufeff")))

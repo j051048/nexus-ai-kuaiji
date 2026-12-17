@@ -25,7 +25,9 @@ from .library import (
     rate_text,
 )
 
-DISCLAIMER = "以上仅为政策库条目引用，不构成纳税申报或适用性判断；系统不计算税额，请会计按实际业务复核。"
+DISCLAIMER = (
+    "以上仅为政策库条目引用，不构成纳税申报或适用性判断；系统不计算税额，请会计按实际业务复核。"
+)
 CALCULATION_PATTERN = re.compile(
     r"计算|帮我算|算一下|算算|怎么算|如何算|应纳税额|应纳多少|税额是多少|税额为|多少税|"
     r"要交多少|交多少|缴多少|应缴|抵扣后|销项减进项"
@@ -60,9 +62,7 @@ def _taxpayers_in_question(text: str) -> set[str]:
 def _kinds_in_question(text: str) -> list[str]:
     return [
         code
-        for code, _label, words in (
-            (code, KINDS[code], KIND_WORDS[code]) for code in KINDS
-        )
+        for code, _label, words in ((code, KINDS[code], KIND_WORDS[code]) for code in KINDS)
         if any(word in text for word in words)
     ]
 

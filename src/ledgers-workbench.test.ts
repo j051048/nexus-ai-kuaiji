@@ -110,8 +110,12 @@ describe('B1–B3 台账前端纯函数', () => {
   });
 
   it('OA 链接只允许 http/https，拒绝脚本与其他协议', () => {
-    expect(safeSourceUrl('https://oa.example.com/record/1')).toBe('https://oa.example.com/record/1');
-    expect(safeSourceUrl(' http://oa.example.com/record/2 ')).toBe('http://oa.example.com/record/2');
+    expect(safeSourceUrl('https://oa.example.com/record/1')).toBe(
+      'https://oa.example.com/record/1',
+    );
+    expect(safeSourceUrl(' http://oa.example.com/record/2 ')).toBe(
+      'http://oa.example.com/record/2',
+    );
     expect(safeSourceUrl('javascript:alert(1)')).toBe('');
     expect(safeSourceUrl('data:text/html,<script>alert(1)</script>')).toBe('');
     expect(safeSourceUrl('https://oa.example.com/a b')).toBe('');

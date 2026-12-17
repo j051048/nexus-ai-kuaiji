@@ -33,6 +33,15 @@ from ..accounting.invariants import (
     validate_date,
     validate_period,
 )
+from ..accounting.purpose import (
+    PAYROLL_COMMAND_PREFIX,
+    PURPOSE_REHEARSAL,
+    book_has_payroll_lineage,
+    book_purpose,
+    purpose_label,
+    rehearsal_allowed,
+    require_rehearsal,
+)
 from ..accounting.service import fingerprint, now
 from ..posting.manual_review import ManualReviewService
 from ..posting.models import ManualVoucher
@@ -166,6 +175,7 @@ class PayrollService:
 
     # ---- common ---------------------------------------------------------
     def _scope_view(self, book) -> dict:
+        purpose = book_purpose(book)
         return {
             "book_id": book["id"],
             "firm_id": book["firm_id"],
@@ -173,6 +183,10 @@ class PayrollService:
             "period": book["period"],
             "period_status": book["period_status"],
             "permissions": book["permissions"],
+            "purpose": purpose,
+            "purpose_label": purpose_label(book),
+            "is_rehearsal": purpose == PURPOSE_REHEARSAL,
+            "rehearsal_allowed": rehearsal_allowed(),
         }
 
     def _audit(self, conn, actor, book, action, object_id, details):
@@ -223,9 +237,7 @@ class PayrollService:
         return row
 
     def _load_employee(self, conn, employee_id):
-        row = conn.execute(
-            "SELECT * FROM payroll_employees WHERE id=?", (employee_id,)
-        ).fetchone()
+        row = conn.execute("SELECT * FROM payroll_employees WHERE id=?", (employee_id,)).fetchone()
         if not row:
             raise AccountingError("员工不存在或无权访问", 404)
         return row
@@ -242,8 +254,10 @@ class PayrollService:
             (book["id"],),
         ).fetchall()
         for row in rows:
-            if row["status"] in ("active", "superseded") and row["effective_from"] <= period_value and (
-                row["effective_to"] is None or row["effective_to"] >= period_value
+            if (
+                row["status"] in ("active", "superseded")
+                and row["effective_from"] <= period_value
+                and (row["effective_to"] is None or row["effective_to"] >= period_value)
             ):
                 return row
         return None
@@ -471,8 +485,7 @@ class PayrollService:
                 "SELECT * FROM payroll_employees WHERE book_id=? ORDER BY code", (book["id"],)
             ).fetchall()
             runs = conn.execute(
-                "SELECT * FROM payroll_runs WHERE book_id=? AND period=?"
-                " ORDER BY version_no DESC",
+                "SELECT * FROM payroll_runs WHERE book_id=? AND period=? ORDER BY version_no DESC",
                 (book["id"], period),
             ).fetchall()
             latest_run = runs[0] if runs else None
@@ -511,7 +524,148 @@ class PayrollService:
                 "payments": [self._present_payment(row) for row in payments],
                 "voucher_links": [self._present_link(row) for row in links],
                 "boundary": BOUNDARY,
+                "purpose": self._scope_view(book)["purpose"],
+                "purpose_label": self._scope_view(book)["purpose_label"],
+                "is_rehearsal": self._scope_view(book)["is_rehearsal"],
+                "inventory": self._inventory_view(conn, book),
             }
+
+    # ---- read-only synthetic inventory ----------------------------------
+    def inventory(self, actor, book_id):
+        """只读盘点：历史已入账的合成工资记录、待处理申请与其他合成标记。
+
+        不改写、不删除、不重置任何历史记录；纠错只能通过现有手工凭证调整/冲销路径。
+        """
+        with self.db.transaction(actor=actor) as conn:
+            book = self.access.book(conn, actor, book_id, "read")
+            return {
+                "scope": self._scope_view(book),
+                "inventory": self._inventory_view(conn, book),
+                "boundary": BOUNDARY,
+            }
+
+    def _inventory_view(self, conn, book) -> dict:
+        purpose = book_purpose(book)
+        counts = {}
+        for key, table in (
+            ("policies", "payroll_policy_versions"),
+            ("items", "payroll_items"),
+            ("employees", "payroll_employees"),
+            ("runs", "payroll_runs"),
+            ("payments", "payroll_payments"),
+            ("voucher_links", "payroll_voucher_links"),
+        ):
+            counts[key] = int(
+                conn.execute(
+                    f"SELECT COUNT(*) AS n FROM {table} WHERE book_id=?", (book["id"],)
+                ).fetchone()["n"]
+            )
+        patterns = (PAYROLL_COMMAND_PREFIX + "%",)
+        invoices = conn.execute(
+            "SELECT v.id, v.voucher_no, v.voucher_date, v.description, v.status, v.source_kind,"
+            " v.review_request_id, v.posted_at, r.command_key, l.voucher_kind, l.run_id,"
+            " l.period, COALESCE((SELECT SUM(x.debit_cents) FROM voucher_lines x"
+            " WHERE x.voucher_id=v.id),0) AS debit_cents,"
+            " COALESCE((SELECT SUM(x.credit_cents) FROM voucher_lines x"
+            " WHERE x.voucher_id=v.id),0) AS credit_cents"
+            " FROM vouchers v JOIN manual_review_requests r ON r.id=v.review_request_id"
+            " LEFT JOIN payroll_voucher_links l ON l.request_id=r.id"
+            " WHERE v.book_id=? AND r.command_key LIKE ?"
+            " ORDER BY v.voucher_date, v.voucher_no",
+            (book["id"], patterns[0]),
+        ).fetchall()
+        posted = {row["review_request_id"] for row in invoices}
+        requests = conn.execute(
+            "SELECT id, version, status, command_key, prepared_by, reviewed_by, reviewed_at,"
+            " created_at FROM manual_review_requests WHERE book_id=? AND command_key LIKE ?"
+            " ORDER BY created_at, id",
+            (book["id"], patterns[0]),
+        ).fetchall()
+        markers = []
+        for row in conn.execute(
+            "SELECT p.version, p.status, p.effective_from, p.effective_to, p.reason"
+            " FROM accounting_policies p JOIN ledger_periods lp ON lp.ledger_id=p.ledger_id"
+            " WHERE lp.book_id=? AND p.is_synthetic=1 ORDER BY p.version",
+            (book["id"],),
+        ).fetchall():
+            markers.append(
+                {
+                    "kind": "synthetic_accounting_policy",
+                    "label": "合成演练核算政策（仅试算）",
+                    "version": int(row["version"]),
+                    "status": row["status"],
+                    "detail": f"{row['effective_from']} 至 {row['effective_to'] or '长期'}：{row['reason']}",
+                }
+            )
+        for row in conn.execute(
+            "SELECT a.id, a.template_key, a.status, a.pack_version"
+            " FROM industry_template_applications a"
+            " JOIN industry_template_packs p ON p.id=a.pack_id"
+            " WHERE a.book_id=? AND p.data_classification='synthetic' ORDER BY a.created_at",
+            (book["id"],),
+        ).fetchall():
+            markers.append(
+                {
+                    "kind": "synthetic_industry_template",
+                    "label": "合成行业模板应用",
+                    "version": int(row["pack_version"]),
+                    "status": row["status"],
+                    "detail": f"模板 {row['template_key']}，应用 {row['id']}",
+                }
+            )
+        return {
+            "book_id": book["id"],
+            "purpose": purpose,
+            "purpose_label": purpose_label(book),
+            "is_rehearsal": purpose == PURPOSE_REHEARSAL,
+            "rehearsal_allowed": rehearsal_allowed(),
+            "production_environment": not rehearsal_allowed(),
+            "read_only": True,
+            "has_payroll_lineage": book_has_payroll_lineage(conn, book["id"]),
+            "counts": counts,
+            "requests": [
+                {
+                    "id": row["id"],
+                    "version": int(row["version"]),
+                    "status": row["status"],
+                    "command_key": row["command_key"],
+                    "prepared_by": row["prepared_by"],
+                    "reviewed_by": row["reviewed_by"],
+                    "reviewed_at": row["reviewed_at"],
+                    "created_at": row["created_at"],
+                    "posted": row["id"] in posted,
+                }
+                for row in requests
+            ],
+            "vouchers": [
+                {
+                    "id": row["id"],
+                    "voucher_no": row["voucher_no"],
+                    "voucher_date": row["voucher_date"],
+                    "description": row["description"],
+                    "status": row["status"],
+                    "source_kind": row["source_kind"],
+                    "review_request_id": row["review_request_id"],
+                    "posted_at": row["posted_at"],
+                    "command_key": row["command_key"],
+                    "voucher_kind": row["voucher_kind"],
+                    "run_id": row["run_id"],
+                    "period": row["period"],
+                    "debit_cents": int(row["debit_cents"]),
+                    "credit_cents": int(row["credit_cents"]),
+                }
+                for row in invoices
+            ],
+            "other_synthetic_markers": markers,
+            "correction_path": (
+                "历史已入账的合成工资记录不自动修改、不删除、不重置，仅提供只读盘点。"
+                "如需纠错，请由有权人员通过现有手工凭证调整/红字冲销并经独立复核办理；"
+                "演练请在新建的明确隔离演练账套内重新进行。"
+            ),
+            "boundary": (
+                "演练账套输出仅用于演练与内部核对；正式账套与用途未知账套不接收合成工资数据流入。"
+            ),
+        }
 
     # ---- policies -------------------------------------------------------
     def list_policies(self, actor, book_id):
@@ -532,9 +686,7 @@ class PayrollService:
     def create_policy(self, actor, payload: PolicyCreate):
         data = payload.model_dump()
         if not data.get("confirmed"):
-            raise AccountingError(
-                "登记工资政策版本前必须显式确认参数与依据（confirmed=true）", 422
-            )
+            raise AccountingError("登记工资政策版本前必须显式确认参数与依据（confirmed=true）", 422)
         title = _required_text(data, "title", "政策版本标题", 2, 200)
         effective_from = _period(data["effective_from"], "生效月份")
         authority = _required_text(data, "authority", "政策依据授权机关", 3, 300)
@@ -552,15 +704,14 @@ class PayrollService:
             write=True, actor=actor, company_id=book["company_id"], write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, data["book_id"], "manage")
+            require_rehearsal(book, action="登记工资政策")
             rows = conn.execute(
                 "SELECT * FROM payroll_policy_versions WHERE book_id=? ORDER BY version_no",
                 (book["id"],),
             ).fetchall()
             version_no = int(rows[-1]["version_no"]) + 1 if rows else 1
             if rows and effective_from <= rows[-1]["effective_from"]:
-                raise AccountingError(
-                    "新政策版本的生效月份必须晚于同一账套已有政策版本", 409
-                )
+                raise AccountingError("新政策版本的生效月份必须晚于同一账套已有政策版本", 409)
             existing = next((row for row in rows if row["status"] == "draft"), None)
             if existing is not None:
                 raise AccountingError(
@@ -637,6 +788,7 @@ class PayrollService:
             write=True, actor=actor, company_id=book["company_id"], write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, data["book_id"], "review")
+            require_rehearsal(book, action="确认工资政策")
             row = self._load_policy(conn, policy_id)
             if row["book_id"] != book["id"]:
                 raise AccountingError("工资政策版本不存在或无权访问", 404)
@@ -652,9 +804,7 @@ class PayrollService:
             ).fetchone()
             if active is not None:
                 if row["effective_from"] <= active["effective_from"]:
-                    raise AccountingError(
-                        "新政策版本的生效月份必须晚于当前生效版本", 409
-                    )
+                    raise AccountingError("新政策版本的生效月份必须晚于当前生效版本", 409)
                 end = _previous_month(row["effective_from"])
                 if end < active["effective_from"]:
                     raise AccountingError("新政策版本生效月份过近，无法为上一版保留有效区间", 409)
@@ -750,10 +900,14 @@ class PayrollService:
         rate_bp = data.get("rate_bp")
         if calc_kind == "fixed":
             if fixed is None or unit_price is not None or rate_bp is not None:
-                raise AccountingError("固定金额工资项目只需填写 fixed_cents，不得填写其他金额字段", 422)
+                raise AccountingError(
+                    "固定金额工资项目只需填写 fixed_cents，不得填写其他金额字段", 422
+                )
         elif calc_kind == "per_unit":
             if unit_price is None or fixed is not None or rate_bp is not None:
-                raise AccountingError("按单位计薪项目只需填写 unit_price_cents，不得填写其他金额字段", 422)
+                raise AccountingError(
+                    "按单位计薪项目只需填写 unit_price_cents，不得填写其他金额字段", 422
+                )
         elif calc_kind == "percent":
             if rate_bp is None or fixed is not None or unit_price is not None:
                 raise AccountingError("百分比工资项目只需填写 rate_bp，不得填写其他金额字段", 422)
@@ -765,15 +919,14 @@ class PayrollService:
             write=True, actor=actor, company_id=book["company_id"], write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, data["book_id"], "manage")
+            require_rehearsal(book, action="登记工资项目")
             rows = conn.execute(
                 "SELECT * FROM payroll_items WHERE book_id=? AND code=? ORDER BY version_no",
                 (book["id"], code),
             ).fetchall()
             version_no = int(rows[-1]["version_no"]) + 1 if rows else 1
             if rows and effective_from <= rows[-1]["effective_from"]:
-                raise AccountingError(
-                    "新工资项目规则的生效月份必须晚于同一编码的已有版本", 409
-                )
+                raise AccountingError("新工资项目规则的生效月份必须晚于同一编码的已有版本", 409)
             active = next((row for row in rows if row["status"] == "active"), None)
             if active is not None:
                 end = _previous_month(effective_from)
@@ -901,6 +1054,7 @@ class PayrollService:
             write=True, actor=actor, company_id=book["company_id"], write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, data["book_id"], "manage")
+            require_rehearsal(book, action="登记合成员工")
             existing = conn.execute(
                 "SELECT 1 FROM payroll_employees WHERE book_id=? AND code=?",
                 (book["id"], code),
@@ -965,6 +1119,7 @@ class PayrollService:
             write=True, actor=actor, company_id=book["company_id"], write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, data["book_id"], "edit")
+            require_rehearsal(book, action="生成工资批次")
             if book["period_status"] != "open":
                 raise AccountingError("该账套当前期间已关闭，不能生成工资批次", 409)
             period = book["period"]
@@ -1013,7 +1168,9 @@ class PayrollService:
                         quantities=line.get("quantities", {}),
                     )
                 except AccountingError as exc:
-                    raise AccountingError(f"{employee_row['name']}：{exc.detail}", exc.status) from exc
+                    raise AccountingError(
+                        f"{employee_row['name']}：{exc.detail}", exc.status
+                    ) from exc
                 result["line_no"] = index
                 results.append(result)
             employee_count = len(results)
@@ -1241,8 +1398,7 @@ class PayrollService:
             book = self.access.book(conn, actor, book_id, "read")
             period = _period(period_value, "期间") if period_value else book["period"]
             rows = conn.execute(
-                "SELECT * FROM payroll_runs WHERE book_id=? AND period=?"
-                " ORDER BY version_no DESC",
+                "SELECT * FROM payroll_runs WHERE book_id=? AND period=? ORDER BY version_no DESC",
                 (book["id"], period),
             ).fetchall()
             return {
@@ -1275,6 +1431,7 @@ class PayrollService:
             write=True, actor=actor, company_id=book["company_id"], write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, data["book_id"], "review")
+            require_rehearsal(book, action="复核工资批次")
             row = self._load_run(conn, run_id)
             if row["book_id"] != book["id"]:
                 raise AccountingError("工资批次不存在或无权访问", 404)
@@ -1338,14 +1495,16 @@ class PayrollService:
             write=True, actor=actor, company_id=book["company_id"], write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, data["book_id"], "edit")
+            require_rehearsal(book, action="登记工资发放")
             run = self._load_run(conn, data["run_id"])
             if run["book_id"] != book["id"]:
                 raise AccountingError("工资批次不存在或无权访问", 404)
             if run["status"] != "reviewed":
                 raise AccountingError("只有已复核的工资批次才能登记发放", 409)
-            if int(run["version_no"]) != int(data["run_version"]) or run["fingerprint"] != data[
-                "run_fingerprint"
-            ]:
+            if (
+                int(run["version_no"]) != int(data["run_version"])
+                or run["fingerprint"] != data["run_fingerprint"]
+            ):
                 raise AccountingError("工资批次版本已变化，请刷新后重试", 409)
             latest = conn.execute(
                 "SELECT COALESCE(MAX(version_no),0) AS latest FROM payroll_runs"
@@ -1460,9 +1619,7 @@ class PayrollService:
         if not code:
             raise AccountingError(f"缺少生成工资凭证所需的科目映射：{label}", 422)
         if code not in by_code:
-            raise AccountingError(
-                f"科目编码不存在于当前账套：{code}（{label}）", 422
-            )
+            raise AccountingError(f"科目编码不存在于当前账套：{code}（{label}）", 422)
         return by_code[code]
 
     def _voucher_line(self, meta, *, debit=0, credit=0, source_ref):
@@ -1486,14 +1643,16 @@ class PayrollService:
             write=True, actor=actor, company_id=book["company_id"], write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, data["book_id"], "edit")
+            require_rehearsal(book, action="生成工资凭证申请")
             run = self._load_run(conn, run_id)
             if run["book_id"] != book["id"]:
                 raise AccountingError("工资批次不存在或无权访问", 404)
             if run["status"] != "reviewed":
                 raise AccountingError("只有已复核的工资批次才能生成工资凭证申请", 409)
-            if int(run["version_no"]) != int(data["run_version"]) or run["fingerprint"] != data[
-                "run_fingerprint"
-            ]:
+            if (
+                int(run["version_no"]) != int(data["run_version"])
+                or run["fingerprint"] != data["run_fingerprint"]
+            ):
                 raise AccountingError("工资批次版本已变化，请刷新后重试", 409)
             period = run["period"]
             if period != book["period"]:
@@ -1539,7 +1698,9 @@ class PayrollService:
             net = int(run["net_pay_cents"])
             if kind == "accrual":
                 if gross + employer_si <= 0:
-                    raise AccountingError("本期应发工资与单位社保合计为 0，不需要生成工资计提凭证", 409)
+                    raise AccountingError(
+                        "本期应发工资与单位社保合计为 0，不需要生成工资计提凭证", 409
+                    )
             else:
                 if gross <= 0:
                     raise AccountingError("本期应发工资为 0，不需要生成工资发放凭证", 409)
@@ -1569,7 +1730,9 @@ class PayrollService:
                     by_code, accounts_input.get("expense"), "工资费用科目（expense）"
                 )
                 salary_meta = self._account(
-                    by_code, accounts_input.get("payable_salary"), "应付职工薪酬—工资（payable_salary）"
+                    by_code,
+                    accounts_input.get("payable_salary"),
+                    "应付职工薪酬—工资（payable_salary）",
                 )
                 lines.append(
                     self._voucher_line(
@@ -1594,20 +1757,18 @@ class PayrollService:
                 default_reason = "工资批次计提到费用"
             else:
                 salary_meta = self._account(
-                    by_code, accounts_input.get("payable_salary"), "应付职工薪酬—工资（payable_salary）"
+                    by_code,
+                    accounts_input.get("payable_salary"),
+                    "应付职工薪酬—工资（payable_salary）",
                 )
-                lines.append(
-                    self._voucher_line(salary_meta, debit=gross, source_ref=source_ref)
-                )
+                lines.append(self._voucher_line(salary_meta, debit=gross, source_ref=source_ref))
                 if iit > 0:
                     iit_meta = self._account(
                         by_code,
                         accounts_input.get("payable_iit"),
                         "应交个人所得税（payable_iit）",
                     )
-                    lines.append(
-                        self._voucher_line(iit_meta, credit=iit, source_ref=source_ref)
-                    )
+                    lines.append(self._voucher_line(iit_meta, credit=iit, source_ref=source_ref))
                 if employee_si > 0:
                     social_meta = self._account(
                         by_code,

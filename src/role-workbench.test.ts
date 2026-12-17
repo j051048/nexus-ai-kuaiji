@@ -75,6 +75,20 @@ describe('P0 岗位工作台与蓝色外壳入口', () => {
     expect(html).toContain('重试');
   });
 
+  it('工作台以语义化 main 承载，加载、错误与正常分支一致且不嵌套', () => {
+    const branches = [
+      renderWorkbench(),
+      renderWorkbench({ profile: null, profileError: '网络不可用' }),
+      renderWorkbench({ profile: null, profileError: '' }),
+    ];
+    for (const html of branches) {
+      expect(html.startsWith('<main class="role-workbench" aria-label="岗位工作台">')).toBe(true);
+      expect(html.endsWith('</main>')).toBe(true);
+      // 页面唯一主要地标：外壳与工作台都不再重复包一层 main。
+      expect(html.match(/<main\b/g)).toHaveLength(1);
+    }
+  });
+
   it('侧栏工作台入口在激活时标记当前页面', () => {
     const html = renderToStaticMarkup(
       createElement(AgentNavigation, {

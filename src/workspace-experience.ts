@@ -16,6 +16,7 @@ export function workspaceExperience(profile: WorkspaceProfile | null) {
     kinds.push('handoff', 'ocr', 'proposal', 'migration');
   }
   if (profile?.can_review) kinds.push('review', 'export', 'delivery', 'bridge_return');
+  if (profile?.can_accounting || profile?.can_review || profile?.can_manage) kinds.push('writeoff');
   if (profile?.can_manage) kinds.push('alert');
   return {
     processing,

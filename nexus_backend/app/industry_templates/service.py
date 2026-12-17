@@ -738,7 +738,10 @@ class IndustryTemplateService:
         for grant in config["role_grants"]:
             base_role = grant["base_role"]
             for user_id in validation.get("role_members", {}).get(base_role, []):
-                kwargs = {"role": grant["role"], "reason": _reason(template_prefix + " 岗位", payload.reason)}
+                kwargs = {
+                    "role": grant["role"],
+                    "reason": _reason(template_prefix + " 岗位", payload.reason),
+                }
                 if grant["system"] == "document_voucher":
                     voucher_roles.grant(actor, book_id, user_id, **kwargs)
                 elif grant["system"] == "payment":
@@ -759,7 +762,10 @@ class IndustryTemplateService:
             "pack_version": int(app_row["pack_version"]),
             "policy": {"id": policy["id"], "version": int(policy.get("version") or 1)},
             "accounts": {
-                code: {"id": account["id"], "version": int(account.get("version") or account.get("current_version") or 1)}
+                code: {
+                    "id": account["id"],
+                    "version": int(account.get("version") or account.get("current_version") or 1),
+                }
                 for code, account in accounts.items()
             },
             "opening": {
@@ -822,7 +828,8 @@ class IndustryTemplateService:
                 )
             if actor.user_id in (app_row["created_by"], app_row["prepared_by"]):
                 raise AccountingError(
-                    "模板配置确认必须由另一名事务所管理员完成，创建人与准备人不能确认自己的落地", 409
+                    "模板配置确认必须由另一名事务所管理员完成，创建人与准备人不能确认自己的落地",
+                    409,
                 )
         prepare = json.loads(app_row["prepare_json"])
         template_prefix = f"G1 行业模板 {app_row['template_key']} v{app_row['pack_version']}"
@@ -893,11 +900,7 @@ class IndustryTemplateService:
         for item in config["document_templates"]:
             amount_cents = money_to_cents(item["sample_amount"])
             total_cents += amount_cents
-            auxiliary = (
-                {"counterparty": item["counterparty"]}
-                if item.get("counterparty")
-                else {}
-            )
+            auxiliary = {"counterparty": item["counterparty"]} if item.get("counterparty") else {}
             payload = DocumentCreate(
                 document_type=item["document_type"],
                 document_date=f"{period}-{int(item['day']):02d}",
@@ -989,7 +992,9 @@ class IndustryTemplateService:
             if detail["document_type"] != blueprint["document_type"]:
                 failures.append(f"{entry['template_code']} 单据类型与蓝图不一致")
             if detail["status"] != "approved":
-                failures.append(f"{entry['template_code']} 单据未完成独立复核（{detail['status']}）")
+                failures.append(
+                    f"{entry['template_code']} 单据未完成独立复核（{detail['status']}）"
+                )
             if detail["created_by"] == detail["reviewed_by"]:
                 failures.append(f"{entry['template_code']} 单据创建人与复核人相同")
             generation = (detail.get("vouchers") or {}).get("generation") or {}

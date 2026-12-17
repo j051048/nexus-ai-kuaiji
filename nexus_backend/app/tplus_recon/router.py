@@ -40,9 +40,7 @@ def build_tplus_recon_router(actor_dependency):
         actor=Depends(actor_dependency),
         recon=Depends(service),
     ):
-        return recon.list_tasks(
-            actor, book_id, frequency, source_type, status, limit, offset
-        )
+        return recon.list_tasks(actor, book_id, frequency, source_type, status, limit, offset)
 
     @router.post("/tasks", status_code=201)
     def create_task(
@@ -98,8 +96,7 @@ def build_tplus_recon_router(actor_dependency):
             value["content"],
             media_type=value["media_type"],
             headers={
-                "Content-Disposition": "attachment; filename*=UTF-8''"
-                + quote(value["filename"]),
+                "Content-Disposition": "attachment; filename*=UTF-8''" + quote(value["filename"]),
                 "Cache-Control": "no-store",
                 "X-Content-Type-Options": "nosniff",
             },

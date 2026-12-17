@@ -130,7 +130,9 @@ export const taxWorkbenchHints: readonly string[] = [
   '旧申报表可在新口径/新模板建立后继续保留；差异复算会逐项列出与当前生效依据不一致的阻断差异。',
 ];
 
-export function taxQuery(params: Record<string, string | number | boolean | undefined | null>): string {
+export function taxQuery(
+  params: Record<string, string | number | boolean | undefined | null>,
+): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === null || value === '') continue;
@@ -179,9 +181,7 @@ export function receiptCsvSample(returnId: string, confirmedOn: string): string 
   ].join('\n');
 }
 
-export function parseTemplateLines(
-  text: string,
-): { lines: TemplateLine[]; error: string } {
+export function parseTemplateLines(text: string): { lines: TemplateLine[]; error: string } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);

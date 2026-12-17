@@ -284,3 +284,19 @@
     margin-left: 0;
   }
 }
+
+.formal-close-investigation {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--line, #d8dce0);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.formal-close-investigation .formal-close-help {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary, #4f5762);
+}

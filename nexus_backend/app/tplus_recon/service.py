@@ -12,9 +12,7 @@ authority back to ``ours`` while differences remain or sign-off is missing.
 
 from __future__ import annotations
 
-import csv
 import hashlib
-import io
 import json
 from datetime import date
 from uuid import uuid4
@@ -42,6 +40,19 @@ from .formats import (
     parse_tplus_report,
 )
 from .gate import deactivation_gate
+from .freshness import (
+    FREEZE_VERSION,
+    build_freeze_document,
+    canonical_json,
+    evaluate_run_freshness,
+    freeze_view,
+    frozen_opening,
+    ledger_snapshot_for,
+    ledger_snapshot_json,
+    opening_source_snapshot,
+    snapshot_fingerprint,
+    stale_error,
+)
 from .models import BOUNDARY_NOTE, SIGN_INDEPENDENCE_NOTE
 
 FIELD_LABELS = {
@@ -253,6 +264,7 @@ class TplusReconService:
             "created_by": row["created_by"],
             "created_by_name": self._user_name(conn, row["created_by"]),
             "created_at": row["created_at"],
+            "freeze": freeze_view(row),
             "signoff": self._signoff_view(conn, signoff),
         }
 
@@ -269,7 +281,25 @@ class TplusReconService:
         view["runs"] = [self._run_summary(conn, run) for run in runs]
         view["latest_run"] = self._run_detail(conn, runs[0]) if runs else None
         view["signoff"] = self._signoff_view(conn, signoff)
+        view["freshness"] = self._freshness_for_task(conn, row)
         return view
+
+    def _freshness_for_task(self, conn, task_row, book=None):
+        if not task_row["latest_run_id"]:
+            return None
+        run = conn.execute(
+            "SELECT * FROM tplus_recon_runs WHERE id=?", (task_row["latest_run_id"],)
+        ).fetchone()
+        if run is None:
+            return None
+        if book is None:
+            book = conn.execute(
+                "SELECT id, name, period, firm_id, company_id FROM books WHERE id=?",
+                (task_row["book_id"],),
+            ).fetchone()
+        if book is None:
+            return None
+        return evaluate_run_freshness(conn, run, task_row, book)
 
     def _run_summary(self, conn, row):
         view = self._run_view(conn, row)
@@ -287,96 +317,10 @@ class TplusReconService:
     # ---------------------------------------------------------- source input
     @staticmethod
     def _frozen_opening(conn, firm_id, company_id, book_id):
-        batch = conn.execute(
-            "SELECT * FROM tplus_opening_batches WHERE firm_id=? AND company_id=? "
-            "AND book_id=? AND status='frozen' AND frozen_version IS NOT NULL "
-            "ORDER BY updated_at DESC, id DESC",
-            (firm_id, company_id, book_id),
-        ).fetchone()
-        if batch is None:
-            raise AccountingError(
-                "账套尚未冻结 T+ 期初迁移批次，无法生成期初对账快照", 409
-            )
-        version = conn.execute(
-            "SELECT * FROM tplus_opening_versions WHERE batch_id=? AND version=?",
-            (batch["id"], batch["frozen_version"]),
-        ).fetchone()
-        if version is None:
-            raise AccountingError("冻结的期初迁移版本不存在", 409)
-        return batch, version
+        return frozen_opening(conn, firm_id, company_id, book_id)
 
     def _opening_snapshot(self, conn, book):
-        batch, version = self._frozen_opening(
-            conn, book["firm_id"], book["company_id"], book["id"]
-        )
-        account_rows = conn.execute(
-            "SELECT external_key, payload_json, row_number FROM tplus_opening_records "
-            "WHERE version_id=? AND category='accounts' ORDER BY external_key",
-            (version["id"],),
-        ).fetchall()
-        names = {}
-        for record in account_rows:
-            try:
-                payload = json.loads(record["payload_json"])
-            except (TypeError, ValueError):
-                continue
-            if payload.get("name"):
-                names[payload.get("code") or record["external_key"]] = payload["name"]
-        records = conn.execute(
-            "SELECT external_key, payload_json, row_number FROM tplus_opening_records "
-            "WHERE version_id=? AND category='balances' ORDER BY external_key",
-            (version["id"],),
-        ).fetchall()
-        if not records:
-            raise AccountingError("冻结的期初迁移批次没有余额记录，无法对账", 409)
-        aggregated: dict[str, dict] = {}
-        for record in records:
-            try:
-                payload = json.loads(record["payload_json"])
-            except (TypeError, ValueError):
-                raise AccountingError("冻结期初余额记录格式无效", 409) from None
-            code = str(payload.get("account_code") or "").strip()
-            if not code:
-                raise AccountingError("冻结期初余额记录缺少科目编码", 409)
-            direction = payload.get("direction")
-            opening = int(payload.get("opening_cents", 0) or 0)
-            signed = opening if direction == "借" else -opening
-            entry = aggregated.setdefault(
-                code,
-                {"code": code, "name": names.get(code, ""), "opening_cents": 0},
-            )
-            entry["opening_cents"] += signed
-        rows = []
-        for code in sorted(aggregated):
-            entry = aggregated[code]
-            if entry["opening_cents"] == 0:
-                continue
-            rows.append(
-                {
-                    "code": code,
-                    "name": entry["name"],
-                    "opening_cents": entry["opening_cents"],
-                    "debit_cents": 0,
-                    "credit_cents": 0,
-                    "closing_cents": entry["opening_cents"],
-                }
-            )
-        output = io.StringIO(newline="")
-        writer = csv.writer(output, lineterminator="\r\n")
-        writer.writerow(REPORT_HEADERS)
-        for row in rows:
-            writer.writerow(
-                [
-                    row["code"],
-                    row["name"],
-                    _money(row["opening_cents"]),
-                    "0.00",
-                    "0.00",
-                    _money(row["closing_cents"]),
-                ]
-            )
-        content = "\ufeff" + output.getvalue()
-        source_name = f"期初迁移批次 {batch['id']} 版本 {version['version']}"
+        rows, content, source_name, _meta = opening_source_snapshot(conn, book)
         return rows, content, source_name
 
     def _parse_source(self, conn, book, task, source_content, source_name):
@@ -388,13 +332,11 @@ class TplusReconService:
                 raise AccountingError("T+ 对账报表内容超过 4,000,000 字符上限", 422)
             rows = parse_tplus_report(content)
             name = (source_name or "").strip() or f"tplus-report-{task['scope_key']}.csv"
-            return rows, content, name
+            return rows, content, name, None
         if source_content is not None and source_content != "":
-            raise AccountingError(
-                "期初迁移对账来源固定取冻结的期初迁移快照，无需上传对账内容", 422
-            )
-        rows, content, name = self._opening_snapshot(conn, book)
-        return rows, content, (source_name or "").strip() or name
+            raise AccountingError("期初迁移对账来源固定取冻结的期初迁移快照，无需上传对账内容", 422)
+        rows, content, name, meta = opening_source_snapshot(conn, book)
+        return rows, content, (source_name or "").strip() or name, meta
 
     # ------------------------------------------------------------- comparing
     @staticmethod
@@ -489,11 +431,7 @@ class TplusReconService:
         codes = sorted(set(ours) | set(tplus))
         differences: list[dict] = []
         matched = 0
-        fields = (
-            ("opening", "opening_cents")
-            if source_type == "opening_migration"
-            else None
-        )
+        fields = (("opening", "opening_cents"),) if source_type == "opening_migration" else None
 
         def add(
             code,
@@ -544,9 +482,7 @@ class TplusReconService:
                 )
                 continue
             if other is None:
-                trace = self._trace_for_account(
-                    conn, book, code, our.get("account_id"), scope_date
-                )
+                trace = self._trace_for_account(conn, book, code, our.get("account_id"), scope_date)
                 add(
                     code,
                     "missing_in_tplus",
@@ -749,9 +685,7 @@ class TplusReconService:
                     "source_type": payload.source_type,
                 },
             )
-            row = conn.execute(
-                "SELECT * FROM tplus_recon_tasks WHERE id=?", (task_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM tplus_recon_tasks WHERE id=?", (task_id,)).fetchone()
             return self._task_detail(conn, row)
 
     def list_tasks(
@@ -801,33 +735,13 @@ class TplusReconService:
 
     def get_task(self, actor, task_id):
         with self.db.transaction(actor=actor) as conn:
-            row = conn.execute(
-                "SELECT * FROM tplus_recon_tasks WHERE id=?", (task_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM tplus_recon_tasks WHERE id=?", (task_id,)).fetchone()
             if row is None:
                 raise AccountingError("对账任务不存在或无权访问", 404)
             self.access.book(conn, actor, row["book_id"], "read")
             return self._task_detail(conn, row)
 
     # ------------------------------------------------------------------- run
-    def _ledger_snapshot(self, conn, actor, book, task):
-        as_of = task["scope_date"] if task["frequency"] == "daily" else None
-        balance = self.posting.trial_balance_in_transaction(conn, actor, book["id"], as_of)
-        rows = []
-        for row in balance["rows"]:
-            rows.append(
-                {
-                    "account_id": row["account_id"],
-                    "code": row["code"],
-                    "name": row["name"] or "",
-                    "opening_cents": int(row["opening_cents"]),
-                    "debit_cents": int(row["debit_cents"]),
-                    "credit_cents": int(row["credit_cents"]),
-                    "closing_cents": int(row["closing_cents"]),
-                }
-            )
-        return rows
-
     def create_run(self, actor, task_id, payload):
         with self.db.transaction(actor=actor) as conn:
             task_row = conn.execute(
@@ -843,7 +757,7 @@ class TplusReconService:
                 "SELECT * FROM tplus_recon_tasks WHERE id=?", (task_id,)
             ).fetchone()
             book = self.access.book(conn, actor, task_row["book_id"], "edit")
-            tplus_rows, content, source_name = self._parse_source(
+            tplus_rows, content, source_name, source_meta = self._parse_source(
                 conn, book, task_row, payload.source_content, payload.source_name
             )
             source_sha = _sha256_text(content)
@@ -851,14 +765,8 @@ class TplusReconService:
                 "SELECT * FROM tplus_recon_runs WHERE task_id=? AND idempotency_key=?",
                 (task_id, payload.idempotency_key),
             ).fetchone()
-            our_source_rows = self._ledger_snapshot(conn, actor, book, task_row)
-            ledger_snapshot = json.dumps(
-                {"task_id": task_id, "scope_key": task_row["scope_key"],
-                 "source_type": task_row["source_type"], "rows": our_source_rows},
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            )
+            our_source_rows, internal_meta = ledger_snapshot_for(conn, book, task_row)
+            ledger_snapshot = ledger_snapshot_json(task_id, task_row, our_source_rows)
             if len(ledger_snapshot) > 4_000_000:
                 raise AccountingError("我方账簿对账快照超过大小上限", 409)
             ledger_sha = _sha256_text(ledger_snapshot)
@@ -870,9 +778,7 @@ class TplusReconService:
                     detail = self._run_detail(conn, existing)
                     detail["idempotent_replay"] = True
                     return detail
-                raise AccountingError(
-                    "幂等键已用于其他对账内容，请使用新的幂等键", 409
-                )
+                raise AccountingError("幂等键已用于其他对账内容，请使用新的幂等键", 409)
             if payload.expected_version != int(task_row["version"]):
                 raise AccountingError("对账任务已被更新，请刷新后重试", 409)
             compared = self._compare(
@@ -913,10 +819,42 @@ class TplusReconService:
             report_sha = fingerprint(report_payload)
             version_no = int(
                 conn.execute(
-                    "SELECT COALESCE(MAX(version_no), 0) + 1 FROM tplus_recon_runs "
-                    "WHERE task_id=?",
+                    "SELECT COALESCE(MAX(version_no), 0) + 1 FROM tplus_recon_runs WHERE task_id=?",
                     (task_id,),
                 ).fetchone()[0]
+            )
+            if task_row["source_type"] == "opening_migration" and source_meta is not None:
+                source_scope_extra = {
+                    "batch_id": source_meta["batch_id"],
+                    "batch_version": source_meta["batch_version"],
+                    "batch_fingerprint": source_meta["batch_fingerprint"],
+                    "version_id": source_meta["version_id"],
+                    "version_snapshot_sha256": source_meta["version_snapshot_sha256"],
+                    "version_source_fingerprint": source_meta["version_source_fingerprint"],
+                    "external_version": source_meta["batch_version"],
+                }
+            else:
+                source_scope_extra = {}
+            freeze_document = build_freeze_document(
+                task=task_row,
+                book=book,
+                version_no=version_no,
+                source_type=task_row["source_type"],
+                source_name=source_name,
+                source_sha256=source_sha,
+                source_scope_extra=source_scope_extra,
+                internal_meta=internal_meta,
+                content_chars=len(content),
+            )
+            source_scope_json = canonical_json(freeze_document)
+            snapshot_sha = snapshot_fingerprint(
+                freeze_document,
+                task=task_row,
+                book=book,
+                version_no=version_no,
+                source_sha256=source_sha,
+                ledger_sha256=ledger_sha,
+                report_sha256=report_sha,
             )
             run_id = uuid4().hex
             stamp = now()
@@ -929,8 +867,9 @@ class TplusReconService:
                 "our_total_closing_cents,tplus_total_opening_cents,tplus_total_debit_cents,"
                 "tplus_total_credit_cents,tplus_total_closing_cents,"
                 "account_count,matched_count,diff_count,blocking_diff_count,status,note,"
-                "created_by,created_at) VALUES "
-                "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "created_by,created_at,freeze_version,frozen_at,source_scope_json,"
+                "snapshot_fingerprint) VALUES "
+                "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     run_id,
                     task_id,
@@ -966,6 +905,10 @@ class TplusReconService:
                     payload.note,
                     actor.user_id,
                     stamp,
+                    FREEZE_VERSION,
+                    stamp,
+                    source_scope_json,
+                    snapshot_sha,
                 ),
             )
             for item in differences:
@@ -1036,6 +979,8 @@ class TplusReconService:
                     "source_type": task_row["source_type"],
                     "idempotency_key": payload.idempotency_key,
                     "report_sha256": report_sha,
+                    "snapshot_fingerprint": snapshot_sha,
+                    "freeze_version": FREEZE_VERSION,
                 },
             )
             self._audit(
@@ -1051,6 +996,8 @@ class TplusReconService:
                     "diff_count": diff_count,
                     "blocking_diff_count": blocking_count,
                     "report_sha256": report_sha,
+                    "snapshot_fingerprint": snapshot_sha,
+                    "freeze_version": FREEZE_VERSION,
                 },
             )
             run_row = conn.execute(
@@ -1092,9 +1039,7 @@ class TplusReconService:
 
     def get_run(self, actor, run_id):
         with self.db.transaction(actor=actor) as conn:
-            row = conn.execute(
-                "SELECT * FROM tplus_recon_runs WHERE id=?", (run_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM tplus_recon_runs WHERE id=?", (run_id,)).fetchone()
             if row is None:
                 raise AccountingError("对账运行不存在或无权访问", 404)
             self.access.book(conn, actor, row["book_id"], "read")
@@ -1102,9 +1047,7 @@ class TplusReconService:
 
     def differences_csv(self, actor, run_id):
         with self.db.transaction(actor=actor) as conn:
-            row = conn.execute(
-                "SELECT * FROM tplus_recon_runs WHERE id=?", (run_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM tplus_recon_runs WHERE id=?", (run_id,)).fetchone()
             if row is None:
                 raise AccountingError("对账运行不存在或无权访问", 404)
             book = self.access.book(conn, actor, row["book_id"], "read")
@@ -1128,18 +1071,14 @@ class TplusReconService:
         if payload.confirmed is not True:
             raise AccountingError("签认对账结果须显式确认，禁止静默签认", 422)
         with self.db.transaction(actor=actor) as conn:
-            run = conn.execute(
-                "SELECT * FROM tplus_recon_runs WHERE id=?", (run_id,)
-            ).fetchone()
+            run = conn.execute("SELECT * FROM tplus_recon_runs WHERE id=?", (run_id,)).fetchone()
             if run is None:
                 raise AccountingError("对账运行不存在或无权访问", 404)
             book = self._book_for_run(conn, actor, run, "review")
         with self.db.transaction(
             write=True, actor=actor, company_id=book["company_id"], write_scope="company"
         ) as conn:
-            run = conn.execute(
-                "SELECT * FROM tplus_recon_runs WHERE id=?", (run_id,)
-            ).fetchone()
+            run = conn.execute("SELECT * FROM tplus_recon_runs WHERE id=?", (run_id,)).fetchone()
             book = self.access.book(conn, actor, run["book_id"], "review")
             task_row = conn.execute(
                 "SELECT * FROM tplus_recon_tasks WHERE id=?", (run["task_id"],)
@@ -1159,6 +1098,9 @@ class TplusReconService:
             ).fetchone()
             if existing is not None:
                 raise AccountingError("该对账结果已签认，不能重复签认", 409)
+            freshness = evaluate_run_freshness(conn, run, task_row, book)
+            if not freshness["fresh"]:
+                raise stale_error(freshness, "signoff")
             stamp = now()
             signoff_id = uuid4().hex
             signature = fingerprint(
@@ -1226,6 +1168,7 @@ class TplusReconService:
                     "run_sha256": run["report_sha256"],
                     "diff_count_at_signoff": 0,
                     "note": payload.note,
+                    "snapshot_fingerprint": run["snapshot_fingerprint"],
                 },
             )
             self._audit(
@@ -1239,6 +1182,7 @@ class TplusReconService:
                     "signoff_id": signoff_id,
                     "run_sha256": run["report_sha256"],
                     "diff_count_at_signoff": 0,
+                    "snapshot_fingerprint": run["snapshot_fingerprint"],
                 },
             )
             signoff_row = conn.execute(
@@ -1249,6 +1193,7 @@ class TplusReconService:
                 "task": detail,
                 "signoff": self._signoff_view(conn, signoff_row),
                 "signed": True,
+                "freshness": freshness,
             }
 
     def _book_for_run(self, conn, actor, run, capability):
@@ -1269,6 +1214,11 @@ class TplusReconService:
                 counts[row["status"]] = counts.get(row["status"], 0) + 1
                 if row["latest_run_id"] and int(row["latest_diff_count"]) > 0:
                     unresolved += 1
+            task_views = []
+            for row in rows:
+                view = self._task_view(conn, row)
+                view["freshness"] = self._freshness_for_task(conn, row, book)
+                task_views.append(view)
             return {
                 "book_id": book_id,
                 "book_name": book["name"],
@@ -1277,10 +1227,8 @@ class TplusReconService:
                 "period": book["period"],
                 "counts": counts,
                 "unresolved_diff_tasks": unresolved,
-                "tasks": [self._task_view(conn, row) for row in rows],
-                "deactivation_gate": deactivation_gate(
-                    conn, actor.firm_id, book["company_id"]
-                ),
+                "tasks": task_views,
+                "deactivation_gate": deactivation_gate(conn, actor.firm_id, book["company_id"]),
                 "library": self._library(),
                 "permissions": book["permissions"],
                 "boundary_note": BOUNDARY_NOTE,

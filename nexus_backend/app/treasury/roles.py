@@ -80,7 +80,7 @@ class PaymentRoleService:
             # 岗位只加能力，不给账套访问权：被授权人必须先有一条账套授权，
             # 否则这条岗位记录既没有意义，也会让台账看起来像「授予了权限」。
             try:
-                self.access.book(conn, Actor(user_id, actor.firm_id), book_id, "read")
+                target_book = self.access.book(conn, Actor(user_id, actor.firm_id), book_id, "read")
             except AccountingError as denied:
                 raise AccountingError(
                     "被授权人还没有这本账的访问授权，请先授予账套访问再加付款岗位",
@@ -92,7 +92,15 @@ class PaymentRoleService:
             ).fetchone()
             if existing is not None and existing["state"] == "active":
                 return self._one(conn, existing["id"], replayed=True)
-            self._check_duty_conflicts(conn, actor, book, book_id, user_id, role)
+            self._check_duty_conflicts(
+                conn,
+                actor,
+                book,
+                book_id,
+                user_id,
+                role,
+                target_permissions=target_book["permissions"],
+            )
             if existing is not None:
                 # 同一 (账套, 人, 岗位) 只能有一条：撤销后再授权是「恢复同一条」，
                 # 不是插入第二条，否则历史会出现两个互相矛盾的有效授权。
@@ -122,11 +130,19 @@ class PaymentRoleService:
             self._audit(conn, actor, book, "payment_role.grant", identifier, role, reason)
             return self._one(conn, identifier, replayed=False)
 
-    def _check_duty_conflicts(self, conn, actor, book, book_id: str, user_id: str, role: str):
+    def _check_duty_conflicts(
+        self,
+        conn,
+        actor,
+        book,
+        book_id: str,
+        user_id: str,
+        role: str,
+        *,
+        target_permissions: dict | None = None,
+    ):
         """出纳/资金审批人与经办、复核、档案岗位必须分离。"""
-        duties = self.access.duty_roles(
-            conn, Actor(user_id, actor.firm_id), book_id
-        )
+        duties = self.access.duty_roles(conn, Actor(user_id, actor.firm_id), book_id)
         other_roles = {
             row["role"]
             for row in conn.execute(
@@ -145,6 +161,16 @@ class PaymentRoleService:
                 raise AccountingError("出纳与资金审批人必须由不同的人担任", 409)
             if duties & (DUTY_REVIEWERS | {"archive_manager"}):
                 raise AccountingError("出纳不得兼任复核或档案管理职责岗位", 409)
+            if target_permissions is None:
+                target_permissions = self.access.book(
+                    conn, Actor(user_id, actor.firm_id), book_id, "read"
+                )["permissions"]
+            # 复核与出纳必须分离：基础复核角色、管理者自动管理、复核职责岗
+            # 与临时复核委托都不得再被授予出纳岗位。
+            if target_permissions.get("review"):
+                raise AccountingError(
+                    "出纳不得由具备复核权限的账号担任（复核与出纳职责必须分离）", 409
+                )
 
     def revoke(self, actor: Actor, book_id: str, role_id: str, *, reason: str) -> dict:
         if not str(reason or "").strip():

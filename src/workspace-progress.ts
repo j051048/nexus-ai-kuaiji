@@ -21,6 +21,8 @@ export interface InboxProgress {
   offset: number;
   scrollY?: number;
   taskKey?: string;
+  /** The item that followed the last opened task; only used to offer "继续下一条". */
+  nextTaskKey?: string;
   deliveryPages?: number[];
 }
 
@@ -35,6 +37,8 @@ export interface HomeProgress {
   optionsOpen: boolean;
   scrollY?: number;
   taskKey?: string;
+  /** The item that followed the last opened task; only used to offer "继续下一条". */
+  nextTaskKey?: string;
 }
 export interface MonthlyProgress {
   focus?: MonthlyFocus;
@@ -104,6 +108,7 @@ export function homeProgress(value?: HomeProgress, companyId = ''): HomeProgress
     optionsOpen: match?.optionsOpen === true,
     scrollY: scroll(match?.scrollY),
     taskKey: focusKey(match?.taskKey),
+    nextTaskKey: focusKey(match?.nextTaskKey),
   };
 }
 
@@ -148,6 +153,7 @@ export class WorkspaceProgress {
         : {}),
       scrollY: this.inbox?.bucket === bucket ? this.inbox.scrollY : 0,
       taskKey: this.inbox?.bucket === bucket ? this.inbox.taskKey : undefined,
+      nextTaskKey: focusKey(value?.nextTaskKey),
     };
   }
 

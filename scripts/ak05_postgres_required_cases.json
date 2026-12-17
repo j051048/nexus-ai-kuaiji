@@ -172,6 +172,11 @@
     "nexus_backend.tests.test_stage15_mixed_queue_postgres::test_pg_two_running_chats_block_processing_in_distinct_third_company[combined-ocr]",
     "nexus_backend.tests.test_stage15_mixed_queue_postgres::test_pg_two_running_chats_block_processing_in_distinct_third_company[combined-proposal]",
     "nexus_backend.tests.test_stage15_mixed_queue_postgres::test_pg_two_running_chats_block_processing_in_distinct_third_company[direct-ocr]",
-    "nexus_backend.tests.test_stage15_mixed_queue_postgres::test_pg_two_running_chats_block_processing_in_distinct_third_company[direct-proposal]"
+    "nexus_backend.tests.test_stage15_mixed_queue_postgres::test_pg_two_running_chats_block_processing_in_distinct_third_company[direct-proposal]",
+    "nexus_backend.tests.test_opt14_opt_tables_postgres::test_opt_schema_matches_recovery_inventory_contract",
+    "nexus_backend.tests.test_opt14_opt_tables_postgres::test_opt_funding_rls_isolates_firms_and_blocks_worker_role",
+    "nexus_backend.tests.test_opt14_opt_tables_postgres::test_opt_explicit_funding_and_delete_triggers_on_postgres",
+    "nexus_backend.tests.test_opt14_opt_tables_postgres::test_opt_paid_source_immutability_and_manual_review_on_postgres",
+    "nexus_backend.tests.test_opt14_opt_tables_postgres::test_opt_tables_registered_after_migration"
   ]
 }

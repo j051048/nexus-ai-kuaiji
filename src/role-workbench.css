@@ -688,11 +688,24 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
-.rw-perspectives small {
+.rw-perspective-note {
   margin-left: auto;
   color: var(--text-muted);
   font-size: var(--font-size-xs);
   line-height: 1.4;
+}
+
+.rw-perspective-note summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.rw-perspective-note[open] {
+  flex: 1 1 100%;
+}
+
+.rw-perspective-note[open] summary {
+  margin-bottom: 4px;
 }
 @media (max-width: 760px) {
   .rw-perspectives {
@@ -701,7 +714,7 @@
     padding: 8px 10px;
   }
   .rw-perspectives-label,
-  .rw-perspectives small {
+  .rw-perspective-note {
     display: none;
   }
   .rw-perspective {

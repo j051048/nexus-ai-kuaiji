@@ -20,6 +20,8 @@ import {
   X,
 } from 'lucide-react';
 import { api, apiBlob, errorMessage } from './api';
+import { resolveLedgerSection, visibleLedgerAreas } from './ledgers-navigation';
+import type { WorkPerspectiveId } from './work-perspectives';
 import type { AgentNavigationView } from './AgentNavigation';
 import {
   availableDocumentActions,
@@ -864,6 +866,7 @@ export function DocumentsWorkbench({
   onNavigate,
   canOpenAccounting = false,
   canOpenOperations = false,
+  workPerspective = null,
   onOpenFormalBooks,
   initialTarget,
 }: {
@@ -871,6 +874,7 @@ export function DocumentsWorkbench({
   onNavigate?: (view: AgentNavigationView) => void;
   canOpenAccounting?: boolean;
   canOpenOperations?: boolean;
+  workPerspective?: WorkPerspectiveId | null;
   onOpenFormalBooks?: (
     target: { bookId: string; companyId?: string; period?: string },
     panel: 'statements' | 'trial-balance',
@@ -881,10 +885,18 @@ export function DocumentsWorkbench({
   const jumpBookApplied = useRef(false);
   const [books, setBooks] = useState<Book[]>([]);
   const [bookId, setBookId] = useState('');
-  const [section, setSection] = useState<LedgerSection>(() => {
+  const [requestedSection, setRequestedSection] = useState<LedgerSection>(() => {
     if (initialTarget?.documentType === 'arrears_settlement') return 'arrears';
     if (initialTarget?.documentType === 'payment_ledger') return 'payment';
     return 'documents';
+  });
+  const section = resolveLedgerSection(requestedSection, {
+    perspective: workPerspective,
+    canOpenOperations,
+  });
+  const visibleAreas = visibleLedgerAreas({
+    perspective: workPerspective,
+    canOpenOperations,
   });
   const [demoNotice, setDemoNotice] = useState<{
     label: string;
@@ -1227,7 +1239,7 @@ export function DocumentsWorkbench({
       setBookId(item.book_id);
       setDetail(null);
     }
-    setSection('documents');
+    setRequestedSection('documents');
     setSelectedId(item.id);
     setEditor(null);
     setActionNote('');
@@ -1674,7 +1686,7 @@ export function DocumentsWorkbench({
     }
     setDemoNotice(null);
     if (item.section) {
-      setSection(item.section);
+      setRequestedSection(item.section);
       return;
     }
     if (item.documentType) {
@@ -1736,14 +1748,19 @@ export function DocumentsWorkbench({
     <section className="dw" aria-label="单据工作台">
       <header className="dw-header">
         <div>
-          <p className="dw-eyebrow">P1 单据链 · 统一单号 记-YYYYMM-序号 · 含 B1/B2/B3 台账</p>
+          <p className="dw-eyebrow">单据处理与台账</p>
           <h1>单据工作台</h1>
           <p className="dw-sub">
-            收入确认、收款核销、计提摊销三类单据共用单据头/行与状态机：草稿 → 提交复核 → 独立复核 →
-            批准或驳回 →
-            作废；批准后可申请生成正式凭证，入账后通过红冲凭证冲回。欠费结算单、付款台账与计提摊销台账复用同一状态机、
-            统一编号与审计事件，所有动作留痕，原始单据不删除。
+            收入、收款、计提、欠费与付款统一在此登记和流转；所有动作留痕，原始单据不删除。
           </p>
+          <details className="dw-audit-note">
+            <summary>查看审计依据与流转规则</summary>
+            <p>
+              收入确认、收款核销、计提摊销三类单据共用单据头/行与状态机：草稿 → 提交复核 → 独立复核
+              → 批准或驳回 →
+              作废；批准后可申请生成正式凭证，入账后通过红冲凭证冲回。欠费结算单、付款台账与计提摊销台账复用同一状态机、统一编号与审计事件。
+            </p>
+          </details>
         </div>
         <div className="dw-header-actions">
           <button
@@ -1768,17 +1785,34 @@ export function DocumentsWorkbench({
       </header>
 
       <nav className="dw-tabs" aria-label="台账分区">
-        {ledgerSections.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-pressed={section === item.id}
-            className={section === item.id ? 'dw-chip is-active' : 'dw-chip'}
-            title={item.hint}
-            onClick={() => setSection(item.id)}
+        {visibleAreas.map((area) => (
+          <div
+            key={area.id}
+            className="dw-tab-group"
+            role="group"
+            aria-label={area.label}
+            data-area={area.id}
           >
-            {item.label}
-          </button>
+            <span className="dw-tab-group-label" title={area.description}>
+              {area.label}
+            </span>
+            {area.sections.map((id) => {
+              const item = ledgerSections.find((entry) => entry.id === id);
+              if (!item) return null;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={section === item.id}
+                  className={section === item.id ? 'dw-chip is-active' : 'dw-chip'}
+                  title={item.hint}
+                  onClick={() => setRequestedSection(item.id)}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
         ))}
       </nav>
 
@@ -2718,7 +2752,7 @@ export function DocumentsWorkbench({
                             <button
                               type="button"
                               className="dw-link-button"
-                              onClick={() => setSection(detailSourceSection)}
+                              onClick={() => setRequestedSection(detailSourceSection)}
                             >
                               跳转到{ledgerSectionLabel(detailSourceSection)}
                             </button>
@@ -3202,9 +3236,7 @@ export function DocumentsWorkbench({
                       <p>
                         在左侧列表选择单据查看行、流转记录，并执行提交复核、批准、驳回、作废、生成凭证或红冲。也可以点击“新建单据”创建草稿。
                       </p>
-                      <p className="dw-hint">
-                        当前登录：{text(session.user_name)} · {text(session.role) || '本机验证'}
-                      </p>
+                      <p className="dw-hint">当前办理人：{text(session.user_name)}</p>
                     </>
                   )}
                 </div>
@@ -3228,7 +3260,7 @@ export function DocumentsWorkbench({
             setFormError('');
             setNotice('');
             setSelectedId(documentId);
-            setSection('documents');
+            setRequestedSection('documents');
           }}
         />
       ) : section === 'connectors' ? (
@@ -3293,7 +3325,7 @@ export function DocumentsWorkbench({
             setFormError('');
             setNotice('');
             setSelectedId(documentId);
-            setSection('documents');
+            setRequestedSection('documents');
           }}
         />
       )}

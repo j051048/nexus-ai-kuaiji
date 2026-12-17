@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from ..accounting.domain import AccountingError
 from ..accounting.invariants import money_to_cents, validate_period
+from ..accounting.purpose import require_synthetic_posting_allowed
 from ..accounting.service import AccountingService, REVIEW_POLICY_VERSION
 from ..accounting.review_policy import ReviewPolicyService
 from .models import ManualVoucher, OpeningBind, PostDraft, ReverseVoucher
@@ -488,6 +489,13 @@ class PostingService:
         """
         fingerprint = _fingerprint(request.model_dump())
         book, _ = self._book(conn, actor, request.book_id, write=True)
+        require_synthetic_posting_allowed(
+            conn,
+            book,
+            request_id=request.review_request_id,
+            command_key=request.command_key,
+            action="过账",
+        )
         replay = self._command_replay(conn, actor, book["id"], request.command_key, fingerprint)
         if replay:
             return replay

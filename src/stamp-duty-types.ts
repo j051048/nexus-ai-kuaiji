@@ -7,13 +7,7 @@
  */
 
 export type StampDutyTab =
-  | 'overview'
-  | 'mappings'
-  | 'contracts'
-  | 'runs'
-  | 'records'
-  | 'reconciliation'
-  | 'voucher';
+  'overview' | 'mappings' | 'contracts' | 'runs' | 'records' | 'reconciliation' | 'voucher';
 
 export const stampDutyTabs: readonly { id: StampDutyTab; label: string }[] = [
   { id: 'overview', label: '闭环概览' },
@@ -75,9 +69,7 @@ export const stampDutyEffectiveLabels: Record<string, string> = {
   unknown: '—',
 };
 
-export function stampDutyQuery(
-  params: Record<string, string | number | undefined | null>,
-): string {
+export function stampDutyQuery(params: Record<string, string | number | undefined | null>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === null) continue;

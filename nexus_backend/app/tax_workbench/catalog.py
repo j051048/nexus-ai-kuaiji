@@ -42,10 +42,25 @@ CATALOG_TEMPLATES: dict[str, dict] = {
         "tax_kind": "vat",
         "name": "增值税月度申报表模板（参考结构）",
         "lines": [
-            {"code": "1", "label": "应征增值税不含税销售额（销项）", "source": "output_net", "sign": 1},
+            {
+                "code": "1",
+                "label": "应征增值税不含税销售额（销项）",
+                "source": "output_net",
+                "sign": 1,
+            },
             {"code": "2", "label": "销项税额", "source": "output_tax", "sign": 1},
-            {"code": "3", "label": "进项不含税金额（小规模仅列示）", "source": "input_net", "sign": 1},
-            {"code": "4", "label": "进项票面税额（小规模仅列示）", "source": "input_tax", "sign": 1},
+            {
+                "code": "3",
+                "label": "进项不含税金额（小规模仅列示）",
+                "source": "input_net",
+                "sign": 1,
+            },
+            {
+                "code": "4",
+                "label": "进项票面税额（小规模仅列示）",
+                "source": "input_tax",
+                "sign": 1,
+            },
             {"code": "5", "label": "本期应纳税额", "source": "tax", "sign": 1},
         ],
         "total_line_code": "5",
@@ -101,12 +116,8 @@ BOUNDARY = {
 
 def catalog() -> dict:
     return {
-        "line_sources": [
-            {"key": key, "label": label} for key, label in LINE_SOURCES.items()
-        ],
-        "receipt_types": [
-            {"key": key, "label": label} for key, label in RECEIPT_TYPES.items()
-        ],
+        "line_sources": [{"key": key, "label": label} for key, label in LINE_SOURCES.items()],
+        "receipt_types": [{"key": key, "label": label} for key, label in RECEIPT_TYPES.items()],
         "receipt_csv_columns": list(RECEIPT_CSV_COLUMNS),
         "templates": [
             {

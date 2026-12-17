@@ -169,9 +169,7 @@ def build_stamp_duty_router(actor_dependency):
         actor=Depends(actor_dependency),
         stamp=Depends(service),
     ):
-        return stamp.list_records(
-            actor, book_id, period_value=period, run_id=run_id
-        )
+        return stamp.list_records(actor, book_id, period_value=period, run_id=run_id)
 
     # ---- reconciliation -------------------------------------------------
     @router.get("/reconciliations")

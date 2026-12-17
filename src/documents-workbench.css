@@ -35,6 +35,26 @@
   line-height: 1.6;
 }
 
+.dw-audit-note {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.6;
+}
+
+.dw-audit-note summary {
+  width: fit-content;
+  color: var(--brand);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dw-audit-note p {
+  max-width: 760px;
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+}
+
 .dw-header-actions {
   display: flex;
   flex-wrap: wrap;

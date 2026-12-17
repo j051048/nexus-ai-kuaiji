@@ -77,7 +77,9 @@ def build_schedule(total_cents, period_count, effective_from):
     start = _month_index(effective_from)
     rows = []
     for index in range(period_count):
-        amount = total_cents - monthly * (period_count - 1) if index == period_count - 1 else monthly
+        amount = (
+            total_cents - monthly * (period_count - 1) if index == period_count - 1 else monthly
+        )
         rows.append(
             {
                 "seq": index + 1,
@@ -457,11 +459,15 @@ class AccrualLedgerService:
     def _validate_plan_basis(
         self, conn, book, payload, *, mapping_template_code=None, effective_floor=None
     ):
-        if effective_floor and _month_index(payload.effective_from) <= _month_index(effective_floor):
-            raise AccountingError(
-                f"新版本开始期间必须晚于上一版本结束期间 {effective_floor}", 422
-            )
-        code = payload.mapping_template_code if mapping_template_code is None else mapping_template_code
+        if effective_floor and _month_index(payload.effective_from) <= _month_index(
+            effective_floor
+        ):
+            raise AccountingError(f"新版本开始期间必须晚于上一版本结束期间 {effective_floor}", 422)
+        code = (
+            payload.mapping_template_code
+            if mapping_template_code is None
+            else mapping_template_code
+        )
         if code:
             template = conn.execute(
                 "SELECT * FROM accrual_mapping_templates WHERE book_id=? AND firm_id=? "
@@ -478,9 +484,7 @@ class AccrualLedgerService:
         plan = dict(row)
         plan["amount"] = cents_to_money(int(plan["amount_cents"]))
         plan["status_label"] = PLAN_STATUS_LABELS.get(plan["status"], plan["status"])
-        plan["source_kind_label"] = PLAN_SOURCE_LABELS.get(
-            plan["source_kind"], plan["source_kind"]
-        )
+        plan["source_kind_label"] = PLAN_SOURCE_LABELS.get(plan["source_kind"], plan["source_kind"])
         if plan.get("document_id"):
             document = conn.execute(
                 "SELECT id, document_no, status, period, total_amount_cents "
@@ -902,9 +906,7 @@ class AccrualLedgerService:
                 "events": self._events(conn, "accrual_mapping_template", template_id),
             }
 
-    def update_mapping_template(
-        self, actor, book_id, template_id, payload: MappingTemplateUpdate
-    ):
+    def update_mapping_template(self, actor, book_id, template_id, payload: MappingTemplateUpdate):
         at = now()
         company_id = self._book_company(actor, book_id)
         with self.db.transaction(
@@ -1038,10 +1040,9 @@ class AccrualLedgerService:
             version_number = payload.version or int(dictionary["current_version"])
             version = self._version_row(conn, book, dictionary_id, version_number)
             if payload.start_period:
-                if (
-                    _month_index(payload.start_period) < _month_index(version["effective_from"])
-                    or _month_index(payload.start_period) > _month_index(version["effective_to"])
-                ):
+                if _month_index(payload.start_period) < _month_index(
+                    version["effective_from"]
+                ) or _month_index(payload.start_period) > _month_index(version["effective_to"]):
                     raise AccountingError("起始期间必须在字典版本有效期内", 422)
             schedule = build_schedule(
                 int(version["total_amount_cents"]),
@@ -1414,10 +1415,7 @@ class AccrualLedgerService:
             credit_account = template_version["credit_account_code"]
             auxiliary = {**auxiliary, **template_aux}
             template_version_number = int(template_version["version"])
-        summary = (
-            payload.summary
-            or f"计提摊销 {dictionary['name']} {plan['period']}"
-        )[:200]
+        summary = (payload.summary or f"计提摊销 {dictionary['name']} {plan['period']}")[:200]
         amount = cents_to_money(int(plan["amount_cents"]))
         line_payload = {
             "source": "accrual_plan",

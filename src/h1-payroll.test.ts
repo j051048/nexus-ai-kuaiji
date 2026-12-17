@@ -8,6 +8,8 @@ import {
   isPayrollPeriod,
   payrollAccountKeyLabels,
   payrollBoundaryNotice,
+  payrollBookIsRehearsal,
+  payrollBookPurposeLabel,
   payrollCalcKindLabels,
   payrollCentsToInput,
   payrollCategoryLabels,
@@ -22,6 +24,8 @@ import {
   payrollSideLabels,
   payrollStatusLabels,
   payrollSyntheticReminder,
+  payrollFormalNotice,
+  payrollRehearsalNotice,
   payrollTabs,
   payrollVoucherKindLabels,
   payrollVoucherNotice,
@@ -259,5 +263,50 @@ describe('H1 工资与社保挂载与渲染', () => {
     expect(source).toContain('独立复核');
     expect(source).toContain('幂等键');
     expect(source).toContain('仅人工登记');
+  });
+
+  it('账套用途徽标与演练/正式提示按账套用途渲染，未知用途按正式处理', () => {
+    expect(payrollBookIsRehearsal(book)).toBe(false);
+    expect(payrollBookIsRehearsal({ purpose: 'unknown' })).toBe(false);
+    expect(payrollBookIsRehearsal({ purpose: undefined })).toBe(false);
+    expect(payrollBookIsRehearsal({ purpose: 'rehearsal' })).toBe(true);
+    expect(payrollBookIsRehearsal(null)).toBe(false);
+    expect(payrollBookPurposeLabel({ purpose: 'rehearsal' })).toBe('演练账套');
+    expect(payrollBookPurposeLabel({ purpose: 'formal' })).toBe('正式账套');
+    expect(payrollBookPurposeLabel({ purpose: 'unknown' })).toBe('正式账套');
+    expect(payrollRehearsalNotice).toContain('演练输出仅用于演练与内部核对');
+    expect(payrollFormalNotice).toContain('服务端拒绝合成工资数据流入');
+    expect(payrollFormalNotice).toContain('只读盘点');
+    expect(payrollFormalNotice).toContain('不自动修改');
+
+    const formalHtml = renderToStaticMarkup(
+      createElement(PayrollWorkbench, {
+        session,
+        books: [book],
+        bookId: book.id,
+        onBookChange: () => {},
+      }),
+    );
+    expect(formalHtml).toContain('正式账套');
+    expect(formalHtml).toContain('py-purpose-banner is-formal');
+    expect(formalHtml).toContain('服务端拒绝合成工资数据流入');
+    expect(formalHtml).toContain('只读盘点');
+    expect(formalHtml).not.toContain(payrollRehearsalNotice);
+    expect(formalHtml).toContain('仅合成员工数据');
+
+    const rehearsalBook: Book = { ...book, purpose: 'rehearsal' };
+    const rehearsalHtml = renderToStaticMarkup(
+      createElement(PayrollWorkbench, {
+        session,
+        books: [rehearsalBook],
+        bookId: rehearsalBook.id,
+        onBookChange: () => {},
+      }),
+    );
+    expect(rehearsalHtml).toContain('演练账套');
+    expect(rehearsalHtml).toContain('py-purpose-banner is-rehearsal');
+    expect(rehearsalHtml).toContain(payrollRehearsalNotice);
+    expect(rehearsalHtml).not.toContain(payrollFormalNotice);
+    expect(rehearsalHtml).not.toContain('undefined');
   });
 });

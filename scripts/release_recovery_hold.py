@@ -32,9 +32,14 @@ REQUIRED_CHECKS = {
 try:
     from scripts.recovery_review_contract import TABLE_FIELDS as REVIEW_FIELDS
     from scripts.recovery_finance_contract import TABLE_FIELDS as FINANCE_FIELDS
+    from scripts.recovery_opt_contract import (
+        HASHED_FIELDS as OPT_HASHED_FIELDS,
+        TABLE_FIELDS as OPT_FIELDS,
+    )
 except ModuleNotFoundError:
     from recovery_review_contract import TABLE_FIELDS as REVIEW_FIELDS
     from recovery_finance_contract import TABLE_FIELDS as FINANCE_FIELDS
+    from recovery_opt_contract import HASHED_FIELDS as OPT_HASHED_FIELDS, TABLE_FIELDS as OPT_FIELDS
 
 INVENTORY_TABLES = (
     "ocr_jobs",
@@ -61,6 +66,7 @@ INVENTORY_TABLES = (
     "monthly_delivery_opens",
     *REVIEW_FIELDS,
     *FINANCE_FIELDS,
+    *OPT_FIELDS,
 )
 
 # Notification rows are not original-file references. Their exact recipient,
@@ -222,6 +228,7 @@ REQUIRED_COLUMNS = {
     **BUSINESS_EVIDENCE_FIELDS,
     **{table: tuple(fields.split()) for table, fields in REVIEW_FIELDS.items()},
     **{table: tuple(fields.split()) for table, fields in FINANCE_FIELDS.items()},
+    **{table: tuple(fields.split()) for table, fields in OPT_FIELDS.items()},
 }
 
 
@@ -301,6 +308,9 @@ def pending_inventory(conn):
                 ).hexdigest()
             if table == "notification_investigations":
                 for name in ("evidence_ref", "reason"):
+                    item[name] = hashlib.sha256(str(item[name]).encode()).hexdigest()
+            for name in OPT_HASHED_FIELDS.get(table, ()):
+                if item.get(name) is not None:
                     item[name] = hashlib.sha256(str(item[name]).encode()).hexdigest()
             for name in (
                 "raw_json",

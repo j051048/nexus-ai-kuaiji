@@ -59,9 +59,7 @@ class DocumentVoucherRoleService:
                 for row in rows
             ],
             "can_grant": can_grant,
-            "roles_supported": [
-                {"value": key, "label": ROLE_LABELS[key]} for key in VOUCHER_ROLES
-            ],
+            "roles_supported": [{"value": key, "label": ROLE_LABELS[key]} for key in VOUCHER_ROLES],
         }
 
     def grant(self, actor: Actor, book_id: str, user_id: str, *, role: str, reason: str) -> dict:
@@ -86,9 +84,7 @@ class DocumentVoucherRoleService:
             needed = "edit" if role == "voucher_maker" else "review"
             if not target_book["permissions"].get(needed):
                 label = "编辑/制单" if role == "voucher_maker" else "复核"
-                raise AccountingError(
-                    f"被授权人不具备这本账的{label}基础权限，不能授予该岗位", 409
-                )
+                raise AccountingError(f"被授权人不具备这本账的{label}基础权限，不能授予该岗位", 409)
             existing = conn.execute(
                 "SELECT * FROM book_document_voucher_roles WHERE book_id=? AND user_id=? AND role=?",
                 (book_id, user_id, role),
@@ -102,7 +98,9 @@ class DocumentVoucherRoleService:
                     "granted_at=?,revoked_by=NULL,revoked_at=NULL WHERE id=?",
                     (reason, actor.user_id, _now(), existing["id"]),
                 )
-                self._audit(conn, actor, book, "document_voucher_role.grant", existing["id"], role, reason)
+                self._audit(
+                    conn, actor, book, "document_voucher_role.grant", existing["id"], role, reason
+                )
                 return self._one(conn, existing["id"], replayed=False)
             identifier = uuid4().hex
             conn.execute(
@@ -124,9 +122,7 @@ class DocumentVoucherRoleService:
             return self._one(conn, identifier, replayed=False)
 
     def _check_duty_conflicts(self, conn, actor: Actor, book_id: str, user_id: str, role: str):
-        duties = self.access.duty_roles(
-            conn, Actor(user_id, actor.firm_id), book_id
-        )
+        duties = self.access.duty_roles(conn, Actor(user_id, actor.firm_id), book_id)
         if role == "voucher_reviewer":
             if duties & DUTY_MAKERS:
                 raise AccountingError("单据凭证复核岗不得授予承担经办职责的账号", 409)
@@ -157,7 +153,9 @@ class DocumentVoucherRoleService:
                 "reason=? WHERE id=? AND state='active'",
                 (actor.user_id, _now(), reason, role_id),
             )
-            self._audit(conn, actor, book, "document_voucher_role.revoke", role_id, row["role"], reason)
+            self._audit(
+                conn, actor, book, "document_voucher_role.revoke", role_id, row["role"], reason
+            )
             return self._one(conn, role_id, replayed=False)
 
     def _company(self, actor: Actor, book_id: str):
@@ -181,7 +179,9 @@ class DocumentVoucherRoleService:
             (book["firm_id"], actor.user_id, company_id, actor.user_id),
         ).fetchone()
         if not row or not (row["firm_manager"] or row["company_manager"]):
-            raise AccountingError("需要事务所企业管理者或企业管理员权限才能授予或撤销单据凭证岗位", 403)
+            raise AccountingError(
+                "需要事务所企业管理者或企业管理员权限才能授予或撤销单据凭证岗位", 403
+            )
 
     def _one(self, conn, role_id: str, *, replayed: bool) -> dict:
         row = conn.execute(

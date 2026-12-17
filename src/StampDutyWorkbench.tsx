@@ -104,12 +104,24 @@ function OkNote({ children }: { children: string }) {
   );
 }
 
-function Tag({ tone, children }: { tone: 'ok' | 'danger' | 'pending' | 'muted'; children: string }) {
+function Tag({
+  tone,
+  children,
+}: {
+  tone: 'ok' | 'danger' | 'pending' | 'muted';
+  children: string;
+}) {
   return <span className={`sd-tag sd-tag-${tone}`}>{children}</span>;
 }
 
 function statusTone(status: string): 'ok' | 'danger' | 'pending' | 'muted' {
-  if (status === 'reviewed' || status === 'clean' || status === 'active' || status === 'approved' || status === 'posted') {
+  if (
+    status === 'reviewed' ||
+    status === 'clean' ||
+    status === 'active' ||
+    status === 'approved' ||
+    status === 'posted'
+  ) {
     return 'ok';
   }
   if (status === 'draft' || status === 'pending') return 'pending';
@@ -242,7 +254,10 @@ function OverviewPanel({ session, book }: { session: Session; book: Book }) {
         <h4>闭环核对清单</h4>
         <ul className="sd-checks" aria-label="闭环核对清单">
           {checks.map((item) => (
-            <li key={item.key} className={item.ok ? 'sd-check sd-check-ok' : 'sd-check sd-check-fail'}>
+            <li
+              key={item.key}
+              className={item.ok ? 'sd-check sd-check-ok' : 'sd-check sd-check-fail'}
+            >
               <span aria-hidden="true">{item.ok ? '✓' : '!'}</span> {item.text}
             </li>
           ))}
@@ -340,7 +355,9 @@ function MappingPolicyCell({ mapping }: { mapping: StampDutyMapping }) {
         {snapshot.source_ref ? ` · 引用：${snapshot.source_ref}` : ''}
       </div>
       <div className="sd-caption">
-        {mapping.policy_matches_library ? '✓ 政策库快照一致' : '! 与当前政策库不一致，请核对或重建映射'}
+        {mapping.policy_matches_library
+          ? '✓ 政策库快照一致'
+          : '! 与当前政策库不一致，请核对或重建映射'}
         {mapping.policy_ref.missing_in_library ? ' · 政策库中已找不到原条目' : ''}
       </div>
     </td>
@@ -492,7 +509,12 @@ function MappingsPanel({ session, book }: { session: Session; book: Book }) {
           </div>
           <p className="sd-caption">{stampDutySyntheticReminder}</p>
           <div className="sd-actions">
-            <button type="button" className="dw-btn dw-btn-primary" disabled={submitting} onClick={submit}>
+            <button
+              type="button"
+              className="dw-btn dw-btn-primary"
+              disabled={submitting}
+              onClick={submit}
+            >
               {submitting ? '提交中…' : '建立映射版本'}
             </button>
           </div>
@@ -505,7 +527,9 @@ function MappingsPanel({ session, book }: { session: Session; book: Book }) {
           {notice ? <OkNote>{notice}</OkNote> : null}
         </section>
       ) : (
-        <p className="sd-caption">当前账号没有账套管理权限，仅可查看税目映射；新建映射版本需管理者权限。</p>
+        <p className="sd-caption">
+          当前账号没有账套管理权限，仅可查看税目映射；新建映射版本需管理者权限。
+        </p>
       )}
 
       <section className="sd-block">
@@ -535,10 +559,13 @@ function MappingsPanel({ session, book }: { session: Session; book: Book }) {
                       {item.effective_from} ~ {item.effective_to ?? '至今'}
                     </td>
                     <td>
-                      <Tag tone={item.status === 'active' ? 'ok' : 'muted'}>{item.status_label}</Tag>
+                      <Tag tone={item.status === 'active' ? 'ok' : 'muted'}>
+                        {item.status_label}
+                      </Tag>
                       {item.effective_as_of ? (
                         <div className="sd-caption">
-                          期间 {mappings.period}：{stampDutyEffectiveLabels[item.effective_as_of] ?? item.effective_as_of}
+                          期间 {mappings.period}：
+                          {stampDutyEffectiveLabels[item.effective_as_of] ?? item.effective_as_of}
                         </div>
                       ) : null}
                     </td>
@@ -810,7 +837,12 @@ function ContractsPanel({ session, book }: { session: Session; book: Book }) {
             </label>
           </div>
           <div className="sd-actions">
-            <button type="button" className="dw-btn dw-btn-primary" disabled={submitting} onClick={createContract}>
+            <button
+              type="button"
+              className="dw-btn dw-btn-primary"
+              disabled={submitting}
+              onClick={createContract}
+            >
               {submitting ? '提交中…' : '登记合同'}
             </button>
           </div>
@@ -852,7 +884,9 @@ function ContractsPanel({ session, book }: { session: Session; book: Book }) {
                     <td className="sd-num">{item.amount}</td>
                     <td>{item.signed_on}</td>
                     <td>
-                      <Tag tone={item.status === 'active' ? 'ok' : 'muted'}>{item.status_label}</Tag>
+                      <Tag tone={item.status === 'active' ? 'ok' : 'muted'}>
+                        {item.status_label}
+                      </Tag>
                     </td>
                     <td>
                       {item.note}
@@ -931,7 +965,8 @@ function ContractsPanel({ session, book }: { session: Session; book: Book }) {
 // ---------------------------------------------------------------------------
 
 function RunLinesTable({ lines }: { lines: StampDutyRunLine[] }) {
-  if (lines.length === 0) return <p className="dw-empty">本期无可计税的有效合同，底稿合计为 0.00 元。</p>;
+  if (lines.length === 0)
+    return <p className="dw-empty">本期无可计税的有效合同，底稿合计为 0.00 元。</p>;
   return (
     <div className="sd-table-wrap">
       <table className="sd-table">
@@ -1085,12 +1120,18 @@ function RunsPanel({ session, book }: { session: Session; book: Book }) {
               placeholder="生成说明（至少 3 字），如：按本期合成合同生成"
               onChange={(event) => setReason(event.target.value)}
             />
-            <button type="button" className="dw-btn dw-btn-primary" disabled={submitting} onClick={generate}>
+            <button
+              type="button"
+              className="dw-btn dw-btn-primary"
+              disabled={submitting}
+              onClick={generate}
+            >
               {submitting ? '生成中…' : '生成计提底稿'}
             </button>
           </div>
           <p className="sd-caption">
-            底稿由现有确定性印花税引擎按“合同金额（分）× 政策库冻结税率（万分比）”逐分计算；版本只增不改。
+            底稿由现有确定性印花税引擎按“合同金额（分）×
+            政策库冻结税率（万分比）”逐分计算；版本只增不改。
           </p>
         </section>
       ) : (
@@ -1120,7 +1161,10 @@ function RunsPanel({ session, book }: { session: Session; book: Book }) {
               </thead>
               <tbody>
                 {runs.runs.map((item) => (
-                  <tr key={item.id} className={item.id === detail?.id ? 'sd-row-selected' : undefined}>
+                  <tr
+                    key={item.id}
+                    className={item.id === detail?.id ? 'sd-row-selected' : undefined}
+                  >
                     <td>v{item.version_no}</td>
                     <td>
                       <StatusTag status={item.status} label={item.status_label} />
@@ -1187,8 +1231,8 @@ function RunsPanel({ session, book }: { session: Session; book: Book }) {
               {detail.policy_refs.map((item, index) => (
                 <li key={index} className="sd-mono">
                   {String(item.contract_type ?? '')} → {String(item.policy_code ?? '')}{' '}
-                  {String(item.policy_name ?? '')}（政策 v{String(item.policy_version_no ?? '')}，映射 v
-                  {String(item.version_no ?? item.mapping_version_no ?? '')}，税率{' '}
+                  {String(item.policy_name ?? '')}（政策 v{String(item.policy_version_no ?? '')}
+                  ，映射 v{String(item.version_no ?? item.mapping_version_no ?? '')}，税率{' '}
                   {String(item.rate_text ?? '') || `${String(item.rate_bp ?? '')}‱`}，自{' '}
                   {String(item.effective_from ?? '')}）
                 </li>
@@ -1229,7 +1273,8 @@ function RunsPanel({ session, book }: { session: Session; book: Book }) {
               </div>
             ) : (
               <p className="sd-caption">
-                草稿待独立复核：需要具备账套复核权限，且复核人不能是底稿制单人本人（{detail.created_by}）。
+                草稿待独立复核：需要具备账套复核权限，且复核人不能是底稿制单人本人（
+                {detail.created_by}）。
               </p>
             )
           ) : null}
@@ -1280,7 +1325,7 @@ function RecordsPanel({ session, book }: { session: Session; book: Book }) {
   const reviewedRuns = (runsData?.runs ?? []).filter((item) => item.status === 'reviewed');
   const effectiveRunId = reviewedRuns.some((item) => item.id === targetRunId)
     ? targetRunId
-    : reviewedRuns[0]?.id ?? '';
+    : (reviewedRuns[0]?.id ?? '');
 
   async function register(): Promise<void> {
     setActionError('');
@@ -1302,7 +1347,9 @@ function RecordsPanel({ session, book }: { session: Session; book: Book }) {
       return;
     }
     if (!confirmed) {
-      setActionError('登记回执必须勾选确认：该回执由人工登记，系统不代申报、不代缴，也不校验真伪。');
+      setActionError(
+        '登记回执必须勾选确认：该回执由人工登记，系统不代申报、不代缴，也不校验真伪。',
+      );
       return;
     }
     setSubmitting(true);
@@ -1367,7 +1414,10 @@ function RecordsPanel({ session, book }: { session: Session; book: Book }) {
             <div className="sd-form">
               <label className="dw-field">
                 <span>对应已复核底稿</span>
-                <select value={effectiveRunId} onChange={(event) => setTargetRunId(event.target.value)}>
+                <select
+                  value={effectiveRunId}
+                  onChange={(event) => setTargetRunId(event.target.value)}
+                >
                   {reviewedRuns.map((item) => (
                     <option key={item.id} value={item.id}>
                       底稿 v{item.version_no}（已复核，合计 {item.total} 元）
@@ -1473,7 +1523,11 @@ function RecordsPanel({ session, book }: { session: Session; book: Book }) {
                 {recordsData.records.map((item) => (
                   <tr key={item.id}>
                     <td>v{item.run_version_no}</td>
-                    <td>{item.record_type_label || stampDutyRecordTypeLabels[item.record_type] || item.record_type}</td>
+                    <td>
+                      {item.record_type_label ||
+                        stampDutyRecordTypeLabels[item.record_type] ||
+                        item.record_type}
+                    </td>
                     <td className="sd-mono">{item.external_ref}</td>
                     <td>{item.occurred_on}</td>
                     <td className="sd-num">{item.amount}</td>
@@ -1539,7 +1593,8 @@ function ReconciliationCard({ item }: { item: StampDutyReconciliation }) {
         <strong>比对 v{item.version_no}</strong>
         <StatusTag status={item.status} label={item.status_label} />
         <span className="sd-caption">
-          对应底稿 v{item.run_version_no} · 差异 {item.difference_count} 项（阻断 {item.blocking_count} 项）
+          对应底稿 v{item.run_version_no} · 差异 {item.difference_count} 项（阻断{' '}
+          {item.blocking_count} 项）
         </span>
       </header>
       <dl className="sd-stats">
@@ -1710,7 +1765,9 @@ function VoucherLinkCard({
       <header className="sd-card-head">
         <strong>计提凭证手工复核申请</strong>
         <Tag tone={link.posted_voucher_id ? 'ok' : 'pending'}>
-          {link.request_status_label || stampDutyRequestStatusLabels[link.request_status ?? ''] || '未知状态'}
+          {link.request_status_label ||
+            stampDutyRequestStatusLabels[link.request_status ?? ''] ||
+            '未知状态'}
         </Tag>
       </header>
       <dl className="sd-stats">
@@ -1728,9 +1785,7 @@ function VoucherLinkCard({
         </div>
         <div className="sd-stat">
           <dt>对应底稿</dt>
-          <dd>
-            v{link.run_version_no}
-          </dd>
+          <dd>v{link.run_version_no}</dd>
         </div>
         <div className="sd-stat">
           <dt>已过账凭证</dt>
@@ -1910,7 +1965,8 @@ function VoucherPanel({ session, book }: { session: Session; book: Book }) {
             </section>
           ) : (
             <p className="sd-caption">
-              当前底稿不满足生成凭证申请条件：需为最新已复核底稿、应纳税额大于 0、具备账套编辑权限且当前账套期间处于开放状态。
+              当前底稿不满足生成凭证申请条件：需为最新已复核底稿、应纳税额大于
+              0、具备账套编辑权限且当前账套期间处于开放状态。
             </p>
           )}
           {actionError ? <ErrorNote message={actionError} /> : null}
@@ -1945,8 +2001,9 @@ export function StampDutyWorkbench({
         <div>
           <h2>印花税闭环</h2>
           <p className="dw-sub">
-            E6 合同台账 → 税目映射（引用政策库印花税条目）→ 计提底稿（确定性引擎逐分计算、独立复核）→
-            申报/缴款回执人工登记 → 差异比对 → 计提凭证（既有手工凭证复核与过账链路）。
+            E6 合同台账 → 税目映射（引用政策库印花税条目）→
+            计提底稿（确定性引擎逐分计算、独立复核）→ 申报/缴款回执人工登记 → 差异比对 →
+            计提凭证（既有手工凭证复核与过账链路）。
           </p>
         </div>
         <label className="dw-field ep-book-select">
@@ -1987,16 +2044,15 @@ export function StampDutyWorkbench({
             ))}
           </div>
           <p className="sd-caption">
-            当前账套期间：{book.period} · 税目/税率仅引用政策库版本化条目，模型不决定税目或税率、不计算税额。
+            当前账套期间：{book.period} ·
+            税目/税率仅引用政策库版本化条目，模型不决定税目或税率、不计算税额。
           </p>
           {tab === 'overview' ? <OverviewPanel session={session} book={book} /> : null}
           {tab === 'mappings' ? <MappingsPanel session={session} book={book} /> : null}
           {tab === 'contracts' ? <ContractsPanel session={session} book={book} /> : null}
           {tab === 'runs' ? <RunsPanel session={session} book={book} /> : null}
           {tab === 'records' ? <RecordsPanel session={session} book={book} /> : null}
-          {tab === 'reconciliation' ? (
-            <ReconciliationPanel session={session} book={book} />
-          ) : null}
+          {tab === 'reconciliation' ? <ReconciliationPanel session={session} book={book} /> : null}
           {tab === 'voucher' ? <VoucherPanel session={session} book={book} /> : null}
         </>
       )}

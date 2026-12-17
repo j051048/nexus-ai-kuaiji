@@ -21,6 +21,7 @@ class PaymentCreate(BaseModel):
     idempotency_key: str
     single_limit_cents: StrictInt = DEFAULT_SINGLE_LIMIT_CENTS
     daily_limit_cents: StrictInt = DEFAULT_DAILY_LIMIT_CENTS
+    funding_source_id: str | None = Field(default=None, max_length=100)
 
 
 class PaymentApprove(BaseModel):
@@ -93,6 +94,7 @@ def build_treasury_router(actor_dependency):
             period=body.period,
             single_limit_cents=body.single_limit_cents,
             daily_limit_cents=body.daily_limit_cents,
+            funding_source_id=body.funding_source_id,
         )
 
     @router.get("/payment-orders")

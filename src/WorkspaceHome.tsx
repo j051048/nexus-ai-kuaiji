@@ -48,6 +48,8 @@ import { readRecovery, type ReadRecovery } from './workspace-recovery';
 import { taskKindLabel } from './task-language';
 import { presentationRole, roleHome } from './workspace-presentation';
 import { currentHomeTask } from './workspace-home-focus';
+import { continueTaskRow, nextTaskKeyAfter } from './task-queue-nav';
+import { useTaskQueueKeys } from './useTaskQueueKeys';
 import { taskPresentation, taskTitle } from './task-presentation';
 import { homeProgress, type HomeProgress } from './workspace-progress';
 import { OaMaterialRequestList } from './OaMaterialRequestList';
@@ -59,7 +61,7 @@ import {
   type TriageLane,
 } from './fsc-triage';
 import './workspace.css';
-import './workbench-focus.css';
+import './workspace-professional.css';
 
 export function WorkspaceHome({
   session,
@@ -131,6 +133,8 @@ export function WorkspaceHome({
   const [query, setQuery] = useState(initialProgress.current.query);
   const [search, setSearch] = useState(initialProgress.current.query.trim());
   const scrollRestore = useRef(initialProgress.current.scrollY ?? 0);
+  const [nextKey, setNextKey] = useState(initialProgress.current.nextTaskKey ?? '');
+  const [continueDismissed, setContinueDismissed] = useState(false);
   const restoredScroll = useRef(false);
   const appliedCompany = useRef(initialCompanyId);
   const [views, setViews] = useState<SavedWorkspaceView[]>([]);
@@ -164,6 +168,7 @@ export function WorkspaceHome({
   );
   const openingLock = useRef(false);
   const openingController = useRef<AbortController | null>(null);
+  const failedOpen = useRef<WorkspaceTask | null>(null);
   const filterKey = JSON.stringify([
     session.scope_key,
     bucket,
@@ -278,8 +283,20 @@ export function WorkspaceHome({
       density,
       query,
       optionsOpen: listOptionsOpen,
+      nextTaskKey: nextKey,
     });
-  }, [bucket, kind, company, offset, sort, density, query, listOptionsOpen, onProgressChange]);
+  }, [
+    bucket,
+    kind,
+    company,
+    offset,
+    sort,
+    density,
+    query,
+    listOptionsOpen,
+    nextKey,
+    onProgressChange,
+  ]);
   useEffect(() => {
     if (query.trim() === search) return;
     const timeout = setTimeout(() => {
@@ -328,6 +345,21 @@ export function WorkspaceHome({
       )
         throw new Error('待办内容已更新，请刷新列表后重新打开。');
       if (alive.current && scope.current === started && !controller.signal.aborted) {
+        failedOpen.current = null;
+        const next = nextTaskKeyAfter(rows, task.key);
+        setNextKey(next);
+        setContinueDismissed(false);
+        onProgressChange?.({
+          bucket,
+          kind,
+          companyId: company,
+          offset,
+          sort,
+          density,
+          query,
+          optionsOpen: listOptionsOpen,
+          nextTaskKey: next,
+        });
         onOpen(current);
       }
     } catch (caught) {
@@ -355,6 +387,7 @@ export function WorkspaceHome({
             setPrivacyRevision((value) => value + 1);
             void load();
           }
+          failedOpen.current = task;
           setOpenError(taskOpenErrorMessage(caught));
         }
       }
@@ -453,20 +486,34 @@ export function WorkspaceHome({
   const compactTasks =
     employee && !expandedTasks && !showListOptions && !query && !kind && offset === 0;
   const shownRows = compactTasks ? rows.slice(0, 3) : rows;
+  const continueRow =
+    initialProgress.current.taskKey && !continueDismissed
+      ? continueTaskRow(rows, nextKey)
+      : undefined;
   useEffect(() => {
     if (loading || !visibleValue || restoredScroll.current) return;
     const frame = requestAnimationFrame(() => {
       window.scrollTo({ top: scrollRestore.current, behavior: 'instant' });
       const key = initialProgress.current.taskKey;
-      if (key)
-        document
-          .querySelector<HTMLElement>(`[data-task-key="${CSS.escape(key)}"] button`)
-          ?.focus({ preventScroll: true });
+      const handled = key
+        ? document.querySelector<HTMLElement>(
+            `[data-task-key="${CSS.escape(key)}"] .task-open-button`,
+          )
+        : null;
+      const target =
+        handled ??
+        (continueRow
+          ? document.querySelector<HTMLElement>(
+              `[data-task-key="${CSS.escape(continueRow.key)}"] .task-open-button`,
+            )
+          : null);
+      target?.focus({ preventScroll: true });
       restoredScroll.current = true;
     });
     return () => cancelAnimationFrame(frame);
-  }, [loading, visibleValue]);
+  }, [loading, visibleValue, continueRow]);
   const locked = paused || !!opening;
+  useTaskQueueKeys(shownRows, !locked && !loading);
   const first = currentHomeTask({
     tasks: visibleValue,
     bucket,
@@ -847,14 +894,21 @@ export function WorkspaceHome({
                       快到期 {visibleValue.queue_lanes.due_soon_total}
                     </button>
                   )}
-                  {finance && financeNext && (
+                  <span className="task-key-hint" aria-hidden="true">
+                    <kbd>J</kbd>
+                    <kbd>K</kbd> 切换 · <kbd>Enter</kbd> 打开
+                  </span>
+                  {(continueRow || (finance && financeNext)) && (
                     <button
                       type="button"
                       className="button primary small"
                       disabled={locked || loading}
-                      onClick={() => void open(financeNext)}
+                      onClick={() => {
+                        const target = continueRow ?? financeNext;
+                        if (target) void open(target);
+                      }}
                     >
-                      核验下一项
+                      {continueRow ? '继续下一条' : '核验下一项'}
                       <ArrowRight size={15} />
                     </button>
                   )}
@@ -923,11 +977,14 @@ export function WorkspaceHome({
                       </button>
                     </>
                   )}
-                  {first && !employee && !finance && (
+                  {!continueRow && first && !employee && !finance && (
                     <button
                       className="button primary small"
                       disabled={locked || loading}
-                      onClick={() => void open(first)}
+                      onClick={() => {
+                        const target = continueRow ?? first;
+                        if (target) void open(target);
+                      }}
                     >
                       <Play size={14} />
                       处理下一项
@@ -1057,6 +1114,22 @@ export function WorkspaceHome({
         {(openError || error) && (
           <div className="inline-error workspace-load-error" role="alert">
             <p>{openError || error}</p>
+            {openError && !error && (
+              <div className="workspace-recovery-actions">
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={loading || locked}
+                  onClick={() => {
+                    setOpenError('');
+                    if (failedOpen.current) void open(failedOpen.current);
+                    else void load();
+                  }}
+                >
+                  重新读取待办
+                </button>
+              </div>
+            )}
             {error && readHint && (
               <>
                 <p className="workspace-recovery-next">{readHint.next}</p>
@@ -1084,6 +1157,54 @@ export function WorkspaceHome({
                 </div>
               </>
             )}
+          </div>
+        )}
+        {!loading && continueRow && (
+          <div className="workspace-continue-banner" role="status">
+            <div>
+              <strong>已返回待办队列</strong>
+              <p>
+                下一条：
+                {taskTitle(
+                  continueRow,
+                  taskPresentation(continueRow, profileError ? null : profile),
+                )}
+                。打开前仍会按最新权限与版本重新核验，不会自动确认。
+              </p>
+            </div>
+            <div className="workspace-continue-actions">
+              <button
+                type="button"
+                className="button primary small"
+                disabled={locked}
+                onClick={() => void open(continueRow)}
+              >
+                继续下一条
+                <ArrowRight size={14} />
+              </button>
+              <button
+                type="button"
+                className="text-button"
+                disabled={locked}
+                onClick={() => {
+                  setContinueDismissed(true);
+                  setNextKey('');
+                  onProgressChange?.({
+                    bucket,
+                    kind,
+                    companyId: company,
+                    offset,
+                    sort,
+                    density,
+                    query,
+                    optionsOpen: listOptionsOpen,
+                    nextTaskKey: '',
+                  });
+                }}
+              >
+                暂不继续
+              </button>
+            </div>
           </div>
         )}
         {!experience.simple &&
@@ -1252,6 +1373,9 @@ export function WorkspaceHome({
                           <span className="workspace-task-detail" data-state={task.state}>
                             {summary.detail}
                           </span>
+                          <small className="workspace-task-next-step">
+                            下一步：{summary.actionLabel}
+                          </small>
                           {(task.due_on || !employee) && (
                             <small>{task.due_on ? `期限 ${task.due_on}` : '未设置期限'}</small>
                           )}
@@ -1260,7 +1384,7 @@ export function WorkspaceHome({
                           {formatTaskAmount(task.amount)}
                         </span>
                         <button
-                          className="button secondary"
+                          className="button secondary task-open-button"
                           disabled={locked}
                           onClick={(event) => {
                             event.stopPropagation();

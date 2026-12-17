@@ -91,7 +91,8 @@ def test_maker_and_reviewer_duties_are_granted_revoked_and_effective_immediately
     reviewer_book = _access(case, reviewer, "review")
     assert reviewer_book["permissions"]["review"] is True
     assert reviewer_book["permissions"]["edit"] is False
-    assert reviewer_book["permissions"]["approve_payment"] is True
+    # OPT02：复核职责不隐含付款审批，须显式授予资金岗位或资金授权。
+    assert reviewer_book["permissions"]["approve_payment"] is False
     with pytest.raises(AccountingError):
         _access(case, reviewer, "edit")
 
@@ -457,7 +458,7 @@ def test_permission_matrix_reports_roles_capabilities_and_conflicts(business):
 
     reviewer_row = users[reviewer.user_id]
     assert reviewer_row["capabilities"]["review"] is True
-    assert reviewer_row["capabilities"]["approve_payment"] is True
+    assert reviewer_row["capabilities"]["approve_payment"] is False
     assert reviewer_row["capabilities"]["edit"] is False
     assert reviewer_row["conflicts"] == []
 

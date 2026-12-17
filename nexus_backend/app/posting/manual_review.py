@@ -5,6 +5,14 @@ import json
 from uuid import uuid4
 
 from ..accounting.domain import AccountingError
+from ..accounting.purpose import (
+    book_is_rehearsal,
+    command_key_is_synthetic,
+    production_environment,
+    request_is_synthetic,
+    require_rehearsal,
+    require_synthetic_posting_allowed,
+)
 from ..accounting.review_policy import ReviewPolicyService, mode_label, stamp
 from .models import ManualVoucher
 
@@ -71,6 +79,21 @@ class ManualReviewService:
             mode = evidence["mode"]
         if withdrawal:
             blocked = "该待审版本已由制单人撤回；原始内容和理由保留，不能审核或记账"
+        synthetic = request_is_synthetic(conn, row)
+        lineage_blocked = None
+        if synthetic:
+            book_row = conn.execute(
+                "SELECT purpose FROM books WHERE id=?", (row["book_id"],)
+            ).fetchone()
+            if production_environment():
+                lineage_blocked = "生产环境禁止对合成工资来源凭证复核/过账，仅可只读盘点"
+            elif book_row is not None and not book_is_rehearsal(book_row):
+                lineage_blocked = (
+                    "该申请来源于合成工资演练数据，正式账套仅可只读盘点，禁止复核/过账；"
+                    "历史不自动修改，如需纠错请由有权人员通过人工凭证调整/冲销办理"
+                )
+            if lineage_blocked and not voucher and not withdrawal:
+                blocked = lineage_blocked
         return {
             "id": row["id"],
             "book_id": row["book_id"],
@@ -90,6 +113,8 @@ class ManualReviewService:
             "reviewed_name": self.policy._name(conn, row["reviewed_by"]),
             "review_reason": row["review_reason"],
             "blocked_reason": blocked,
+            "synthetic_lineage": synthetic,
+            "lineage_blocked_reason": lineage_blocked,
             "posted_voucher_id": voucher["id"] if voucher else None,
             "withdrawn": bool(withdrawal),
             "withdrawal_reason": withdrawal["reason"] if withdrawal else None,
@@ -132,6 +157,8 @@ class ManualReviewService:
         if request.review_request_id:
             raise AccountingError("新待审请求不能指定既有复核凭据", 422)
         book = self.access.book(conn, actor, request.book_id, "edit")
+        if command_key_is_synthetic(request.command_key):
+            require_rehearsal(book, action="提交合成工资凭证申请")
         if (
             book["period_status"] != "open"
             or conn.execute(
@@ -235,7 +262,6 @@ class ManualReviewService:
         )
         return {"request": self._view(conn, actor, self._request(conn, actor, identifier))}
 
-
     def approve(self, actor, identifier, request):
         with self.db.transaction(actor=actor) as conn:
             before = self._request(conn, actor, identifier, "review")
@@ -248,6 +274,13 @@ class ManualReviewService:
     def approve_in_transaction(self, conn, actor, identifier, request):
         row = self._request(conn, actor, identifier, "review")
         book = self.access.book(conn, actor, row["book_id"], "review")
+        require_synthetic_posting_allowed(
+            conn,
+            book,
+            request_id=row["id"],
+            command_key=row["command_key"],
+            action="复核",
+        )
         if (
             book["period_status"] != "open"
             or conn.execute(
@@ -294,7 +327,6 @@ class ManualReviewService:
             },
         )
         return {"request": self._view(conn, actor, self._request(conn, actor, identifier))}
-
 
     def withdraw(self, actor, identifier, request):
         with self.db.transaction(actor=actor) as conn:
@@ -380,10 +412,7 @@ class ManualReviewService:
 
     def post_in_transaction(self, conn, actor, identifier, request):
         row = self._request(conn, actor, identifier, "review")
-        if (
-            row["version"] != request.expected_version
-            or row["command_key"] != request.command_key
-        ):
+        if row["version"] != request.expected_version or row["command_key"] != request.command_key:
             raise AccountingError("手工凭证版本或命令编号与审核内容不一致", 409)
         payload = ManualVoucher(**json.loads(row["content_json"]), review_request_id=identifier)
         from .service import PostingService

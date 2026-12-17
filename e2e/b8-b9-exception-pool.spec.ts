@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { choosePersona } from './ui-navigation';
+import { seedBookId, selectSeedBook } from './seed-book';
 
 test.setTimeout(240_000);
 const output = 'tmp_test/b8-b9-exception-pool';
@@ -21,14 +22,17 @@ function traceApi(page: Page) {
   });
 }
 
-async function openDocumentsFromNav(page: Page) {
+async function openDocumentsSection(page: Page) {
   await page
-    .getByRole('navigation', { name: '主导航', exact: true })
-    .getByRole('button', { name: '单据工作台', exact: true })
+    .getByRole('navigation', { name: '台账分区', exact: true })
+    .getByRole('button', { name: '单据链', exact: true })
     .click();
   await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
     timeout: 30_000,
   });
+  const book = page.locator('.dw-book select');
+  await expect(book).toBeEnabled({ timeout: 30_000 });
+  await expect(book.locator('option')).not.toHaveCount(0);
 }
 
 async function waitDocuments(page: Page) {
@@ -65,6 +69,8 @@ async function openPoolSection(page: Page) {
   await expect(page.getByRole('heading', { name: '异常池', exact: true })).toBeVisible({
     timeout: 30_000,
   });
+  await expect(page.locator('.ep-book-select select')).toBeEnabled({ timeout: 30_000 });
+  await expect(page.locator('.ep-counts')).toContainText('统计时刻', { timeout: 30_000 });
 }
 
 async function openMetricsSection(page: Page) {
@@ -81,7 +87,61 @@ function poolRow(page: Page, text: string) {
   return page.locator('.ep-table tbody tr').filter({ hasText: text });
 }
 
-test('B8/B9 异常池：汇聚、分派、认领、处理、解决、重开与自动化指标口径展示', async ({ page }) => {
+interface PoolCounts {
+  total: number;
+  open: number;
+  overdue: number;
+  mine: number;
+}
+
+async function readPoolCounts(page: Page): Promise<PoolCounts> {
+  await expect(page.locator('.ep-counts')).toContainText('统计时刻', { timeout: 30_000 });
+  const text = await page.locator('.ep-counts').innerText();
+  const match = text.match(/共 (\d+) 项 · 未解决 (\d+) · 已超期 (\d+) · 分派给我 (\d+)/);
+  expect(match, `异常统计格式不符：${text}`).not.toBeNull();
+  return {
+    total: Number(match![1]),
+    open: Number(match![2]),
+    overdue: Number(match![3]),
+    mine: Number(match![4]),
+  };
+}
+
+async function syncPoolSources(page: Page) {
+  await expect(page.locator('.ep-counts')).toContainText('统计时刻', { timeout: 30_000 });
+  const synced = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return response.request().method() === 'POST' && url.pathname.endsWith('/exception-pool/sync');
+  });
+  const refreshed = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return response.request().method() === 'GET' && url.pathname.endsWith('/exception-pool');
+  });
+  await page.getByRole('button', { name: '同步异常来源', exact: true }).click();
+  expect((await synced).ok()).toBe(true);
+  expect((await refreshed).ok()).toBe(true);
+  await expect(page.locator('.ep-panel > .dw-notice')).toContainText(/异常来源已同步/, {
+    timeout: 30_000,
+  });
+  await expect(page.locator('.ep-counts')).toContainText('统计时刻', { timeout: 30_000 });
+}
+
+async function switchPoolBook(page: Page, bookId: string) {
+  const select = page.locator('.ep-book-select select');
+  if ((await select.inputValue()) === bookId) return;
+  const refreshed = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return response.request().method() === 'GET' && url.pathname.endsWith('/exception-pool');
+  });
+  await select.selectOption(bookId);
+  expect((await refreshed).ok()).toBe(true);
+  await expect(page.locator('.ep-counts')).toContainText('统计时刻', { timeout: 30_000 });
+}
+
+test('B8/B9 异常池：汇聚、分派、认领、处理、解决、重开与自动化指标口径展示', async ({
+  page,
+  request,
+}) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1366, height: 1000 });
   traceApi(page);
@@ -94,6 +154,37 @@ test('B8/B9 异常池：汇聚、分派、认领、处理、解决、重开与�
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'accountant');
   await waitDocuments(page);
+  const seedBook = await seedBookId(request);
+  await selectSeedBook(page, seedBook);
+
+  // 0. 先同步并记录当前账套的既有异常池基线，同时记录另一企业账套的基线：
+  //    同库前置用例（如 B4）可能已留下未解决异常，本用例只断言自身操作带来的精确增量，
+  //    不依赖“池内只有本用例数据”，也不放宽跨企业/跨账套不可见的边界校验。
+  await openPoolSection(page);
+  await syncPoolSources(page);
+  const baseline = await readPoolCounts(page);
+  const bookSelect = page.locator('.ep-book-select select');
+  const currentBookId = seedBook;
+  const bookOptions = await bookSelect.locator('option').evaluateAll((nodes) =>
+    nodes.map((node) => ({
+      value: (node as HTMLOptionElement).value,
+      label: (node.textContent ?? '').trim(),
+    })),
+  );
+  const currentLabel = bookOptions.find((option) => option.value === currentBookId)?.label ?? '';
+  const otherCompanyBook = bookOptions.find(
+    (option) =>
+      option.value !== currentBookId &&
+      option.label.split(' · ')[0] !== currentLabel.split(' · ')[0],
+  );
+  expect(otherCompanyBook, '应存在另一企业的可访问账套以验证跨企业隔离').toBeTruthy();
+  await switchPoolBook(page, otherCompanyBook!.value);
+  const otherBaseline = await readPoolCounts(page);
+  await switchPoolBook(page, currentBookId);
+  expect(await readPoolCounts(page)).toEqual(baseline);
+  await openDocumentsSection(page);
+  await waitDocuments(page);
+  await selectSeedBook(page, seedBook);
 
   // 1. 真实单据异常：新建草稿并登记异常原因，再提交复核（提供 submitted 事件与异常记录两类事实）。
   const documentNo = await createDraftWithException(page, summary);
@@ -109,17 +200,20 @@ test('B8/B9 异常池：汇聚、分派、认领、处理、解决、重开与�
 
   // 2. 异常池：同步汇聚单据异常来源。
   await openPoolSection(page);
-  await page.getByRole('button', { name: '同步异常来源', exact: true }).click();
-  await expect(page.locator('.ep-panel > .dw-notice')).toContainText(
-    /异常来源已同步：新增 \d+ 项/,
-    { timeout: 30_000 },
-  );
+  await syncPoolSources(page);
   const row = poolRow(page, documentNo);
   await expect(row).toHaveCount(1, { timeout: 30_000 });
   await expect(row).toContainText('单据异常');
   await expect(row).toContainText('金额或科目不一致');
   await expect(row).toContainText('待处理');
-  await expect(page.locator('.ep-counts')).toContainText('未解决 1');
+  const afterOwnSync = await readPoolCounts(page);
+  expect(afterOwnSync).toEqual({
+    ...baseline,
+    total: baseline.total + 1,
+    open: baseline.open + 1,
+  });
+  await expect(page.locator('.ep-counts')).toContainText(`共 ${baseline.total + 1} 项`);
+  await expect(page.locator('.ep-counts')).toContainText(`未解决 ${baseline.open + 1}`);
   await page.screenshot({ path: `${output}/01-pool-list.png`, fullPage: true });
 
   // 3. 详情可追溯到原单据。
@@ -137,6 +231,7 @@ test('B8/B9 异常池：汇聚、分派、认领、处理、解决、重开与�
   await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
     timeout: 30_000,
   });
+  await selectSeedBook(page, seedBook);
   const sourceDetail = page.locator('.dw-detail');
   await expect(sourceDetail).toContainText(summary, { timeout: 30_000 });
   await expect(sourceDetail).toContainText(documentNo);
@@ -193,6 +288,10 @@ test('B8/B9 异常池：汇聚、分派、认领、处理、解决、重开与�
   await expect(poolDetail.locator('.dw-notice')).toContainText('异常已重新打开');
   await expect(poolDetail.locator('.ep-meta')).toContainText('待处理');
   await expect(poolDetail.locator('.ep-events')).toContainText('复核发现附件仍缺失');
+  await expect(poolRow(page, documentNo)).toContainText('待处理', { timeout: 30_000 });
+  await expect.poll(async () => (await readPoolCounts(page)).open).toBe(afterOwnSync.open);
+  const beforeManual = await readPoolCounts(page);
+  expect(beforeManual).toEqual(afterOwnSync);
 
   // 5. 人工登记：过去的要求完成时间触发超时（SLA 逾期），未解决项保留在池中。
   const manual = page.getByRole('region', { name: '人工登记异常', exact: true });
@@ -213,34 +312,108 @@ test('B8/B9 异常池：汇聚、分派、认领、处理、解决、重开与�
   await expect(manualRow).toContainText('已超期');
   await expect(manualRow).toContainText('阻断');
   await expect(page.locator('.ep-counts')).toContainText(/已超期 [1-9]/);
+  await expect.poll(async () => (await readPoolCounts(page)).total).toBe(beforeManual.total + 1);
+  const afterManual = await readPoolCounts(page);
+  expect(afterManual).toEqual({
+    ...beforeManual,
+    total: beforeManual.total + 1,
+    open: beforeManual.open + 1,
+    overdue: beforeManual.overdue + 1,
+  });
   await page.screenshot({ path: `${output}/06-manual-overdue.png`, fullPage: true });
 
-  // 6. 自动化指标：五类固定口径、分组、口径定义与埋点观测说明。
+  // 6. 自动化指标：v2 全部 11 张指标卡（7 个比率 + 流程历时 + 有效工时 + 待处理量 + 超时数）、
+  //    每张比率卡的分子/分母/来源/更新时间、口径定义与埋点观测说明。
   await openMetricsSection(page);
-  await expect(page.locator('.ep-metrics-meta')).toContainText('Asia/Shanghai', {
-    timeout: 30_000,
-  });
+  const meta = page.locator('.ep-metrics-meta');
+  await expect(meta).toContainText('Asia/Shanghai', { timeout: 30_000 });
+  await expect(meta).toContainText('统计窗口：');
+  await expect(meta).toContainText('计算时刻');
+  await expect(meta).toContainText('数据来源：单据事件与异常池事实');
+  await expect(meta).toContainText('口径版本：');
   const cards = page.locator('.ep-metric-card');
-  await expect(cards).toHaveCount(5);
-  await expect(cards.filter({ hasText: '直通率' })).toContainText('分子');
-  await expect(cards.filter({ hasText: '直通率' })).toContainText('分母');
-  await expect(cards.filter({ hasText: '异常率' })).toContainText('分子');
-  await expect(cards.filter({ hasText: '人工处理分钟' })).toContainText('覆盖');
-  await expect(cards.filter({ hasText: '待处理量' })).toContainText('异常池未解决');
-  await expect(cards.filter({ hasText: '超时数' })).toContainText('已超期且未解决');
+  const expectedLabels = [
+    '自动直通率',
+    '自动处理率（至强制复核前）',
+    '一次通过率',
+    '正式完成率',
+    '异常率',
+    '人工改动率',
+    '驳回率',
+    '流程历时（分钟）',
+    '有效工时（分钟）',
+    '待处理量',
+    '超时数',
+  ];
+  await expect(cards).toHaveCount(11);
+  await expect(cards.locator('h4')).toHaveText(expectedLabels);
+  for (let index = 0; index < 7; index += 1) {
+    const card = cards.nth(index);
+    await expect(card.locator('h4')).toHaveText(expectedLabels[index]);
+    await expect(card).toContainText('分子');
+    await expect(card).toContainText('分母');
+    await expect(card).toContainText(/分子 \d+ \/ 分母 \d+/);
+    await expect(card).toContainText('来源：');
+    await expect(card).toContainText('更新时间：');
+    await expect(card).not.toContainText('NaN');
+    await expect(card).not.toContainText('Infinity');
+    await expect(card).not.toContainText('undefined');
+  }
+  const processCard = cards.nth(7);
+  await expect(processCard).toContainText('流程历时（分钟）');
+  await expect(processCard).toContainText('覆盖');
+  await expect(processCard).toContainText('含等待与隔夜，不等同人工有效工时');
+  await expect(processCard).toContainText('来源：');
+  await expect(processCard).toContainText('更新时间：');
+  const effectiveCard = cards.nth(8);
+  await expect(effectiveCard).toContainText('有效工时（分钟）');
+  await expect(effectiveCard).toContainText(
+    '缺少任务开始/暂停/恢复/完成事件与人工抽样核对证据，有效工时留空',
+  );
+  await expect(effectiveCard).toContainText('来源：worktime_samples');
+  await expect(effectiveCard).toContainText('更新时间：—');
+  const pendingCard = cards.nth(9);
+  await expect(pendingCard).toContainText('待处理量');
+  await expect(pendingCard).toContainText('异常池未解决');
+  await expect(pendingCard).toContainText('待复核单据');
+  await expect(pendingCard).toContainText('来源：exception_pool_items');
+  const pendingText = await pendingCard.innerText();
+  const poolOpenMatch = pendingText.match(/异常池未解决 (\d+)/);
+  expect(poolOpenMatch).not.toBeNull();
+  expect(Number(poolOpenMatch?.[1] ?? '-1')).toBe(afterManual.open);
+  const overdueCard = cards.nth(10);
+  await expect(overdueCard).toContainText('超时数');
+  await expect(overdueCard).toContainText('异常池中已超期且未解决');
+  await expect(overdueCard).toContainText('来源：exception_pool_items');
+  const overdueText = await overdueCard.innerText();
+  const poolOverdueMatch = overdueText.match(/异常池中已超期且未解决 (\d+) 项/);
+  expect(poolOverdueMatch).not.toBeNull();
+  expect(Number(poolOverdueMatch?.[1] ?? '-1')).toBe(afterManual.overdue);
 
   const panelText = await page.locator('.ep-panel').innerText();
   const submittedMatch = panelText.match(/窗口内提交 (\d+) 张/);
   expect(submittedMatch).not.toBeNull();
   expect(Number(submittedMatch?.[1] ?? '0')).toBeGreaterThanOrEqual(1);
+  expect(panelText).toContain('自动处理');
+  expect(panelText).toContain('一次通过');
+  expect(panelText).toContain('正式完成');
+  expect(panelText).toContain('人工改动');
+  expect(panelText).toContain('驳回');
+  expect(panelText).toContain('人工全程录入即使零驳回也不计自动直通');
   expect(panelText).toContain('单据事件时间（UTC ISO8601）');
   expect(panelText).toContain('直通率');
   expect(panelText).toContain('异常率');
 
-  await expect(page.getByRole('table', { name: '指标口径定义', exact: true })).toBeVisible();
-  await expect(page.getByRole('table', { name: '指标口径定义', exact: true })).toContainText(
-    '统计窗口内提交且未经驳回',
-  );
+  const definitions = page.getByRole('table', { name: '指标口径定义', exact: true });
+  await expect(definitions).toBeVisible();
+  for (const name of expectedLabels) {
+    await expect(definitions).toContainText(name);
+  }
+  await expect(definitions).toContainText('固定包含失败、异常与转人工单据');
+  await expect(definitions).toContainText('人工全程录入不算自动处理');
+  await expect(definitions).toContainText('出现过 rejected 事件');
+  await expect(definitions).toContainText('暂停等待、切后台/闲置超时、并行重叠不计');
+  await expect(definitions).toContainText('缺少任务事件与抽样核对证据时留空');
   await expect(page.locator('.ep-telemetry')).toContainText('埋点观测（不参与指标计算）');
   await expect(page.locator('.ep-telemetry')).toContainText('窗口内埋点事件数：');
   await expect(page.locator('.ep-telemetry')).toContainText('埋点缺失或失败不影响指标与业务');
@@ -253,7 +426,9 @@ test('B8/B9 异常池：汇聚、分派、认领、处理、解决、重开与�
   await page.getByLabel('指标期间').fill('');
   await page.getByRole('button', { name: '查询指标', exact: true }).click();
   await expect(page.locator('.ep-metrics-meta')).toBeVisible();
-  await expect(page.locator('.ep-metric-card')).toHaveCount(5);
+  await expect(page.locator('.ep-metrics-meta')).toContainText('期间：全部');
+  await expect(page.locator('.ep-metric-card')).toHaveCount(11);
+  await expect(page.locator('.ep-metric-card').first()).toContainText(/分子 \d+ \/ 分母 \d+/);
   await expect(page.locator('.ep-panel')).toContainText('范围内单据');
   await page.screenshot({ path: `${output}/08-metrics-all-periods.png`, fullPage: true });
 
@@ -261,4 +436,14 @@ test('B8/B9 异常池：汇聚、分派、认领、处理、解决、重开与�
   await openPoolSection(page);
   await expect(poolRow(page, manualTitle)).toHaveCount(1, { timeout: 30_000 });
   await expect(poolRow(page, manualTitle)).toContainText('待处理');
+
+  // 9. 跨企业/跨账套隔离：切到另一企业的可访问账套后，本用例登记的异常与新增均不可见，
+  //    该账套的异常计数保持基线不变；切回原账套后本用例的异常仍可见。
+  await switchPoolBook(page, otherCompanyBook!.value);
+  await expect(poolRow(page, documentNo)).toHaveCount(0);
+  await expect(poolRow(page, manualTitle)).toHaveCount(0);
+  expect(await readPoolCounts(page)).toEqual(otherBaseline);
+  await switchPoolBook(page, currentBookId);
+  await expect(poolRow(page, documentNo)).toHaveCount(1, { timeout: 30_000 });
+  await expect(poolRow(page, manualTitle)).toHaveCount(1, { timeout: 30_000 });
 });

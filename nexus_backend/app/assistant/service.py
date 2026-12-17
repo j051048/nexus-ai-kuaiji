@@ -14,6 +14,7 @@ from app.jobs.visibility import event_scope
 from .models import ConversationCreate, TurnCreate
 from .scope import book_read_scope, conversation_scope
 from .snapshot_reads import AssistantSnapshotReads
+from .tax_status import tax_filing_projection
 
 
 def encode(value):
@@ -714,6 +715,19 @@ class AssistantService:
                 income_cents = int(src["income_cents"] or 0) if src else 0
                 expense_cents = int(src["expense_cents"] or 0) if src else 0
                 d_counts = draft_counts.get(book["id"], {})
+                tax_filing = (
+                    tax_filing_projection(
+                        conn,
+                        {
+                            "id": book["id"],
+                            "company_id": book["company_id"],
+                            "period": book["period"],
+                        },
+                        book["period"],
+                    )
+                    if book["period"]
+                    else None
+                )
                 book_entries.append(
                     {
                         "book_id": book["id"],
@@ -727,6 +741,7 @@ class AssistantService:
                         "expense_total": cents_to_money(expense_cents),
                         "net_cashflow": signed_cents_to_money(income_cents - expense_cents),
                         "draft_counts": d_counts,
+                        "tax_filing": tax_filing,
                     }
                 )
                 acc = period_acc.setdefault(
@@ -1172,6 +1187,15 @@ class AssistantService:
             )
             inc = int(src["income_cents"] or 0)
             exp = int(src["expense_cents"] or 0)
+            tax_filing = (
+                tax_filing_projection(
+                    conn,
+                    {"id": bid, "company_id": bk["company_id"], "period": bk["period"]},
+                    bk["period"],
+                )
+                if bk["period"]
+                else None
+            )
             books_out.append(
                 {
                     "id": bid,
@@ -1188,6 +1212,7 @@ class AssistantService:
                     "pending_drafts": pending_by_book.get(bid, []),
                     "top_sources": top_expense_by_book.get(bid, [])
                     + top_income_by_book.get(bid, []),
+                    "tax_filing": tax_filing,
                     **analytics_by_book.get(bid, {}),
                 }
             )

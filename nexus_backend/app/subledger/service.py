@@ -425,137 +425,139 @@ class SubledgerService:
         )
 
     def allocate(self, actor, request: AllocationCreate):
-        fingerprint = _fingerprint(request.model_dump(exclude={"expected_fingerprint"}))
         with self.db.transaction(write=True, actor=actor) as conn:
-            book, ledger_id = self._book(conn, actor, request.book_id, write=True)
-            prior = conn.execute(
-                "SELECT * FROM subledger_allocation_requests WHERE firm_id=? AND idempotency_key=?",
-                (actor.firm_id, request.idempotency_key),
-            ).fetchone()
-            if prior:
-                if prior["request_fingerprint"] != fingerprint:
-                    raise AccountingError("核销幂等键已用于不同内容", 409)
-                return self._allocation_view(conn, prior["voucher_id"])
-            if request.expected_fingerprint:
-                if len(request.parts) != 1:
-                    raise AccountingError("单项办理快照不能用于多项核销", 422)
-                self._check_workspace(
-                    conn, actor, book["id"], request.parts[0].item_id, request.expected_fingerprint
-                )
-            voucher = conn.execute(
-                "SELECT * FROM vouchers WHERE id=? AND book_id=?",
-                (request.voucher_id, book["id"]),
-            ).fetchone()
-            if not voucher:
-                raise AccountingError("收付款凭证不存在或不属于当前账套", 404)
-            current_payment = (
-                conn.execute(
-                    "SELECT accounting.subledger_payment_current(?)", (voucher["id"],)
-                ).fetchone()[0]
-                if self.db.is_postgres
-                else not voucher["reversal_of"]
-                and not conn.execute(
-                    "SELECT 1 FROM vouchers WHERE reversal_of=?", (voucher["id"],)
-                ).fetchone()
+            return self._allocate_in_transaction(conn, actor, request)
+
+    def _allocate_in_transaction(self, conn, actor, request: AllocationCreate):
+        fingerprint = _fingerprint(request.model_dump(exclude={"expected_fingerprint"}))
+        book, ledger_id = self._book(conn, actor, request.book_id, write=True)
+        prior = conn.execute(
+            "SELECT * FROM subledger_allocation_requests WHERE firm_id=? AND idempotency_key=?",
+            (actor.firm_id, request.idempotency_key),
+        ).fetchone()
+        if prior:
+            if prior["request_fingerprint"] != fingerprint:
+                raise AccountingError("核销幂等键已用于不同内容", 409)
+            return self._allocation_view(conn, prior["voucher_id"])
+        if request.expected_fingerprint:
+            if len(request.parts) != 1:
+                raise AccountingError("单项办理快照不能用于多项核销", 422)
+            self._check_workspace(
+                conn, actor, book["id"], request.parts[0].item_id, request.expected_fingerprint
             )
-            if not current_payment:
-                raise AccountingError("收付款凭证已冲销或调整，请先核对更正记录再办理核销", 409)
-            items = []
-            seen_items = set()
-            for part in request.parts:
-                item = conn.execute(
-                    "SELECT * FROM subledger_items WHERE id=? AND book_id=? AND status IN('open','partial')",
-                    (part.item_id, book["id"]),
-                ).fetchone()
-                if not item:
-                    raise AccountingError("未结事项不存在或已结清", 404)
-                if item["id"] in seen_items:
-                    raise AccountingError("同一请求不能重复分配同一未结事项", 422)
-                seen_items.add(item["id"])
-                if item["original_date"] > voucher["voucher_date"]:
-                    raise AccountingError("核销凭证不能早于未结事项原始日期", 422)
-                amount = money_to_cents(part.amount)
-                if amount > int(item["amount_cents"]) - self._remaining(conn, item["id"]):
-                    raise AccountingError("分配金额超过未结余额", 409)
-                items.append((item, amount))
-            total = sum(amount for _, amount in items)
-            control_accounts = {item["control_account_id"] for item, _ in items}
-            if len(control_accounts) != 1:
-                raise AccountingError("一次核销只能使用一个控制科目", 422)
-            grouped = {}
-            for item, amount in items:
-                key = (
-                    item["control_account_id"],
-                    auxiliary(item["aux_json"]),
-                    settlement_side(item["kind"]),
-                )
-                grouped.setdefault(key, [item, 0])[1] += amount
-            for key, (item, amount) in grouped.items():
-                already = sum(
-                    int(row["amount_cents"])
-                    for row in conn.execute(
-                        "SELECT a.amount_cents,i.aux_json,i.kind FROM subledger_allocations a JOIN subledger_items i ON i.id=a.item_id "
-                        "WHERE a.voucher_id=? AND i.control_account_id=? "
-                        "AND NOT EXISTS(SELECT 1 FROM subledger_allocation_reversals r WHERE r.allocation_id=a.id)",
-                        (voucher["id"], item["control_account_id"]),
-                    )
-                    if auxiliary(row["aux_json"]) == key[1]
-                    and settlement_side(row["kind"]) == key[2]
-                )
-                if amount + already > self._voucher_control_amount(conn, voucher["id"], item):
-                    raise AccountingError("核销金额超过凭证同科目同辅助维度的结算金额", 409)
-            request_id = uuid4().hex
+        voucher = conn.execute(
+            "SELECT * FROM vouchers WHERE id=? AND book_id=?",
+            (request.voucher_id, book["id"]),
+        ).fetchone()
+        if not voucher:
+            raise AccountingError("收付款凭证不存在或不属于当前账套", 404)
+        current_payment = (
             conn.execute(
-                "INSERT INTO subledger_allocation_requests(id,firm_id,company_id,book_id,voucher_id,"
-                "idempotency_key,request_fingerprint,total_cents,created_by,created_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                "SELECT accounting.subledger_payment_current(?)", (voucher["id"],)
+            ).fetchone()[0]
+            if self.db.is_postgres
+            else not voucher["reversal_of"]
+            and not conn.execute(
+                "SELECT 1 FROM vouchers WHERE reversal_of=?", (voucher["id"],)
+            ).fetchone()
+        )
+        if not current_payment:
+            raise AccountingError("收付款凭证已冲销或调整，请先核对更正记录再办理核销", 409)
+        items = []
+        seen_items = set()
+        for part in request.parts:
+            item = conn.execute(
+                "SELECT * FROM subledger_items WHERE id=? AND book_id=? AND status IN('open','partial')",
+                (part.item_id, book["id"]),
+            ).fetchone()
+            if not item:
+                raise AccountingError("未结事项不存在或已结清", 404)
+            if item["id"] in seen_items:
+                raise AccountingError("同一请求不能重复分配同一未结事项", 422)
+            seen_items.add(item["id"])
+            if item["original_date"] > voucher["voucher_date"]:
+                raise AccountingError("核销凭证不能早于未结事项原始日期", 422)
+            amount = money_to_cents(part.amount)
+            if amount > int(item["amount_cents"]) - self._remaining(conn, item["id"]):
+                raise AccountingError("分配金额超过未结余额", 409)
+            items.append((item, amount))
+        total = sum(amount for _, amount in items)
+        control_accounts = {item["control_account_id"] for item, _ in items}
+        if len(control_accounts) != 1:
+            raise AccountingError("一次核销只能使用一个控制科目", 422)
+        grouped = {}
+        for item, amount in items:
+            key = (
+                item["control_account_id"],
+                auxiliary(item["aux_json"]),
+                settlement_side(item["kind"]),
+            )
+            grouped.setdefault(key, [item, 0])[1] += amount
+        for key, (item, amount) in grouped.items():
+            already = sum(
+                int(row["amount_cents"])
+                for row in conn.execute(
+                    "SELECT a.amount_cents,i.aux_json,i.kind FROM subledger_allocations a JOIN subledger_items i ON i.id=a.item_id "
+                    "WHERE a.voucher_id=? AND i.control_account_id=? "
+                    "AND NOT EXISTS(SELECT 1 FROM subledger_allocation_reversals r WHERE r.allocation_id=a.id)",
+                    (voucher["id"], item["control_account_id"]),
+                )
+                if auxiliary(row["aux_json"]) == key[1] and settlement_side(row["kind"]) == key[2]
+            )
+            if amount + already > self._voucher_control_amount(conn, voucher["id"], item):
+                raise AccountingError("核销金额超过凭证同科目同辅助维度的结算金额", 409)
+        request_id = uuid4().hex
+        conn.execute(
+            "INSERT INTO subledger_allocation_requests(id,firm_id,company_id,book_id,voucher_id,"
+            "idempotency_key,request_fingerprint,total_cents,created_by,created_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (
+                request_id,
+                book["firm_id"],
+                book["company_id"],
+                book["id"],
+                voucher["id"],
+                request.idempotency_key,
+                fingerprint,
+                total,
+                actor.user_id,
+                now(),
+            ),
+        )
+        for item, amount in items:
+            conn.execute(
+                "INSERT INTO subledger_allocations(id,firm_id,company_id,book_id,item_id,voucher_id,"
+                "amount_cents,allocated_on,idempotency_key,request_fingerprint,created_by,created_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
-                    request_id,
+                    uuid4().hex,
                     book["firm_id"],
                     book["company_id"],
                     book["id"],
+                    item["id"],
                     voucher["id"],
-                    request.idempotency_key,
+                    amount,
+                    voucher["voucher_date"],
+                    request.idempotency_key + ":" + item["id"],
                     fingerprint,
-                    total,
                     actor.user_id,
                     now(),
                 ),
             )
-            for item, amount in items:
-                conn.execute(
-                    "INSERT INTO subledger_allocations(id,firm_id,company_id,book_id,item_id,voucher_id,"
-                    "amount_cents,allocated_on,idempotency_key,request_fingerprint,created_by,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (
-                        uuid4().hex,
-                        book["firm_id"],
-                        book["company_id"],
-                        book["id"],
-                        item["id"],
-                        voucher["id"],
-                        amount,
-                        voucher["voucher_date"],
-                        request.idempotency_key + ":" + item["id"],
-                        fingerprint,
-                        actor.user_id,
-                        now(),
-                    ),
-                )
-            self._audit(
-                conn,
-                actor,
-                book["id"],
-                "subledger.allocate",
-                voucher["id"],
-                {
-                    "items": [item["id"] for item, _ in items],
-                    "total_cents": total,
-                    "reason": request.reason,
-                    "idempotency_key": request.idempotency_key,
-                },
-            )
-            return self._allocation_view(conn, voucher["id"])
+        self._audit(
+            conn,
+            actor,
+            book["id"],
+            "subledger.allocate",
+            voucher["id"],
+            {
+                "items": [item["id"] for item, _ in items],
+                "total_cents": total,
+                "reason": request.reason,
+                "idempotency_key": request.idempotency_key,
+            },
+        )
+        return self._allocation_view(conn, voucher["id"])
 
     def _allocation_view(self, conn, voucher_id):
         rows = conn.execute(
@@ -567,54 +569,59 @@ class SubledgerService:
         return {"voucher_id": voucher_id, "allocations": [dict(row) for row in rows]}
 
     def reverse_allocation(self, actor, allocation_id, request: AllocationReverse):
-        fingerprint = _fingerprint(request.model_dump(exclude={"expected_fingerprint"}))
         with self.db.transaction(write=True, actor=actor) as conn:
-            allocation = conn.execute(
-                "SELECT a.*,i.book_id FROM subledger_allocations a "
-                "JOIN subledger_items i ON i.id=a.item_id WHERE a.id=?",
-                (allocation_id,),
-            ).fetchone()
-            if not allocation:
-                raise AccountingError("核销记录不存在", 404)
-            book, _ = self._book(conn, actor, allocation["book_id"], write=True)
-            prior = conn.execute(
-                "SELECT * FROM subledger_allocation_reversals WHERE firm_id=? AND idempotency_key=?",
-                (actor.firm_id, request.idempotency_key),
-            ).fetchone()
-            if prior:
-                if (
-                    prior["request_fingerprint"] != fingerprint
-                    or prior["allocation_id"] != allocation_id
-                ):
-                    raise AccountingError("撤销核销幂等键已用于不同内容", 409)
-                return {"allocation_id": allocation_id, "reversal_id": prior["id"]}
-            self._check_workspace(
-                conn, actor, book["id"], allocation["item_id"], request.expected_fingerprint
-            )
-            if conn.execute(
-                "SELECT 1 FROM subledger_allocation_reversals WHERE allocation_id=?",
-                (allocation_id,),
-            ).fetchone():
-                raise AccountingError("该核销记录已经撤销", 409)
-            conn.execute(
-                "INSERT INTO subledger_allocation_reversals(id,firm_id,company_id,book_id,allocation_id,"
-                "reason,idempotency_key,request_fingerprint,created_by,created_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                (
-                    uuid4().hex,
-                    book["firm_id"],
-                    book["company_id"],
-                    book["id"],
-                    allocation_id,
-                    request.reason,
-                    request.idempotency_key,
-                    fingerprint,
-                    actor.user_id,
-                    now(),
-                ),
-            )
-            self._audit(conn, actor, book["id"], "subledger.allocate.reverse", allocation_id, {})
-            return {"allocation_id": allocation_id, "reversed": True}
+            return self._reverse_allocation_in_transaction(conn, actor, allocation_id, request)
+
+    def _reverse_allocation_in_transaction(
+        self, conn, actor, allocation_id, request: AllocationReverse
+    ):
+        fingerprint = _fingerprint(request.model_dump(exclude={"expected_fingerprint"}))
+        allocation = conn.execute(
+            "SELECT a.*,i.book_id FROM subledger_allocations a "
+            "JOIN subledger_items i ON i.id=a.item_id WHERE a.id=?",
+            (allocation_id,),
+        ).fetchone()
+        if not allocation:
+            raise AccountingError("核销记录不存在", 404)
+        book, _ = self._book(conn, actor, allocation["book_id"], write=True)
+        prior = conn.execute(
+            "SELECT * FROM subledger_allocation_reversals WHERE firm_id=? AND idempotency_key=?",
+            (actor.firm_id, request.idempotency_key),
+        ).fetchone()
+        if prior:
+            if (
+                prior["request_fingerprint"] != fingerprint
+                or prior["allocation_id"] != allocation_id
+            ):
+                raise AccountingError("撤销核销幂等键已用于不同内容", 409)
+            return {"allocation_id": allocation_id, "reversal_id": prior["id"]}
+        self._check_workspace(
+            conn, actor, book["id"], allocation["item_id"], request.expected_fingerprint
+        )
+        if conn.execute(
+            "SELECT 1 FROM subledger_allocation_reversals WHERE allocation_id=?",
+            (allocation_id,),
+        ).fetchone():
+            raise AccountingError("该核销记录已经撤销", 409)
+        conn.execute(
+            "INSERT INTO subledger_allocation_reversals(id,firm_id,company_id,book_id,allocation_id,"
+            "reason,idempotency_key,request_fingerprint,created_by,created_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (
+                uuid4().hex,
+                book["firm_id"],
+                book["company_id"],
+                book["id"],
+                allocation_id,
+                request.reason,
+                request.idempotency_key,
+                fingerprint,
+                actor.user_id,
+                now(),
+            ),
+        )
+        self._audit(conn, actor, book["id"], "subledger.allocate.reverse", allocation_id, {})
+        return {"allocation_id": allocation_id, "reversed": True}
 
     def item_workspace(self, actor, book_id, item_id):
         from .workspace import item_workspace
@@ -938,47 +945,48 @@ class SubledgerService:
 
     def match_bank_line(self, actor, line_id, request: BankMatch):
         with self.db.transaction(write=True, actor=actor) as conn:
-            line = conn.execute(
-                "SELECT * FROM bank_statement_lines WHERE id=?", (line_id,)
+            return self._match_bank_line_in_transaction(conn, actor, line_id, request)
+
+    def _match_bank_line_in_transaction(self, conn, actor, line_id, request: BankMatch):
+        line = conn.execute("SELECT * FROM bank_statement_lines WHERE id=?", (line_id,)).fetchone()
+        if not line:
+            raise AccountingError("银行流水不存在", 404)
+        book, _ = self._book(conn, actor, line["book_id"], write=True)
+        voucher_line = conn.execute(
+            "SELECT l.*,v.book_id,v.voucher_date FROM voucher_lines l "
+            "JOIN vouchers v ON v.id=l.voucher_id WHERE l.id=? AND v.book_id=?",
+            (request.voucher_line_id, book["id"]),
+        ).fetchone()
+        if not voucher_line:
+            raise AccountingError("正式分录不存在或不属于当前账套", 404)
+        if not voucher_line["code_snapshot"].startswith(("1001", "1002")):
+            raise AccountingError("只能匹配现金/银行正式分录", 422)
+        if line["bank_account_id"]:
+            bank_account = conn.execute(
+                "SELECT * FROM bank_accounts WHERE id=? AND book_id=?",
+                (line["bank_account_id"], book["id"]),
             ).fetchone()
-            if not line:
-                raise AccountingError("银行流水不存在", 404)
-            book, _ = self._book(conn, actor, line["book_id"], write=True)
-            voucher_line = conn.execute(
-                "SELECT l.*,v.book_id,v.voucher_date FROM voucher_lines l "
-                "JOIN vouchers v ON v.id=l.voucher_id WHERE l.id=? AND v.book_id=?",
-                (request.voucher_line_id, book["id"]),
-            ).fetchone()
-            if not voucher_line:
-                raise AccountingError("正式分录不存在或不属于当前账套", 404)
-            if not voucher_line["code_snapshot"].startswith(("1001", "1002")):
-                raise AccountingError("只能匹配现金/银行正式分录", 422)
-            if line["bank_account_id"]:
-                bank_account = conn.execute(
-                    "SELECT * FROM bank_accounts WHERE id=? AND book_id=?",
-                    (line["bank_account_id"], book["id"]),
-                ).fetchone()
-                if (
-                    not bank_account
-                    or voucher_line["account_id"] != bank_account["ledger_account_id"]
-                    or auxiliary(voucher_line["aux_json"]) != auxiliary(bank_account["aux_json"])
-                ):
-                    raise AccountingError("银行流水与凭证账户映射不一致", 409)
-            amount = int(voucher_line["debit_cents"]) - int(voucher_line["credit_cents"])
-            if amount != int(line["amount_cents"]):
-                raise AccountingError("银行流水金额与正式分录不一致", 409)
-            if conn.execute(
-                "SELECT 1 FROM bank_statement_lines WHERE matched_voucher_line_id=? AND id<>?",
-                (voucher_line["id"], line_id),
-            ).fetchone():
-                raise AccountingError("正式分录已被另一银行流水使用", 409)
-            if line["status"] != "unmatched":
-                raise AccountingError("银行流水已匹配或已排除", 409)
-            conn.execute(
-                "UPDATE bank_statement_lines SET matched_voucher_line_id=?,status='matched' WHERE id=?",
-                (voucher_line["id"], line_id),
-            )
-            return {"line_id": line_id, "voucher_line_id": voucher_line["id"], "status": "matched"}
+            if (
+                not bank_account
+                or voucher_line["account_id"] != bank_account["ledger_account_id"]
+                or auxiliary(voucher_line["aux_json"]) != auxiliary(bank_account["aux_json"])
+            ):
+                raise AccountingError("银行流水与凭证账户映射不一致", 409)
+        amount = int(voucher_line["debit_cents"]) - int(voucher_line["credit_cents"])
+        if amount != int(line["amount_cents"]):
+            raise AccountingError("银行流水金额与正式分录不一致", 409)
+        if conn.execute(
+            "SELECT 1 FROM bank_statement_lines WHERE matched_voucher_line_id=? AND id<>?",
+            (voucher_line["id"], line_id),
+        ).fetchone():
+            raise AccountingError("正式分录已被另一银行流水使用", 409)
+        if line["status"] != "unmatched":
+            raise AccountingError("银行流水已匹配或已排除", 409)
+        conn.execute(
+            "UPDATE bank_statement_lines SET matched_voucher_line_id=?,status='matched' WHERE id=?",
+            (voucher_line["id"], line_id),
+        )
+        return {"line_id": line_id, "voucher_line_id": voucher_line["id"], "status": "matched"}
 
     def add_bank_adjustment(self, actor, request: BankAdjustment):
         with self.db.transaction(write=True, actor=actor) as conn:

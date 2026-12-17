@@ -198,12 +198,9 @@ export function RoleWorkbench({
   const activePerspective = perspective;
   const currentPerspective = activePerspective ? perspectiveById(activePerspective) : null;
   const capabilities = projectNavigationCapabilities(profile, {
-    accounting: !!profile && !!(
-      profile.can_accounting ||
-      profile.can_manage ||
-      profile.can_review ||
-      profile.can_finance
-    ),
+    accounting:
+      !!profile &&
+      !!(profile.can_accounting || profile.can_manage || profile.can_review || profile.can_finance),
     processing: !!profile?.can_operations || !!profile?.can_firm_operations,
     operations: !!profile?.can_operations || !!profile?.can_firm_operations,
     hasBook: false,
@@ -262,7 +259,7 @@ export function RoleWorkbench({
 
   if (profileError && !profile) {
     return (
-      <section className="role-workbench" aria-label="岗位工作台">
+      <main className="role-workbench" aria-label="岗位工作台">
         <div className="rw-state rw-state-error">
           <TriangleAlert size={20} />
           <div>
@@ -273,23 +270,23 @@ export function RoleWorkbench({
             重试
           </button>
         </div>
-      </section>
+      </main>
     );
   }
 
   if (!profile) {
     return (
-      <section className="role-workbench" aria-label="岗位工作台">
+      <main className="role-workbench" aria-label="岗位工作台">
         <div className="rw-state">
           <RefreshCw size={18} className="rw-spin" />
           <span>正在读取岗位与授权范围…</span>
         </div>
-      </section>
+      </main>
     );
   }
 
   return (
-    <section className="role-workbench" aria-label="岗位工作台">
+    <main className="role-workbench" aria-label="岗位工作台">
       <header className="rw-head">
         <div>
           <p className="rw-kicker">岗位工作台 · {perspectiveRole}</p>
@@ -297,10 +294,6 @@ export function RoleWorkbench({
           <p className="rw-subtitle">{headerFocus}</p>
         </div>
         <div className="rw-head-actions">
-          <span className="rw-role-chip">
-            <ShieldCheck size={14} />
-            {perspectiveRole}
-          </span>
           <button
             type="button"
             className="rw-btn"
@@ -329,7 +322,10 @@ export function RoleWorkbench({
               {item.label}
             </button>
           ))}
-          <small>视角只切换导航与说明，不改变服务端权限。</small>
+          <details className="rw-perspective-note">
+            <summary>视角说明</summary>
+            <span>视角只切换导航与说明，不改变服务端权限。</span>
+          </details>
         </div>
       ) : null}
 
@@ -577,6 +573,6 @@ export function RoleWorkbench({
           </div>
         </aside>
       </div>
-    </section>
+    </main>
   );
 }

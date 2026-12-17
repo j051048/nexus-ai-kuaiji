@@ -248,6 +248,16 @@ def refresh_statements(db, firm_id, company_id):
             scope,
         )
     )
+    statements.append(
+        (
+            INSERTS + "SELECT e.firm_id,e.company_id,'writeoff',e.id,e.book_id,NULL,NULL,NULL,"
+            "NULL,NULL,NULL,NULL,e.created_by,'','writeoff','',0,e.writeoff_status,"
+            "'回单核销 ' || e.order_no || ' · ' || e.counterparty_name,NULL,"
+            "COALESCE(e.updated_at,e.created_at),e.total_cents FROM writeoff_orders e "
+            "WHERE e.firm_id=? AND e.company_id=? AND e.writeoff_status='open'",
+            scope,
+        )
+    )
     material_open = "AND accounting.service_material_open(e.id) " if db.is_postgres else ""
     material_period = (
         ""

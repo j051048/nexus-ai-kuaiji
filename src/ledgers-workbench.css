@@ -2,6 +2,43 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  align-items: center;
+  row-gap: 10px;
+}
+
+.dw-tab-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-right: 10px;
+  border-right: 1px solid var(--line);
+}
+
+.dw-tab-group:last-child {
+  padding-right: 0;
+  border-right: 0;
+}
+
+.dw-tab-group-label {
+  margin-right: 2px;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .dw-tab-group {
+    flex-wrap: wrap;
+    padding-right: 0;
+    border-right: 0;
+  }
+
+  .dw-tab-group-label {
+    flex: 0 0 100%;
+    margin: 2px 0 0;
+  }
 }
 
 .lw {

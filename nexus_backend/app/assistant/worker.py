@@ -18,6 +18,7 @@ from .models import AssistantModelReply, AssistantReply
 from .monitor import AssistantMonitor
 from .service import encode
 from . import tax_rates
+from . import tax_status
 
 
 logger = logging.getLogger(__name__)
@@ -384,6 +385,49 @@ class AssistantWorker:
         )
         return True
 
+    def _answer_tax_filing(self, turn, started_at):
+        """Answer a filing-status question from verified tax facts, never a model.
+
+        Local return confirmation is never reported as a filed return; only an
+        independently verified external receipt counts.  The same pre-send
+        policy check applies, and no supplier is called.
+        """
+        actor = self._actor(turn)
+        with self.db.transaction(
+            write=True,
+            actor=actor,
+            company_id=turn["company_id"],
+            write_scope="company",
+        ) as conn:
+            self._check(conn, turn)
+            chat = effective_settings(self.provider.settings, "chat")
+            try:
+                evidence = AIEndpointPolicyService(self.db).check_send(
+                    conn,
+                    actor,
+                    turn["company_id"],
+                    "chat",
+                    {"chat"},
+                    chat.base_url,
+                    chat.model,
+                    bool(chat.api_key),
+                    allow_http=bool(getattr(self.provider.settings, "allow_http", False)),
+                )
+            except AccountingError as policy_denied:
+                raise ProviderError("policy_rejected", policy_denied.detail) from None
+            company = self.service.access.company(conn, actor, turn["company_id"])
+            answer = tax_status.resolve(conn, actor, company["id"], turn["question"])
+        reply = AssistantReply(answer=answer["answer"], citation_ids=[], proposals=[])
+        self.finish(
+            turn,
+            "succeeded",
+            reply,
+            code=answer["code"],
+            policy_evidence=evidence,
+            local_answer=True,
+        )
+        return True
+
     def run_once(self):
         if self._stop.is_set():
             return None
@@ -410,6 +454,8 @@ class AssistantWorker:
         try:
             if tax_rates.is_rate_question(turn["question"]):
                 return self._answer_tax_rate(turn, started_at)
+            if tax_status.is_filing_status_question(turn["question"]):
+                return self._answer_tax_filing(turn, started_at)
             if not self.provider.available:
                 raise ProviderError("unavailable", "会计对话模型尚未配置，未发送任何资料")
             with self.db.transaction(write=True, actor=self._actor(turn)) as conn:

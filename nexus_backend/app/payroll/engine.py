@@ -64,9 +64,7 @@ def validate_iit_params(payload) -> dict:
             raw.get("upper_cents"), "税率档上限（分）", 0, LIMIT_CENTS, allow_none=True
         )
         rate_bp = _int_value(raw.get("rate_bp"), "税率（基点）", 0, 100_000)
-        quick = _int_value(
-            raw.get("quick_deduction_cents"), "速算扣除数（分）", 0, LIMIT_CENTS
-        )
+        quick = _int_value(raw.get("quick_deduction_cents"), "速算扣除数（分）", 0, LIMIT_CENTS)
         if index == 0:
             if lower != 0:
                 raise AccountingError("个人所得税首档税率下限必须为 0", 422)

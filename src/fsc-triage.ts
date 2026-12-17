@@ -79,7 +79,7 @@ export interface TriageDecision {
   reasons: string[];
 }
 
-const HIGH_RISK_KINDS = new Set(['case', 'alert', 'fee_variance', 'bridge_return']);
+const HIGH_RISK_KINDS = new Set(['case', 'alert', 'fee_variance', 'bridge_return', 'writeoff']);
 const HIGH_RISK_STATES = new Set(['failed', 'exception', 'returned', 'blocked', 'rejected']);
 const WAITING_STATES = new Set(['awaiting_info', 'waiting', 'pending_material']);
 

@@ -44,18 +44,14 @@ class DocumentAttachmentService:
 
     def _company_of(self, actor, book_id, document_id, expected_version):
         with self.db.transaction(actor=actor) as conn:
-            book, _ = self._uploadable(
-                conn, actor, book_id, document_id, expected_version
-            )
+            book, _ = self._uploadable(conn, actor, book_id, document_id, expected_version)
             return book["company_id"]
 
     def require_upload(self, actor, book_id, document_id, expected_version):
         with self.db.transaction(actor=actor) as conn:
             self._uploadable(conn, actor, book_id, document_id, expected_version)
 
-    def _add_in_transaction(
-        self, conn, actor, book_id, document_id, expected_version, stored
-    ):
+    def _add_in_transaction(self, conn, actor, book_id, document_id, expected_version, stored):
         if stored.get("_upload_replay"):
             book = self.access.book(conn, actor, book_id, "edit")
             row = self.documents._require_document(conn, book, document_id)
@@ -72,24 +68,18 @@ class DocumentAttachmentService:
                 ),
             ).fetchone()
             if existing is None:
-                raise AccountingError(
-                    "上传凭证绑定的证据附件不存在，请人工核对", 409
-                )
+                raise AccountingError("上传凭证绑定的证据附件不存在，请人工核对", 409)
             if any(
                 existing[key] != stored[key]
                 for key in ("filename", "media_type", "sha256", "size_bytes")
             ):
-                raise AccountingError(
-                    "上传凭证与已登记的证据附件不一致，请人工核对", 409
-                )
+                raise AccountingError("上传凭证与已登记的证据附件不一致，请人工核对", 409)
             return {
                 "attachment": self._serialize(existing),
                 "version": row["version"],
                 "duplicate": True,
             }
-        book, row = self._uploadable(
-            conn, actor, book_id, document_id, expected_version
-        )
+        book, row = self._uploadable(conn, actor, book_id, document_id, expected_version)
         active = (
             "NOT EXISTS (SELECT 1 FROM document_attachment_withdrawals w "
             "WHERE w.attachment_id=a.id)"
@@ -110,9 +100,7 @@ class DocumentAttachmentService:
         ).fetchone()
         if duplicate is not None:
             if "_upload_replay" in stored:
-                raise AccountingError(
-                    "该文件已作为当前证据附件存在，不能通过上传凭证重复绑定", 409
-                )
+                raise AccountingError("该文件已作为当前证据附件存在，不能通过上传凭证重复绑定", 409)
             return {
                 "attachment": self._serialize(duplicate),
                 "version": row["version"],
@@ -128,9 +116,7 @@ class DocumentAttachmentService:
             attachments["count"] >= MAX_ATTACHMENTS
             or attachments["size"] + stored["size_bytes"] > MAX_ATTACHMENT_BYTES
         ):
-            raise AccountingError(
-                "每张单据最多 10 个证据附件，合计不超过 50 MB", 409
-            )
+            raise AccountingError("每张单据最多 10 个证据附件，合计不超过 50 MB", 409)
         at = now()
         attachment_id = stored["id"]
         conn.execute(
@@ -187,16 +173,12 @@ class DocumentAttachmentService:
             "duplicate": False,
         }
 
-    def add(
-        self, actor, book_id, document_id, expected_version, stored, conn=None
-    ):
+    def add(self, actor, book_id, document_id, expected_version, stored, conn=None):
         if conn is not None:
             return self._add_in_transaction(
                 conn, actor, book_id, document_id, expected_version, stored
             )
-        company_id = self._company_of(
-            actor, book_id, document_id, expected_version
-        )
+        company_id = self._company_of(actor, book_id, document_id, expected_version)
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as transaction:
@@ -238,23 +220,17 @@ class DocumentAttachmentService:
             metadata["storage_key"] = attachment["storage_key"]
         return metadata, self.store.read(metadata)
 
-    def withdraw(
-        self, actor, book_id, document_id, attachment_id, expected_version, reason
-    ):
+    def withdraw(self, actor, book_id, document_id, attachment_id, expected_version, reason):
         reason = (reason or "").strip()
         if len(reason) < 2 or len(reason) > 500:
             raise AccountingError("撤回原因须为 2–500 个字符", 422)
         with self.db.transaction(actor=actor) as conn:
-            book, _ = self._uploadable(
-                conn, actor, book_id, document_id, expected_version
-            )
+            book, _ = self._uploadable(conn, actor, book_id, document_id, expected_version)
             company_id = book["company_id"]
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
-            book, row = self._uploadable(
-                conn, actor, book_id, document_id, expected_version
-            )
+            book, row = self._uploadable(conn, actor, book_id, document_id, expected_version)
             attachment = conn.execute(
                 "SELECT * FROM accounting_document_attachments "
                 "WHERE id=? AND document_id=? AND book_id=? AND firm_id=? "
@@ -270,8 +246,7 @@ class DocumentAttachmentService:
             if attachment is None:
                 raise AccountingError("证据附件不存在或无权访问", 404)
             existing = conn.execute(
-                "SELECT id FROM document_attachment_withdrawals "
-                "WHERE attachment_id=?",
+                "SELECT id FROM document_attachment_withdrawals WHERE attachment_id=?",
                 (attachment_id,),
             ).fetchone()
             if existing is not None:

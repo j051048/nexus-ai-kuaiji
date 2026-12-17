@@ -96,7 +96,17 @@ class RevenueReconService:
         by_category = Counter()
         blocking = 0
 
-        def add_difference(category, diff_type, *, blocking_flag, amount_cents, diff_cents=None, description, affects, **refs):
+        def add_difference(
+            category,
+            diff_type,
+            *,
+            blocking_flag,
+            amount_cents,
+            diff_cents=None,
+            description,
+            affects,
+            **refs,
+        ):
             nonlocal blocking
             ref_key = refs.pop("ref_key", None) or fingerprint([diff_type, refs, diff_cents])[:16]
             item = {
@@ -564,9 +574,11 @@ class RevenueReconService:
             related = [item for item in differences if pair_key in item["affects"]]
             categories = sorted(
                 {item["category"] for item in related},
-                key=lambda value: CATEGORY_PRIORITY.index(value)
-                if value in CATEGORY_PRIORITY
-                else len(CATEGORY_PRIORITY),
+                key=lambda value: (
+                    CATEGORY_PRIORITY.index(value)
+                    if value in CATEGORY_PRIORITY
+                    else len(CATEGORY_PRIORITY)
+                ),
             )
             if left["available"] and right["available"]:
                 diff_cents = int(left["cents"]) - int(right["cents"])
@@ -576,9 +588,7 @@ class RevenueReconService:
                 diff_cents = None
                 status = "unavailable"
                 unavailable_reason = (
-                    declared["reason"]
-                    if not declared["available"]
-                    else "口径数据不可用"
+                    declared["reason"] if not declared["available"] else "口径数据不可用"
                 )
             if status == "difference" and not categories:
                 categories = ["other"]
@@ -607,11 +617,17 @@ class RevenueReconService:
             if pair["status"] != "difference":
                 continue
             categories = pair["categories"]
-            primary = categories[0] if len(categories) == 1 else min(
-                categories,
-                key=lambda value: CATEGORY_PRIORITY.index(value)
-                if value in CATEGORY_PRIORITY
-                else len(CATEGORY_PRIORITY),
+            primary = (
+                categories[0]
+                if len(categories) == 1
+                else min(
+                    categories,
+                    key=lambda value: (
+                        CATEGORY_PRIORITY.index(value)
+                        if value in CATEGORY_PRIORITY
+                        else len(CATEGORY_PRIORITY)
+                    ),
+                )
             )
             aggregate.append(
                 {
@@ -630,7 +646,11 @@ class RevenueReconService:
                         f"{pair['left_label']} {pair['left_amount']} 与 {pair['right_label']} "
                         f"{pair['right_amount']} 相差 {pair['diff']}；候选分类："
                         f"{'、'.join(pair['category_labels'])}"
-                        + ("（无明细差异支撑，待人工核实口径）" if pair["categories"] == ["other"] else "")
+                        + (
+                            "（无明细差异支撑，待人工核实口径）"
+                            if pair["categories"] == ["other"]
+                            else ""
+                        )
                     ),
                     "explained_by": pair["explained_by"],
                 }
@@ -686,7 +706,9 @@ class RevenueReconService:
         month_end_checklist = {
             "ready": not differences and not aggregate and bool(declared["available"]),
             "blocking_count": blocking,
-            "open_count": len(differences) - blocking + len(aggregate)
+            "open_count": len(differences)
+            - blocking
+            + len(aggregate)
             + (0 if declared["available"] else 1),
             "difference_count": len(differences),
             "aggregate_count": len(aggregate),
@@ -698,7 +720,8 @@ class RevenueReconService:
         # ---------------------------------------------------------- 校验与响应
         checks = {
             "business_is_fee_plus_lease": business_total == fee_total + lease_total,
-            "book_total_is_sum_of_lines": book_total == sum(line["net_cents"] for line in book_lines),
+            "book_total_is_sum_of_lines": book_total
+            == sum(line["net_cents"] for line in book_lines),
             "invoiced_net_is_sum_of_active": invoiced_net
             == sum(item["effective_amount_cents"] for item in output_invoices),
             "declared_consistent": (not declared["available"])
@@ -708,7 +731,8 @@ class RevenueReconService:
                 or pair["diff_cents"] == int(pair["left_cents"]) - int(pair["right_cents"])
                 for pair in pairs.values()
             ),
-            "all_differences_have_ids": len({item["id"] for item in differences}) == len(differences),
+            "all_differences_have_ids": len({item["id"] for item in differences})
+            == len(differences),
             "all_pairs_present": len(pairs) == len(PAIR_DEFS),
         }
 

@@ -4,10 +4,14 @@ import {
   isPayrollDate,
   isPayrollPeriod,
   payrollAccountKeyLabels,
+  payrollBookIsRehearsal,
+  payrollBookPurposeLabel,
   payrollBoundaryNotice,
   payrollCalcKindLabels,
   payrollCategoryLabels,
   payrollCentsToInput,
+  payrollFormalNotice,
+  payrollFormalWriteHint,
   payrollIntegerText,
   payrollMoneyText,
   payrollPolicyNotice,
@@ -15,6 +19,7 @@ import {
   payrollRateText,
   payrollRefusalMessages,
   payrollRequestStatusLabels,
+  payrollRehearsalNotice,
   payrollRunNotice,
   payrollSideLabels,
   payrollSyntheticReminder,
@@ -22,6 +27,7 @@ import {
   payrollVoucherKindLabels,
   payrollVoucherNotice,
   payrollYuanToCents,
+  type PayrollInventory,
   type PayrollBracket,
   type PayrollEmployeesResponse,
   type PayrollEventsResponse,
@@ -52,6 +58,32 @@ function isAbort(error: unknown): boolean {
 function bookTitle(book: Book): string {
   return `${book.company_name ? `${book.company_name} · ` : ''}${book.name} · ${book.period}`;
 }
+
+function PurposeBadge({ book }: { book: Book }) {
+  const rehearsal = payrollBookIsRehearsal(book);
+  return (
+    <span className={`py-purpose-badge ${rehearsal ? 'is-rehearsal' : 'is-formal'}`}>
+      {payrollBookPurposeLabel(book)}
+    </span>
+  );
+}
+
+const inventoryCountLabels: Record<string, string> = {
+  policies: '政策版本',
+  items: '工资项目版本',
+  employees: '合成员工',
+  runs: '工资批次',
+  payments: '发放登记',
+  voucher_links: '凭证申请关联',
+};
+
+const inventoryRequestStatusLabels: Record<string, string> = {
+  pending: '待独立复核',
+  approved: '已批准待过账',
+  rejected: '已驳回',
+  posted: '已过账',
+  withdrawn: '已撤回',
+};
 
 function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null);
@@ -109,12 +141,23 @@ function OkNote({ children }: { children: string }) {
   );
 }
 
-function Tag({ tone, children }: { tone: 'ok' | 'danger' | 'pending' | 'muted'; children: string }) {
+function Tag({
+  tone,
+  children,
+}: {
+  tone: 'ok' | 'danger' | 'pending' | 'muted';
+  children: string;
+}) {
   return <span className={`py-tag py-tag-${tone}`}>{children}</span>;
 }
 
 function statusTone(status: string): 'ok' | 'danger' | 'pending' | 'muted' {
-  if (status === 'active' || status === 'reviewed' || status === 'approved' || status === 'posted') {
+  if (
+    status === 'active' ||
+    status === 'reviewed' ||
+    status === 'approved' ||
+    status === 'posted'
+  ) {
     return 'ok';
   }
   if (status === 'draft' || status === 'pending') return 'pending';
@@ -140,6 +183,126 @@ function shortHash(value: string | null): string {
 // 概览
 // ---------------------------------------------------------------------------
 
+function InventoryCard({ book, inventory }: { book: Book; inventory: PayrollInventory }) {
+  const rehearsal = Boolean(inventory.is_rehearsal);
+  const counts = Object.entries(inventoryCountLabels).map(
+    ([key, label]) => [label, inventory.counts[key] ?? 0] as const,
+  );
+  const hasRecords =
+    counts.some(([, value]) => value > 0) ||
+    inventory.requests.length > 0 ||
+    inventory.vouchers.length > 0 ||
+    inventory.other_synthetic_markers.length > 0;
+  return (
+    <section className={`py-card py-inventory ${rehearsal ? 'is-rehearsal' : 'is-formal'}`}>
+      <h4>
+        账套用途与合成来源只读盘点 <PurposeBadge book={book} />
+      </h4>
+      <p className="py-caption" role="note">
+        {inventory.boundary}
+      </p>
+      <ul className="py-inventory-counts">
+        {counts.map(([label, value]) => (
+          <li key={label}>
+            <span>{label}</span>
+            <strong>{value}</strong>
+          </li>
+        ))}
+      </ul>
+      {rehearsal ? (
+        <p className="py-caption">
+          本账套为明确隔离的演练账套：演练链路可完整运行，全部输出均标识演练，不进入正式出表、导出、归档或交付。
+        </p>
+      ) : (
+        <p className="py-caption">
+          正式账套仅可只读盘点；历史已入账的合成工资记录不自动修改、不删除、不重置。
+        </p>
+      )}
+      {inventory.requests.length > 0 ? (
+        <div className="py-table-wrap">
+          <table className="py-table">
+            <thead>
+              <tr>
+                <th>工资凭证申请</th>
+                <th>状态</th>
+                <th>服务端幂等键</th>
+                <th>账簿状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              {inventory.requests.map((item) => (
+                <tr key={item.id}>
+                  <td className="py-mono">{shortHash(item.id)}</td>
+                  <td>
+                    {inventoryRequestStatusLabels[item.status] ?? item.status}
+                    {rehearsal && item.status === 'posted' ? '（演练）' : ''}
+                  </td>
+                  <td className="py-mono">{item.command_key}</td>
+                  <td>{item.posted ? '已过账（只读）' : '未过账'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      {inventory.vouchers.length > 0 ? (
+        <div className="py-table-wrap">
+          <table className="py-table">
+            <thead>
+              <tr>
+                <th>凭证号</th>
+                <th>日期</th>
+                <th>摘要</th>
+                <th>状态</th>
+                <th>借方 / 贷方（分）</th>
+                <th>来源</th>
+              </tr>
+            </thead>
+            <tbody>
+              {inventory.vouchers.map((voucher) => (
+                <tr key={voucher.id}>
+                  <td className="py-mono">{voucher.voucher_no}</td>
+                  <td>{voucher.voucher_date}</td>
+                  <td>{voucher.description}</td>
+                  <td>
+                    {voucher.status === 'posted'
+                      ? rehearsal
+                        ? '已过账（演练）'
+                        : '已过账（历史只读）'
+                      : voucher.status}
+                  </td>
+                  <td className="py-num">
+                    {voucher.debit_cents} / {voucher.credit_cents}
+                  </td>
+                  <td>
+                    {voucher.voucher_kind
+                      ? (payrollVoucherKindLabels[voucher.voucher_kind] ?? voucher.voucher_kind)
+                      : '工资来源'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      {inventory.other_synthetic_markers.length > 0 ? (
+        <ul className="py-list">
+          {inventory.other_synthetic_markers.map((marker) => (
+            <li key={`${marker.kind}-${marker.version}`}>
+              {marker.label}（v{marker.version} · {marker.status}）：{marker.detail}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {!hasRecords ? <p className="dw-empty">账套内暂未发现合成工资或合成演练记录。</p> : null}
+      <p className="py-caption">
+        <strong>人工纠错路径：</strong>
+        {inventory.correction_path}
+      </p>
+    </section>
+  );
+}
+
 function OverviewPanel({ session, book }: { session: Session; book: Book }) {
   const state = useLoad(
     (signal) =>
@@ -164,7 +327,7 @@ function OverviewPanel({ session, book }: { session: Session; book: Book }) {
       </p>
       <div className="py-toolbar">
         <h3>
-          期间 {overview.period} · {bookTitle(book)}
+          期间 {overview.period} · {bookTitle(book)} <PurposeBadge book={book} />
         </h3>
         <div className="py-actions">
           <button type="button" className="dw-btn" onClick={state.reload} disabled={state.loading}>
@@ -222,12 +385,20 @@ function OverviewPanel({ session, book }: { session: Session; book: Book }) {
           </dd>
         </div>
       </dl>
+      {overview.inventory ? <InventoryCard book={book} inventory={overview.inventory} /> : null}
       <section className="py-card">
         <h4>边界与不变量</h4>
         <ul className="py-list">
           <li>员工档案仅接受合成数据（synthetic_only={String(overview.employees_synthetic)}）。</li>
-          <li>不内置法定税率或费率（statutory_rates_hardcoded={String(catalog.statutory_rates_hardcoded)}），全部数值来自已确认政策版本。</li>
-          <li>不自动过账（auto_post={String(catalog.auto_post)}），不代发工资（auto_pay={String(catalog.auto_pay)}），不连接个税申报（tax_filing_connected={String(catalog.tax_filing_connected)}）。</li>
+          <li>
+            不内置法定税率或费率（statutory_rates_hardcoded=
+            {String(catalog.statutory_rates_hardcoded)}），全部数值来自已确认政策版本。
+          </li>
+          <li>
+            不自动过账（auto_post={String(catalog.auto_post)}），不代发工资（auto_pay=
+            {String(catalog.auto_pay)}），不连接个税申报（tax_filing_connected=
+            {String(catalog.tax_filing_connected)}）。
+          </li>
           <li>当前期间没有生效政策时明确拒绝计算，不会套用历史期间版本或任何缺省值。</li>
         </ul>
       </section>
@@ -318,6 +489,7 @@ function PoliciesPanel({ session, book }: { session: Session; book: Book }) {
 
   const canManage = Boolean(book.permissions.manage);
   const canReview = Boolean(book.permissions.review);
+  const writable = payrollBookIsRehearsal(book);
 
   const [title, setTitle] = useState('');
   const [effectiveFrom, setEffectiveFrom] = useState(book.period);
@@ -386,22 +558,26 @@ function PoliciesPanel({ session, book }: { session: Session; book: Book }) {
     }
     setSubmitting(true);
     try {
-      const result = await api<{ policy: PayrollPolicy; note: string }>('/payroll/policies', session, {
-        method: 'POST',
-        body: {
-          book_id: book.id,
-          title: title.trim(),
-          effective_from: effectiveFrom.trim(),
-          authority: authority.trim(),
-          source_ref: sourceRef.trim(),
-          basis: basis.trim(),
-          note: note.trim(),
-          reason: reason.trim(),
-          confirmed: true,
-          iit: { basic_deduction_cents: basic, brackets } as PayrollIit,
-          social_insurance: social,
+      const result = await api<{ policy: PayrollPolicy; note: string }>(
+        '/payroll/policies',
+        session,
+        {
+          method: 'POST',
+          body: {
+            book_id: book.id,
+            title: title.trim(),
+            effective_from: effectiveFrom.trim(),
+            authority: authority.trim(),
+            source_ref: sourceRef.trim(),
+            basis: basis.trim(),
+            note: note.trim(),
+            reason: reason.trim(),
+            confirmed: true,
+            iit: { basic_deduction_cents: basic, brackets } as PayrollIit,
+            social_insurance: social,
+          },
         },
-      });
+      );
       setNotice(result.note || '政策版本草稿已登记，需由创建人以外的复核人独立确认后才生效。');
       setConfirmed(false);
       state.reload();
@@ -512,10 +688,7 @@ function PoliciesPanel({ session, book }: { session: Session; book: Book }) {
                   <td className="py-num">{payrollMoneyText(policy.iit.basic_deduction_cents)}</td>
                   <td>
                     {policy.iit.brackets
-                      .map(
-                        (bracket) =>
-                          `#${bracket.seq} ${payrollRateText(bracket.rate_bp)}`,
-                      )
+                      .map((bracket) => `#${bracket.seq} ${payrollRateText(bracket.rate_bp)}`)
                       .join('；')}
                   </td>
                   <td>
@@ -545,9 +718,11 @@ function PoliciesPanel({ session, book }: { session: Session; book: Book }) {
           </table>
         </div>
       )}
-      {draft ? (
+      {writable && draft ? (
         <section className="py-card">
-          <h4>独立确认政策版本 v{draft.version_no}：{draft.title}</h4>
+          <h4>
+            独立确认政策版本 v{draft.version_no}：{draft.title}
+          </h4>
           <p className="py-caption">
             创建人以外的复核人须核对税率档、速算扣除数、基本减除费用、社保费率与基数上下限，并显式确认；确认后该版本生效，旧生效版本保留为历史。
           </p>
@@ -587,7 +762,7 @@ function PoliciesPanel({ session, book }: { session: Session; book: Book }) {
           {confirmNotice ? <OkNote>{confirmNotice}</OkNote> : null}
         </section>
       ) : null}
-      {canManage ? (
+      {writable && canManage ? (
         <section className="py-card">
           <h4>登记政策版本（草稿，需独立确认后生效）</h4>
           <p className="py-caption">
@@ -596,7 +771,11 @@ function PoliciesPanel({ session, book }: { session: Session; book: Book }) {
           <div className="py-form">
             <label className="dw-field">
               <span>标题（至少 2 个字符）</span>
-              <input value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} />
+              <input
+                value={title}
+                maxLength={200}
+                onChange={(event) => setTitle(event.target.value)}
+              />
             </label>
             <label className="dw-field">
               <span>生效月份（YYYY-MM）</span>
@@ -624,7 +803,11 @@ function PoliciesPanel({ session, book }: { session: Session; book: Book }) {
             </label>
             <label className="dw-field">
               <span>政策依据（至少 3 个字符）</span>
-              <input value={basis} maxLength={300} onChange={(event) => setBasis(event.target.value)} />
+              <input
+                value={basis}
+                maxLength={300}
+                onChange={(event) => setBasis(event.target.value)}
+              />
             </label>
             <label className="dw-field">
               <span>基本减除费用（元/月）</span>
@@ -652,11 +835,19 @@ function PoliciesPanel({ session, book }: { session: Session; book: Book }) {
             </label>
             <label className="dw-field">
               <span>备注（可选）</span>
-              <input value={note} maxLength={300} onChange={(event) => setNote(event.target.value)} />
+              <input
+                value={note}
+                maxLength={300}
+                onChange={(event) => setNote(event.target.value)}
+              />
             </label>
             <label className="dw-field">
               <span>登记原因（至少 3 个字符）</span>
-              <input value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} />
+              <input
+                value={reason}
+                maxLength={500}
+                onChange={(event) => setReason(event.target.value)}
+              />
             </label>
           </div>
           <div className="py-block">
@@ -843,7 +1034,11 @@ function PoliciesPanel({ session, book }: { session: Session; book: Book }) {
           </div>
         </section>
       ) : (
-        <p className="py-caption">当前账号没有该账套的管理权限，不能登记政策版本；已有版本可只读查看。</p>
+        <p className="py-caption">
+          {writable
+            ? '当前账号没有该账套的管理权限，不能登记政策版本；已有版本可只读查看。'
+            : payrollFormalWriteHint}
+        </p>
       )}
       {actionError ? <ErrorNote message={actionError} /> : null}
       {notice ? <OkNote>{notice}</OkNote> : null}
@@ -870,6 +1065,7 @@ function ItemsPanel({ session, book }: { session: Session; book: Book }) {
     [session, book.id],
   );
   const canManage = Boolean(book.permissions.manage);
+  const writable = payrollBookIsRehearsal(book);
 
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -1009,7 +1205,7 @@ function ItemsPanel({ session, book }: { session: Session; book: Book }) {
           </table>
         </div>
       )}
-      {canManage ? (
+      {writable && canManage ? (
         <section className="py-card">
           <h4>登记工资项目规则新版本</h4>
           <p className="py-caption">
@@ -1018,11 +1214,19 @@ function ItemsPanel({ session, book }: { session: Session; book: Book }) {
           <div className="py-form">
             <label className="dw-field">
               <span>项目编码（至少 2 个字符）</span>
-              <input value={code} maxLength={40} onChange={(event) => setCode(event.target.value)} />
+              <input
+                value={code}
+                maxLength={40}
+                onChange={(event) => setCode(event.target.value)}
+              />
             </label>
             <label className="dw-field">
               <span>项目名称（至少 2 个字符）</span>
-              <input value={name} maxLength={100} onChange={(event) => setName(event.target.value)} />
+              <input
+                value={name}
+                maxLength={100}
+                onChange={(event) => setName(event.target.value)}
+              />
             </label>
             <label className="dw-field">
               <span>类别</span>
@@ -1043,7 +1247,11 @@ function ItemsPanel({ session, book }: { session: Session; book: Book }) {
               <span>
                 {calcKind === 'percent' ? '费率（基点，1%=100）' : '金额（元/期 或 元/单位）'}
               </span>
-              <input value={amount} maxLength={14} onChange={(event) => setAmount(event.target.value)} />
+              <input
+                value={amount}
+                maxLength={14}
+                onChange={(event) => setAmount(event.target.value)}
+              />
             </label>
             <label className="dw-field">
               <span>生效月份（YYYY-MM）</span>
@@ -1063,7 +1271,11 @@ function ItemsPanel({ session, book }: { session: Session; book: Book }) {
             </label>
             <label className="dw-field">
               <span>登记原因（至少 3 个字符）</span>
-              <input value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} />
+              <input
+                value={reason}
+                maxLength={500}
+                onChange={(event) => setReason(event.target.value)}
+              />
             </label>
           </div>
           <div className="py-actions">
@@ -1078,7 +1290,11 @@ function ItemsPanel({ session, book }: { session: Session; book: Book }) {
           </div>
         </section>
       ) : (
-        <p className="py-caption">当前账号没有该账套的管理权限，不能登记工资项目规则；已有版本可只读查看。</p>
+        <p className="py-caption">
+          {writable
+            ? '当前账号没有该账套的管理权限，不能登记工资项目规则；已有版本可只读查看。'
+            : payrollFormalWriteHint}
+        </p>
       )}
       {actionError ? <ErrorNote message={actionError} /> : null}
       {notice ? <OkNote>{notice}</OkNote> : null}
@@ -1101,6 +1317,7 @@ function EmployeesPanel({ session, book }: { session: Session; book: Book }) {
     [session, book.id],
   );
   const canManage = Boolean(book.permissions.manage);
+  const writable = payrollBookIsRehearsal(book);
 
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -1131,21 +1348,25 @@ function EmployeesPanel({ session, book }: { session: Session; book: Book }) {
     }
     setSubmitting(true);
     try {
-      const result = await api<{ employee: { id: string }; note: string }>('/payroll/employees', session, {
-        method: 'POST',
-        body: {
-          book_id: book.id,
-          code: code.trim(),
-          name: name.trim(),
-          department: department.trim(),
-          position: position.trim(),
-          hired_on: hiredOn.trim(),
-          id_number_masked: idMasked.trim(),
-          bank_account_masked: bankMasked.trim(),
-          note: note.trim(),
-          data_basis: 'synthetic',
+      const result = await api<{ employee: { id: string }; note: string }>(
+        '/payroll/employees',
+        session,
+        {
+          method: 'POST',
+          body: {
+            book_id: book.id,
+            code: code.trim(),
+            name: name.trim(),
+            department: department.trim(),
+            position: position.trim(),
+            hired_on: hiredOn.trim(),
+            id_number_masked: idMasked.trim(),
+            bank_account_masked: bankMasked.trim(),
+            note: note.trim(),
+            data_basis: 'synthetic',
+          },
         },
-      });
+      );
       setNotice(result.note || '合成员工档案已登记。');
       state.reload();
       setCode('');
@@ -1223,18 +1444,28 @@ function EmployeesPanel({ session, book }: { session: Session; book: Book }) {
           </table>
         </div>
       )}
-      {canManage ? (
+      {writable && canManage ? (
         <section className="py-card">
           <h4>登记合成员工档案</h4>
-          <p className="py-caption">仅接受合成数据（data_basis=synthetic）；系统不连接银行、不做实名核验。</p>
+          <p className="py-caption">
+            仅接受合成数据（data_basis=synthetic）；系统不连接银行、不做实名核验。
+          </p>
           <div className="py-form">
             <label className="dw-field">
               <span>员工编码（至少 2 个字符）</span>
-              <input value={code} maxLength={60} onChange={(event) => setCode(event.target.value)} />
+              <input
+                value={code}
+                maxLength={60}
+                onChange={(event) => setCode(event.target.value)}
+              />
             </label>
             <label className="dw-field">
               <span>姓名（合成，至少 2 个字符）</span>
-              <input value={name} maxLength={100} onChange={(event) => setName(event.target.value)} />
+              <input
+                value={name}
+                maxLength={100}
+                onChange={(event) => setName(event.target.value)}
+              />
             </label>
             <label className="dw-field">
               <span>部门（可选）</span>
@@ -1278,7 +1509,11 @@ function EmployeesPanel({ session, book }: { session: Session; book: Book }) {
             </label>
             <label className="dw-field">
               <span>备注（可选）</span>
-              <input value={note} maxLength={300} onChange={(event) => setNote(event.target.value)} />
+              <input
+                value={note}
+                maxLength={300}
+                onChange={(event) => setNote(event.target.value)}
+              />
             </label>
           </div>
           <div className="py-actions">
@@ -1293,7 +1528,11 @@ function EmployeesPanel({ session, book }: { session: Session; book: Book }) {
           </div>
         </section>
       ) : (
-        <p className="py-caption">当前账号没有该账套的管理权限，不能登记员工档案；已有档案可只读查看。</p>
+        <p className="py-caption">
+          {writable
+            ? '当前账号没有该账套的管理权限，不能登记员工档案；已有档案可只读查看。'
+            : payrollFormalWriteHint}
+        </p>
       )}
       {actionError ? <ErrorNote message={actionError} /> : null}
       {notice ? <OkNote>{notice}</OkNote> : null}
@@ -1355,6 +1594,7 @@ function RunsPanel({ session, book }: { session: Session; book: Book }) {
   );
   const canEdit = Boolean(book.permissions.edit);
   const canReview = Boolean(book.permissions.review);
+  const writable = payrollBookIsRehearsal(book);
 
   const [selectedRunId, setSelectedRunId] = useState('');
   const detail = useLoad(
@@ -1411,7 +1651,8 @@ function RunsPanel({ session, book }: { session: Session; book: Book }) {
         setCreateError(`第 ${index + 1} 行基本工资须是以元为单位、最多两位小数的非负金额。`);
         return;
       }
-      const special = row.specialDeduction.trim() === '' ? 0 : payrollYuanToCents(row.specialDeduction);
+      const special =
+        row.specialDeduction.trim() === '' ? 0 : payrollYuanToCents(row.specialDeduction);
       if (special === null) {
         setCreateError(`第 ${index + 1} 行专项附加扣除须为非负金额或留空。`);
         return;
@@ -1622,7 +1863,9 @@ function RunsPanel({ session, book }: { session: Session; book: Book }) {
                     <td>
                       {line.earnings.length === 0
                         ? '—'
-                        : line.earnings.map((item) => `${item.name} ${payrollMoneyText(item.amount_cents)}`).join('；')}
+                        : line.earnings
+                            .map((item) => `${item.name} ${payrollMoneyText(item.amount_cents)}`)
+                            .join('；')}
                     </td>
                     <td className="py-num">{payrollMoneyText(line.gross_cents)}</td>
                     <td>
@@ -1656,7 +1899,7 @@ function RunsPanel({ session, book }: { session: Session; book: Book }) {
               </tbody>
             </table>
           </div>
-          {detailRun.status === 'draft' ? (
+          {writable && detailRun.status === 'draft' ? (
             <div className="py-review-form">
               <h5>独立复核批次 v{detailRun.version_no}</h5>
               <p className="py-caption">
@@ -1702,7 +1945,7 @@ function RunsPanel({ session, book }: { session: Session; book: Book }) {
           {reviewNotice ? <OkNote>{reviewNotice}</OkNote> : null}
         </section>
       ) : null}
-      {canEdit ? (
+      {writable && canEdit ? (
         <section className="py-card">
           <h4>生成工资批次</h4>
           <p className="py-caption">
@@ -1776,7 +2019,13 @@ function RunsPanel({ session, book }: { session: Session; book: Book }) {
               onClick={() =>
                 setLineDrafts((rows) => [
                   ...rows,
-                  { employeeId: '', baseSalary: '', specialDeduction: '0.00', siBase: '', quantities: '' },
+                  {
+                    employeeId: '',
+                    baseSalary: '',
+                    specialDeduction: '0.00',
+                    siBase: '',
+                    quantities: '',
+                  },
                 ])
               }
             >
@@ -1805,7 +2054,11 @@ function RunsPanel({ session, book }: { session: Session; book: Book }) {
           </div>
         </section>
       ) : (
-        <p className="py-caption">当前账号没有该账套的编辑权限，不能生成工资批次；已有批次可只读查看。</p>
+        <p className="py-caption">
+          {writable
+            ? '当前账号没有该账套的编辑权限，不能生成工资批次；已有批次可只读查看。'
+            : payrollFormalWriteHint}
+        </p>
       )}
       {createError ? <ErrorNote message={createError} /> : null}
       {createNotice ? <OkNote>{createNotice}</OkNote> : null}
@@ -1842,6 +2095,7 @@ function PaymentsPanel({ session, book }: { session: Session; book: Book }) {
     [session, book.id, period],
   );
   const canEdit = Boolean(book.permissions.edit);
+  const writable = payrollBookIsRehearsal(book);
 
   const [runId, setRunId] = useState('');
   const [amount, setAmount] = useState('');
@@ -1885,20 +2139,24 @@ function PaymentsPanel({ session, book }: { session: Session; book: Book }) {
     }
     setSubmitting(true);
     try {
-      const result = await api<{ payment: { id: string }; note: string }>('/payroll/payments', session, {
-        method: 'POST',
-        body: {
-          book_id: book.id,
-          run_id: selected.id,
-          run_version: selected.version_no,
-          run_fingerprint: selected.fingerprint,
-          amount_cents: cents,
-          paid_on: paidOn.trim(),
-          external_ref: externalRef.trim(),
-          note: note.trim(),
-          confirmed: true,
+      const result = await api<{ payment: { id: string }; note: string }>(
+        '/payroll/payments',
+        session,
+        {
+          method: 'POST',
+          body: {
+            book_id: book.id,
+            run_id: selected.id,
+            run_version: selected.version_no,
+            run_fingerprint: selected.fingerprint,
+            amount_cents: cents,
+            paid_on: paidOn.trim(),
+            external_ref: externalRef.trim(),
+            note: note.trim(),
+            confirmed: true,
+          },
         },
-      });
+      );
       setNotice(result.note || '工资发放事实已人工登记（系统未发起或以任何方式代发工资）。');
       state.reload();
       setRunId('');
@@ -1966,7 +2224,7 @@ function PaymentsPanel({ session, book }: { session: Session; book: Book }) {
           </table>
         </div>
       )}
-      {canEdit ? (
+      {writable && canEdit ? (
         <section className="py-card">
           <h4>登记发放事实（仅人工登记）</h4>
           {options.length === 0 ? (
@@ -1995,7 +2253,11 @@ function PaymentsPanel({ session, book }: { session: Session; book: Book }) {
             </label>
             <label className="dw-field">
               <span>发放金额（元）</span>
-              <input value={amount} maxLength={14} onChange={(event) => setAmount(event.target.value)} />
+              <input
+                value={amount}
+                maxLength={14}
+                onChange={(event) => setAmount(event.target.value)}
+              />
             </label>
             <label className="dw-field">
               <span>发放日期（YYYY-MM-DD）</span>
@@ -2015,7 +2277,11 @@ function PaymentsPanel({ session, book }: { session: Session; book: Book }) {
             </label>
             <label className="dw-field">
               <span>备注（可选）</span>
-              <input value={note} maxLength={300} onChange={(event) => setNote(event.target.value)} />
+              <input
+                value={note}
+                maxLength={300}
+                onChange={(event) => setNote(event.target.value)}
+              />
             </label>
           </div>
           <label className="py-check-line">
@@ -2040,7 +2306,9 @@ function PaymentsPanel({ session, book }: { session: Session; book: Book }) {
           </div>
         </section>
       ) : (
-        <p className="py-caption">当前账号没有该账套的编辑权限，不能登记发放事实。</p>
+        <p className="py-caption">
+          {writable ? '当前账号没有该账套的编辑权限，不能登记发放事实。' : payrollFormalWriteHint}
+        </p>
       )}
       {actionError ? <ErrorNote message={actionError} /> : null}
       {notice ? <OkNote>{notice}</OkNote> : null}
@@ -2086,6 +2354,7 @@ function VouchersPanel({ session, book }: { session: Session; book: Book }) {
     [session, book.id, period],
   );
   const canEdit = Boolean(book.permissions.edit);
+  const writable = payrollBookIsRehearsal(book);
 
   const [runId, setRunId] = useState('');
   const [voucherKind, setVoucherKind] = useState('accrual');
@@ -2224,7 +2493,7 @@ function VouchersPanel({ session, book }: { session: Session; book: Book }) {
           <p className="py-caption">{result.note}</p>
         </section>
       ) : null}
-      {canEdit ? (
+      {writable && canEdit ? (
         <section className="py-card">
           <h4>生成工资手工凭证申请</h4>
           {options.length === 0 ? (
@@ -2248,7 +2517,9 @@ function VouchersPanel({ session, book }: { session: Session; book: Book }) {
               <span>凭证类型</span>
               <select value={voucherKind} onChange={(event) => setVoucherKind(event.target.value)}>
                 <option value="accrual">工资计提凭证（借费用 / 贷应付工资与单位社保）</option>
-                <option value="payment">工资发放凭证（借应付工资 / 贷个税、个人社保、扣减项与银行）</option>
+                <option value="payment">
+                  工资发放凭证（借应付工资 / 贷个税、个人社保、扣减项与银行）
+                </option>
               </select>
             </label>
             <label className="dw-field">
@@ -2269,7 +2540,11 @@ function VouchersPanel({ session, book }: { session: Session; book: Book }) {
             </label>
             <label className="dw-field">
               <span>申请说明（可选）</span>
-              <input value={reason} maxLength={1000} onChange={(event) => setReason(event.target.value)} />
+              <input
+                value={reason}
+                maxLength={1000}
+                onChange={(event) => setReason(event.target.value)}
+              />
             </label>
           </div>
           <div className="py-block">
@@ -2305,7 +2580,11 @@ function VouchersPanel({ session, book }: { session: Session; book: Book }) {
           </div>
         </section>
       ) : (
-        <p className="py-caption">当前账号没有该账套的编辑权限，不能生成工资凭证申请。</p>
+        <p className="py-caption">
+          {writable
+            ? '当前账号没有该账套的编辑权限，不能生成工资凭证申请。'
+            : payrollFormalWriteHint}
+        </p>
       )}
       {actionError ? <ErrorNote message={actionError} /> : null}
       {notice ? <OkNote>{notice}</OkNote> : null}
@@ -2366,10 +2645,11 @@ export function PayrollWorkbench({
     <div className="ep py">
       <div className="ep-head">
         <div>
-          <h2>工资与社保</h2>
+          <h2>工资与社保{book ? <PurposeBadge book={book} /> : null}</h2>
           <p className="dw-sub">
-            H1 通用工资/社保引擎：政策版本（人工登记 + 独立确认）→ 工资项目规则 → 合成员工 → 工资批次（逐分计算、独立复核）→
-            发放登记（仅人工事实）→ 计提/发放凭证申请（既有手工凭证复核与过账链路）。
+            H1 通用工资/社保引擎：政策版本（人工登记 + 独立确认）→ 工资项目规则 → 合成员工 →
+            工资批次（逐分计算、独立复核）→ 发放登记（仅人工事实）→
+            计提/发放凭证申请（既有手工凭证复核与过账链路）。
           </p>
         </div>
         <label className="dw-field ep-book-select">
@@ -2391,6 +2671,16 @@ export function PayrollWorkbench({
       <p className="py-notice" role="note">
         {payrollBoundaryNotice}
       </p>
+      {book ? (
+        <p
+          className={`py-notice py-purpose-banner ${
+            payrollBookIsRehearsal(book) ? 'is-rehearsal' : 'is-formal'
+          }`}
+          role={payrollBookIsRehearsal(book) ? 'note' : 'alert'}
+        >
+          {payrollBookIsRehearsal(book) ? payrollRehearsalNotice : payrollFormalNotice}
+        </p>
+      ) : null}
       {!book || !book.company_id ? (
         <p className="dw-empty">请选择账套后使用工资与社保。</p>
       ) : (
@@ -2410,7 +2700,8 @@ export function PayrollWorkbench({
             ))}
           </div>
           <p className="py-caption">
-            当前账套期间：{book.period} · 仅合成员工数据 · 不内置法定税率 · 不代发工资 · 不直连个税申报 · 不自动审批或过账。
+            当前账套期间：{book.period} · {payrollBookPurposeLabel(book)} · 仅合成员工数据 ·
+            不内置法定税率 · 不代发工资 · 不直连个税申报 · 不自动审批或过账。
           </p>
           {tab === 'overview' ? <OverviewPanel session={session} book={book} /> : null}
           {tab === 'policies' ? <PoliciesPanel session={session} book={book} /> : null}
