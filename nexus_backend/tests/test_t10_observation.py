@@ -68,3 +68,22 @@ def test_dual_period_handover_and_external_work(tmp_path):
     save(folder / "shifts.csv", shifts)
     with pytest.raises(ValueError):
         pilot.compare(folder, "2026-12", "taxi01")
+
+
+def test_blind_timer_and_help_are_per_person(tmp_path):
+    folder = tmp_path / "blind"
+    pilot.prepare(folder, "2026-12", "taxi01")
+    path = folder / "blind.csv"
+    rows = fill(path, True)
+    rows[4][3] = "61"
+    rows[2][5] = "1"
+    rows[7][5] = "1"
+    save(path, rows)
+    report = pilot.blind(path)
+    assert report["independent"] == 4 and not report["target_met"]
+    assert report["overdue"] == 1 and report["help_count"] == 2
+    assert report["by_cohort"] == {"首次": 3, "熟练": 1}
+    rows[7][5] = "-1"
+    save(path, rows)
+    with pytest.raises(ValueError):
+        pilot.blind(path)

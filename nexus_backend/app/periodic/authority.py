@@ -61,13 +61,24 @@ def closing_plan(conn, book):
     main = authority_summary(conn, book["firm_id"], book["company_id"])
     setup = _latest(conn, book["id"])
     period = book["period"]
-    policy = conn.execute(
-        "SELECT p.id,p.version,p.formal_book_system,p.approved_by FROM accounting_policies p "
-        "JOIN ledger_periods lp ON lp.ledger_id=p.ledger_id WHERE lp.book_id=? "
-        "AND p.status='active' AND p.effective_from<=? AND (p.effective_to IS NULL OR p.effective_to>=?) "
-        "ORDER BY p.version DESC LIMIT 1",
-        (book["id"], period, period),
-    ).fetchone()
+    from ..accounting.database import PostgresConnection
+
+    if isinstance(conn, PostgresConnection):
+        # Direct policy rows are manager-only. All authorized participants
+        # must fingerprint the same approved policy for this book and month.
+        policy = conn.execute(
+            "SELECT id,version,formal_book_system,approved_by FROM accounting.book_active_policy(?) "
+            "WHERE effective_from<=? AND (effective_to IS NULL OR effective_to>=?)",
+            (book["id"], period, period),
+        ).fetchone()
+    else:
+        policy = conn.execute(
+            "SELECT p.id,p.version,p.formal_book_system,p.approved_by FROM accounting_policies p "
+            "JOIN ledger_periods lp ON lp.ledger_id=p.ledger_id WHERE lp.book_id=? "
+            "AND p.status='active' AND p.effective_from<=? AND (p.effective_to IS NULL OR p.effective_to>=?) "
+            "ORDER BY p.version DESC LIMIT 1",
+            (book["id"], period, period),
+        ).fetchone()
     mode = profile["mode"] if profile["confirmed"] else "unconfirmed"
     problem = ""
     setup_blocked = False

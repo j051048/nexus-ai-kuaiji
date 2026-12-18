@@ -161,12 +161,21 @@
   gap: 14px;
   margin: 0;
 }
+.pilot-roster dl > div {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  margin: 0;
+  font-size: 14px;
+}
 .pilot-roster dt {
   font-weight: 700;
   color: #12614f;
 }
 .pilot-roster dd {
   margin: 0;
+  text-align: left;
+  color: inherit;
 }
 .pilot-roster p {
   margin: 10px 0;

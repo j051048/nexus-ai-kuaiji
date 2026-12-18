@@ -130,6 +130,12 @@ def blind(path):
     n = len(PEOPLE) - len(failed)
     return dict(
         independent=n,
+        by_cohort={
+            cohort: sum(p.startswith(cohort) and p not in failed for p in PEOPLE)
+            for cohort in ("首次", "熟练")
+        },
+        overdue=sum(1 for (_, task), row in rows.items() if TASKS[task] and row[0] > TASKS[task]),
+        seconds_by_task={task: [rows[person, task][0] for person in PEOPLE] for task in TASKS},
         participants=len(PEOPLE),
         observations=len(rows),
         safety=safety,

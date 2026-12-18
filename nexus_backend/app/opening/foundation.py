@@ -377,7 +377,11 @@ class Foundation:
         return self._append(actor, book_id, request, True)
 
     def _append(self, actor, book_id, request, approve):
-        with self.db.transaction(actor=actor, write=True) as conn:
+        with self.db.transaction(actor=actor) as read:
+            company = AccessControl().book(read, actor, book_id, "review")["company_id"]
+        with self.db.transaction(
+            actor=actor, write=True, company_id=company, write_scope="company"
+        ) as conn:
             book = self._scope(conn, actor, book_id, True)
             prior = _latest(conn, book_id)
             version = prior["version"] if prior else 0
@@ -419,6 +423,12 @@ class Foundation:
                 raise AccountingError("本期已有正式凭证，不能改变已启用的账套参数", 409)
             if config["external_id"]:
                 if isinstance(conn, PostgresConnection):
+                    # An external book number is unique across this firm's ledgers.
+                    # Lock the same normalized key before the conflict read.
+                    conn.execute(
+                        "SELECT pg_advisory_xact_lock(hashtext(?), hashtext(lower(?)))",
+                        ("book-setup:" + actor.firm_id, config["external_id"]),
+                    )
                     conflict = conn.execute(
                         "SELECT accounting.book_setup_conflict(?,?)",
                         (book_id, config["external_id"]),

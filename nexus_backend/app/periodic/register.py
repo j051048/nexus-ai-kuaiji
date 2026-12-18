@@ -233,7 +233,10 @@ class Register:
         return dict(id=eid, revision=rev, asset_id=asset_id)
 
     def propose(self, actor, b, p):
-        with self.s.db.transaction(write=True, actor=actor) as conn:
+        company = self.s.accounting._company_of_book(actor, b)
+        with self.s.db.transaction(
+            write=True, actor=actor, company_id=company, write_scope="company"
+        ) as conn:
             book, ledger = self.scope(conn, actor, b)
             data = p.model_dump()
             for k in ("number", "plate", "department", "acceptance", "evidence"):
@@ -365,7 +368,10 @@ class Register:
             return self.compute(conn, actor, book, ledger, p)
 
     def submit(self, actor, b, p, digest):
-        with self.s.db.transaction(actor=actor, write=True) as conn:
+        company = self.s.accounting._company_of_book(actor, b)
+        with self.s.db.transaction(
+            write=True, actor=actor, company_id=company, write_scope="company"
+        ) as conn:
             book, ledger = self.scope(conn, actor, b)
             prev = history(conn, book, ledger).get("stock:" + b, [])
             result = self.compute(conn, actor, book, ledger, p)
@@ -388,7 +394,10 @@ class Register:
             )
 
     def decide(self, actor, b, eid, approve):
-        with self.s.db.transaction(actor=actor, write=True) as conn:
+        company = self.s.accounting._company_of_book(actor, b)
+        with self.s.db.transaction(
+            write=True, actor=actor, company_id=company, write_scope="company"
+        ) as conn:
             book, ledger = self.scope(conn, actor, b, review=True)
             row = next(
                 (

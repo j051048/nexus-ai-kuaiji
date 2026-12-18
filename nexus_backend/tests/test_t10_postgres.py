@@ -21,3 +21,81 @@ def test_two_period_rollout_and_failure_recovery(pg_migrated, monkeypatch):
         _run_copy_scenario(db, uuid4().hex[:8], monkeypatch)
     finally:
         db.close()
+
+
+def test_close_basis_independent_of_manager_rights(pg_migrated):
+    from app.periodic.authority import closing_plan
+    from app.accounting.access import AccessControl
+    from test_opt07_writeoff import make_book
+
+    db = Database(APP_URL)
+    try:
+        case = make_book(db)
+        b = case.book["id"]
+
+        def basis(who):
+            with db.transaction(actor=who) as conn:
+                book = AccessControl().book(conn, who, b, "read")
+                if who == case.maker:
+                    assert not conn.execute(
+                        "SELECT 1 FROM accounting_policies WHERE company_id=?",
+                        (book["company_id"],),
+                    ).fetchone()
+                    assert conn.execute(
+                        "SELECT 1 FROM accounting.book_active_policy(?)", (b,)
+                    ).fetchone()
+                return closing_plan(conn, book)["basis"]
+
+        assert basis(case.manager) == basis(case.maker) == basis(case.reviewer)
+    finally:
+        db.close()
+
+
+def test_external_id_unique_under_two_company_locks(pg_migrated, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from app.accounting.database import PostgresConnection
+    from app.accounting.domain import AccountingError
+    from app.accounting.models import BookCreate, CompanyCreate
+    from app.opening.foundation import Foundation
+    from app.opening.service import OpeningService
+    from test_t01_t08_workspace_postgres import _case
+    from test_t123_foundation import options
+
+    db = Database(APP_URL)
+    try:
+        case = _case(db)
+        company = case.directory.create_company(case.manager, CompanyCreate(name="独立法人"))
+        second = case.ledger.create_book(
+            case.manager, BookCreate(name="另一法人", period="2026-10", company_id=company["id"])
+        )
+        original = PostgresConnection.execute
+        pending, finished = Event(), Event()
+
+        def pause_before_first_insert(self, sql, *a, **kw):
+            if "INSERT INTO book_setup_events" in sql and not pending.is_set():
+                pending.set()
+                finished.wait(2)
+            return original(self, sql, *a, **kw)
+
+        monkeypatch.setattr(PostgresConnection, "execute", pause_before_first_insert)
+
+        def save(book, code):
+            try:
+                return Foundation(OpeningService(db)).save(
+                    case.manager, book["id"], options(source="external", external_id=code)
+                )["status"]
+            except AccountingError as exc:
+                assert exc.status == 409 and "外部账套编号" in exc.detail
+                return "blocked"
+            finally:
+                finished.set()
+
+        with ThreadPoolExecutor(2) as pool:
+            one = pool.submit(save, case.book, "Tplus-003")
+            assert pending.wait(10)
+            two = pool.submit(save, second, "tplus-003")
+            assert sorted([one.result(), two.result()]) == ["blocked", "pending"]
+    finally:
+        db.close()

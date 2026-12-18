@@ -636,7 +636,10 @@ class MonthEnd:
     def generate(self, actor, b, revision, digest):
         from ..periodic.service import PeriodicService
 
-        with self.db.transaction(actor=actor, write=True) as conn:
+        company = self.docs._scope(actor, b, "edit")
+        with self.db.transaction(
+            actor=actor, write=True, company_id=company, write_scope="company"
+        ) as conn:
             book = self.docs.access.book(conn, actor, b, "edit")
             self.docs._require_open_period(conn, b, book["period"])
             if conn.execute(

@@ -46,6 +46,12 @@ for (const [width, height] of [
     await panel.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByText(/另需.*复核/)).toBeVisible();
+    expect(
+      await page
+        .locator('.pilot-roster dd')
+        .first()
+        .evaluate((node) => parseFloat(getComputedStyle(node).fontSize)),
+    ).toBeGreaterThanOrEqual(14);
     const target = page.getByRole('combobox', { name: '目标企业', exact: true });
     const source = page.getByLabel(/参考同类客户/);
     await target.selectOption(ids[1]);
@@ -81,6 +87,7 @@ for (const [width, height] of [
     }
     await page.screenshot({ path: testInfo.outputPath('onboarding.png'), fullPage: true });
     await page.reload();
+    await expect(page.getByRole('heading', { name: '客户标准化开通', exact: true })).toBeVisible();
     await expect(page.getByText(/新增 1 个停用候选/)).toHaveCount(0);
     await page.goBack();
     await expect(page.getByRole('heading', { name: '全所工作台', exact: true })).toBeVisible();
