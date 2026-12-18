@@ -272,13 +272,19 @@ for (const [device, viewport] of [
         {
           account_id: f.accounts[0].id,
           account_version: 1,
-          debit: '100.00',
+          debit: '3550.00',
           credit: '0.00',
         },
-        { account_id: revenue.id, account_version: 1, debit: '0.00', credit: '100.00' },
+        { account_id: revenue.id, account_version: 1, debit: '0.00', credit: '3550.00' },
       ],
     });
 
+    await page.locator('.an-filters').getByRole('button',{name:'重新查询'}).click();
+    const pair=page.locator('.an-section tr').filter({hasText:'虚构主营业务收入'}).first();
+    await pair.locator('summary').click();
+    await expect(pair.getByText(/3550.00 元/).first()).toBeVisible();
+    await expect(pair.getByText('未找到本期来源行')).toBeVisible();
+    await pair.locator('summary').click();
     await entry.getByRole('button', { name: '发起收入异常调查', exact: true }).click();
     panel = entry.locator('.bi-panel');
     await expect(panel).toBeVisible({ timeout: 30_000 });

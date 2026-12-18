@@ -181,6 +181,7 @@ test('D4 电子凭证档案中心：冻结依据、归档号/版本/指纹、缺
     timeout: 30_000,
   });
   await expect(region.getByRole('status')).toContainText('条已归档');
+  await expect(region.getByText('归集清单一致')).toBeVisible();
   await expect(region.getByRole('status')).toContainText('条缺件');
   await expect(region.getByRole('button', { name: /ARC-202610-0001/ })).toContainText(
     'V1 · 当前版本',
