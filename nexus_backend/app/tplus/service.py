@@ -39,6 +39,7 @@ from ..exception_pool.models import POOL_STATUSES
 from ..posting.service import PostingService
 from ..tplus_recon.gate import deactivation_gate
 from .authority import authority_summary
+from .handoff import annotate, dimensions, posted_keys
 from .models import (
     AUTHORITY_ACTION_LABELS,
     AUTHORITY_LABELS,
@@ -512,7 +513,37 @@ class TplusService:
             raise AccountingError("当前账套没有可导出的已记账凭证", 409)
         output = io.StringIO(newline="")
         writer = csv.writer(output, lineterminator="\r\n")
-        writer.writerow(VOUCHER_HEADERS)
+        with_aux = bool(
+            conn.execute(
+                "SELECT 1 FROM voucher_lines l JOIN vouchers v ON v.id=l.voucher_id WHERE v.book_id=? AND l.aux_json <> '{}' LIMIT 1",
+                (book["id"],),
+            ).fetchone()
+        )
+        extra = (
+            ["分录行号", "辅助核算", "内部凭证字", "外部账套", "会计期间", "审核版本"]
+            if with_aux
+            else []
+        )
+        writer.writerow(VOUCHER_HEADERS + extra)
+        profile = conn.execute(
+            "SELECT version,fingerprint,config_json FROM tax_pilot_profiles WHERE company_id=? AND firm_id=? AND status='confirmed' ORDER BY version DESC LIMIT 1",
+            (book["company_id"], book["firm_id"]),
+        ).fetchone()
+        contract = dict(
+            layout="local-aux-v1" if with_aux else "local-v1",
+            encoding="UTF-8 BOM",
+            fields=VOUCHER_HEADERS + extra,
+        )
+        if profile:
+            config = json.loads(profile["config_json"])
+            contract.update(
+                profile_version=profile["version"],
+                profile_hash=profile["fingerprint"],
+                target=config.get("tplus_version"),
+                template_hash=config.get("template_sha256"),
+            )
+        if setup:
+            contract["setup_hash"] = fingerprint(setup)
         items = []
         total_debit = 0
         total_credit = 0
@@ -550,6 +581,21 @@ class TplusService:
                 "credit_cents": credit,
                 "line_count": len(lines),
             }
+            if (
+                voucher["status"] != "posted"
+                or not voucher["review_completion_id"]
+                or not voucher["review_reviewer_id"]
+            ):
+                raise AccountingError("存在缺少复核依据的凭证，请先补齐复核", 409)
+            if with_aux or setup or profile:
+                payload.update(
+                    contract=contract,
+                    review_version=voucher["review_policy_version"],
+                    policy_version=voucher["voucher_review_policy_version"],
+                    source_version=voucher["source_version"],
+                    review_id=voucher["review_completion_id"],
+                    voucher_hash=voucher["content_fingerprint"],
+                )
             word = voucher["voucher_type"]
             if setup:
                 word = setup["words"][word]
@@ -562,10 +608,16 @@ class TplusService:
                 payload["external_word"] = word
                 payload["external_book_id"] = setup["external_id"]
             for line in lines:
-                if setup and json.loads(line["aux_json"] or "{}"):
-                    raise AccountingError(
-                        "标准凭证文件不含辅助栏，请使用已核对辅助映射的交接模板", 409
-                    )
+                extra_values = []
+                if with_aux:
+                    extra_values = [
+                        str(line["line_no"]),
+                        dimensions(conn, book, json.loads(line["aux_json"])),
+                        safe_csv_text(voucher["voucher_type"]),
+                        safe_csv_text(payload.get("external_book_id") or book["id"]),
+                        book["period"],
+                        str(payload["review_version"]),
+                    ]
                 writer.writerow(
                     [
                         safe_csv_text(voucher["id"]),
@@ -581,6 +633,7 @@ class TplusService:
                         safe_csv_text(voucher["source_id"] or ""),
                         safe_csv_text(voucher["posted_by"]),
                         safe_csv_text(voucher["posted_at"]),
+                        *extra_values,
                     ]
                 )
                 row_count += 1
@@ -601,6 +654,7 @@ class TplusService:
         return {
             "content_text": "\ufeff" + output.getvalue(),
             "row_count": row_count,
+            "contract": contract,
             "total_debit_cents": total_debit,
             "total_credit_cents": total_credit,
             "items": items,
@@ -900,7 +954,13 @@ class TplusService:
             "batch": self._batch_view(conn, row),
             "versions": [self._version_view(version_row) for version_row in version_rows],
             "items_version": items_version,
-            "items": [self._item_view(item) for item in items] if content_available else [],
+            "items": annotate(
+                conn, row, items_version, [self._item_view(item) for item in items], receipts
+            )
+            if content_available and row["dataset"] == "vouchers"
+            else [self._item_view(item) for item in items]
+            if content_available
+            else [],
             "content": {
                 "version": items_version,
                 "filename": version_row["filename"],
@@ -1117,6 +1177,7 @@ class TplusService:
             period=book["period"],
             dataset=payload.dataset,
             rows=build["row_count"],
+            contract=build.get("contract"),
             debit=build["total_debit_cents"],
             credit=build["total_credit_cents"],
             digest=_sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False)),
@@ -1508,8 +1569,10 @@ class TplusService:
     # ---------------------------------------------------------- D3 receipts
     def _parse_receipt(self, content, batch_row, version_row, dataset):
         text = content.lstrip("\ufeff")
-        reader = csv.reader(io.StringIO(text))
-        rows = list(reader)
+        try:
+            rows = list(csv.reader(io.StringIO(text), strict=True))
+        except csv.Error as exc:
+            raise AccountingError("回执 CSV 引号或列格式错误", 422) from exc
         if not rows:
             raise AccountingError("回执文件为空", 422)
         header = [cell.strip() for cell in rows[0]]
@@ -1542,8 +1605,14 @@ class TplusService:
             if key in seen:
                 raise AccountingError(f"回执第 {index} 行对象键重复：{key}", 422)
             seen.add(key)
+            posted = dataset == "vouchers" and record["回执状态"] == "已记账"
+            if posted or (dataset == "vouchers" and record["回执状态"] == "已接收"):
+                record["回执状态"] = "成功"
             if record["回执状态"] not in RECEIPT_STATUSES:
-                raise AccountingError(f"回执第 {index} 行回执状态无效：须为 成功/失败", 422)
+                raise AccountingError(
+                    f"回执第 {index} 行回执状态无效：请填写成功或失败，凭证也可填已接收或已记账",
+                    422,
+                )
             note = record["回执说明"]
             if len(note) > 500:
                 raise AccountingError(f"回执第 {index} 行回执说明过长", 422)
@@ -1583,6 +1652,7 @@ class TplusService:
                     "item_key": key,
                     "external_ref": external_ref,
                     "receipt_status": record["回执状态"],
+                    "posted": posted,
                     "note": note,
                     "debit_cents": debit,
                     "credit_cents": credit,
@@ -1838,8 +1908,9 @@ class TplusService:
                         "connectivity": "batch_file_no_realtime",
                         "boundary_note": TPLUS_CONNECTIVITY_NOTE,
                     }
-            if any(item["result_status"] == "matched" for item in existing_rows):
-                raise AccountingError("该批次版本回执已逐项匹配，无需重复登记", 409)
+            if any(item["receipt_ref"] == payload.receipt_ref for item in existing_rows):
+                raise AccountingError("回执引用已使用，请核对原文件，变更需新编号", 409)
+            matched = any(item["result_status"] == "matched" for item in existing_rows)
             version_row = conn.execute(
                 "SELECT * FROM tplus_export_versions WHERE batch_id=? AND version=?",
                 (batch_id, batch_version),
@@ -1848,7 +1919,14 @@ class TplusService:
                 raise AccountingError("导出批次版本不存在", 409)
             parsed_rows = self._parse_receipt(payload.content, row, version_row, row["dataset"])
             parsed_by_key = {entry["item_key"]: entry for entry in parsed_rows}
+            if matched and (
+                row["dataset"] != "vouchers" or not all(x["posted"] for x in parsed_rows)
+            ):
+                raise AccountingError("该批次版本回执已逐项匹配，只能补已记账依据", 409)
             if row["dataset"] == "vouchers":
+                previous_posts = posted_keys(conn, batch_id, batch_version)
+                if any(x["item_key"] in previous_posts and not x["posted"] for x in parsed_rows):
+                    raise AccountingError("已有记账依据，不可回退状态", 409)
                 if not self.current_voucher_export_matches(conn, book, row):
                     raise AccountingError("凭证集合已变化，请先人工核对旧批次及回执", 409)
                 self._carry_matches(conn, book, existing_rows, parsed_by_key)
@@ -1938,6 +2016,8 @@ class TplusService:
             matched_count = sum(1 for r in results if r["result"] == "matched")
             diff_count = len(results) - matched_count
             result_status = "matched" if diff_count == 0 else "diff"
+            if matched and diff_count:
+                raise AccountingError("补录记账结果必须与已接收明细一致", 409)
             stamp = now()
             receipt_id = uuid4().hex
             receipt_item_ids = [uuid4().hex for _ in results]
@@ -2061,6 +2141,43 @@ class TplusService:
                 "connectivity": "batch_file_no_realtime",
                 "boundary_note": TPLUS_CONNECTIVITY_NOTE,
             }
+
+    def rejected_file(self, actor, batch_id, version):
+        with self.db.transaction(actor=actor) as conn:
+            row = conn.execute(
+                "SELECT * FROM tplus_export_batches WHERE id=?", (batch_id,)
+            ).fetchone()
+            if not row or row["dataset"] != "vouchers":
+                raise AccountingError("找不到凭证批次", 404)
+            book = self.access.book(conn, actor, row["book_id"], "read")
+            self._owned_batch(row, book)
+            self._require_batch_write(conn, actor, book, row)
+            data = self._batch_detail(conn, actor, row, book=book)
+            if not data["content_available"] or row["version"] != version:
+                raise AccountingError("批次或回执已变化，请刷新核对", 409)
+            keys = {item["item_key"] for item in data["items"] if item["stage"] == "rejected"}
+            if not keys:
+                raise AccountingError("没有明确拒收的凭证，待核实项目不得重送", 409)
+            previous = conn.execute(
+                "SELECT DISTINCT i.item_key FROM tplus_export_receipt_items i JOIN tplus_export_batches b ON b.id=i.batch_id WHERE b.book_id=? AND i.result='matched'",
+                (book["id"],),
+            ).fetchall()
+            if any(x["item_key"] in keys for x in previous):
+                raise AccountingError("其他回执已接收相关凭证，请先人工核实", 409)
+            source = data["content"]["content"]
+            if _sha256(source) != row["content_sha256"]:
+                raise AccountingError("文件摘要已变化，请人工核实", 409)
+            rows = csv.reader(io.StringIO(source))
+            out = io.StringIO(newline="")
+            writer = csv.writer(out)
+            writer.writerow(next(rows))
+            writer.writerows(r for r in rows if r[0] in keys)
+            return dict(
+                content=out.getvalue(),
+                filename="rejected-" + row["filename"],
+                count=len(keys),
+                version=version,
+            )
 
     def list_receipts(self, actor, batch_id):
         with self.db.transaction(actor=actor) as conn:

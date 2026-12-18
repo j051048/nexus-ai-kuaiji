@@ -7,7 +7,9 @@ to reviewed repair/insurance/OA batches. Shared costs without a vehicle stay in
 
 from __future__ import annotations
 
+import calendar
 import json
+from datetime import date
 from collections import defaultdict
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -30,6 +32,102 @@ def _age_days(value, today):
         return None
 
 
+def _contract_rows(conn, book, period, fees, costs, vehicles, drivers):
+    """Group only proven service-day relationships. Never distribute a shared or undated cost."""
+    try:
+        first = date.fromisoformat(period + "-01")
+    except ValueError as e:
+        raise AccountingError("无效期间", 422) from e
+    assignments = defaultdict(list)
+    for row in conn.execute(
+        "SELECT vehicle_id,driver_id,contract_external_id,valid_from,valid_to FROM transport_assignments WHERE firm_id=? AND company_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>=?)",
+        (
+            book["firm_id"],
+            book["company_id"],
+            str(first.replace(day=calendar.monthrange(first.year, first.month)[1])),
+            period + "-01",
+        ),
+    ).fetchall():
+        assignments[row["vehicle_id"]].append(row)
+    contracts = {}
+
+    def match(vehicle, driver, day):
+        try:
+            day = date.fromisoformat(str(day)).isoformat()
+        except ValueError:
+            return None
+        if day[:7] != period:
+            return None
+        active = {
+            (a["driver_id"], a["contract_external_id"])
+            for a in assignments[vehicle]
+            if (driver is None or driver == a["driver_id"])
+            and str(a["valid_from"]) <= day
+            and (not a["valid_to"] or str(a["valid_to"]) >= day)
+        }
+        if len(active) != 1:
+            return None
+        d, contract = active.pop()
+        if not contract or d not in drivers or vehicle not in vehicles:
+            return None
+        return contracts.setdefault(
+            (contract, vehicle, d),
+            dict(
+                contract=contract,
+                vehicle=vehicles[vehicle]["external_id"],
+                driver=drivers[d]["external_id"],
+                fee_cents=0,
+                cost_cents=0,
+                outstanding_cents=0,
+            ),
+        )
+
+    dates = {}
+    for src in conn.execute(
+        "SELECT DISTINCT s.id,s.rows_json FROM tax_source_files s JOIN tax_fee_batch_rows r ON r.source_file_id=s.id JOIN tax_fee_batches b ON b.id=r.batch_id WHERE b.book_id=? AND s.book_id=? AND b.period=? AND b.status='reviewed' AND s.status='active'",
+        (book["id"], book["id"], period),
+    ).fetchall():
+        dates[src["id"]] = {
+            r["row_number"]: r.get("date")
+            for r in json.loads(src["rows_json"])
+            if r.get("row_number") is not None
+        }
+    open_amounts = {
+        r["batch_row_id"]: int(r["balance"])
+        for r in conn.execute(
+            "SELECT i.batch_row_id,i.amount_cents-COALESCE((SELECT SUM(a.amount_cents) FROM fee_receivable_allocations a WHERE a.receivable_id=i.id AND a.reversed_at IS NULL),0)+COALESCE((SELECT SUM(r.amount_cents) FROM fee_receivable_refunds r WHERE r.receivable_id=i.id),0) AS balance FROM fee_receivable_items i WHERE i.book_id=? AND i.period=?",
+            (book["id"], period),
+        ).fetchall()
+    }
+    missing_fee = missing_cost = 0
+    for r in fees:
+        day = dates.get(r["source_file_id"], {}).get(r["source_row_number"])
+        target = match(r["vehicle_id"], r["driver_id"], day)
+        if not target:
+            missing_fee += r["net_cents"]
+            continue
+        target["fee_cents"] += r["net_cents"]
+        if target["outstanding_cents"] is not None and r["net_cents"]:
+            if r["id"] in open_amounts:
+                target["outstanding_cents"] += open_amounts[r["id"]]
+            else:
+                target["outstanding_cents"] = None
+    ids = {v["external_id"]: v["id"] for v in vehicles.values()}
+    for r in costs:
+        payload = json.loads(r["payload_json"])
+        vehicle = ids.get(payload.get("vehicle_external_id"))
+        target = match(vehicle, None, str(payload.get("date") or ""))
+        if not target:
+            missing_cost += r["amount_cents"]
+        else:
+            target["cost_cents"] += r["amount_cents"]
+    return dict(
+        contracts=[contracts[k] for k in sorted(contracts)],
+        contract_unassigned_cost_cents=missing_cost,
+        contract_unassigned_fee_cents=missing_fee,
+    )
+
+
 class FleetMetricsService:
     def __init__(self, db):
         self.db = db
@@ -43,7 +141,7 @@ class FleetMetricsService:
         if len(period) != 7 or period[4] != "-":
             raise AccountingError("期间格式应为 YYYY-MM", 422)
         with self.db.transaction(actor=actor) as conn:
-            self._book(conn, actor, book_id)
+            book = self._book(conn, actor, book_id)
             vehicles = {
                 row["id"]: {
                     "id": row["id"],
@@ -67,7 +165,7 @@ class FleetMetricsService:
             }
             by_external = {v["external_id"]: v for v in vehicles.values()}
             fee_rows = conn.execute(
-                "SELECT r.driver_id,r.vehicle_id,r.net_cents,b.id AS batch_id "
+                "SELECT r.id,r.source_file_id,r.source_row_number,r.driver_id,r.vehicle_id,r.net_cents,b.id AS batch_id "
                 "FROM tax_fee_batch_rows r JOIN tax_fee_batches b ON b.id=r.batch_id "
                 "WHERE b.book_id=? AND b.period=? AND b.status='reviewed' AND r.status='adopted'",
                 (book_id, period),
@@ -153,7 +251,7 @@ class FleetMetricsService:
                 "SELECT s.id AS driver_id,s.external_id,s.display_name,"
                 "i.id AS item_id,i.counterparty_id,i.amount_cents,i.created_at "
                 "FROM settlement_items i JOIN transport_subjects s "
-                "ON s.external_id=i.counterparty_id AND s.kind='driver' "
+                "ON s.company_id=i.company_id AND s.firm_id=i.firm_id AND s.external_id=i.counterparty_id AND s.kind='driver' "
                 "WHERE i.book_id=? AND i.direction='income' AND i.clearing_account='1122'",
                 (book_id,),
             ).fetchall()
@@ -225,6 +323,7 @@ class FleetMetricsService:
             return {
                 "book_id": book_id,
                 "period": period,
+                **_contract_rows(conn, book, period, fee_rows, cost_rows, vehicles, drivers),
                 "vehicles": lines,
                 "drivers": sorted(drivers.values(), key=lambda d: (d["name"], d["id"])),
                 "totals": {

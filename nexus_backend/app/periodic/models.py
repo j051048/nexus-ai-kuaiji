@@ -69,6 +69,7 @@ class GeneratePeriodic(InputModel):
 
 
 class ClosingGenerate(GeneratePeriodic):
+    expected_basis: StrictStr | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     profit_account_id: StrictStr = Field(min_length=1, max_length=100)
     profit_account_version: int = Field(strict=True, ge=1)
 
@@ -80,6 +81,9 @@ class DraftCommand(InputModel):
 
 class ClosingEvidenceWrite(InputModel):
     """An external closing result is correspondence evidence, never a posting."""
+
+    expected_basis: StrictStr | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    period: StrictStr | None = None
 
     book_id: StrictStr = Field(min_length=1, max_length=100)
     source_system: StrictStr = Field(min_length=1, max_length=80)

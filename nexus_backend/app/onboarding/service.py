@@ -1,15 +1,12 @@
 """Readiness, resumable onboarding runs and governed template copying."""
 
 import json
-from datetime import date
 from uuid import uuid4
 
 from ..accounting.catalog import CatalogService
 from ..accounting.catalog_models import TemplateDefinition
 from ..accounting.domain import AccountingError
-from ..accounting.service import now
-from ..ledgers.models import EntityCreate
-from ..service_plans.models import PlanSave, TemplateCreate
+from ..accounting.service import fingerprint, now
 
 
 class OnboardingService:
@@ -97,6 +94,11 @@ class OnboardingService:
                 if source
                 else 0
             )
+            rows, digest = (
+                self._copy_preview(conn, actor, source, target)
+                if source and target and target["period_status"] == "open"
+                else ([], None)
+            )
             opening = (
                 conn.execute(
                     "SELECT 1 FROM monthly_baselines b JOIN monthly_baseline_confirmations c "
@@ -130,6 +132,8 @@ class OnboardingService:
             "target_book_id": target["id"] if target else None,
             "source_book_id": source["id"] if source else None,
             "resources": {
+                "journal_templates": len(rows),
+                "preview_digest": digest,
                 "service_plan": bool(plan and not target_plan),
                 "material_templates": material_count,
                 "bank_accounts": bank_count,
@@ -241,194 +245,98 @@ class OnboardingService:
                 raise AccountingError("开通记录不存在或无权访问", 404)
             return self._json(row)
 
+    def _copy_preview(self, conn, actor, source, target):
+        self.catalog._book(conn, actor, source["id"])
+        self.catalog._book(conn, actor, target["id"])
+        rows = self.catalog._templates(conn, source["id"], active_only=True)
+        digest = fingerprint(
+            {
+                "scope": [
+                    actor.firm_id,
+                    actor.user_id,
+                    source["company_id"],
+                    source["id"],
+                    target["company_id"],
+                    target["id"],
+                    target["period"],
+                ],
+                "versions": [
+                    (row["id"], row["current_version"], fingerprint(json.loads(row["definition"])))
+                    for row in rows
+                ],
+            }
+        )
+        return rows, digest
+
+    @staticmethod
+    def _structure(data):
+        # Never copy free text, source identifiers or activation state.
+        keys = ("business_type", "direction", "category", "payment_status", "lines")
+        return {key: data.get(key) for key in keys}
+
     def copy_catalog_templates(self, actor, request):
         if request.source_company_id == request.target_company_id:
             raise AccountingError("来源企业和目标企业不能相同", 422)
-        with self.db.transaction(actor=actor) as conn:
+        with self.db.transaction(
+            write=True, actor=actor, company_id=request.target_company_id, write_scope="company"
+        ) as conn:
             self.admin.access.require_manager(conn, actor)
             source = self._book(conn, actor, request.source_company_id, request.period)
             target = self._book(conn, actor, request.target_company_id, request.period)
-            if not source:
-                raise AccountingError("来源企业当前期间没有账套", 409)
-            if not target:
-                raise AccountingError("目标企业当前期间没有账套", 409)
-            if target["period_status"] != "open":
-                raise AccountingError("目标账套已锁期，不能复制模板", 409)
-        source_catalog = self.catalog.get(actor, source["id"])
-        target_catalog = self.catalog.get(actor, target["id"])
-        signatures = {
-            json.dumps(
-                {key: value for key, value in item.items() if key not in {"id", "version"}},
-                sort_keys=True,
-                ensure_ascii=False,
+            if not source or not target or target["period_status"] != "open":
+                raise AccountingError("请核对来源账套和目标账套的开放期间", 409)
+            rows, digest = self._copy_preview(conn, actor, source, target)
+            if digest != request.preview_digest:
+                raise AccountingError("参考模板或账套已变化，请刷新后重新核对", 409)
+            self.catalog._book(conn, actor, target["id"], True)
+            existing = {
+                fingerprint(self._structure(json.loads(row["definition"])))
+                for row in self.catalog._templates(conn, target["id"])
+            }
+            copied = 0
+            for row in rows:
+                structure = self._structure(json.loads(row["definition"]))
+                signature = fingerprint(structure)
+                if signature in existing:
+                    continue
+                definition = TemplateDefinition(
+                    **structure, name="待核对 · " + signature[:10], active=False
+                )
+                self.catalog.save_template_in_transaction(conn, actor, target["id"], definition)
+                existing.add(signature)
+                copied += 1
+            counts = dict(
+                copied=copied,
+                skipped=len(rows) - copied,
+                service_plan=False,
+                material_templates=0,
+                material_templates_skipped=0,
+                bank_accounts=0,
+                bank_accounts_skipped=0,
             )
-            for item in target_catalog["templates"]
-        }
-        copied, skipped = 0, 0
-        for item in source_catalog["templates"]:
-            if not item.get("active", True):
-                continue
-            definition = TemplateDefinition.model_validate(
-                {key: value for key, value in item.items() if key not in {"id", "version"}}
-            )
-            signature = json.dumps(
-                definition.model_dump(),
-                sort_keys=True,
-                ensure_ascii=False,
-            )
-            if signature in signatures:
-                skipped += 1
-                continue
-            self.catalog.save_template(actor, target["id"], definition)
-            signatures.add(signature)
-            copied += 1
-        plan_copied = self._copy_service_plan(actor, source["id"], target["id"], request.reason)
-        materials, materials_skipped = self._copy_material_templates(
-            actor, source["id"], target["id"], request.reason
-        )
-        banks, banks_skipped = self._copy_bank_accounts(
-            actor,
-            source["id"],
-            target["id"],
-            source["company_id"],
-            target["company_id"],
-        )
-        with self.db.transaction(write=True, actor=actor) as conn:
             conn.execute(
                 "INSERT INTO audit_events(firm_id,user_id,action,object_id,details,created_at) "
                 "VALUES(?,?,'onboarding.templates.copy',?,?,?)",
                 (
                     actor.firm_id,
                     actor.user_id,
-                    request.target_company_id,
+                    target["company_id"],
                     json.dumps(
                         {
+                            **counts,
                             "source_company_id": request.source_company_id,
+                            "target_book_id": target["id"],
                             "period": request.period,
-                            "copied": copied,
-                            "skipped": skipped,
-                            "service_plan": plan_copied,
-                            "material_templates": materials,
-                            "material_templates_skipped": materials_skipped,
-                            "bank_accounts": banks,
-                            "bank_accounts_skipped": banks_skipped,
+                            "preview_digest": digest,
                             "reason": request.reason,
+                            "candidates_only": True,
                         },
                         ensure_ascii=False,
                     ),
                     now(),
                 ),
             )
-        return {
-            "copied": copied,
-            "skipped": skipped,
-            "service_plan": plan_copied,
-            "material_templates": materials,
-            "material_templates_skipped": materials_skipped,
-            "bank_accounts": banks,
-            "bank_accounts_skipped": banks_skipped,
-            "target_book_id": target["id"],
-        }
-
-    def _copy_service_plan(self, actor, source_book_id, target_book_id, reason):
-        with self.db.transaction(actor=actor) as conn:
-            if conn.execute(
-                "SELECT 1 FROM service_plan_versions WHERE book_id=? LIMIT 1",
-                (target_book_id,),
-            ).fetchone():
-                return False
-            source = conn.execute(
-                "SELECT * FROM service_plan_versions WHERE book_id=? ORDER BY version DESC LIMIT 1",
-                (source_book_id,),
-            ).fetchone()
-        if not source:
-            return False
-        due_on = date.fromisoformat(source["due_on"]) if source["due_on"] else date.today()
-        self.plans.save_plan(
-            actor,
-            target_book_id,
-            PlanSave(
-                expected_version=0,
-                lead_user_id=source["lead_user_id"],
-                reviewer_user_id=source["reviewer_user_id"],
-                backup_user_id=source["backup_user_id"],
-                contact_user_id=source["contact_user_id"],
-                due_on=due_on,
-                notes=source["notes"] or "",
-                reason=reason,
-            ),
-        )
-        return True
-
-    def _copy_material_templates(self, actor, source_book_id, target_book_id, reason):
-        with self.db.transaction(actor=actor) as conn:
-            source_ledger = conn.execute(
-                "SELECT ledger_id FROM ledger_periods WHERE book_id=?", (source_book_id,)
-            ).fetchone()
-            target_ledger = conn.execute(
-                "SELECT ledger_id FROM ledger_periods WHERE book_id=?", (target_book_id,)
-            ).fetchone()
-            if not source_ledger or not target_ledger:
-                return 0, 0
-            rows = conn.execute(
-                "SELECT * FROM material_templates WHERE ledger_id=? ORDER BY created_at,id",
-                (source_ledger["ledger_id"],),
-            ).fetchall()
-            existing = {
-                row["name"]
-                for row in conn.execute(
-                    "SELECT name FROM material_templates WHERE ledger_id=?",
-                    (target_ledger["ledger_id"],),
-                )
-            }
-        copied = skipped = 0
-        for row in rows:
-            if row["name"] in existing:
-                skipped += 1
-                continue
-            self.plans.create_template(
-                actor,
-                target_book_id,
-                TemplateCreate(
-                    name=row["name"],
-                    items=json.loads(row["items_json"]),
-                    reason=reason,
-                ),
-            )
-            existing.add(row["name"])
-            copied += 1
-        return copied, skipped
-
-    def _copy_bank_accounts(
-        self, actor, source_book_id, target_book_id, source_company_id, target_company_id
-    ):
-        with self.db.transaction(actor=actor) as conn:
-            rows = conn.execute(
-                "SELECT code,name FROM company_master_entities WHERE firm_id=? "
-                "AND company_id=? AND kind='bank_account' AND active=1 ORDER BY code",
-                (actor.firm_id, source_company_id),
-            ).fetchall()
-            existing = {
-                row["code"]
-                for row in conn.execute(
-                    "SELECT code FROM company_master_entities WHERE firm_id=? "
-                    "AND company_id=? AND kind='bank_account'",
-                    (actor.firm_id, target_company_id),
-                )
-            }
-        copied = skipped = 0
-        for row in rows:
-            if row["code"] in existing:
-                skipped += 1
-                continue
-            self.ledgers.create_entity(
-                actor,
-                target_book_id,
-                EntityCreate(kind="bank_account", code=row["code"], name=row["name"]),
-            )
-            existing.add(row["code"])
-            copied += 1
-        return copied, skipped
+            return {**counts, "target_book_id": target["id"]}
 
     @staticmethod
     def _json(row):

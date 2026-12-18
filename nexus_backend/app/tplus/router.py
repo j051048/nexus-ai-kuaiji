@@ -106,6 +106,15 @@ def build_tplus_router(actor_dependency):
     ):
         return tplus.get_batch_content(actor, batch_id, version)
 
+    @router.get("/export-batches/{batch_id}/rejected")
+    def rejected(
+        batch_id: str,
+        version: int = Query(ge=1),
+        actor=Depends(actor_dependency),
+        tplus=Depends(service),
+    ):
+        return tplus.rejected_file(actor, batch_id, version)
+
     @router.post("/export-batches/{batch_id}/rebuild")
     def rebuild_export_batch(
         batch_id: str,

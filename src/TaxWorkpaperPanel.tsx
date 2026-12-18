@@ -380,7 +380,12 @@ function TaxContent({
             </header>
             <div className="tax-stage-body">
               <TaxReadinessList data={readiness} />
-              <PilotBoundaryPanel session={session} companyId={companyId} />
+              <PilotBoundaryPanel
+                key={companyId}
+                session={session}
+                companyId={companyId}
+                readOnly={!context?.permissions.manage}
+              />
               <TaxSourcePanel session={session} bookId={bookId} />
               <OaSnapshotPanel
                 session={session}
@@ -659,7 +664,13 @@ function TaxContent({
             </div>
           </header>
           <div className="tax-stage-body">
-            <ClosingAuthorityPanel session={session} bookId={bookId} />
+            <ClosingAuthorityPanel
+              key={bookId + period}
+              session={session}
+              bookId={bookId}
+              period={period}
+              readOnly={!context?.permissions.review}
+            />
             <TaxFilingRecords
               session={session}
               bookId={bookId}

@@ -682,6 +682,45 @@ class ArchiveService:
                 reason="冻结月度交付包未包含已发布报表",
             )
 
+        # Snapshot evidence identifiers, versions and digests. Never embed private source files.
+        for kind, title, query in (
+            (
+                "tplus_readback",
+                "账表读回",
+                "SELECT id,revision AS rev,step AS state,digest FROM month_end_evidence WHERE book_id=? AND kind='external'",
+            ),
+            (
+                "tplus_receipt",
+                "凭证回执",
+                "SELECT r.id,r.batch_version AS rev,r.result_status AS state,r.receipt_sha256 AS digest,r.batch_id,r.receipt_ref FROM tplus_export_receipts r JOIN tplus_export_batches b ON b.id=r.batch_id WHERE b.book_id=?",
+            ),
+            (
+                "periodic_evidence",
+                "资产与库存审批",
+                "SELECT id,revision AS rev,step AS state,digest,stream,asset_id FROM periodic_evidence WHERE book_id=?",
+            ),
+            (
+                "closing_external",
+                "关账外部依据",
+                "SELECT id,source_version AS rev,status AS state,content_fingerprint AS digest,source_object FROM closing_external_evidence WHERE book_id=?",
+            ),
+        ):
+            for evidence in conn.execute(query + " ORDER BY 1", (book["id"],)).fetchall():
+                detail = dict(evidence)
+                blob = encoded(detail)
+                add(
+                    "report",
+                    kind,
+                    ref_id=detail["id"],
+                    ref_no=title,
+                    title=title,
+                    version=str(detail["rev"]),
+                    status=detail["state"],
+                    sha256=digest(blob),
+                    size_bytes=len(blob),
+                    detail=detail,
+                )
+
         # Tax filing / payment receipts (current rows only, as frozen in v2).
         try:
             tax_doc = json.loads(files.get("tax_filings.json", "{}"))

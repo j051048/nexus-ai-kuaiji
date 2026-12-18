@@ -183,7 +183,18 @@ def _matched_receipt(case):
         ),
     )
     assert result["receipt"]["result_status"] == "matched"
-    return result["receipt"]
+    from app.fsc.external_gate import external_completion_gate
+
+    with case.db.transaction(actor=case.reviewer) as conn:
+        book = dict(conn.execute("SELECT * FROM books WHERE id=?", (case.book["id"],)).fetchone())
+        assert external_completion_gate(conn, book, stage="report")["receipt"] is None
+    posted = _receipt_csv(
+        batch["id"], batch["current_version"], batch["content_sha256"],
+        [dict(row, status="已记账") for row in rows],
+    )
+    return service.submit_receipt(
+        case.reviewer, batch["id"], ReceiptSubmit(receipt_ref="TP-P001-POSTED", content=posted)
+    )["receipt"]
 
 
 def test_rule_version_lifecycle_preview_trial_separation_and_history(business):

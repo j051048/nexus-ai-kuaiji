@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from './api';
 import { ClosingAuthorityPanel } from './ClosingAuthorityPanel';
+import { resolveCloseAction } from './close-action-target';
 import { closingRequestBody } from './closing-command';
 import type { Session } from './types';
 import { useScopedQuery } from './useScopedQuery';
@@ -228,14 +229,11 @@ function Periodic({ session, bookId, companyId, period, onChanged, onVoucher }: 
     };
   }, []);
   useEffect(() => {
-    if (!profitAccount && query.data?.accounts.length) {
-      const preferred =
-        query.data.accounts.find((item) => item.code.startsWith('3103')) ??
-        query.data.accounts.find((item) => item.code.startsWith('310')) ??
-        query.data.accounts[0];
-      setProfitAccount(preferred.id);
+    if (query.data && !query.data.accounts.some((a) => a.equity && a.id === profitAccount)) {
+      const preferred = query.data.accounts.filter((a) => a.equity && a.name === '本年利润');
+      setProfitAccount(preferred.length === 1 ? preferred[0].id : '');
     }
-  }, [profitAccount, query.data?.accounts]);
+  }, [profitAccount, query.data]);
   async function command(path: string, body?: unknown) {
     if (inFlight.current || uncertain) return;
     inFlight.current = true;
@@ -261,6 +259,10 @@ function Periodic({ session, bookId, companyId, period, onChanged, onVoucher }: 
     }
   }
   const data = query.data;
+  const tax = resolveCloseAction(
+    { kind: 'tax', book_id: bookId, period },
+    { bookId, period, companyId, canReview: data?.can_generate === true },
+  );
   if (reconciling)
     return (
       <AssetReconciliation
@@ -318,28 +320,34 @@ function Periodic({ session, bookId, companyId, period, onChanged, onVoucher }: 
           {!data.can_generate && !data.locked && (
             <p>当前为只读查看；请联系本账套有复核权限的会计办理。</p>
           )}
-          {data.can_generate && (
-            <AssetForm
-              data={data}
-              bookId={bookId}
-              period={period}
-              disabled={busy || uncertain}
-              onSave={(body) => command('/periodic/assets', body)}
-            />
-          )}
           {data.closing_mode === null && <p role="alert">未读取到结转方式，请刷新后再办理结转。</p>}
-          {data.closing_mode === 'unconfirmed' && (
-            <p role="status">尚未核定对外结转方式。仅供内部核算，请先由主管核定正式账来源。</p>
+          {data.closing_stage &&
+            data.closing_mode !== 'hybrid' &&
+            data.closing_mode !== 'tplus_voucher' && (
+              <p role="status">
+                <strong>{period} · 损益结转</strong>　{data.closing_stage}
+              </p>
+            )}
+          {data.closing_problem && (
+            <p className="inline-warning">
+              {data.closing_problem} {tax.mode === 'link' && <a href={tax.href}>查看核定资料</a>}
+            </p>
           )}
           {(data.closing_mode === 'tplus_voucher' || data.closing_mode === 'hybrid') && (
-            <section className="review-section" aria-label="外部结转核对">
+            <section
+              key={data.closing_basis}
+              className="review-section period-close"
+              aria-label="外部结转核对"
+            >
               <h3>期间损益结转 · {data.closing_mode === 'hybrid' ? '混合核对' : '在 T+ 办理'}</h3>
-              <p>请核对外部结转凭证和实际记账结果，本期不再生成内部结转凭证。</p>
+              <p>请在外部办理结转，本期不再生成内部结转凭证。</p>
               <details>
                 <summary>查看结转依据与回执</summary>
                 <ClosingAuthorityPanel
                   session={session}
                   bookId={bookId}
+                  period={period}
+                  expectedBasis={data.closing_basis}
                   readOnly={!data.can_generate}
                 />
               </details>
@@ -359,11 +367,14 @@ function Periodic({ session, bookId, companyId, period, onChanged, onVoucher }: 
                   disabled={busy || uncertain}
                   onChange={(event) => setProfitAccount(event.target.value)}
                 >
-                  {data.accounts.map((account) => (
-                    <option key={account.id} value={account.id}>
-                      {account.code} {account.name}
-                    </option>
-                  ))}
+                  <option value="">请选择本年利润科目</option>
+                  {data.accounts
+                    .filter((a) => a.equity)
+                    .map((account) => (
+                      <option key={account.id} value={account.id}>
+                        {account.code} {account.name}
+                      </option>
+                    ))}
                 </select>
               </label>
               <button
@@ -373,15 +384,24 @@ function Periodic({ session, bookId, companyId, period, onChanged, onVoucher }: 
                 onClick={() => {
                   const account = data.accounts.find((item) => item.id === profitAccount);
                   if (!account) return;
-                  void command(
-                    '/periodic/closing/generate',
-                    closingRequestBody(bookId, period, account),
-                  );
+                  void command('/periodic/closing/generate', {
+                    ...closingRequestBody(bookId, period, account),
+                    expected_basis: data.closing_basis,
+                  });
                 }}
               >
                 生成期末结转草稿
               </button>
             </section>
+          )}
+          {data.can_generate && (
+            <AssetForm
+              data={data}
+              bookId={bookId}
+              period={period}
+              disabled={busy || uncertain}
+              onSave={(body) => command('/periodic/assets', body)}
+            />
           )}
           <h3>资产卡片</h3>
           {!data.assets.length && (
@@ -437,6 +457,9 @@ function Periodic({ session, bookId, companyId, period, onChanged, onVoucher }: 
           {data.drafts.map((draft) => (
             <article className="review-section" key={draft.id}>
               <h4>{draft.description}</h4>
+              {draft.stale && (
+                <p role="alert">本草稿依据已失效，不可审核或记账。请核对主账和本期余额。</p>
+              )}
               <p>
                 {
                   {

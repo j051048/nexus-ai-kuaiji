@@ -21,6 +21,4 @@ class CopyCatalogTemplates(InputModel):
     period: Period
     reason: Reason
 
-    @classmethod
-    def distinct_companies(cls, value):
-        return value
+    preview_digest: Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]

@@ -16,6 +16,7 @@ from ..accounting.access import AccessControl
 from ..accounting.database import PostgresConnection
 from ..accounting.models import InputModel
 from ..accounting.service import now
+from ..tplus_recon import readback
 from ..import_wizard.parser import convert_money, parse_csv, parse_xlsx
 
 HEADER = "模板 期间 凭证块 科目 方向 金额 辅助 分摊期 原始合计".split()
@@ -363,6 +364,16 @@ def account_versions(conn, b, rows):
     return {r["account"]: active.get(r["account"], []) for r in rows}
 
 
+def report_matches(result, report):
+    if result.get("report_hash") != (report["content_hash"] if report else None):
+        return False
+    return result.get("scope") != "ledger_v1" or (
+        report
+        and report["id"] == result["report_id"]
+        and report["version"] == result["report_version"]
+    )
+
+
 def current(conn, book, row):
     if not row:
         return None
@@ -381,7 +392,7 @@ def current(conn, book, row):
             view["status"] = "overdue"
     if row["kind"] == "external" and not result["errors"]:
         report = report_for(conn, book["id"])
-        if report and result.get("report_hash") != report["content_hash"]:
+        if not report_matches(result, report):
             view["status"] = "stale"
     return view
 
@@ -516,6 +527,7 @@ class MonthEnd:
                 advisory=advisory(conn, book),
                 variances=variances(conn, book),
                 slips=[r for r in slips_for(conn, b) if r["id"] not in used],
+                can_export=book["permissions"]["export"],
                 can_edit=book["permissions"]["edit"],
                 manager=self.docs.access.firm_role(conn, actor) in ("admin", "owner"),
                 can_review=book["permissions"]["review"],
@@ -535,6 +547,45 @@ class MonthEnd:
                 raise AccountingError("无权查看", 403)
             return current(conn, book, latest(conn, b, kind, rev))
 
+    def readback_trace(self, actor, b, report_id, account_id):
+        from ..posting.service import PostingService
+
+        with self.db.transaction(actor=actor) as conn:
+            book = self.docs.access.book(conn, actor, b)
+            if not (book["permissions"]["edit"] or book["permissions"]["review"]):
+                raise AccountingError("无权查看", 403)
+            report = report_for(conn, b)
+            if not report or report["id"] != report_id:
+                raise AccountingError("已发布版本已变，请重新核对", 409)
+            content = json.loads(report["content_json"])
+            if not any(
+                r["account_id"] == account_id
+                for section in ("balance_sheet", "profit_statement")
+                for r in content[section]["items"]
+            ):
+                raise AccountingError("本期报表无此科目", 404)
+            ledger = PostingService(self.db).account_ledger_in_transaction(
+                conn, actor, b, account_id
+            )
+            linked = {}
+            for row in conn.execute(
+                "SELECT DISTINCT l.voucher_id,d.id,d.document_no FROM accounting_document_vouchers l JOIN accounting_documents d ON d.id=l.document_id AND d.book_id=l.book_id AND d.company_id=l.company_id AND d.firm_id=l.firm_id JOIN voucher_lines v ON v.voucher_id=l.voucher_id WHERE l.book_id=? AND l.company_id=? AND l.firm_id=? AND v.account_id=? ORDER BY d.document_no",
+                (b, book["company_id"], book["firm_id"], account_id),
+            ).fetchall():
+                linked.setdefault(row["voucher_id"], []).append(
+                    dict(id=row["id"], number=row["document_no"])
+                )
+            for entry in ledger["entries"]:
+                entry["documents"] = linked.get(entry["voucher_id"], [])
+            return ledger
+
+    def readback_template(self, actor, b):
+        with self.db.transaction(actor=actor) as conn:
+            book = self.docs.access.book(conn, actor, b, "export")
+            return readback.template(
+                *readback.snapshot(self.db, conn, actor, book, report_for(conn, b))
+            )
+
     def submit(self, actor, b, p):
         try:
             data = base64.b64decode(p.data, validate=True)
@@ -546,6 +597,12 @@ class MonthEnd:
         try:
             if p.kind == "workbook":
                 result = workbook(data, book["period"])
+            elif (table := parse_csv(data))["headers"] == readback.HEAD:
+                with self.db.transaction(actor=actor) as conn:
+                    book = self.docs.access.book(conn, actor, b, "edit")
+                    report = report_for(conn, b)
+                    basis = readback.snapshot(self.db, conn, actor, book, report)
+                result = readback.compare(table, *basis, report)
             else:
                 result = read_external(
                     data,
@@ -766,7 +823,7 @@ class MonthEnd:
                     result.update(status="blocked", errors=[str(exc.detail)])
             if kind == "external" and not result["errors"]:
                 report = report_for(conn, b)
-                if result.get("report_hash") != (report["content_hash"] if report else None):
+                if not report_matches(result, report):
                     raise AccountingError("内部报表已变化，请重新上传核对", 409)
             body = json.dumps(result, ensure_ascii=False, sort_keys=True)
             digest = (
@@ -804,6 +861,20 @@ def mount_month_end(router, actor_dependency):
     @router.get(path)
     def state(book_id: str, actor=Depends(actor_dependency), svc=Depends(service)):
         return svc.state(actor, book_id)
+
+    @router.get(path + "/readback-trace/{report_id}/{account_id}")
+    def readback_trace(
+        book_id: str,
+        report_id: str,
+        account_id: str,
+        actor=Depends(actor_dependency),
+        svc=Depends(service),
+    ):
+        return svc.readback_trace(actor, book_id, report_id, account_id)
+
+    @router.get(path + "/readback-template")
+    def readback_template(book_id: str, actor=Depends(actor_dependency), svc=Depends(service)):
+        return svc.readback_template(actor, book_id)
 
     @router.post(path + "/workbook/drafts")
     def generate(book_id: str, p: Generate, actor=Depends(actor_dependency), svc=Depends(service)):

@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
-import { api, errorMessage } from './api';
+import { downloadCsv } from './csv';
+import { useEffect, useRef, useState } from 'react';
+import { api, apiBlob, errorMessage } from './api';
 import type { Session } from './types';
 import { money } from './writeoff-helpers';
 import './month-evidence.css';
@@ -23,6 +24,9 @@ type Result = {
   status: 'overdue' | 'blocked' | 'ready' | 'pending_report' | 'signed' | 'stale';
   digest: string;
   errors: string[];
+  scope?: string;
+  report_version?: number;
+  report_id?: string;
   split_basis?: string;
   blocks_detail?: {
     template: string;
@@ -35,6 +39,10 @@ type Result = {
   blocks?: number;
   sheets?: number;
   rows: {
+    account_id?: string;
+    metric?: string;
+    direction?: string;
+    issue?: string;
     original_cents?: number;
     part?: string;
     sheet?: string;
@@ -65,6 +73,7 @@ type State = Record<Kind, Result | null> & {
   manager: boolean;
   variances: { id: string; account: string; amount: number; internal: number }[];
   can_review: boolean;
+  can_export?: boolean;
   can_edit: boolean;
   resubmit_paid: number[];
   policy: { version: number; required: string[] } | null;
@@ -94,9 +103,138 @@ const labels = {
   signed: '已独立签认',
   stale: '依据或授权变化，请重新核对',
 };
-function Comparison({ record: r }: { record: Result }) {
+type EvidenceProps = { session: Session; bookId: string };
+type EntryTrace = {
+  voucher_id: string;
+  voucher_type: string;
+  voucher_no: number;
+  line_no: number;
+  description: string;
+  debit_cents: number;
+  credit_cents: number;
+  documents: { id: string; number: string }[];
+};
+type Original = { id: string; filename: string; sha256: string };
+
+function AccountTrace({
+  session,
+  bookId,
+  report,
+  account,
+}: { report: string; account: string } & EvidenceProps) {
+  const [lines, setLines] = useState<EntryTrace[] | null>(null);
+  const [docs, setDocs] = useState<Record<string, Original[]>>({});
+  const [error, fail] = useState('');
+  const [busy, pending] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  const path = '/books/' + encodeURIComponent(bookId);
+  async function read(doc?: string, file?: Original) {
+    if (busy) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const opts = { signal: controller.signal, force: true };
+    pending(true);
+    fail('');
+    try {
+      if (!doc) {
+        const result = await api<{ entries: EntryTrace[] }>(
+          path +
+            '/month-evidence/readback-trace/' +
+            encodeURIComponent(report) +
+            '/' +
+            encodeURIComponent(account),
+          session,
+          opts,
+        );
+        setLines(result.entries);
+      } else {
+        const url = path + '/documents/' + encodeURIComponent(doc);
+        if (!file) {
+          const d = await api<{ attachments: Original[] }>(url, session, opts);
+          setDocs((prev) => ({ ...prev, [doc]: d.attachments }));
+        } else {
+          const blob = await apiBlob(
+            url + '/attachments/' + encodeURIComponent(file.id) + '/content',
+            session,
+            opts,
+          );
+          const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+          if (controller.signal.aborted) return;
+          if (
+            Array.from(new Uint8Array(hash), (v) => v.toString(16).padStart(2, '0')).join('') !==
+            file.sha256
+          )
+            throw new Error('原件校验失败，未下载');
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(blob);
+          link.download = file.filename;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        }
+      }
+    } catch (e) {
+      setLines(null);
+      setDocs({});
+      fail(errorMessage(e));
+    } finally {
+      pending(false);
+    }
+  }
+  return (
+    <div>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          if (lines) {
+            setLines(null);
+            setDocs({});
+          } else void read();
+        }}
+      >
+        {busy ? '读取中…' : lines ? '收起凭证' : '查凭证'}
+      </button>
+      {error && <span role="alert">{error}</span>}
+      {lines?.length === 0 && <p>本期无发生额，请查期初。</p>}
+      {lines?.map((e) => (
+        <div key={e.voucher_id + '-' + e.line_no}>
+          <p>
+            {e.voucher_type}-{e.voucher_no} · {e.description} · {e.debit_cents ? '借' : '贷'}{' '}
+            {money(e.debit_cents || e.credit_cents)}
+          </p>
+          {!e.documents.length && <small>未关联业务单据</small>}
+          {e.documents.map((d) => (
+            <div key={d.id}>
+              <button type="button" disabled={busy} onClick={() => void read(d.id)}>
+                原单 {d.number}
+              </button>
+              {docs[d.id]?.length === 0 && <small>暂无有效附件</small>}
+              {docs[d.id]?.map((file) => (
+                <button
+                  key={file.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void read(d.id, file)}
+                >
+                  下载 {file.filename}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+function Comparison({ record: r, session, bookId }: { record: Result } & EvidenceProps) {
+  const [limit, more] = useState(50);
+  const full = r.scope === 'ledger_v1';
   return (
     <div className="me-result" data-kind={r.kind}>
+      {r.kind === 'external' && (
+        <p>{full ? '六表逐行核对 · 内部报表 v' + r.report_version : '仅核对三表摘要'}</p>
+      )}
       {r.owner && (
         <p>
           负责人 {r.owner} · 拟调整 {r.target} · 到期 {r.due} · 依据 {r.reason}
@@ -116,7 +254,7 @@ function Comparison({ record: r }: { record: Result }) {
           {money(t.debit - t.credit)} 元
         </div>
       ))}
-      {r.errors.map((e, i) => (
+      {r.errors.slice(0, limit).map((e, i) => (
         <div key={i} role="alert">
           {e}
         </div>
@@ -138,13 +276,13 @@ function Comparison({ record: r }: { record: Result }) {
               </tr>
             </thead>
             <tbody>
-              {r.rows.map((row, i) => (
+              {r.rows.slice(0, limit).map((row, i) => (
                 <tr key={i}>
                   <td>
                     {row.sheet
                       ? row.sheet +
                         ' · ' +
-                        row.line +
+                        (row.line ?? '缺行') +
                         (row.part
                           ? ' · ' + row.part + ' 原额 ' + money(row.original_cents ?? 0)
                           : '')
@@ -153,16 +291,37 @@ function Comparison({ record: r }: { record: Result }) {
                         : '已付'}
                   </td>
                   <td>
-                    {[row.group, row.vehicle, row.account, row.side].filter(Boolean).join(' · ')}
+                    {[
+                      row.group,
+                      row.vehicle,
+                      row.account,
+                      row.side,
+                      row.metric,
+                      row.direction,
+                      row.issue,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    {row.account_id && r.report_id && (
+                      <AccountTrace
+                        key={r.report_id + row.account_id}
+                        account={row.account_id}
+                        report={r.report_id}
+                        session={session}
+                        bookId={bookId}
+                      />
+                    )}
                   </td>
-                  <td data-label="来源">{money(row.amount)}</td>
+                  <td data-label="来源">{row.amount == null ? '—' : money(row.amount)}</td>
                   {(r.kind === 'adjustment' || r.kind === 'external') && (
                     <>
                       <td data-label="内部">
                         {row.internal == null ? '待补' : money(row.internal)}
                       </td>
                       <td data-label="差额">
-                        {row.internal == null ? '待补' : money(row.amount - row.internal)}
+                        {row.internal == null || row.amount == null
+                          ? '待补'
+                          : money(row.amount - row.internal)}
                       </td>
                     </>
                   )}
@@ -171,6 +330,11 @@ function Comparison({ record: r }: { record: Result }) {
             </tbody>
           </table>
         </div>
+      )}
+      {Math.max(r.rows.length, r.errors.length) > limit && (
+        <button type="button" onClick={() => more(limit + 50)}>
+          再看 50 行
+        </button>
       )}
     </div>
   );
@@ -200,6 +364,26 @@ function Panel({ session, bookId, kind, reviewOnly, onBusyChange }: Props) {
   const [old, show] = useState<Result | null>(null);
   const [selected, select] = useState<string[]>([]);
   const file = useRef<HTMLInputElement>(null);
+  const download = useRef<AbortController | null>(null);
+  useEffect(() => () => download.current?.abort(), []);
+  async function getTemplate() {
+    if (busy || !s?.can_export) return;
+    const controller = new AbortController();
+    download.current = controller;
+    pending(true);
+    fail('');
+    try {
+      const blank = await api<{ csv: string }>(path + '/readback-template', session, {
+        force: true,
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) downloadCsv(blank.csv, '六表核对-' + s.period + '.csv');
+    } catch (e) {
+      if (!controller.signal.aborted) fail(errorMessage(e));
+    } finally {
+      pending(false);
+    }
+  }
   const path = '/books/' + encodeURIComponent(bookId) + '/month-evidence';
   const r = s?.[kind],
     revision = r?.revision ?? 0;
@@ -336,7 +520,7 @@ function Panel({ session, bookId, kind, reviewOnly, onBusyChange }: Props) {
                   )}
               </>
             )}
-            {old && <Comparison record={old} />}
+            {old && <Comparison key={old.digest} record={old} session={session} bookId={bookId} />}
             {kind === 'adjustment' ? (
               <>
                 <strong>
@@ -495,9 +679,27 @@ function Panel({ session, bookId, kind, reviewOnly, onBusyChange }: Props) {
               </>
             ) : (
               <>
+                {kind === 'external' && (
+                  <>
+                    <p>
+                      科目余额表、明细账、辅助账与三大报表 · 按已发布版本核对。请从 T+
+                      另行取数，按元填写空白金额列，借方余额为正，贷方为负。保留表头与版本。
+                    </p>
+                    {s.can_export && (
+                      <button
+                        type="button"
+                        className="button secondary"
+                        disabled={busy}
+                        onClick={() => void getTemplate()}
+                      >
+                        下载六表核对模板
+                      </button>
+                    )}
+                  </>
+                )}
                 <p>
                   {kind === 'external'
-                    ? '合成 CSV 摘要 · 企业、期间、表名、项目、单位、金额。仅核对外部文件与已发布内部快照，不能证明 T+ 记账或结账。'
+                    ? '也可上传合成 CSV 摘要 · 企业、期间、表名、项目、单位、金额。仅核对外部文件与已发布内部快照，不能证明 T+ 记账或结账。'
                     : '合成 XLSX · A1 摊销、B1 保单、C1 计提、D1 收入。金额单位为元，末期补差。请粘贴为数值上传，核对通过后另行制单。'}
                 </p>
                 {!reviewOnly && s.can_edit && (
@@ -522,7 +724,7 @@ function Panel({ session, bookId, kind, reviewOnly, onBusyChange }: Props) {
               </>
             )}
             {r ? (
-              <Comparison record={r} />
+              <Comparison key={r.digest} record={r} session={session} bookId={bookId} />
             ) : (
               <p>
                 {kind === 'adjustment'

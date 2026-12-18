@@ -11,6 +11,7 @@ import { QuickPhraseChips } from './QuickPhraseChips';
 import {
   canIndependentlyReview,
   parseCloseRows,
+  isHandoffFreeze,
   parseCoverageRows,
   parseReconciliation,
   parseReportRows,
@@ -67,9 +68,44 @@ const checkLabels: Record<string, string> = {
   report_checks: '报表勾稽',
 };
 function summary(value: Record<string, unknown>): string {
-  if (Array.isArray(value.pending)) return value.pending.join(' · ');
+  if (Array.isArray(value.pending))
+    return [value.periodic, ...value.pending].filter(Boolean).join(' · ');
   if (typeof value.reason === 'string' && value.reason) return value.reason;
   return value.passed === true ? '当前证据已对平。' : '请核对下方账户、科目明细及未完成证据。';
+}
+function PeriodEvidence({ raw }: { raw: unknown }) {
+  if (!raw || typeof raw !== 'object') return null;
+  const end = raw as Record<string, unknown>;
+  const tax = end.tax as Record<string, unknown> | undefined;
+  return (
+    <>
+      {typeof end.stage === 'string' && <p>损益结转 · {end.stage}</p>}
+      {Array.isArray(end.balances) && end.balances.length > 0 && (
+        <ul className="formal-close-evidence">
+          {end.balances.map((x, i) =>
+            typeof x?.name === 'string' &&
+            typeof x.code === 'string' &&
+            Number.isSafeInteger(x.difference_cents) ? (
+              <li key={i}>
+                {x.code} {x.name}
+                {typeof x.aux_label === 'string' && x.aux_label ? ' · ' + x.aux_label : ''} ·{' '}
+                {x.difference_cents < 0 ? '贷方' : '借方'}余额{' '}
+                {formatFormalCents(Math.abs(x.difference_cents))}
+              </li>
+            ) : null,
+          )}
+        </ul>
+      )}
+      {tax &&
+        typeof tax.version === 'number' &&
+        typeof tax.variance_cents === 'number' &&
+        Number.isSafeInteger(tax.variance_cents) && (
+          <p>
+            增值税底稿第 {tax.version} 版 · 税账差额 {formatFormalCents(tax.variance_cents)}
+          </p>
+        )}
+    </>
+  );
 }
 function EvidenceRows({
   value,
@@ -85,6 +121,23 @@ function EvidenceRows({
       : [];
   return (
     <>
+      {Array.isArray(value.items) && value.items.length > 0 && (
+        <ul className="formal-close-evidence">
+          {value.items.map((item, i) =>
+            item &&
+            typeof item.reference === 'string' &&
+            Number.isSafeInteger(item.amount_cents) ? (
+              <li key={i}>
+                {item.reference} · {formatFormalCents(item.amount_cents)} · 待审核
+              </li>
+            ) : null,
+          )}
+          {typeof value.total === 'number' && value.total > value.items.length && (
+            <li>其他 {value.total - value.items.length} 张请进入复核队列查看。</li>
+          )}
+        </ul>
+      )}
+      <PeriodEvidence raw={value.end} />
       {rows.length > 0 && (
         <ul className="formal-close-evidence">
           {rows.map((raw, i) => {
@@ -413,6 +466,8 @@ function CloseContent({
   const close = data?.closes
     .filter((item) => item.report_run_id === selectedReport)
     .sort((a, b) => b.version - a.version)[0];
+  const handoff = isHandoffFreeze(close);
+  const lockLabel = handoff ? '确认冻结交接记录' : '确认正式锁期';
   const locked = data?.closes.some((item) => ['locked', 'published'].includes(item.status));
   const canPrepare = canReview || data?.canPrepare === true;
   const pause = busy || loading || !data || uncertain;
@@ -818,7 +873,9 @@ function CloseContent({
             {close && (
               <>
                 <p role="status">
-                  月结 V{close.version} · {labels[close.status]}
+                  月结 V{close.version} ·{' '}
+                  {handoff && close.status === 'locked' ? '交接已冻结' : labels[close.status]}
+                  {handoff && ' · 衡账仅冻结交接记录，过账与结账结果请在 T+ 核实。'}
                 </p>
                 <ul className="formal-close-checks">
                   {close.checks.map((check) => (
@@ -827,6 +884,9 @@ function CloseContent({
                         {checkLabels[check.code] ?? '月结检查'}：
                         {check.status === 'pass' ? '通过' : '需处理'}
                       </strong>
+                      {check.status === 'pass' && check.code === 'unposted_periodic' && (
+                        <PeriodEvidence raw={check.detail.end} />
+                      )}
                       {check.status === 'blocked' && (
                         <>
                           <p>{summary(check.detail)}</p>
@@ -897,7 +957,9 @@ function CloseContent({
                           `/b04-close/${close.id}/review`,
                           command(close.version),
                           'close',
-                          '月结预检已独立复核，可以确认锁期。',
+                          handoff
+                            ? '预检已复核，可以冻结交接记录。'
+                            : '月结预检已独立复核，可以确认锁期。',
                         )
                       }
                     >
@@ -911,24 +973,30 @@ function CloseContent({
                       onClick={async () => {
                         if (
                           await requestConfirm({
-                            title: '确认正式锁期',
-                            description: '锁期后本月正式账务冻结。',
+                            title: lockLabel,
+                            description: handoff
+                              ? '冻结衡账本月交接记录，不会在 T+ 过账或结账。'
+                              : '锁期后本月正式账务冻结。',
                             subject: `${period} 月结`,
                             period,
-                            consequence: '锁期后不能直接更改正式账务，本次不支持重开。',
+                            consequence: handoff
+                              ? '冻结后不能直接修改本期记录。请在 T+ 核实过账及结账结果。'
+                              : '锁期后不能直接更改正式账务，本次不支持重开。',
                             irreversible: true,
-                            confirmLabel: '确认正式锁期',
+                            confirmLabel: lockLabel,
                           })
                         )
                           void write(
                             `/b04-close/${close.id}/lock`,
                             command(close.version),
                             'close',
-                            '本月已正式锁期，可以发布报表。',
+                            handoff
+                              ? '交接记录已冻结，发布前还须核对外部回执。'
+                              : '本月已正式锁期，可以发布报表。',
                           );
                       }}
                     >
-                      确认正式锁期
+                      {lockLabel}
                     </button>
                   )}
                   {close.status === 'locked' && (

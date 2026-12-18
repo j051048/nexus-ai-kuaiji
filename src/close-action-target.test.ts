@@ -37,7 +37,7 @@ describe('month-close blocked check destinations', () => {
   });
 
   it('binds the review queue link to the exact book, company and month', () => {
-    const destination = resolveCloseAction(target(), context);
+    const destination = resolveCloseAction(target({ kind: 'review' }), context);
     expect(destination.mode).toBe('link');
     if (destination.mode !== 'link') return;
     const url = new URL(destination.href, 'http://localhost');
@@ -96,4 +96,20 @@ describe('month-close blocked check destinations', () => {
     expect(url.searchParams.get('period')).toBe('2026-10');
     expect(destination.href.endsWith('#formal-close')).toBe(true);
   });
+});
+
+it('opens the period-end desk and tax workpapers for this exact scope', () => {
+  for (const [kind, view, param, value] of [
+    ['periodic', 'formal-books', 'finance', 'periodic'],
+    ['tax', 'delivery', 'section', 'tax'],
+  ]) {
+    const d = resolveCloseAction(target({ kind }), context);
+    if (d.mode !== 'link') throw Error(kind);
+    const url = new URL(d.href, 'http://localhost');
+    expect(url.pathname).toBe('/workspace/' + view);
+    expect(url.searchParams.get(param)).toBe(value);
+    expect(url.searchParams.get('book')).toBe(context.bookId);
+    expect(url.searchParams.get('company')).toBe(context.companyId);
+    expect(url.searchParams.get('period')).toBe(context.period);
+  }
 });

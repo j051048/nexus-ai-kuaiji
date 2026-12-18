@@ -50,6 +50,13 @@ for (const viewport of [
     expect(blocked.status()).toBe(409);
     expect(await blocked.text()).toContain('试点配置中的结转权威模式尚未确认');
     await expect(panel.getByLabel('详情 JSON')).toHaveValue('');
+    const pilot = page.getByLabel('试点边界与客户资料', { exact: true });
+    await pilot.locator('summary').click();
+    await pilot.getByLabel('业务权威边界').selectOption('tplus_voucher');
+    await expect(pilot.getByLabel('T+ 产品版本')).toBeVisible();
+    await expect(pilot.getByLabel('凭证模板文件')).toBeVisible();
+    await pilot.getByLabel('业务权威边界').selectOption('internal');
+    await pilot.locator('summary').click();
 
     await checked(
       await request.post(`/api/tax/pilot/companies/${f.company.id}/draft`, {

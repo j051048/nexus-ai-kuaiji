@@ -109,6 +109,7 @@ export function parsePeriodic(raw: unknown, e: FormalExpectedScope) {
     const r = object(rawAccount);
     return {
       id: text(r.id),
+      equity: r.category === 'equity',
       version: integer(r.version, 1),
       code: text(r.code),
       name: text(r.name),
@@ -172,6 +173,7 @@ export function parsePeriodic(raw: unknown, e: FormalExpectedScope) {
       status,
       version: integer(d.version, 1),
       description: text(d.description),
+      stale: r.stale === true,
       created_by: text(d.created_by),
       can_approve,
       can_post,
@@ -183,13 +185,23 @@ export function parsePeriodic(raw: unknown, e: FormalExpectedScope) {
     v.closing_mode === undefined
       ? null
       : oneOf(v.closing_mode, ['internal', 'unconfirmed', 'hybrid', 'tplus_voucher'] as const);
+  const closing_basis =
+    typeof v.closing_basis === 'string' && /^[a-f0-9]{64}$/.test(v.closing_basis)
+      ? v.closing_basis
+      : null;
   const can_generate_closing =
-    can_generate && (closing_mode === 'internal' || closing_mode === 'unconfirmed');
+    can_generate &&
+    closing_mode === 'internal' &&
+    !!closing_basis &&
+    v.can_generate_closing === true;
   return {
     asset_register: v.asset_register === true,
     locked,
     can_generate,
     closing_mode,
+    closing_basis,
+    closing_stage: typeof v.closing_stage === 'string' ? v.closing_stage : '',
+    closing_problem: typeof v.closing_problem === 'string' ? v.closing_problem : '',
     can_generate_closing,
     accounts,
     assets,

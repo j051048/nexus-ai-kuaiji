@@ -90,6 +90,8 @@ def test_external_closing_evidence_is_firm_scoped_and_idempotent(pg):
 
     service = ClosingAuthorityService(db)
     payload = ClosingEvidenceWrite(
+        expected_basis=service.summary(owner,book["id"])["closing_basis"],
+        period=book["period"],
         book_id=book["id"],
         source_system="tplus",
         source_object="closing_voucher",

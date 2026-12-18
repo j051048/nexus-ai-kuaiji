@@ -34,13 +34,26 @@ const data = {
 it.each(['hybrid', 'tplus_voucher', 'internal', 'unconfirmed'] as const)(
   'separates %s closing from ordinary asset drafts',
   (closing_mode) => {
-    const result = parsePeriodic({ ...data, closing_mode }, e);
+    const result = parsePeriodic(
+      { ...data, closing_mode, closing_basis: 'a'.repeat(64), can_generate_closing: true },
+      e,
+    );
     expect(result.can_generate).toBe(true);
-    expect(result.can_generate_closing).toBe(['internal', 'unconfirmed'].includes(closing_mode));
+    expect(result.can_generate_closing).toBe(closing_mode === 'internal');
     expect(result.closing_mode).toBe(closing_mode);
   },
 );
 it('missing mode never grants a closing action', () => {
   expect(parsePeriodic(data, e).can_generate_closing).toBe(false);
   expect(() => parsePeriodic({ ...data, closing_mode: 'unknown' }, e)).toThrow();
+});
+
+it('never infers closing permission from the asset action or a stale response', () => {
+  const x = { ...data, closing_mode: 'internal', closing_basis: 'b'.repeat(64) };
+  expect(parsePeriodic(x, e).can_generate_closing).toBe(false);
+  expect(parsePeriodic({ ...x, can_generate_closing: false }, e).can_generate_closing).toBe(false);
+  expect(
+    parsePeriodic({ ...x, closing_basis: undefined, can_generate_closing: true }, e)
+      .can_generate_closing,
+  ).toBe(false);
 });

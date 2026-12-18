@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import './closing-evidence.css';
 import { api, ApiError } from './api';
 import { scheduleSubpanel } from './subpanel-scheduler';
 import type { Session } from './types';
@@ -16,6 +17,7 @@ type Evidence = {
   id: string;
   period: string;
   authority_mode: string;
+  current_basis: boolean;
   source_system: string;
   source_object: string;
   source_id: string;
@@ -28,6 +30,14 @@ type Evidence = {
 
 type Summary = {
   authority: Authority;
+  period: string;
+  book_id: string;
+  can_bind: boolean;
+  locked: boolean;
+  closing_basis: string;
+  closing_mode: string;
+  closing_stage: string;
+  closing_problem: string;
   evidence: Evidence[];
   status_counts: Record<string, number>;
   double_count_blocked: boolean;
@@ -41,7 +51,7 @@ const MODE_LABEL: Record<string, string> = {
 };
 
 const STATUS_LABEL: Record<string, string> = {
-  matched: '已对应（外部权威）',
+  matched: '已登记，待核实过账',
   conflict: '冲突（内部已记账）',
   evidence_only: '仅核对（内部权威）',
   needs_review: '待人工确认',
@@ -57,10 +67,14 @@ function money(cents: number) {
 export function ClosingAuthorityPanel({
   session,
   bookId,
+  period,
+  expectedBasis,
   readOnly = false,
 }: {
   session: Session;
   bookId: string;
+  period: string;
+  expectedBasis?: string | null;
   readOnly?: boolean;
 }) {
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -91,6 +105,16 @@ export function ClosingAuthorityPanel({
           signal,
         );
         if (signal?.aborted) return;
+        if (
+          data.book_id !== bookId ||
+          data.period !== period ||
+          !/^[a-f0-9]{64}$/.test(data.closing_basis) ||
+          (expectedBasis !== undefined && data.closing_basis !== expectedBasis)
+        ) {
+          setSummary(null);
+          setError('本期结转依据已变化，请重新读取办理结果。');
+          return;
+        }
         setSummary(data);
       } catch (caught) {
         if (signal?.aborted) return;
@@ -98,7 +122,7 @@ export function ClosingAuthorityPanel({
         setError(caught instanceof ApiError ? caught.message : '结转权威信息读取失败');
       }
     },
-    [bookId, session],
+    [bookId, session, period, expectedBasis],
   );
 
   useEffect(() => {
@@ -108,6 +132,14 @@ export function ClosingAuthorityPanel({
   }, [load]);
 
   async function bind() {
+    if (
+      !summary?.can_bind ||
+      readOnly ||
+      summary.locked ||
+      summary.book_id !== bookId ||
+      summary.period !== period
+    )
+      return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -125,6 +157,8 @@ export function ClosingAuthorityPanel({
           method: 'POST',
           body: {
             book_id: bookId,
+            period,
+            expected_basis: summary.closing_basis,
             source_system: sourceSystem,
             source_object: sourceObject,
             source_id: sourceId,
@@ -152,6 +186,7 @@ export function ClosingAuthorityPanel({
     }
   }
 
+  const localSetup = summary?.closing_mode === 'internal' && !summary.authority.confirmed;
   return (
     <section className="closing-authority" aria-label="结转权威与外部证据">
       <header>
@@ -159,7 +194,12 @@ export function ClosingAuthorityPanel({
           <h3>结转权威与外部证据</h3>
           <p>外部凭证只作核对，不生成第二张结转凭证；权威模式变化会使旧草稿复核失效。</p>
         </div>
-        <button type="button" className="ghost" onClick={() => void load()} disabled={busy}>
+        <button
+          type="button"
+          className="button secondary"
+          onClick={() => void load()}
+          disabled={busy}
+        >
           刷新
         </button>
       </header>
@@ -173,24 +213,41 @@ export function ClosingAuthorityPanel({
         <p className="muted">{error ? '无法读取结转权威。' : '正在读取结转权威…'}</p>
       ) : (
         <>
-          <div className={`closing-authority-banner ${summary.authority.confirmed ? '' : 'warn'}`}>
+          <div
+            className={`closing-authority-banner ${summary.authority.confirmed || localSetup ? '' : 'warn'}`}
+          >
             <strong>
-              当前权威：
-              {summary.authority.confirmed
-                ? MODE_LABEL[summary.authority.mode] || summary.authority.mode
-                : '未确认'}
+              办理方式 ·
+              {localSetup
+                ? '内部账簿'
+                : summary.authority.confirmed
+                  ? MODE_LABEL[summary.authority.mode] || summary.authority.mode
+                  : '未确认'}
             </strong>
-            <span>{summary.authority.source_of_truth}</span>
+            <span>
+              {localSetup ? '依据已核准的账套启用设置' : summary.authority.source_of_truth}
+            </span>
             {summary.authority.profile_version ? (
-              <code>profile v{summary.authority.profile_version}</code>
+              <span>政策第 {summary.authority.profile_version} 版</span>
             ) : null}
           </div>
-          {summary.double_count_blocked ? (
-            <div className="inline-warning">
-              外部权威模式下内部结转已阻断；外部证据只登记对应或冲突，不增加收入/利润。
-            </div>
-          ) : null}
-          <p className="muted">{summary.next_action}</p>
+
+          <p role="status">
+            <strong>
+              {period} · {summary.closing_stage}
+            </strong>
+            　
+            {summary.locked
+              ? '本期已锁定，请从原记录发起更正。'
+              : localSetup
+                ? summary.next_action
+                : readOnly || !summary.can_bind
+                  ? '当前只读，请由获授权的复核会计办理。'
+                  : summary.double_count_blocked
+                    ? '回执只证明已登记，请另行核实 T+ 过账与结账。'
+                    : summary.next_action}
+          </p>
+          {summary.closing_problem && <p>{summary.closing_problem}</p>}
           <div className="closing-evidence-list">
             <h4>已登记外部证据（{summary.evidence.length}）</h4>
             {summary.evidence.length === 0 ? (
@@ -211,7 +268,10 @@ export function ClosingAuthorityPanel({
                     <tr key={item.id}>
                       <td data-label="来源">
                         <span className="closing-evidence-value">
-                          {item.source_system} / {item.source_object}
+                          {item.source_system === 'tplus' ? 'T+' : item.source_system} /{' '}
+                          {item.source_object === 'closing_voucher'
+                            ? '结转凭证'
+                            : item.source_object}
                         </span>
                       </td>
                       <td data-label="编号/版本">
@@ -220,11 +280,15 @@ export function ClosingAuthorityPanel({
                         </span>
                       </td>
                       <td data-label="金额">
-                        <span className="closing-evidence-value">¥{money(item.amount_cents)}</span>
+                        <span className="closing-evidence-value amount">
+                          ¥{money(item.amount_cents)}
+                        </span>
                       </td>
                       <td data-label="状态">
                         <span className={`evidence-status ${item.status}`}>
-                          {STATUS_LABEL[item.status] || item.status}
+                          {item.current_basis
+                            ? STATUS_LABEL[item.status] || item.status
+                            : '历史依据'}
                         </span>
                       </td>
                       <td data-label="登记时间">
@@ -240,25 +304,15 @@ export function ClosingAuthorityPanel({
           </div>
           <fieldset
             className="closing-evidence-form"
-            disabled={readOnly || busy || !summary.authority.confirmed}
+            disabled={
+              readOnly ||
+              busy ||
+              summary.can_bind !== true ||
+              summary.locked ||
+              !summary.authority.confirmed
+            }
           >
             <legend>登记外部结转回执</legend>
-            <label>
-              来源系统
-              <input
-                value={sourceSystem}
-                onChange={(event) => setSourceSystem(event.target.value)}
-                maxLength={80}
-              />
-            </label>
-            <label>
-              来源对象
-              <input
-                value={sourceObject}
-                onChange={(event) => setSourceObject(event.target.value)}
-                maxLength={120}
-              />
-            </label>
             <label>
               外部编号
               <input
@@ -285,15 +339,34 @@ export function ClosingAuthorityPanel({
                 placeholder="0.00"
               />
             </label>
-            <label className="wide">
-              回执详情 JSON（选填）
-              <textarea
-                placeholder={'示例：{"voucher":"记-001"}'}
-                value={details}
-                onChange={(event) => setDetails(event.target.value)}
-                rows={2}
-              />
-            </label>
+            <details>
+              <summary>来源与附加信息（选填）</summary>{' '}
+              <label>
+                来源系统
+                <input
+                  value={sourceSystem}
+                  onChange={(event) => setSourceSystem(event.target.value)}
+                  maxLength={80}
+                />
+              </label>
+              <label>
+                来源对象
+                <input
+                  value={sourceObject}
+                  onChange={(event) => setSourceObject(event.target.value)}
+                  maxLength={120}
+                />
+              </label>
+              <label className="wide">
+                回执详情 JSON（选填）
+                <textarea
+                  placeholder={'示例：{"voucher":"记-001"}'}
+                  value={details}
+                  onChange={(event) => setDetails(event.target.value)}
+                  rows={2}
+                />
+              </label>
+            </details>
             <label className="wide">
               登记原因
               <input
@@ -304,6 +377,7 @@ export function ClosingAuthorityPanel({
             </label>
             <button
               type="button"
+              className="button"
               onClick={() => void bind()}
               disabled={busy || !sourceId || !amount}
             >

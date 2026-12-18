@@ -370,9 +370,12 @@ def test_periodic_accrual_asset_closing_reports_and_close(business):
         evidence_line["id"],
         BankMatch(voucher_line_id=bank_line_id),
     )
+    from test_fsc13_closing_authority import _confirm
+    _confirm(case,"internal")
     closing = periodic.generate_closing(
         case.manager,
         ClosingGenerate(
+            expected_basis=periodic.workspace(case.manager,case.book["id"])["closing_basis"],
             book_id=case.book["id"],
             period="2026-10",
             idempotency_key="b04-closing-generate",

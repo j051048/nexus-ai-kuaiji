@@ -903,38 +903,40 @@ def _run_copy_scenario(db, suffix: str, monkeypatch) -> dict:
         source_company_id=source_company["id"],
         target_company_id=target_company["id"],
         period="2026-12",
+        preview_digest=preview["resources"]["preview_digest"],
         reason="OPT16 本地合规模板复制演练",
     )
-    original_material = onboarding._copy_material_templates
+    original_save = onboarding.catalog.save_template_in_transaction
 
-    def interrupted_material(*args, **kwargs):
+    def interrupted_save(*args, **kwargs):
+        original_save(*args, **kwargs)
         raise RuntimeError("模拟复制中断（OPT16 合成故障注入）")
 
-    monkeypatch.setattr(onboarding, "_copy_material_templates", interrupted_material)
+    monkeypatch.setattr(onboarding.catalog,"save_template_in_transaction",interrupted_save)
     with pytest.raises(RuntimeError, match="模拟复制中断"):
         onboarding.copy_catalog_templates(owner, request)
-    # 中途失败：已复制的模板保留（可续跑），但银行主数据/授权尚未复制或变更。
+    # 故障发生在插入之后，整个批次必须回滚。
     copied_after_failure = catalog.get(owner, target_book["id"])["templates"]
-    assert [item["name"] for item in copied_after_failure] == ["合成差旅报销模板（OPT16 虚构）"]
+    assert copied_after_failure == []
     with db.transaction(actor=owner) as conn:
         banks_after_failure = conn.execute(
             "SELECT COUNT(*) FROM company_master_entities WHERE company_id=? AND kind='bank_account'",
             (target_company["id"],),
         ).fetchone()[0]
     assert banks_after_failure == 0
-    # 失败前只有模板写入，授权/成员/科目/政策/单据未改变；快照除模板外一致。
+    # 目标企业所有业务与权限保持不变。
     after_failure = _snapshot_target(
         db, owner, owner.firm_id, target_company["id"], target_book["id"]
     )
     assert after_failure == before
 
-    monkeypatch.setattr(onboarding, "_copy_material_templates", original_material)
+    monkeypatch.setattr(onboarding.catalog,"save_template_in_transaction",original_save)
     resumed = onboarding.copy_catalog_templates(owner, request)
-    assert resumed["copied"] == 0
-    assert resumed["skipped"] == 1
+    assert resumed["copied"] == 1
+    assert resumed["skipped"] == 0
     assert resumed["service_plan"] is False
     assert resumed["material_templates"] == 0
-    assert resumed["bank_accounts"] == 1
+    assert resumed["bank_accounts"] == 0
     assert resumed["bank_accounts_skipped"] == 0
     assert resumed["target_book_id"] == target_book["id"]
     assert len(catalog.get(owner, target_book["id"])["templates"]) == 1
@@ -943,7 +945,8 @@ def _run_copy_scenario(db, suffix: str, monkeypatch) -> dict:
             "SELECT COUNT(*) FROM company_master_entities WHERE company_id=? AND kind='bank_account'",
             (target_company["id"],),
         ).fetchone()[0]
-    assert target_banks == 1
+    assert target_banks == 0
+    assert catalog.get(owner, target_book["id"])["templates"][0]["active"] is False
     after_resume = _snapshot_target(
         db, owner, owner.firm_id, target_company["id"], target_book["id"]
     )
@@ -951,7 +954,7 @@ def _run_copy_scenario(db, suffix: str, monkeypatch) -> dict:
 
     repeated = onboarding.copy_catalog_templates(owner, request)
     assert repeated["copied"] == 0 and repeated["skipped"] == 1
-    assert repeated["bank_accounts"] == 0 and repeated["bank_accounts_skipped"] == 1
+    assert repeated["bank_accounts"] == 0 and repeated["bank_accounts_skipped"] == 0
     assert (
         _snapshot_target(db, owner, owner.firm_id, target_company["id"], target_book["id"])
         == before
@@ -961,6 +964,7 @@ def _run_copy_scenario(db, suffix: str, monkeypatch) -> dict:
         source_company_id=source_company["id"],
         target_company_id=source_company["id"],
         period="2026-12",
+        preview_digest=request.preview_digest,
         reason="同公司复制应被拒绝",
     )
     assert _status(lambda: onboarding.copy_catalog_templates(owner, same_company)) == 422
@@ -968,6 +972,7 @@ def _run_copy_scenario(db, suffix: str, monkeypatch) -> dict:
         source_company_id=f"missing-{suffix}",
         target_company_id=target_company["id"],
         period="2026-12",
+        preview_digest=request.preview_digest,
         reason="来源公司不存在应被拒绝",
     )
     # 来源企业不存在/不可见时由公司权限检查返回 404，不泄露其他事务所数据。
@@ -986,7 +991,7 @@ def _run_copy_scenario(db, suffix: str, monkeypatch) -> dict:
         },
         "failure_injection": {
             "exception": "RuntimeError: 模拟复制中断（OPT16 合成故障注入）",
-            "copied_templates_persisted": True,
+            "copied_templates_persisted": False,
             "banks_after_failure": banks_after_failure,
         },
         "resume": resumed,
@@ -1275,7 +1280,7 @@ def test_opt16_pg_core_scenarios(label, config, monkeypatch):
         db.close()
     assert replication["old_application_pack_version"] == 1
     assert replication["new_application_pack_version"] == 2
-    assert copied["resume"]["copied"] == 0 and copied["resume"]["skipped"] == 1
+    assert copied["resume"]["copied"] == 1 and copied["resume"]["skipped"] == 0
     assert consolidation["five_visible_scope"]["unreported"] == 5
     _maybe_evidence(
         f"{label}-core-scenarios.json",

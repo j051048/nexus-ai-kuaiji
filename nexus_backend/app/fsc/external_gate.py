@@ -91,11 +91,19 @@ def external_completion_gate(conn, book: dict, *, report=None, stage: str) -> di
             (batch["id"], batch["current_version"]),
         ).fetchone()
     receipt = dict(receipt_row) if receipt_row else None
+    if receipt:
+        from ..tplus.handoff import posted_keys
+
+        if (
+            len(posted_keys(conn, batch["id"], batch["current_version"]))
+            != receipt["matched_count"]
+        ):
+            receipt = None
     if receipt is None:
         blockers.append(
             _blocker(
                 "tplus_receipt_missing",
-                "外部 T+ 主账缺少当前批次版本逐项一致的 T+ 回执，不得对外标记已完成",
+                "外部 T+ 主账缺少当前批次版本逐项一致且标明已记账的 T+ 回执，不得对外标记已完成",
                 "复核人",
                 "T+ 导出批次 · 回执",
             )

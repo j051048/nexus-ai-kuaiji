@@ -1,3 +1,4 @@
+import { setClosing } from './t08-profile';
 import { expect, test } from '@playwright/test';
 import { checked, formalFixture } from './formal-books-fixtures';
 
@@ -8,6 +9,7 @@ for (const viewport of [
   test(`TAX02 ${viewport.width} 生成双向损益结转草稿并保留辅助`, async ({ page, request }) => {
     test.setTimeout(120_000);
     const f = await formalFixture(request, false, 'TAX02结转');
+    await setClosing(request, f, 0, 'internal');
     const ledger = await checked(
       await request.get(`/api/books/${f.book.id}/ledger`, { headers: f.headers }),
       200,

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   canIndependentlyReview,
   parseCloseRows,
+  isHandoffFreeze,
   parseCoverageRows,
   parseReportRows,
   parseReconciliation,
@@ -57,6 +58,26 @@ const close = {
   ]),
 };
 describe('formal close response boundary', () => {
+  it.each(['tplus_voucher', 'hybrid', 'internal'])(
+    'labels the lock from the selected snapshot %s',
+    (mode) => {
+      const [selected] = parseCloseRows(
+        {
+          runs: [
+            {
+              ...close,
+              checks_json: JSON.stringify([
+                { code: 'unposted_periodic', status: 'pass', detail: { end: { mode } } },
+              ]),
+            },
+          ],
+        },
+        scope,
+      );
+      expect(isHandoffFreeze(selected)).toBe(mode !== 'internal');
+      expect(isHandoffFreeze(parseCloseRows({ runs: [close] }, scope)[0])).toBe(false);
+    },
+  );
   it('exposes frozen report totals and rejects malformed amounts before review', () => {
     const [value] = parseReportRows({ reports: [report] }, scope);
     expect(value.content.balance_sheet.assets).toBe(973190);

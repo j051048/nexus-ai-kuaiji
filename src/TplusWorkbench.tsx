@@ -295,6 +295,7 @@ function TplusPanel({
       ) : null}
       {tab === 'receipts' ? (
         <ReceiptsPanel
+          key={JSON.stringify([session.scope_key, session.user_id, book.id])}
           session={session}
           book={book}
           archive={overview?.split_role === 'archive'}
@@ -793,6 +794,13 @@ function BatchesPanel({
   ]);
   const [preview, setPreview] = useState<{
     key: string;
+    contract?: {
+      layout: string;
+      encoding: string;
+      fields: string[];
+      target?: string;
+      template_hash?: string;
+    };
     rows: number;
     debit: number;
     credit: number;
@@ -1039,7 +1047,7 @@ function BatchesPanel({
               </label>
             </div>
             <p className="tp-hint">
-              标准格式 tplus-standard-v1：凭证文件按凭证行输出（对象键=凭证
+              本地样本 tplus-standard-v1（需与客户模板核对） · 凭证文件按凭证行输出（对象键=凭证
               ID，借贷金额逐分）；余额表按科目输出（对象键= 科目
               ID，含期初/发生额/期末）。导出只读取已入账账簿，不触发审批、不写入凭证，不代表 T+
               已入账。
@@ -1070,6 +1078,20 @@ function BatchesPanel({
         )}
       </div>
 
+      {ready?.contract && (
+        <details open className="lw-section">
+          <summary>
+            交接文件 · {ready.contract.layout} · {ready.contract.encoding} ·{' '}
+            {ready.contract.fields.length} 列
+          </summary>
+          <p>
+            目标版本 {ready.contract.target || '待确认'} · 客户模板摘要{' '}
+            {ready.contract.template_hash ? shortHash(ready.contract.template_hash) : '待核对'} ·
+            本地样本不代表原生模板已适配
+          </p>
+          <p className="tp-hint">{ready.contract.fields.join('、')}</p>
+        </details>
+      )}
       <div className="lw-section">
         <div className="lw-section-head">
           <h3>导出批次列表</h3>
@@ -1515,6 +1537,13 @@ function ReceiptsPanel({
     return () => controller.abort();
   }, [session, book.id, refreshKey]);
 
+  const current = useRef(0);
+  useEffect(
+    () => () => {
+      current.current++;
+    },
+    [],
+  );
   const canExport =
     full ||
     (archive &&
@@ -1522,6 +1551,9 @@ function ReceiptsPanel({
       detail.content_available &&
       detail.batch.idempotency_key.startsWith('handoff:'));
   const loadDetail = async (id: string) => {
+    const ticket = ++current.current;
+    setNotice('');
+    setNote('');
     setDetail(null);
     setSelectedId(id);
     setDetailLoading(true);
@@ -1533,15 +1565,42 @@ function ReceiptsPanel({
         session,
         { force: true },
       );
+      if (ticket !== current.current || result.batch.book_id !== book.id || result.batch.id !== id)
+        return;
       setDetail(result);
       setContent('');
       setReceiptRef('');
     } catch (failure: unknown) {
-      setDetailError(errorMessage(failure));
+      if (ticket === current.current) setDetailError(errorMessage(failure));
     } finally {
-      setDetailLoading(false);
+      if (ticket === current.current) setDetailLoading(false);
     }
   };
+
+  async function downloadRejected() {
+    if (!detail || busy || !canExport) return;
+    const ticket = current.current;
+    setBusy(true);
+    setSubmitError('');
+    try {
+      const result = await api<{ content: string; filename: string; version: number }>(
+        '/tplus/export-batches/' +
+          encodeURIComponent(detail.batch.id) +
+          '/rejected?version=' +
+          detail.batch.version,
+        session,
+        { force: true },
+      );
+      if (ticket === current.current && result.version === detail.batch.version)
+        downloadCsv(result.content, result.filename);
+    } catch (e) {
+      setDetail(null);
+      setSelectedId('');
+      setDetailError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const submitReceipt = async () => {
     if (!detail || !canExport) return;
@@ -1619,11 +1678,14 @@ function ReceiptsPanel({
               <span>导出批次</span>
               <select
                 aria-label="选择导出批次"
+                disabled={busy}
                 value={selectedId}
                 onChange={(event) => {
                   const id = event.target.value;
                   if (id) void loadDetail(id);
                   else {
+                    current.current++;
+                    setDetailLoading(false);
                     setSelectedId('');
                     setDetail(null);
                   }
@@ -1680,14 +1742,84 @@ function ReceiptsPanel({
             {!canExport ? (
               <p className="tp-hint">{tplusExportBlockedHint(exportBlockedReason)}</p>
             ) : null}
-            <p className="tp-hint">
-              回执 CSV
-              凭证成功行须有唯一外部凭证号。同版已匹配行自动沿用，可仅补交拒收行。结果未知请先人工查证。
-              标准表头：批次编号,批次版本,内容指纹,对象键,外部引用,借方金额,贷方金额,期末余额,回执状态,回执说明。
-              回执须与所选批次当前版本、内容指纹一致；凭证文件核对借方/贷方金额，余额表核对期末余额，逐分比较；
-              格式错误整单拒绝，差异入异常池但不自动重推、不自动调账，回执只登记 T+
-              已处理结果，不代表本系统重新入账。
-            </p>
+            {detail.batch.dataset === 'vouchers' && detail.content_available && (
+              <section aria-label="凭证交接进度" className="tp-handoff">
+                <div className="lw-section-head">
+                  <h4>凭证交接进度</h4>
+                  <strong>
+                    已记账 {detail.items.filter((i) => i.stage === 'posted').length} /{' '}
+                    {detail.items.length} 张
+                  </strong>
+                </div>
+                <p>本地文件核对 · 成功仅表示已接收。请按 T+ 实际记账结果补交回执。</p>
+                <ul>
+                  {detail.items.map((item) => (
+                    <li key={item.item_key}>
+                      <span>
+                        {String(item.payload.voucher_type)}-{String(item.payload.voucher_no)}{' '}
+                        <small>借贷各 {centsText(item.debit_cents)} 元</small>
+                      </span>
+                      <span>外部凭证号 {item.external_ref || '待核对'}</span>
+                      <strong data-stage={item.stage}>
+                        {
+                          {
+                            exported: '已导出',
+                            accepted: '已接收',
+                            posted: '已记账',
+                            rejected: '被拒收',
+                            unknown: '结果待核实',
+                          }[item.stage ?? 'unknown']
+                        }
+                      </strong>
+                    </li>
+                  ))}
+                </ul>
+                {canExport && detail.items.some((i) => i.stage === 'rejected') && (
+                  <button type="button" disabled={busy} onClick={() => void downloadRejected()}>
+                    仅下载拒收凭证
+                  </button>
+                )}
+              </section>
+            )}
+            <details>
+              <summary>查看回执格式与核对说明</summary>
+              <p className="tp-hint">
+                回执 CSV
+                凭证成功行须有唯一外部凭证号。同版已匹配行自动沿用，可仅补交拒收行。结果未知请先人工查证。
+                标准表头：批次编号,批次版本,内容指纹,对象键,外部引用,借方金额,贷方金额,期末余额,回执状态,回执说明。
+                回执须与所选批次当前版本、内容指纹一致；凭证文件核对借方/贷方金额，余额表核对期末余额，逐分比较；
+                格式错误整单拒绝，差异入异常池但不自动重推、不自动调账，回执只登记 T+
+                已处理结果，不代表本系统重新入账。凭证状态可填已接收、已记账或失败。
+              </p>
+            </details>
+            <label className="dw-field">
+              选择回执文件（UTF-8 CSV）
+              <input
+                aria-label="选择回执文件"
+                type="file"
+                accept=".csv"
+                disabled={!canExport || busy}
+                onChange={async (event) => {
+                  const f = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (!f) return;
+                  setBusy(true);
+                  setContent('');
+                  setSubmitError('');
+                  try {
+                    if (!f.size || f.size > 2000000)
+                      throw new Error('请选择不超过 2 MB 的回执文件');
+                    setContent(
+                      new TextDecoder('utf-8', { fatal: true }).decode(await f.arrayBuffer()),
+                    );
+                  } catch {
+                    setSubmitError('读取失败，请选择不超过 2 MB 的 UTF-8 CSV 文件。');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              />
+            </label>
             {submitError ? (
               <div className="dw-alert" role="alert">
                 {submitError}

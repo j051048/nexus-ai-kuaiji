@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { sha256Hex } from './upload-client';
 import { api, ApiError } from './api';
 import { scheduleSubpanel } from './subpanel-scheduler';
 import type { Session } from './types';
@@ -52,10 +53,12 @@ function failure(error: unknown) {
 }
 
 export function PilotBoundaryPanel({
+  readOnly = false,
   session,
   companyId,
 }: {
   session: Session;
+  readOnly?: boolean;
   companyId: string;
 }) {
   const [readiness, setReadiness] = useState<Readiness | null>(null);
@@ -71,6 +74,28 @@ export function PilotBoundaryPanel({
   const blockers = useMemo(() => deps.filter((d) => d.status === 'unresolved'), [deps]);
   const loadSequence = useRef(0);
   const dirtyRef = useRef(false);
+  const [version, setVersion] = useState('');
+  const [digest, setDigest] = useState('');
+  const [word, setWord] = useState('');
+  const [hashing, setHashing] = useState(false);
+  async function template(file?: File) {
+    dirtyRef.current = true;
+    setDigest('');
+    setError('');
+    if (!file) return;
+    if (!file.size || file.size > 16 * 1024 * 1024) {
+      setError('请选非空且不超过 16 MB 的原始模板文件。');
+      return;
+    }
+    setHashing(true);
+    try {
+      setDigest(await sha256Hex(await file.arrayBuffer()));
+    } catch {
+      setError('无法读取模板，请检查文件并在安全连接下重试。');
+    } finally {
+      setHashing(false);
+    }
+  }
 
   async function load(signal?: AbortSignal) {
     const sequence = ++loadSequence.current;
@@ -84,6 +109,9 @@ export function PilotBoundaryPanel({
       setReadiness(data);
       if (data.target && (!signal || !dirtyRef.current)) {
         setMode((data.target.authority_mode as typeof mode) || 'internal');
+        setVersion(data.target.config?.tplus_version ?? '');
+        setDigest(data.target.config?.template_sha256 ?? '');
+        setWord(data.target.config?.voucher_word ?? '');
         setDeps(data.target.dependencies.length ? data.target.dependencies : DEFAULT_CODES);
       }
     } catch (e) {
@@ -117,7 +145,13 @@ export function PilotBoundaryPanel({
           method: 'POST',
           body: {
             expected_version: target?.version ?? 0,
-            config: { authority_mode: mode },
+            config: {
+              ...target?.config,
+              authority_mode: mode,
+              tplus_version: mode === 'internal' ? undefined : version.trim(),
+              template_sha256: mode === 'internal' ? undefined : digest,
+              voucher_word: mode === 'internal' ? undefined : word,
+            },
             dependencies: deps.map(({ code, status, evidence_ref }) => ({
               code,
               status,
@@ -195,77 +229,128 @@ export function PilotBoundaryPanel({
           {notice}
         </p>
       )}
-      <label>
-        业务权威边界
-        <select
-          value={mode}
-          onChange={(e) => {
-            dirtyRef.current = true;
-            setMode(e.target.value as typeof mode);
-          }}
-        >
-          <option value="internal">内部核算，暂不交付 T+</option>
-          <option value="tplus_voucher">交付 T+ 凭证（需模板）</option>
-          <option value="hybrid">混合：内部核算 + T+ 凭证</option>
-        </select>
-      </label>
-      <table className="tax-pilot-table">
-        <thead>
-          <tr>
-            <th>资料/规则</th>
-            <th>状态</th>
-            <th>客户证据</th>
-          </tr>
-        </thead>
-        <tbody>
-          {deps.map((d) => (
-            <tr key={d.code}>
-              <td>{d.label}</td>
-              <td>
-                <select
-                  aria-label={d.label}
-                  value={d.status}
-                  onChange={(e) =>
-                    setDependency(d.code, { status: e.target.value as Dependency['status'] })
-                  }
-                >
-                  <option value="unresolved">待确认</option>
-                  <option value="confirmed">客户已确认</option>
-                  <option value="not_applicable">不适用</option>
-                </select>
-              </td>
-              <td>
-                <input
-                  aria-label={`${d.label} 证据`}
-                  value={d.evidence_ref}
-                  onChange={(e) => setDependency(d.code, { evidence_ref: e.target.value })}
-                  placeholder="邮件/会议纪要/文件编号"
-                  maxLength={500}
-                />
-              </td>
+      {readOnly && <p>当前只读，结转方式请联系账套主管核定。</p>}
+      <fieldset
+        disabled={readOnly || hashing || !!busy}
+        style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
+      >
+        <label>
+          业务权威边界
+          <select
+            value={mode}
+            onChange={(e) => {
+              dirtyRef.current = true;
+              setMode(e.target.value as typeof mode);
+            }}
+          >
+            <option value="internal">内部核算，暂不交付 T+</option>
+            <option value="tplus_voucher">交付 T+ 凭证（需模板）</option>
+            <option value="hybrid">混合：内部核算 + T+ 凭证</option>
+          </select>
+        </label>
+        {mode !== 'internal' && (
+          <div className="closing-evidence-form">
+            <label>
+              T+ 产品版本
+              <input
+                value={version}
+                onChange={(e) => {
+                  dirtyRef.current = true;
+                  setVersion(e.target.value);
+                }}
+              />
+            </label>
+            <label>
+              凭证字
+              <select
+                value={word}
+                onChange={(e) => {
+                  dirtyRef.current = true;
+                  setWord(e.target.value);
+                }}
+              >
+                <option value="">请选择</option>
+                {['记', '收', '付', '转'].map((w) => (
+                  <option key={w}>{w}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              凭证模板文件
+              <input type="file" onChange={(e) => void template(e.target.files?.[0])} />
+            </label>
+            <p>
+              仅在本机核对文件，不上传模板。
+              {hashing
+                ? '正在读取…'
+                : digest
+                  ? '模板摘要 ' + digest.slice(0, 12) + '…'
+                  : '请选择原始模板。'}
+            </p>
+          </div>
+        )}
+        <table className="tax-pilot-table">
+          <thead>
+            <tr>
+              <th>资料/规则</th>
+              <th>状态</th>
+              <th>客户证据</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="tax-pilot-actions">
-        <button className="button secondary" disabled={!!busy} onClick={save}>
-          {busy === 'save' ? '正在保存…' : '保存草稿'}
-        </button>
-        <button
-          className="button"
-          disabled={!!busy || !!blockers.length || !target}
-          onClick={confirm}
-        >
-          {busy === 'confirm' ? '正在确认…' : '确认当前边界'}
-        </button>
-        <button
-          className="button secondary"
-          disabled={!!busy || !readiness?.active_profile_id}
-          onClick={makePreview}
-        >
-          {busy === 'preview' ? '正在生成…' : '生成绑定预览'}
-        </button>
-      </div>
+          </thead>
+          <tbody>
+            {deps.map((d) => (
+              <tr key={d.code}>
+                <td>{d.label}</td>
+                <td>
+                  <select
+                    aria-label={d.label}
+                    value={d.status}
+                    onChange={(e) =>
+                      setDependency(d.code, { status: e.target.value as Dependency['status'] })
+                    }
+                  >
+                    <option value="unresolved">待确认</option>
+                    <option value="confirmed">客户已确认</option>
+                    <option value="not_applicable">不适用</option>
+                  </select>
+                </td>
+                <td>
+                  <input
+                    aria-label={`${d.label} 证据`}
+                    value={d.evidence_ref}
+                    onChange={(e) => setDependency(d.code, { evidence_ref: e.target.value })}
+                    placeholder="邮件/会议纪要/文件编号"
+                    maxLength={500}
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="tax-pilot-actions">
+          <button
+            className="button secondary"
+            disabled={!!busy || (mode !== 'internal' && (!version.trim() || !word || !digest))}
+            onClick={save}
+          >
+            {busy === 'save' ? '正在保存…' : '保存草稿'}
+          </button>
+          <button
+            className="button"
+            disabled={!!busy || !!blockers.length || !target}
+            onClick={confirm}
+          >
+            {busy === 'confirm' ? '正在确认…' : '确认当前边界'}
+          </button>
+          <button
+            className="button secondary"
+            disabled={!!busy || !readiness?.active_profile_id}
+            onClick={makePreview}
+          >
+            {busy === 'preview' ? '正在生成…' : '生成绑定预览'}
+          </button>
+        </div>
+      </fieldset>
       {blockers.length > 0 && (
         <p role="status">仍有 {blockers.length} 项客户资料待确认，不能确认边界或生成正式预览。</p>
       )}

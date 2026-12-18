@@ -203,6 +203,11 @@ export interface CloseRow {
   report_run_id: string;
   checks: CloseCheck[];
 }
+export function isHandoffFreeze(close?: CloseRow): boolean {
+  const end = close?.checks.find((check) => check.code === 'unposted_periodic')?.detail.end;
+  if (!end || typeof end !== 'object' || !('mode' in end)) return false;
+  return end.mode === 'tplus_voucher' || end.mode === 'hybrid';
+}
 export function parseCloseRows(value: unknown, scope: CloseScope): CloseRow[] {
   return list(value, 'runs').map((raw) => {
     const { row, ...identity } = bound(raw, scope);

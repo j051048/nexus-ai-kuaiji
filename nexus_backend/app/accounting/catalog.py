@@ -221,53 +221,58 @@ class CatalogService:
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
-            self._book(conn, actor, book_id, True)
-            self._validate_template(conn, book_id, request)
-            definition = request.model_dump(exclude={"expected_version"})
-            if template_id:
-                previous = conn.execute(
-                    "SELECT * FROM journal_templates WHERE id=? AND book_id=?",
-                    (template_id, book_id),
-                ).fetchone()
-                if not previous:
-                    raise AccountingError("模板不存在或无权访问", 404)
-                if (
-                    not isinstance(request, TemplateUpdate)
-                    or previous["current_version"] != request.expected_version
-                ):
-                    raise AccountingError("模板版本已变化，请读取最新配置", 409)
-                version = previous["current_version"] + 1
-                conn.execute(
-                    "UPDATE journal_templates SET active=?,current_version=? WHERE id=? AND book_id=?",
-                    (int(request.active), version, template_id, book_id),
-                )
-            else:
-                template_id, version = uuid4().hex, 1
-                conn.execute(
-                    "INSERT INTO journal_templates(id,book_id,active,current_version,created_by,created_at) VALUES(?,?,?,?,?,?)",
-                    (template_id, book_id, int(request.active), version, actor.user_id, now()),
-                )
+            return self.save_template_in_transaction(conn, actor, book_id, request, template_id)
+
+    def save_template_in_transaction(
+        self, conn, actor, book_id, request: TemplateDefinition, template_id=None
+    ):
+        self._book(conn, actor, book_id, True)
+        self._validate_template(conn, book_id, request)
+        definition = request.model_dump(exclude={"expected_version"})
+        if template_id:
+            previous = conn.execute(
+                "SELECT * FROM journal_templates WHERE id=? AND book_id=?",
+                (template_id, book_id),
+            ).fetchone()
+            if not previous:
+                raise AccountingError("模板不存在或无权访问", 404)
+            if (
+                not isinstance(request, TemplateUpdate)
+                or previous["current_version"] != request.expected_version
+            ):
+                raise AccountingError("模板版本已变化，请读取最新配置", 409)
+            version = previous["current_version"] + 1
             conn.execute(
-                "INSERT INTO journal_template_versions(template_id,book_id,version,definition,definition_fingerprint,created_by,created_at) VALUES(?,?,?,?,?,?,?)",
-                (
-                    template_id,
-                    book_id,
-                    version,
-                    json.dumps(definition, ensure_ascii=False),
-                    fingerprint(definition),
-                    actor.user_id,
-                    now(),
-                ),
+                "UPDATE journal_templates SET active=?,current_version=? WHERE id=? AND book_id=?",
+                (int(request.active), version, template_id, book_id),
             )
-            self._audit(
-                conn,
-                actor,
-                book_id,
-                "catalog.template.update" if version > 1 else "catalog.template.create",
+        else:
+            template_id, version = uuid4().hex, 1
+            conn.execute(
+                "INSERT INTO journal_templates(id,book_id,active,current_version,created_by,created_at) VALUES(?,?,?,?,?,?)",
+                (template_id, book_id, int(request.active), version, actor.user_id, now()),
+            )
+        conn.execute(
+            "INSERT INTO journal_template_versions(template_id,book_id,version,definition,definition_fingerprint,created_by,created_at) VALUES(?,?,?,?,?,?,?)",
+            (
                 template_id,
-                {"version": version, "definition_fingerprint": fingerprint(definition)},
-            )
-            return {"id": template_id, "version": version, **definition}
+                book_id,
+                version,
+                json.dumps(definition, ensure_ascii=False),
+                fingerprint(definition),
+                actor.user_id,
+                now(),
+            ),
+        )
+        self._audit(
+            conn,
+            actor,
+            book_id,
+            "catalog.template.update" if version > 1 else "catalog.template.create",
+            template_id,
+            {"version": version, "definition_fingerprint": fingerprint(definition)},
+        )
+        return {"id": template_id, "version": version, **definition}
 
     def preview_template(self, actor, book_id, request):
         with self.db.transaction(actor=actor) as conn:

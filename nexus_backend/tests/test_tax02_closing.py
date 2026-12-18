@@ -71,9 +71,16 @@ def _line(account, debit="0.00", credit="0.00", aux=None):
 
 
 def _closing(case, income, expense, profit):
-    return PeriodicService(case.db).generate_closing(
+    from test_fsc13_closing_authority import _confirm
+    service=PeriodicService(case.db)
+    if service.workspace(case.manager,case.book["id"])["closing_mode"]=="unconfirmed":
+        if not hasattr(case,"company"):
+            case.company={"id":case.book["company_id"]}
+        _confirm(case,"internal")
+    return service.generate_closing(
         case.manager,
         ClosingGenerate(
+            expected_basis=service.workspace(case.manager,case.book["id"])["closing_basis"],
             book_id=case.book["id"],
             period=case.book["period"],
             profit_account_id=profit["id"],

@@ -106,10 +106,13 @@ class CloseService:
             "WHERE d.book_id=? AND d.period=? AND d.status<>'posted' AND r.status<>'void'",
             (book["id"], period),
         ).fetchone()[0]
-        unapproved = conn.execute(
-            "SELECT COUNT(*) FROM drafts WHERE book_id=? AND status NOT IN('approved','exported')",
-            (book["id"],),
-        ).fetchone()[0]
+        from .period_end import period_end, review_queue
+        from ..periodic.authority import closing_plan, closing_stage
+
+        plan = closing_plan(conn, book)
+        end = period_end(conn, book, trial, self.db, plan)
+        stage = end.get("stage") if end else None
+        unapproved = review_queue(conn, book["id"])
         manual_pending = conn.execute(
             "SELECT COUNT(*) FROM manual_review_requests m WHERE m.book_id=? "
             "AND NOT EXISTS(SELECT 1 FROM manual_review_withdrawals w WHERE w.request_id=m.id) "
@@ -121,13 +124,14 @@ class CloseService:
         checks = [
             {
                 "code": "unposted_periodic",
+                "closing_snapshot": {**plan, "stage": stage or closing_stage(conn, book, plan)},
                 "status": "blocked" if unposted else "pass",
                 "detail": f"{unposted} 张期末草稿未记账",
             },
             {
                 "code": "unapproved_drafts",
-                "status": "blocked" if unapproved else "pass",
-                "detail": f"{unapproved} 张草稿尚未完成会计复核；正式月结与外部导入回执分别核验",
+                "status": "blocked" if unapproved["total"] else "pass",
+                "detail": unapproved if unapproved["total"] else unapproved["reason"],
             },
             {
                 "code": "unposted_manual",
@@ -169,6 +173,7 @@ class CloseService:
         from ..periodic.register import register_check
 
         evidence = month_check(conn, book)
+        missing_month = bool(evidence and evidence["status"] == "blocked")
         records = register_check(conn, book, trial)
         if records:
             if not evidence:
@@ -178,6 +183,14 @@ class CloseService:
                 evidence["status"] = "blocked"
                 evidence["detail"]["pending"].extend(records["pending"])
                 evidence["detail"]["total"] += len(records["pending"])
+        if end:
+            if not evidence:
+                evidence = {"status": "pass", "detail": {"pending": [], "total": 0}}
+            evidence["detail"]["end"] = end
+            evidence["detail"]["pending"].extend(end["pending"])
+            evidence["detail"]["total"] += len(end["pending"])
+            if end["pending"]:
+                evidence["status"] = "blocked"
         if evidence:
             # The database requires exactly eight checks. This evidence belongs
             # to the existing period-end work, including its original blockers.
@@ -231,11 +244,23 @@ class CloseService:
         for check in checks:
             owner, next_action, target = guidance[
                 "month_evidence"
-                if check["code"] == "unposted_periodic"
-                and evidence
-                and evidence["status"] == "blocked"
+                if check["code"] == "unposted_periodic" and missing_month
                 else check["code"]
             ]
+            if check["code"] == "unposted_periodic" and not missing_month:
+                if end and end["tax"] and end["tax"]["pending"]:
+                    owner, next_action, target = (
+                        "税务会计与复核会计",
+                        "核对最新税务底稿、差额及复核依据后重新预检。",
+                        "tax",
+                    )
+                elif records and records["pending"]:
+                    owner, next_action = (
+                        "资产与存货核算会计",
+                        "核对卡片、库存计价及总账，独立签认后重新预检。",
+                    )
+                elif end and end["pending"]:
+                    owner, next_action = "核算会计与财务主管", end["pending"][0]
             # Guidance describes a responsible role, never confers authorization
             # or guesses an assigned person. Preserve the exact book/period.
             check.update(

@@ -119,3 +119,14 @@
     content: '应收';
   }
 }
+
+@media (max-width: 680px) {
+  .me-result[data-kind='external'] .me-scroll tr td:first-child {
+    flex: 1 1 100%;
+    font-size: 13px;
+  }
+  .me-result[data-kind='external'] .me-scroll tr td:nth-child(2) {
+    flex: 1 1 100%;
+    text-align: left;
+  }
+}

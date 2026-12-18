@@ -223,6 +223,8 @@ export type TplusVersion = {
 };
 
 export type TplusItem = {
+  stage?: 'exported' | 'accepted' | 'posted' | 'rejected' | 'unknown';
+  external_ref?: string;
   id: string;
   batch_id: string;
   batch_version: number;

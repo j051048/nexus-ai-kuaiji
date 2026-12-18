@@ -23,6 +23,8 @@ type Preview = {
   source_book_id: string | null;
   checklist: { steps: Step[]; ready: boolean; note: string };
   resources?: {
+    journal_templates: number;
+    preview_digest: string | null;
     service_plan: boolean;
     material_templates: number;
     bank_accounts: number;
@@ -72,6 +74,7 @@ function OnboardingWorkspace({
   const [newTaxId, setNewTaxId] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [copyNotice, setCopyNotice] = useState('');
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const active = useRef(true);
@@ -111,6 +114,7 @@ function OnboardingWorkspace({
     setRun(null);
     setLoading(false);
     setBusy('');
+    setCopyNotice('');
     setError(errorMessage(failure));
   }
 
@@ -163,6 +167,7 @@ function OnboardingWorkspace({
       !controller.signal.aborted &&
       stamp === previewEpoch.current &&
       selection === selectionRef.current;
+    setCopyNotice('');
     setBusy('preview');
     setError('');
     setPreview(null);
@@ -260,7 +265,8 @@ function OnboardingWorkspace({
   }
 
   async function copyTemplates() {
-    if (!source || !target || source === target) return;
+    const digest = preview?.resources?.preview_digest;
+    if (!source || !target || source === target || !digest || copyNotice) return;
     await mutate('copy', async (current) => {
       const value = await api<{
         copied: number;
@@ -276,15 +282,17 @@ function OnboardingWorkspace({
           source_company_id: source,
           target_company_id: target,
           period,
-          reason: '标准化开通复制同类客户模板',
+          preview_digest: digest,
+          reason: '标准化开通仅复制停用候选',
         },
       });
       if (!current()) return;
-      setRevision((current) => current + 1);
-      setError(
-        `开通资源复制完成：记账模板新增 ${value.copied} 个、跳过 ${value.skipped} 个；` +
-          `资料模板 ${value.material_templates} 个、银行账户 ${value.bank_accounts} 个；` +
-          `服务单分工${value.service_plan ? '已复制' : '未复制'}。`,
+      setCopyNotice(
+        '新增 ' +
+          value.copied +
+          ' 个停用候选，跳过 ' +
+          value.skipped +
+          ' 个相同规则。请到目标账套的「制单科目与模板」核对后再启用。',
       );
     });
   }
@@ -320,22 +328,42 @@ function OnboardingWorkspace({
           />
         </label>
       </header>
+      <details className="pilot-roster">
+        <summary>查看五岗试点安排</summary>
+        <dl>
+          <div>
+            <dt>日常</dt>
+            <dd>D 出纳核对流水，B 核算处理异常，E 独立复核。</dd>
+          </div>
+          <div>
+            <dt>月初</dt>
+            <dd>B 核对上期余额，C 税务核对发票和底稿。</dd>
+          </div>
+          <div>
+            <dt>关账</dt>
+            <dd>E 签认并授权，A 交接凭证、核对回执并归档。</dd>
+          </div>
+          <div>
+            <dt>盘点</dt>
+            <dd>B 核实差异，E 复核调整，A 留存盘点依据。</dd>
+          </div>
+        </dl>
+        <p>复核岗请假且组内无人符合条件时，另需独立复核人。未完成限期授权前暂停相关交接。</p>
+        <p>
+          出租车公司先对照两期。物业和广告公司按签认范围分别试用，医院须单独核准隐私和业务范围。
+        </p>
+      </details>
       {error && (
-        <p
-          className={error.includes('复制完成') ? 'inline-success' : 'form-error'}
-          role={error.includes('复制完成') ? 'status' : 'alert'}
-        >
+        <p className="form-error" role="alert">
           {error}
-          {!error.includes('复制完成') && (
-            <button
-              className="text-button"
-              type="button"
-              disabled={!!busy || loading}
-              onClick={() => setRevision((value) => value + 1)}
-            >
-              重新读取客户
-            </button>
-          )}
+          <button
+            className="text-button"
+            type="button"
+            disabled={!!busy || loading}
+            onClick={() => setRevision((value) => value + 1)}
+          >
+            重新读取客户
+          </button>
         </p>
       )}
       <div className="onboarding-layout">
@@ -350,6 +378,7 @@ function OnboardingWorkspace({
                 onChange={(event) => {
                   setPreview(null);
                   setRun(null);
+                  if (event.target.value === source) setSource('');
                   setTarget(event.target.value);
                 }}
               >
@@ -381,15 +410,39 @@ function OnboardingWorkspace({
                   ))}
               </select>
             </label>
+            {source && preview?.resources?.preview_digest && (
+              <div className="candidate-scope" role="group" aria-label="复制范围">
+                <strong>
+                  {period} · 可参考记账模板 {preview.resources.journal_templates} 个
+                </strong>
+                <span>
+                  {companies.find((item) => item.id === source)?.name} → {selected?.name}
+                </span>
+                <span>仅复制分录规则。银行账户、人员分工、原件和业务数据均不带入。</span>
+              </div>
+            )}
             <button
               className="button secondary"
               type="button"
-              disabled={!source || !target || busy !== '' || loading}
+              disabled={
+                !source ||
+                !target ||
+                busy !== '' ||
+                loading ||
+                !preview?.resources?.preview_digest ||
+                !preview.resources.journal_templates ||
+                !!copyNotice
+              }
               onClick={() => void copyTemplates()}
             >
               <Copy size={15} />
-              复制记账模板
+              {busy === 'copy' ? '正在复制…' : '复制为停用候选'}
             </button>
+            {copyNotice && preview && (
+              <p className="inline-success" role="status">
+                {copyNotice}
+              </p>
+            )}
           </section>
           <section>
             <h2>新增客户</h2>
@@ -469,10 +522,7 @@ function OnboardingWorkspace({
             </div>
           ) : null}
           {preview?.resources && (
-            <div className="onboarding-resources" aria-label="可复制开通资源">
-              <span>服务单分工 {preview.resources.service_plan ? '可复制' : '已有/无来源'}</span>
-              <span>资料模板 {preview.resources.material_templates} 个</span>
-              <span>银行账户 {preview.resources.bank_accounts} 个</span>
+            <div className="onboarding-resources" aria-label="开通准备">
               <span>
                 期初余额 {preview.resources.opening_balance_ready ? '已确认' : '待导入确认'}
               </span>

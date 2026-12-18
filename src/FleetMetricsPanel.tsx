@@ -29,6 +29,16 @@ type Driver = {
   aging: { zero_30: number; days_31_60: number; days_61_90: number; over_90: number } | null;
 };
 type Fleet = {
+  contracts?: {
+    contract: string;
+    vehicle: string;
+    driver: string;
+    fee_cents: number;
+    cost_cents: number;
+    outstanding_cents: number | null;
+  }[];
+  contract_unassigned_cost_cents: number;
+  contract_unassigned_fee_cents: number;
   book_id: string;
   period: string;
   vehicles: Vehicle[];
@@ -196,6 +206,41 @@ export function FleetMetricsPanel({
               </tbody>
             </table>
           </div>
+          {data.contracts && (
+            <details>
+              <summary>按承包合同查看规费和成本 · {data.contracts.length} 组</summary>
+              <p>
+                按作业日排班归集，仅供经营分析。无唯一归属或缺少日期的规费{' '}
+                {money(data.contract_unassigned_fee_cents)}、成本{' '}
+                {money(data.contract_unassigned_cost_cents)} 单列。欠费按当前核销余额展示。
+              </p>
+              <div className="fleet-table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      {['合同号', '车辆', '驾驶员', '规费收入', '归属成本', '规费欠款'].map((x) => (
+                        <th key={x}>{x}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.contracts.map((r) => (
+                      <tr key={JSON.stringify([r.contract, r.vehicle, r.driver])}>
+                        <td>{r.contract}</td>
+                        <td>{r.vehicle}</td>
+                        <td>{r.driver}</td>
+                        <td>{money(r.fee_cents)}</td>
+                        <td>{money(r.cost_cents)}</td>
+                        <td>
+                          {r.outstanding_cents == null ? '待核对' : money(r.outstanding_cents)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          )}
           <div className="fleet-table-wrap">
             <table>
               <caption>驾驶员欠款（{data.period}）</caption>

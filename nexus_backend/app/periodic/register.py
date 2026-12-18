@@ -114,6 +114,7 @@ def register_check(conn, book, trial):
     pending = []
     versions = []
     gl = {r["account_id"]: r["closing_cents"] for r in trial["rows"] if r["is_leaf"]}
+    labels = {r["account_id"]: r["code"] + " " + r["name"] for r in trial["rows"]}
     expected = {}
     for name, events in streams.items():
         events = [r for r in events if r["period"] <= book["period"]]
@@ -139,7 +140,9 @@ def register_check(conn, book, trial):
                     (account, info["account_version"]),
                 ).fetchone()
             ):
-                pending.append("库存计价依据或总账余额已变化，请重核")
+                pending.append(
+                    f"库存计价依据或总账余额已变化，请重核 {labels.get(account, account)}，总账与库存差额 {gl.get(account, 0) - info['total']} 分"
+                )
             continue
         if row["step"] == "submit":
             pending.append("资产待确认：" + row["data"]["number"])
@@ -163,7 +166,8 @@ def register_check(conn, book, trial):
     for key, (title, value) in expected.items():
         if value != gl.get(key, 0):
             pending.append(
-                "固定资产"
+                labels.get(key, key)
+                + " 固定资产"
                 + title
                 + "与总账相差 "
                 + str(abs(value - gl.get(key, 0)))

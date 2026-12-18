@@ -10,7 +10,8 @@ from ..accounting.invariants import cents_to_money, money_to_cents
 from ..accounting.service import AccountingService, now
 from ..posting.models import ManualLine, ManualVoucher
 from ..posting.service import PostingService
-from .authority import ClosingAuthorityService
+from .balances import pl_balances
+from .authority import closing_plan, closing_stage, check_basis
 from .models import (
     AccrualRule,
     ClosingGenerate,
@@ -437,116 +438,24 @@ class PeriodicService:
                 ),
             )
 
-    def _pl_balances_without_closing(self, conn, book, ledger_id):
-        binding = conn.execute(
-            "SELECT * FROM opening_bindings WHERE book_id=? AND status='active'", (book["id"],)
-        ).fetchone()
-        if not binding:
-            raise AccountingError("未绑定期初，不能结转", 409)
-        closing_vouchers = [
-            row[0]
-            for row in conn.execute(
-                "SELECT voucher_id FROM periodic_runs WHERE book_id=? AND kind='closing' "
-                "AND status='posted' AND voucher_id IS NOT NULL",
-                (book["id"],),
-            )
-        ]
-        rows = conn.execute(
-            "SELECT l.account_id,l.category_snapshot AS category,l.aux_json,"
-            "SUM(l.debit_cents) AS debit,SUM(l.credit_cents) AS credit "
-            "FROM voucher_lines l JOIN vouchers v ON v.id=l.voucher_id WHERE v.book_id=? "
-            + (
-                "AND v.id NOT IN (" + ",".join("?" * len(closing_vouchers)) + ") "
-                if closing_vouchers
-                else ""
-            )
-            + "GROUP BY l.account_id,l.category_snapshot,l.aux_json",
-            (book["id"], *closing_vouchers),
-        ).fetchall()
-        opening_rows = conn.execute(
-            "SELECT ol.account_id,v.category,ol.aux_json,SUM(ol.opening_cents) AS amount "
-            "FROM opening_lines ol JOIN ledger_account_versions v "
-            "ON v.account_id=ol.account_id AND v.version=ol.account_version "
-            "WHERE ol.package_version_id=? "
-            "GROUP BY ol.account_id,v.category,ol.aux_json",
-            (binding["package_version_id"],),
-        ).fetchall()
-
-        def aux_dict(raw):
-            try:
-                value = json.loads(raw or "{}")
-            except (TypeError, ValueError):
-                value = {}
-            return value if isinstance(value, dict) else {}
-
-        balances = {}
-        for row in rows:
-            aux_json = json.dumps(aux_dict(row["aux_json"]), ensure_ascii=False, sort_keys=True)
-            key = (row["account_id"], aux_json)
-            entry = balances.setdefault(
-                key,
-                {
-                    "account_id": row["account_id"],
-                    "aux": aux_dict(row["aux_json"]),
-                    "categories": set(),
-                    "balance": 0,
-                },
-            )
-            entry["categories"].add(row["category"] or "")
-            entry["balance"] += int(row["debit"]) - int(row["credit"])
-        for row in opening_rows:
-            aux_json = json.dumps(aux_dict(row["aux_json"]), ensure_ascii=False, sort_keys=True)
-            key = (row["account_id"], aux_json)
-            entry = balances.setdefault(
-                key,
-                {
-                    "account_id": row["account_id"],
-                    "aux": aux_dict(row["aux_json"]),
-                    "categories": set(),
-                    "balance": 0,
-                },
-            )
-            entry["categories"].add(row["category"] or "")
-            entry["balance"] += int(row["amount"])
-        result = []
-        for entry in balances.values():
-            categories = {value for value in entry["categories"] if value}
-            if len(categories) > 1:
-                raise AccountingError("同一科目辅助余额存在多个分类版本，请先核对旧版本", 409)
-            if entry["balance"] == 0:
-                continue
-            result.append(
-                {
-                    "account_id": entry["account_id"],
-                    "aux": entry["aux"],
-                    "category": next(iter(categories), ""),
-                    "balance": entry["balance"],
-                }
-            )
-        result.sort(
-            key=lambda value: (
-                value["account_id"],
-                json.dumps(value["aux"], ensure_ascii=False, sort_keys=True),
-            )
-        )
-        return result
-
     @staticmethod
     def _closing_fingerprint(balances, authority=None):
         payload = {"balances": balances}
         if authority is not None:
             payload["authority"] = {
-                "confirmed": bool(authority["confirmed"]),
-                "mode": authority["mode"],
-                "profile_id": authority["profile_id"],
-                "profile_fingerprint": authority["profile_fingerprint"],
+                "basis": authority["basis"],
             }
         return _fingerprint(payload)
 
     def _validate_closing_source(self, conn, book, ledger_id, run):
-        balances = self._pl_balances_without_closing(conn, book, ledger_id)
-        authority = ClosingAuthorityService._authority(conn, book["company_id"])
-        if run["input_fingerprint"] != self._closing_fingerprint(balances, authority):
+        balances = pl_balances(conn, book)
+        authority = closing_plan(conn, book)
+        if (
+            run["status"] == "void"
+            or authority["problem"]
+            or authority["mode"] != "internal"
+            or run["input_fingerprint"] != self._closing_fingerprint(balances, authority)
+        ):
             raise AccountingError("源损益余额或结转权威模式已变化，请重新生成结转草稿", 409)
 
     def generate_closing(self, actor, request: ClosingGenerate):
@@ -563,14 +472,17 @@ class PeriodicService:
             )
             if profit["category"] != "equity":
                 raise AccountingError("本年利润目标必须是权益类科目", 422)
-            authority = ClosingAuthorityService._authority(conn, book["company_id"])
-            if authority["confirmed"] and authority["mode"] in ("tplus_voucher", "hybrid"):
+            authority = closing_plan(conn, book)
+            if authority["external"]:
                 raise AccountingError(
                     "客户结转权威模式不是内部账簿，不能生成内部结转凭证；请导入外部结转证据",
                     409,
                 )
+            if authority["problem"]:
+                raise AccountingError(authority["problem"], 409)
+            check_basis(authority, request.expected_basis)
             key = f"closing:{book['id']}:{book['period']}"
-            balances = self._pl_balances_without_closing(conn, book, ledger_id)
+            balances = pl_balances(conn, book)
             source_fingerprint = self._closing_fingerprint(balances, authority)
             prior = self._run(conn, book["id"], key)
             if prior:
@@ -875,12 +787,14 @@ class PeriodicService:
                 ).fetchone()
             )
             can_operate = bool(book["permissions"]["review"]) and not locked
-            authority = ClosingAuthorityService._authority(conn, book["company_id"])
-            closing_mode = authority["mode"] if authority["confirmed"] else "unconfirmed"
+            authority = closing_plan(conn, book)
+            closing_mode = authority["mode"]
+            stage = closing_stage(conn, book, authority)
+            can_close = can_operate and closing_mode == "internal" and not authority["problem"]
             accounts = [
                 dict(row)
                 for row in conn.execute(
-                    "SELECT a.id,a.current_version AS version,v.code,v.name FROM ledger_accounts a "
+                    "SELECT a.id,a.current_version AS version,v.code,v.name,v.category FROM ledger_accounts a "
                     "JOIN ledger_account_versions v ON v.account_id=a.id AND v.version=a.current_version "
                     "WHERE a.ledger_id=? AND v.is_leaf=1 AND v.status='active' "
                     "AND v.effective_from<=? AND (v.effective_to IS NULL OR v.effective_to>=?) "
@@ -947,18 +861,30 @@ class PeriodicService:
                 (book["id"],),
             ).fetchall():
                 run = conn.execute(
-                    "SELECT status FROM periodic_runs WHERE id=?", (row["run_id"],)
+                    "SELECT * FROM periodic_runs WHERE id=?", (row["run_id"],)
                 ).fetchone()
                 if run["status"] == "void":
                     continue
+                allowed = can_operate
+                stale = False
+                if row["kind"] == "closing" and row["status"] != "posted":
+                    try:
+                        self._validate_closing_source(conn, book, ledger_id, run)
+                    except AccountingError as error:
+                        if error.status != 409:
+                            raise
+                        stale = True
+                        stage = "依据已变化，待重新核对"
+                    allowed = can_close and not stale
                 drafts.append(
                     {
+                        "stale": stale,
                         "draft": dict(row),
                         "lines": lines.get(row["id"], []),
-                        "can_approve": can_operate
+                        "can_approve": allowed
                         and row["status"] == "draft"
                         and row["created_by"] != actor.user_id,
-                        "can_post": can_operate and row["status"] == "approved",
+                        "can_post": allowed and row["status"] == "approved",
                     }
                 )
             return {
@@ -966,6 +892,12 @@ class PeriodicService:
                 "locked": locked,
                 "can_generate": can_operate,
                 "closing_mode": closing_mode,
+                "closing_basis": authority["basis"],
+                "closing_problem": authority["problem"],
+                "closing_stage": stage,
+                "can_generate_closing": bool(
+                    can_close and stage in ("待结转", "依据已变化，待重新核对")
+                ),
                 "accounts": accounts,
                 "asset_register": any(k.startswith("asset:") for k in changes),
                 "assets": assets,

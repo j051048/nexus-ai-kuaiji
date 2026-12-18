@@ -217,7 +217,7 @@ class ReportService:
         ]
         sql = (
             "SELECT v.id AS voucher_id,v.voucher_no,v.voucher_date,l.account_id,l.debit_cents,"
-            "l.credit_cents FROM voucher_lines l JOIN vouchers v ON v.id=l.voucher_id "
+            "l.credit_cents,l.line_no FROM voucher_lines l JOIN vouchers v ON v.id=l.voucher_id "
             "WHERE v.book_id=? AND v.voucher_date LIKE ? "
         )
         params = [book["id"], book["period"] + "%"]
@@ -232,6 +232,7 @@ class ReportService:
         operating = investing = financing = unclassified = 0
         unclassified_count = 0
         unclassified_absolute = 0
+        allocations = []
         for lines in by_voucher.values():
             cash = [line for line in lines if line["account_id"] in cash_account_ids]
             if not cash:
@@ -245,24 +246,44 @@ class ReportService:
                 unclassified_count += 1
                 unclassified_absolute += abs(amount)
                 continue
-            categories = {
-                accounts.get(line["account_id"], {}).get("category", "other") for line in noncash
-            }
-            codes = {accounts.get(line["account_id"], {}).get("code", "") for line in noncash}
-            amount = int(cash[0]["debit_cents"]) - int(cash[0]["credit_cents"])
-            if any(
-                code.startswith(("1122", "2202", "2203", "2204")) for code in codes
-            ) or categories <= {"income", "expense"}:
-                operating += amount
-            elif categories <= {"asset", "cost"}:
-                investing += amount
-            elif categories <= {"liability", "equity"}:
-                financing += amount
-            else:
-                unclassified += amount
+            net = int(cash[0]["debit_cents"]) - int(cash[0]["credit_cents"])
+            parts = [int(line["credit_cents"]) - int(line["debit_cents"]) for line in noncash]
+            if sum(parts) != net or any(part * net <= 0 for part in parts):
+                unclassified += net
                 unclassified_count += 1
-                unclassified_absolute += abs(amount)
+                unclassified_absolute += sum(map(abs, parts))
+                continue
+            for line, amount in zip(noncash, parts):
+                account = accounts.get(line["account_id"], {})
+                category = account.get("category")
+                if account.get("code", "").startswith(
+                    ("1122", "2202", "2203", "2204")
+                ) or category in {"income", "expense"}:
+                    operating += amount
+                    kind = "operating"
+                elif category in {"asset", "cost"}:
+                    investing += amount
+                    kind = "investing"
+                elif category in {"liability", "equity"}:
+                    financing += amount
+                    kind = "financing"
+                else:
+                    unclassified += amount
+                    unclassified_count += 1
+                    unclassified_absolute += abs(amount)
+                    kind = "unclassified"
+                if len(parts) > 1:
+                    allocations.append(
+                        dict(
+                            voucher_id=line["voucher_id"],
+                            cash_line=cash[0]["line_no"],
+                            line=line["line_no"],
+                            kind=kind,
+                            amount_cents=amount,
+                        )
+                    )
         return {
+            **({"allocations": allocations} if allocations else {}),
             "operating_cents": operating,
             "investing_cents": investing,
             "financing_cents": financing,

@@ -30,6 +30,8 @@ def _confirm(case, mode, config=None, expected_version=0):
 
 def _evidence(case, amount="100.00", source_id="CLOSE-1", version="1", details=None):
     return ClosingEvidenceWrite(
+        expected_basis=ClosingAuthorityService(case.db).summary(case.manager,case.book["id"])["closing_basis"],
+        period=case.book["period"],
         book_id=case.book["id"],
         source_system="tplus",
         source_object="closing_voucher",

@@ -5,6 +5,7 @@ import { emptyWorkspaceRoute, workspaceRouteUrl } from './workspace-route';
  * page or turned into an arbitrary URL. */
 export const closeActionKinds = [
   'periodic',
+  'tax',
   'review',
   'manual_vouchers',
   'subledger',
@@ -34,6 +35,7 @@ export type CloseDestination =
 
 const labels: Record<CloseActionKind, string> = {
   periodic: '去复核期末结转',
+  tax: '去核对税务底稿',
   review: '去复核待审凭证',
   manual_vouchers: '去处理手工凭证',
   subledger: '去配置控制科目',
@@ -47,7 +49,7 @@ function manual(reason: string): CloseDestination {
 }
 
 function route(
-  view: 'review' | 'formal-books',
+  view: 'review' | 'formal-books' | 'delivery',
   context: CloseActionContext,
   bookId: string,
 ): string {
@@ -55,7 +57,7 @@ function route(
     {
       ...emptyWorkspaceRoute,
       view,
-      bookId: view === 'formal-books' ? bookId : '',
+      bookId: view !== 'review' ? bookId : '',
       reviewBookId: view === 'review' ? bookId : '',
       companyId: context.companyId ?? '',
       period: context.period,
@@ -95,6 +97,15 @@ export function resolveCloseAction(
         panel: kind === 'subledger' ? 'subledger' : 'bank',
         label: labels[kind as CloseActionKind],
       };
+    case 'periodic':
+    case 'tax': {
+      if (!context.companyId) return manual('请先选择对应企业，再进入办理。');
+      const periodic = kind === 'periodic';
+      const href =
+        route(periodic ? 'formal-books' : 'delivery', context, target.book_id) +
+        (periodic ? '&finance=periodic' : '&section=tax');
+      return { mode: 'link', href, label: periodic ? labels.periodic : labels.tax };
+    }
     case 'reports':
       return { mode: 'link', href: '#formal-close-report', label: labels.reports };
     case 'formal_books':
