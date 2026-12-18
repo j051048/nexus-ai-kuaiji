@@ -1536,7 +1536,21 @@ class WorkspaceService:
             {(fact["book_id"], fact["period"]) for fact in variance_facts.values()}
         )
         candidates = {}
+        due_by_variance = {}
         for book_id, period in candidate_books:
+            from ..documents.month_end import current, latest
+
+            signed = latest(conn, book_id, "adjustment")
+            if signed and signed["step"] == "sign":
+                book = conn.execute(
+                    "SELECT id,firm_id,period FROM books WHERE id=?", (book_id,)
+                ).fetchone()
+                view = current(conn, book, signed) if book and book["period"] == period else None
+                if view and view["status"] in ("signed", "overdue"):
+                    label = "调整已逾期" if view["status"] == "overdue" else "调整到期"
+                    for row in view["rows"]:
+                        due_by_variance[row["id"]] = f"{label} {view['due']}"
+
             candidates[(book_id, period)] = [
                 {
                     "id": row["id"],
@@ -1564,6 +1578,8 @@ class WorkspaceService:
                 item["return_reason"] = return_reasons.get(item.get("event_id"))
             if item["kind"] == "fee_variance":
                 fact = variance_facts.get(item["ref"], {})
+                if reminder := due_by_variance.get(item["ref"]):
+                    item["title"] = f"{reminder} · {item['title']}"
                 item["period"] = fact.get("period") or item["period"]
                 item["bank_source"] = fact.get("counterparty") or fact.get("external_id") or ""
                 item["assignee_id"] = fact.get("processing_started_by")

@@ -1064,20 +1064,38 @@ class TplusService:
 
     @staticmethod
     def _preview(conn, actor, book, payload, build):
-        authority = authority_summary(conn, actor.firm_id, book["company_id"])["authority"]
-        identity = [actor.firm_id,actor.user_id,book["company_id"],book["id"],book["period"],authority,
-                    FORMAT_VERSION,payload.dataset,payload.idempotency_key,payload.note,
-                    _sha256(build["content_text"]),build["items"]]
-        return dict(book_id=book["id"],period=book["period"],dataset=payload.dataset,
-                    rows=build["row_count"],debit=build["total_debit_cents"],credit=build["total_credit_cents"],
-                    digest=_sha256(json.dumps(identity,sort_keys=True,ensure_ascii=False)))
+        authority = authority_summary(conn, actor.firm_id, book["company_id"])
+        identity = [
+            actor.firm_id,
+            actor.user_id,
+            book["company_id"],
+            book["id"],
+            book["period"],
+            authority["authority"],
+            authority["version"],
+            FORMAT_VERSION,
+            payload.dataset,
+            payload.idempotency_key,
+            payload.note,
+            _sha256(build["content_text"]),
+            build["items"],
+        ]
+        return dict(
+            book_id=book["id"],
+            period=book["period"],
+            dataset=payload.dataset,
+            rows=build["row_count"],
+            debit=build["total_debit_cents"],
+            credit=build["total_credit_cents"],
+            digest=_sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False)),
+        )
 
-    def preview_batch(self,actor,payload: ExportBatchCreate):
+    def preview_batch(self, actor, payload: ExportBatchCreate):
         with self.db.transaction(actor=actor) as conn:
-            book=self.access.book(conn,actor,payload.book_id,"review")
+            book = self.access.book(conn, actor, payload.book_id, "review")
             self._require_export_write(conn, book, "预览 T+ 导出批次")
-            build=self._build_export(conn,actor,book,payload.dataset)
-            return self._preview(conn,actor,book,payload,build)
+            build = self._build_export(conn, actor, book, payload.dataset)
+            return self._preview(conn, actor, book, payload, build)
 
     def create_batch(self, actor, payload: ExportBatchCreate):
         with self.db.transaction(actor=actor) as conn:
@@ -1102,8 +1120,12 @@ class TplusService:
                 detail["idempotent_replay"] = True
                 return detail
             build = self._build_export(conn, actor, book, payload.dataset)
-            if payload.preview_digest is not None and self._preview(conn,actor,book,payload,build)["digest"]!=payload.preview_digest:
-                raise AccountingError("导出来源或口径已变化，请重新预览",409)
+            if (
+                payload.preview_digest is not None
+                and self._preview(conn, actor, book, payload, build)["digest"]
+                != payload.preview_digest
+            ):
+                raise AccountingError("导出来源或口径已变化，请重新预览", 409)
             batch_id = uuid4().hex
             stamp = now()
             content_sha = _sha256(build["content_text"])

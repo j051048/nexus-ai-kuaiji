@@ -764,11 +764,46 @@ class RevenueReconService:
                 "read_only": "只读比对：不修改发票、报销、凭证、申报、账簿状态，不自动调整、不自动申报",
             },
             "source_rows": {
-                "business": [dict(id=r["item_id"],label="规费 "+r["vehicle_name"],cents=r["amount_cents"]) for r in fee_items]
-                  +[dict(id=r["plan_row_id"],label="租赁 "+str(r["contract_id"]),cents=r["amount_cents"]) for r in lease_items],
-                "book":[dict(id=r["voucher_id"]+":"+str(r["line_no"]),label=f"{r['voucher_no']} · {r['code']} {r['name']}",cents=r["net_cents"]) for r in book_lines],
-                "invoiced":[dict(id=r["id"],label="销项净额 "+r["invoice_number"],cents=r["effective_amount_cents"]) for r in output_invoices],
-                "declared":[dict(id=declared["local_confirmation"]["return_id"],label="已独立核验申报 · v"+str(declared["local_confirmation"]["version_no"]),cents=declared["amount_cents"])] if declared["available"] else None,
+                "business": [
+                    dict(
+                        id=r["item_id"], label="规费 " + r["vehicle_name"], cents=r["amount_cents"]
+                    )
+                    for r in fee_items
+                ]
+                + [
+                    dict(
+                        id=r["plan_row_id"],
+                        label="租赁 " + str(r["contract_id"]),
+                        cents=r["amount_cents"],
+                    )
+                    for r in lease_items
+                ],
+                "book": [
+                    dict(
+                        id=r["voucher_id"] + ":" + str(r["line_no"]),
+                        label=f"{r['voucher_no']} · {r['code']} {r['name']}",
+                        cents=r["net_cents"],
+                    )
+                    for r in book_lines
+                ],
+                "invoiced": [
+                    dict(
+                        id=r["id"],
+                        label="销项净额 " + r["invoice_number"],
+                        cents=r["effective_amount_cents"],
+                    )
+                    for r in output_invoices
+                ],
+                "declared": [
+                    dict(
+                        id=declared["local_confirmation"]["return_id"],
+                        label="已独立核验申报 · v"
+                        + str(declared["local_confirmation"]["version_no"]),
+                        cents=declared["amount_cents"],
+                    )
+                ]
+                if declared["available"]
+                else None,
             },
             "measures": measures,
             "pairs": pairs,

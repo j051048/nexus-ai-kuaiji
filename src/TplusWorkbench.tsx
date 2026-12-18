@@ -163,7 +163,15 @@ export function TplusWorkbench({
   );
 }
 
-function TplusPanel({ session, book, initialTab }: { session: Session; book: Book; initialTab: TplusTab }) {
+function TplusPanel({
+  session,
+  book,
+  initialTab,
+}: {
+  session: Session;
+  book: Book;
+  initialTab: TplusTab;
+}) {
   const companyId = book.company_id ?? '';
   const [tab, setTab] = useState<TplusTab>(initialTab);
   const [revision, setRevision] = useState(0);
@@ -241,7 +249,9 @@ function TplusPanel({ session, book, initialTab }: { session: Session; book: Boo
           {overviewError}
         </div>
       ) : null}
-      {tab==='authority' && (book.permissions.edit||book.permissions.review) && <MonthEvidence session={session} bookId={book.id} kind="external" />}
+      {tab === 'authority' && (book.permissions.edit || book.permissions.review) && (
+        <MonthEvidence session={session} bookId={book.id} kind="external" />
+      )}
       {tab === 'authority' ? (
         <AuthorityPanel
           session={session}
@@ -585,8 +595,12 @@ function VoucherTrace({ rows }: { rows: NonNullable<TplusBatchDetail['voucher_tr
       <h4>凭证追溯</h4>
       <label className="dw-field">
         回单号或凭证号
-        <input type="search" placeholder="查本批次回单、内部凭证或外部编号"
-          value={term} onChange={(e) => search(e.target.value)} />
+        <input
+          type="search"
+          placeholder="查本批次回单、内部凭证或外部编号"
+          value={term}
+          onChange={(e) => search(e.target.value)}
+        />
       </label>
       <p className="tp-hint" role="status">
         {matches.length === 0 ? '本批次没有匹配的凭证' : '找到 ' + matches.length + ' 张凭证'}
@@ -599,7 +613,9 @@ function VoucherTrace({ rows }: { rows: NonNullable<TplusBatchDetail['voucher_tr
             {r.receipt_no && ' · 回单 ' + r.receipt_no}
           </summary>
           {r.allocations.map((a, i) => (
-            <p key={i}>{a.period} 核销 {centsText(a.amount_cents)} 元</p>
+            <p key={i}>
+              {a.period} 核销 {centsText(a.amount_cents)} 元
+            </p>
           ))}
           {r.lines.map((l) => (
             <p key={l.line_no}>
@@ -647,7 +663,10 @@ function BatchesPanel({
   const downloadRef = useRef<AbortController | null>(null);
   useEffect(() => () => downloadRef.current?.abort(), [book.id, session.scope_key]);
 
-  async function downloadVersion(batch: TplusBatchDetail, version: TplusBatchDetail['versions'][number]) {
+  async function downloadVersion(
+    batch: TplusBatchDetail,
+    version: TplusBatchDetail['versions'][number],
+  ) {
     if (downloadRef.current || !canExport || !batch.content_available) return;
     const epoch = currentEpoch();
     const controller = new AbortController();
@@ -663,13 +682,22 @@ function BatchesPanel({
       if (controller.signal.aborted || !isCurrentScope(epoch)) return;
       const file = fresh.content;
       if (
-        !fresh.content_available || !file.content ||
-        fresh.batch.book_id !== book.id || fresh.batch.company_id !== book.company_id ||
-        fresh.batch.id !== version.batch_id || file.version !== version.version ||
-        file.content_sha256 !== version.content_sha256 || file.filename !== version.filename
-      ) throw new Error(fresh.content_restricted_reason || '批次权限或版本已变化，请重新打开详情。');
+        !fresh.content_available ||
+        !file.content ||
+        fresh.batch.book_id !== book.id ||
+        fresh.batch.company_id !== book.company_id ||
+        fresh.batch.id !== version.batch_id ||
+        file.version !== version.version ||
+        file.content_sha256 !== version.content_sha256 ||
+        file.filename !== version.filename
+      )
+        throw new Error(
+          fresh.content_restricted_reason || '批次权限或版本已变化，请重新打开详情。',
+        );
       const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(file.content));
-      const sha = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+      const sha = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join(
+        '',
+      );
       if (controller.signal.aborted || !isCurrentScope(epoch)) return;
       if (sha !== version.content_sha256 || !file.content.startsWith('\uFEFF')) {
         throw new Error('导出文件与冻结快照不一致，请重新核对。');
@@ -726,9 +754,23 @@ function BatchesPanel({
     }
   };
 
-  const previewKey=JSON.stringify([session.scope_key,session.user_id,book.id,book.period,createDataset,idempotencyKey,note]);
-  const [preview,setPreview]=useState<{key:string;rows:number;debit:number;credit:number;digest:string}|null>(null)
-  const ready = preview?.key===previewKey && canExport ? preview:null;
+  const previewKey = JSON.stringify([
+    session.scope_key,
+    session.user_id,
+    book.id,
+    book.period,
+    createDataset,
+    idempotencyKey,
+    note,
+  ]);
+  const [preview, setPreview] = useState<{
+    key: string;
+    rows: number;
+    debit: number;
+    credit: number;
+    digest: string;
+  } | null>(null);
+  const ready = preview?.key === previewKey && canExport ? preview : null;
   const createBatch = async () => {
     const errors = createBatchErrors(idempotencyKey);
     if (errors.length > 0) {
@@ -739,15 +781,35 @@ function BatchesPanel({
     setCreateError('');
     setNotice('');
     try {
-      if(!ready){
-        const result=await api<{book_id:string;period:string;dataset:string;rows:number;debit:number;credit:number;digest:string}>('/tplus/export-batches/preview',session,{
-          method:'POST',body:{book_id:book.id,dataset:createDataset,idempotency_key:idempotencyKey.trim(),note:note.trim()}
-        })
-        if(result.book_id!==book.id||result.period!==book.period||result.dataset!==createDataset||!/^[a-f0-9]{64}$/.test(result.digest)) throw new Error('预览范围不一致，请刷新')
-        setPreview({...result,key:previewKey})
-        return
+      if (!ready) {
+        const result = await api<{
+          book_id: string;
+          period: string;
+          dataset: string;
+          rows: number;
+          debit: number;
+          credit: number;
+          digest: string;
+        }>('/tplus/export-batches/preview', session, {
+          method: 'POST',
+          body: {
+            book_id: book.id,
+            dataset: createDataset,
+            idempotency_key: idempotencyKey.trim(),
+            note: note.trim(),
+          },
+        });
+        if (
+          result.book_id !== book.id ||
+          result.period !== book.period ||
+          result.dataset !== createDataset ||
+          !/^[a-f0-9]{64}$/.test(result.digest)
+        )
+          throw new Error('预览范围不一致，请刷新');
+        setPreview({ ...result, key: previewKey });
+        return;
       }
-      setPreview(null)
+      setPreview(null);
       const result = await api<TplusBatchDetail>('/tplus/export-batches', session, {
         method: 'POST',
         body: {
@@ -873,9 +935,14 @@ function BatchesPanel({
             已入账。
           </p>
           <div className="lw-actions">
-            {ready && <p role="status">预览核对 · {book.period} · {ready.rows} 行 · 借方 {(ready.debit/100).toFixed(2)} 元 · 贷方 {(ready.credit/100).toFixed(2)} 元</p>}
+            {ready && (
+              <p role="status">
+                预览核对 · {book.period} · {ready.rows} 行 · 借方 {(ready.debit / 100).toFixed(2)}{' '}
+                元 · 贷方 {(ready.credit / 100).toFixed(2)} 元
+              </p>
+            )}
             <button type="button" disabled={!canExport || busy} onClick={() => void createBatch()}>
-              {busy ? '核对中…' : ready?'确认创建 T+ 导出批次':'预览 T+ 导出'}
+              {busy ? '核对中…' : ready ? '确认创建 T+ 导出批次' : '预览 T+ 导出'}
             </button>
             <button
               type="button"
@@ -1096,7 +1163,10 @@ function BatchesPanel({
               </p>
             )}
             {detail.voucher_trace?.length ? (
-              <VoucherTrace key={detail.batch.id + ':' + detail.items_version} rows={detail.voucher_trace} />
+              <VoucherTrace
+                key={detail.batch.id + ':' + detail.items_version}
+                rows={detail.voucher_trace}
+              />
             ) : null}
             <h4>明细项（v{detail.items_version}，供逐项回执核对）</h4>
             {detail.items.length === 0 && detail.content_available === false ? (

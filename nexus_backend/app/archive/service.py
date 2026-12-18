@@ -435,20 +435,33 @@ class ArchiveService:
                 items = self._build_items(conn, book, package, snapshot)
                 if latest:
                     from collections import Counter
+
                     def key(r):
-                        return digest(encoded({**self._canonical(r),"ordinal":0}))
+                        return digest(encoded({**self._canonical(r), "ordinal": 0}))
+
                     def inventory(rows):
                         return Counter(key(r) for r in rows)
-                    old=self._load_items(conn,latest)
-                    before,after=inventory(old),inventory(items)
-                    removed=before-after
-                    added=after-before
-                    changed=sum(removed.values())+sum(added.values())
-                    recheck=dict(archive_id=latest["id"],version=latest["version"],changed=changed,
-                                  removed=sum(removed.values()),added=sum(added.values()),
-                                  package_changed=latest["source_package_id"]!=package["id"],
-                                  affected_categories=sorted({CATEGORY_LABELS[r["category"]] for r in [*old,*items]
-                                  if key(r) in removed or key(r) in added}))
+
+                    old = self._load_items(conn, latest)
+                    before, after = inventory(old), inventory(items)
+                    removed = before - after
+                    added = after - before
+                    changed = sum(removed.values()) + sum(added.values())
+                    recheck = dict(
+                        archive_id=latest["id"],
+                        version=latest["version"],
+                        changed=changed,
+                        removed=sum(removed.values()),
+                        added=sum(added.values()),
+                        package_changed=latest["source_package_id"] != package["id"],
+                        affected_categories=sorted(
+                            {
+                                CATEGORY_LABELS[r["category"]]
+                                for r in [*old, *items]
+                                if key(r) in removed or key(r) in added
+                            }
+                        ),
+                    )
                 missing = [item for item in items if item["state"] == "missing"]
                 preview = {
                     "item_count": sum(1 for item in items if item["state"] == "captured"),
@@ -486,7 +499,7 @@ class ArchiveService:
                 if latest
                 else None,
                 "blockers": blockers,
-                "recheck":recheck,
+                "recheck": recheck,
                 "preview": preview,
             }
 

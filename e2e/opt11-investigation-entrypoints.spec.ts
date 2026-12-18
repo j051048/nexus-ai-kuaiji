@@ -279,8 +279,8 @@ for (const [device, viewport] of [
       ],
     });
 
-    await page.locator('.an-filters').getByRole('button',{name:'重新查询'}).click();
-    const pair=page.locator('.an-section tr').filter({hasText:'虚构主营业务收入'}).first();
+    await page.locator('.an-filters').getByRole('button', { name: '重新查询' }).click();
+    const pair = page.locator('.an-section tr').filter({ hasText: '虚构主营业务收入' }).first();
     await pair.locator('summary').click();
     await expect(pair.getByText(/3550.00 元/).first()).toBeVisible();
     await expect(pair.getByText('未找到本期来源行')).toBeVisible();

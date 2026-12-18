@@ -173,7 +173,9 @@ test('D4 电子凭证档案中心：冻结依据、归档号/版本/指纹、缺
   // 未填写说明与未确认前不能建立归档（按钮禁用，原因可见）。
   const create = region.getByRole('button', { name: '建立归档', exact: true });
   await expect(create).toBeDisabled();
-  await region.getByLabel(/归档说明（3–1000 字/).fill('D4 归档：2026-10 月结冻结交付包，已核对缺件清单');
+  await region
+    .getByLabel(/归档说明（3–1000 字/)
+    .fill('D4 归档：2026-10 月结冻结交付包，已核对缺件清单');
   await region.getByRole('checkbox', { name: /我已核对冻结交付包/ }).check();
   await expect(create).toBeEnabled();
   await create.click();
@@ -198,7 +200,12 @@ test('D4 电子凭证档案中心：冻结依据、归档号/版本/指纹、缺
   await expect(detail).toContainText('首版归档');
   await expect(region).toContainText('本归档仅冻结数据库内的清单、证据引用与哈希');
   await expect(region).toContainText('不包含 PDF/A、OFD、电子签章或可信时间戳');
-  await expect(detail.locator('code').filter({ hasText: /^[a-f0-9]{64}$/ }).first()).toBeVisible();
+  await expect(
+    detail
+      .locator('code')
+      .filter({ hasText: /^[a-f0-9]{64}$/ })
+      .first(),
+  ).toBeVisible();
   await page.screenshot({ path: `${output}/02-archive-detail.png`, fullPage: true });
 
   const listing = await checked(
@@ -281,7 +288,9 @@ test('D4 电子凭证档案中心：冻结依据、归档号/版本/指纹、缺
   await v1Row.click();
   await expect(detail).toContainText('ARC-202610-0001');
   await expect(detail).toContainText('V1 · 已被替代');
-  await expect(detail.getByRole('button', { name: '下载归档包（ZIP）', exact: true })).toBeVisible();
+  await expect(
+    detail.getByRole('button', { name: '下载归档包（ZIP）', exact: true }),
+  ).toBeVisible();
   await page.screenshot({ path: `${output}/05-superseded-version.png`, fullPage: true });
 
   // 归档不可编辑/删除：界面没有修改或删除入口。
@@ -292,7 +301,12 @@ test('D4 电子凭证档案中心：冻结依据、归档号/版本/指纹、缺
     await request.get(`/api/books/${f.book.id}/archive`, { headers: f.headers }),
     200,
   );
-  expect(second.archives.map((row: { version: number; is_current: boolean }) => [row.version, row.is_current])).toEqual([
+  expect(
+    second.archives.map((row: { version: number; is_current: boolean }) => [
+      row.version,
+      row.is_current,
+    ]),
+  ).toEqual([
     [2, true],
     [1, false],
   ]);

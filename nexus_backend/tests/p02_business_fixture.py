@@ -101,11 +101,11 @@ def opening_terms(period, prior_close):
     # Independently fixed two-period exercise. Never substitute the SUT's balances.
     if period != "2027-01" or prior_close != 973190:
         raise ValueError("Previous closing bank balance differs from signed exercise terms")
-    return {"1002":973190, "2202":-1000000,"3104":26810,"6602.02":0}
+    return {"1002": 973190, "2202": -1000000, "3104": 26810, "6602.02": 0}
 
 
 def _opening(client, h, ids, state):
-    carry=opening_terms(PERIOD,ids["prior_close"]) if "prior_close" in ids else None
+    carry = opening_terms(PERIOD, ids["prior_close"]) if "prior_close" in ids else None
     book = state["book_id"]
     ledger = "ledger_" + book
     call(
@@ -138,7 +138,7 @@ def _opening(client, h, ids, state):
         ("1002", "银行存款", "asset", "debit"),
         ("2202", "应付账款", "liability", "credit"),
         ("6602.02", "管理费用—办公费", "expense", "debit"),
-        *([("3104","利润分配","equity","credit")] if carry else []),
+        *([("3104", "利润分配", "equity", "credit")] if carry else []),
     ):
         accounts[code] = call(
             client,
@@ -182,9 +182,9 @@ def _opening(client, h, ids, state):
             }
         )
     if carry:
-        for code,line in zip(accounts,lines,strict=True):
-            opening=f"{carry[code]/100:.2f}"
-            line.update(year_opening=opening,opening=opening,ytd_debit="0.00",ytd_credit="0.00")
+        for code, line in zip(accounts, lines, strict=True):
+            opening = f"{carry[code] / 100:.2f}"
+            line.update(year_opening=opening, opening=opening, ytd_debit="0.00", ytd_credit="0.00")
     version = call(
         client,
         "POST",
@@ -205,6 +205,10 @@ def _opening(client, h, ids, state):
             {"expected_version": 1, "reason": REASON},
         )
     for code, account in accounts.items():
+        # The carry-forward equity line has no source account in the legacy
+        # draft chart. It belongs exclusively to the frozen opening package.
+        if carry and code == "3104":
+            continue
         call(
             client,
             "POST",
@@ -716,10 +720,10 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
     assert bank_result["passed"] and controls["passed"], {"bank": bank_result, "controls": controls}
     trial = call(client, "GET", f"/api/books/{book}/trial-balance", h["reviewer"]).json()
     balances = {row["code"]: row["closing_cents"] for row in trial["rows"]}
-    expected={"1002":973190,"2202":-1000000,"6602.02":26810}
+    expected = {"1002": 973190, "2202": -1000000, "6602.02": 26810}
     if "prior_close" in ids:
-        expected.update({"1002":946380,"3104":26810})
-    assert balances==expected, balances
+        expected.update({"1002": 946380, "3104": 26810})
+    assert balances == expected, balances
     state.update(bank_closing_cents=balances["1002"], payable_remaining_cents=-balances["2202"])
     return state
 

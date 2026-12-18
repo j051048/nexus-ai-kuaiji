@@ -44,9 +44,40 @@ def test_adjustment_only_when_policy_permits(business):
         s.sign(user, b, "adjustment", 1)
     assert s.sign(c.manager, b, "adjustment", 1)["status"] == "signed"
     assert s.state(user, b)["adjustment"]["owner"] == user.user_id
+    from test_stage12_workspace import workspace
+
+    def reminder():
+        task = dict(
+            book_id=b,
+            kind="fee_variance",
+            ref=proposed["rows"][0]["id"],
+            updated_at="v1",
+            bucket="action",
+            action_label="核对",
+            responsible="核算",
+            title="差异",
+        )
+        with c.db.transaction(actor=user) as conn:
+            workspace(c)._decorate_task_envelopes(conn, [task])
+        return task
+
+    assert p.due.isoformat() in reminder()["title"]
+    from app.documents import month_end
+    from unittest.mock import patch
+
+    class PastDeadline(date):
+        @classmethod
+        def today(cls):
+            return p.due + timedelta(days=1)
+
+    with patch.object(month_end, "date", PastDeadline):
+        assert "已逾期" in reminder()["title"]
+        with patch.object(month_end, "reviewer_active", return_value=False):
+            assert p.due.isoformat() not in reminder()["title"]
     with c.db.transaction(write=True, actor=c.manager) as conn:
         conn.execute(
             "UPDATE accounting_policies SET fee_variance_reasons_json='[]' WHERE ledger_id=(SELECT ledger_id FROM ledger_periods WHERE book_id=?) AND status='active'",
             (b,),
         )
     assert s.state(user, b)["adjustment"]["status"] == "stale"
+    assert p.due.isoformat() not in reminder()["title"]

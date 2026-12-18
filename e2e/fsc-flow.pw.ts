@@ -107,6 +107,9 @@ for (const width of [1366, 390]) {
           .getByRole('button', { name: '导入资料', exact: true })
           .click({ timeout: 20000 });
         const work = author.getByRole('region', { name: '资料导入中心' });
+        // The registrar may also manage other entities. Never rely on a default book.
+        await work.getByLabel('办理账套').selectOption(id);
+        await expect(work.getByLabel('办理账套')).toHaveValue(id);
         await work.getByText(receipt + '.csv', { exact: true }).click();
         await expect(work.getByText(/14,400.00/).first()).toBeVisible();
         await work.getByRole('button', { name: '确认登记' }).click();

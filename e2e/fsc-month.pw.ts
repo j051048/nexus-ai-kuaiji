@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { checked, formalFixture } from './formal-books-fixtures';
+import { checked, formalFixture, reviewedManual } from './formal-books-fixtures';
 import { pinPersona } from './n04-tax-fixtures';
 
 for (const width of [1366, 390]) {
@@ -10,6 +10,19 @@ for (const width of [1366, 390]) {
     test.setTimeout(120000);
     await page.setViewportSize({ width, height: width === 390 ? 844 : 768 });
     const f = await formalFixture(request, false, '凭证复核下载');
+    await reviewedManual(request, f.headers, f.reviewer, {
+      book_id: f.book.id,
+      command_key: crypto.randomUUID(),
+      voucher_date: '2026-10-16',
+      description: '合成凭证第二笔，用于验证单行拒收',
+      reason: '虚构资料独立复核记账',
+      lines: f.accounts.map((account, index) => ({
+        account_id: account.id,
+        account_version: 1,
+        debit: index === 0 ? '38.10' : '0.00',
+        credit: index === 1 ? '38.10' : '0.00',
+      })),
+    });
     await pinPersona(page, 'reviewer');
     await page.goto('/workspace/documents');
     await page
@@ -60,11 +73,13 @@ for (const width of [1366, 390]) {
     );
     await page.screenshot({ path: test.info().outputPath('readback.png'), fullPage: true });
     await page.locator('.tp').getByRole('button', { name: '导出批次', exact: true }).click();
-    await page.getByRole('button', { name:'预览 T+ 导出' }).click({timeout:6000});
+    await page.getByRole('button', { name: '预览 T+ 导出' }).click({ timeout: 6000 });
     await expect(page.getByText(/预览核对.*借方/)).toBeVisible();
-    const created=page.waitForResponse(r=>r.url().endsWith('/api/tplus/export-batches') && r.request().method()==='POST');
-    await page.getByRole('button',{name:'确认创建 T+ 导出批次'}).click();
-    const batch=await checked(await created);
+    const created = page.waitForResponse(
+      (r) => r.url().endsWith('/api/tplus/export-batches') && r.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: '确认创建 T+ 导出批次' }).click();
+    const batch = await checked(await created);
 
     await expect(page.getByLabel('导出文件内容')).toBeVisible();
     const button = page.getByRole('button', { name: '下载 CSV v1', exact: true });
@@ -100,12 +115,37 @@ for (const width of [1366, 390]) {
           ].join(','),
       ),
     ].join('\n');
-    await page.getByLabel('回执 CSV 内容', { exact: true }).fill(receipt);
+    const [head, accepted, rejected] = receipt.split('\n');
+    expect(batch.items).toHaveLength(2);
+    await page
+      .getByLabel('回执 CSV 内容', { exact: true })
+      .fill([head, accepted, rejected.replace('记-002', '').replace('成功', '失败')].join('\n'));
     const saved = page.waitForResponse(
       (r) => r.url().includes('/receipts') && r.request().method() === 'POST',
     );
     await page.getByRole('button', { name: '提交回执（逐分核对）' }).click();
-    expect((await saved).ok()).toBeTruthy();
+    const partial = await checked(await saved);
+    expect(partial.batch.status).toBe('receipt_diff');
+    expect(partial.receipt.diff_count).toBe(1);
+    await expect(page.getByText(/差异 1 项已进入异常池/)).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('partial.png'), fullPage: true });
+    await page.reload();
+    await page
+      .getByRole('button', { name: '账务权威与 T+ 导出', exact: true })
+      .click({ timeout: 20000 });
+    await page.locator('.tp select').first().selectOption(f.book.id);
+    await page.getByRole('button', { name: '回执登记', exact: true }).click();
+    await page.getByLabel('选择导出批次', { exact: false }).selectOption(batch.batch.id);
+    await page.getByLabel('回执引用', { exact: true }).fill('合成仅补拒收行');
+    await page.getByLabel('回执 CSV 内容', { exact: true }).fill([head, rejected].join('\n'));
+    const corrected = page.waitForResponse(
+      (r) => r.url().includes('/receipts') && r.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: '提交回执（逐分核对）' }).click();
+    const complete = await checked(await corrected);
+    expect(complete.receipt.matched_count).toBe(2);
+    expect(complete.batch.external_posted).toBe(false);
+    await expect(page.getByText('合成仅补拒收行', { exact: false }).first()).toBeVisible();
     await expect(page.getByText('合成回执一', { exact: false }).first()).toBeVisible();
     await page.locator('.tp').getByRole('button', { name: '导出批次', exact: true }).click();
     await page.locator('.tp').getByRole('button', { name: '查看详情', exact: true }).click();

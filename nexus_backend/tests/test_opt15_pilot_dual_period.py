@@ -351,13 +351,17 @@ def _prepare_matrix(env, suffix: str, *, shared=False):
         ]
         team = {}
         for key, firm_role, role_name, book_role in TEAM_ROLES:
-            person = companies[0].team[key] if shared and index else _provision(
-                env,
-                env.firm_id,
-                f"opt15-c{index + 1}-{key.lower()}-{suffix}@example.test",
-                "OPT15-local-only-" + uuid4().hex,
-                f"法人{index + 1}-{role_name}-{key}",
-                firm_role,
+            person = (
+                companies[0].team[key]
+                if shared and index
+                else _provision(
+                    env,
+                    env.firm_id,
+                    f"opt15-c{index + 1}-{key.lower()}-{suffix}@example.test",
+                    "OPT15-local-only-" + uuid4().hex,
+                    f"法人{index + 1}-{role_name}-{key}",
+                    firm_role,
+                )
             )
             team[key] = person
             if key in {"B", "D"}:
@@ -446,7 +450,7 @@ def _run_flows(env, matrix, monkeypatch):
         next_team = matrix.companies[(index + 1) % 5].team
         headers = {
             "owner": env.owner_headers,
-            "archivist":team["A"].headers,
+            "archivist": team["A"].headers,
             "employee": team["B"].headers,
             "department": team["D"].headers,
             "finance": team["C"].headers,
@@ -487,7 +491,7 @@ def _run_flows(env, matrix, monkeypatch):
                 "users": {"reviewer": team["E"].id, "customer": data.customer.id},
             }
             if matrix.shared and data.states:
-                ids["prior_close"]=data.states[-1]["bank_closing_cents"]
+                ids["prior_close"] = data.states[-1]["bank_closing_cents"]
             try:
                 state = journey.seed_nonzero_flow(env.client, headers, ids)
             except AssertionError as error:
@@ -496,16 +500,20 @@ def _run_flows(env, matrix, monkeypatch):
                 ) from error
             if matrix.shared:
                 from shared_month_fixture import prepare_month
-                prepare_month(env.client,headers,state)
+
+                prepare_month(env.client, headers, state)
             journey.complete_close_delivery(env.client, headers, ids, state)
             if matrix.shared:
                 from shared_month_fixture import after_delivery
-                after_delivery(env.client,headers,state,index)
+
+                after_delivery(env.client, headers, state, index)
             state["period"] = spec["period"]
             state["company_index"] = index
             if matrix.shared:
                 # Same operator is explicitly granted this entity, never the control entity.
-                assert env.client.get(f"/api/books/{matrix.other_book['id']}/trial-balance", headers=team["B"].headers).status_code in (403,404)
+                assert env.client.get(
+                    f"/api/books/{matrix.other_book['id']}/trial-balance", headers=team["B"].headers
+                ).status_code in (403, 404)
             data.states.append(state)
 
 
@@ -545,7 +553,9 @@ def _assert_matrix_and_isolation(env, matrix):
                     assert caps["edit"] is False
         # 跨法人隔离：另一法人经办不能读取本法人的权限矩阵或发生业务。
         other_company_index = (index + 1) % 5
-        intruder = matrix.outsider if matrix.shared else matrix.companies[other_company_index].team["B"]
+        intruder = (
+            matrix.outsider if matrix.shared else matrix.companies[other_company_index].team["B"]
+        )
         denied = env.client.get(
             f"/api/books/{data.books[0]['id']}/permission-matrix",
             headers=intruder.headers,

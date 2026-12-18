@@ -287,7 +287,7 @@ function AnalyticsPanel({ session, book }: { session: Session; book: Book }) {
       ) : null}
       {tab === 'revenue' ? (
         <RevenuePanel
-          key={JSON.stringify([session.scope_key,session.user_id,book.id,period,asOf])}
+          key={JSON.stringify([session.scope_key, session.user_id, book.id, period, asOf])}
           session={session}
           book={book}
           period={period}
@@ -734,10 +734,11 @@ function RevenuePanel({
       session,
       { signal: controller.signal, force: true },
     )
-      .then(result=>{
-        if(controller.signal.aborted)return;
-        if(result.book.id!==book.id||result.period!==period) throw new Error('收入比对范围已变化，请刷新');
-        setData(result)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if (result.book.id !== book.id || result.period !== period)
+          throw new Error('收入比对范围已变化，请刷新');
+        setData(result);
       })
       .catch((failure: unknown) => {
         if (!controller.signal.aborted && !isAbort(failure)) setError(errorMessage(failure));
@@ -885,18 +886,41 @@ function RevenuePanel({
                     if (!pair) return null;
                     return (
                       <tr key={pairKey}>
-                        <td>{revenuePairLabels[pairKey] ?? pair.label}
-                          {data.source_rows && <details style={{whiteSpace:'normal',overflowWrap:'anywhere',maxWidth:'22rem'}}>
-                            <summary>核对两侧来源</summary>
-                            {[pair.left,pair.right].map(key=>{
-                              const rows=data.source_rows?.[key];
-                              return <section key={key}>
-                              <strong>{data.measures[key].label}</strong>
-                              {rows==null?<p>依据未齐，请税务岗补充并核验回执</p>:rows.length===0?<p>未找到本期来源行</p>:
-                              <ol>{rows.map(row=><li key={row.id}>{row.label} · {(row.cents/100).toFixed(2)} 元<br/>{row.id}</li>)}</ol>}
-                              </section>
-                            })}
-                          </details>}
+                        <td>
+                          {revenuePairLabels[pairKey] ?? pair.label}
+                          {data.source_rows && (
+                            <details
+                              style={{
+                                whiteSpace: 'normal',
+                                overflowWrap: 'anywhere',
+                                maxWidth: '22rem',
+                              }}
+                            >
+                              <summary>核对两侧来源</summary>
+                              {[pair.left, pair.right].map((key) => {
+                                const rows = data.source_rows?.[key];
+                                return (
+                                  <section key={key}>
+                                    <strong>{data.measures[key].label}</strong>
+                                    {rows == null ? (
+                                      <p>依据未齐，请税务岗补充并核验回执</p>
+                                    ) : rows.length === 0 ? (
+                                      <p>未找到本期来源行</p>
+                                    ) : (
+                                      <ol>
+                                        {rows.map((row) => (
+                                          <li key={row.id}>
+                                            {row.label} · {(row.cents / 100).toFixed(2)} 元<br />
+                                            {row.id}
+                                          </li>
+                                        ))}
+                                      </ol>
+                                    )}
+                                  </section>
+                                );
+                              })}
+                            </details>
+                          )}
                         </td>
                         <td>{pair.left_label}</td>
                         <td className="an-num">

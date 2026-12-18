@@ -280,17 +280,20 @@ def slips_for(conn, b):
     ]
 
 
-def stale_paid(conn,book):
+def stale_paid(conn, book):
     # A replacement is a new submission + signature for the entire original group.
-    seen=set()
-    stale=[]
-    active={}
-    for r in conn.execute("SELECT revision,actor_id,result_json FROM month_end_evidence WHERE book_id=? AND kind='paid' AND step='sign' ORDER BY revision DESC",(book["id"],)).fetchall():
-        ids=set(json.loads(r["result_json"])["entries"])
+    seen = set()
+    stale = []
+    active = {}
+    for r in conn.execute(
+        "SELECT revision,actor_id,result_json FROM month_end_evidence WHERE book_id=? AND kind='paid' AND step='sign' ORDER BY revision DESC",
+        (book["id"],),
+    ).fetchall():
+        ids = set(json.loads(r["result_json"])["entries"])
         if not ids & seen:
-            uid=r["actor_id"]
+            uid = r["actor_id"]
             if uid not in active:
-                active[uid]=reviewer_active(conn,book,uid)
+                active[uid] = reviewer_active(conn, book, uid)
             if not active[uid]:
                 stale.append(r["revision"])
         seen.update(ids)
@@ -353,7 +356,7 @@ def current(conn, book, row):
     if row["kind"] == "adjustment":
         if not advisory(conn, book) or result["rows"] != variances(conn, book):
             view["status"] = "stale"
-        elif result["due"] < date.today().isoformat():
+        elif view["status"] == "signed" and result["due"] < date.today().isoformat():
             view["status"] = "overdue"
     if row["kind"] == "external" and not result["errors"]:
         report = report_for(conn, book["id"])
@@ -362,36 +365,43 @@ def current(conn, book, row):
     return view
 
 
-def required_month(conn,book):
+def required_month(conn, book):
     from ..fsc.caliber import FscCaliberService
-    rule=FscCaliberService.active_for_period(conn,book["company_id"],"month_end",book["period"])
+
+    rule = FscCaliberService.active_for_period(
+        conn, book["company_id"], "month_end", book["period"]
+    )
     if not rule:
         return None
-    return dict(version=rule["version"],fingerprint=rule["fingerprint"],required=json.loads(rule["evidence_required_json"]))
+    return dict(
+        version=rule["version"],
+        fingerprint=rule["fingerprint"],
+        required=FscCaliberService._view(rule)["evidence_required"],
+    )
 
 
 def month_check(conn, book):
     b = book["id"]
     record = current(conn, book, latest(conn, b, "workbook"))
     rows = paid_rows(conn, b)
-    policy=required_month(conn,book)
+    policy = required_month(conn, book)
     if not record and not rows and not policy:
         return None
     pending = []
     if policy:
         for item in policy["required"]:
-            if item=="workbook":
+            if item == "workbook":
                 if not record:
                     pending.append("应交月末底稿未上传，请核算岗补交")
-            elif item=="paid":
+            elif item == "paid":
                 if not rows:
                     pending.append("应交 OA 与出管已付清单未导入，请出纳补交")
-            elif item not in ("paid:none","paid:na","workbook:none","workbook:na"):
-                pending.append("月末口径未识别，请主管核定："+item)
-        for key,present in (("paid",bool(rows)),("workbook",bool(record))):
-            options=set(policy["required"]) & {key,key+":none",key+":na"}
-            if len(options)!=1 or (present and key not in options):
-                pending.append("月末适用性缺失或与资料冲突，请主管核定："+key)
+            elif item not in ("paid:none", "paid:na", "workbook:none", "workbook:na"):
+                pending.append("月末口径未识别，请主管核定：" + item)
+        for key, present in (("paid", bool(rows)), ("workbook", bool(record))):
+            options = set(policy["required"]) & {key, key + ":none", key + ":na"}
+            if len(options) != 1 or (present and key not in options):
+                pending.append("月末适用性缺失或与资料冲突，请主管核定：" + key)
     if record and record["status"] != "signed":
         pending.extend(record["errors"][:3] or ["底稿待独立签认或签认已失效"])
     ids, _ = linked(conn, book)
@@ -413,7 +423,7 @@ def month_check(conn, book):
             revision=record["revision"] if record else 0,
             digest=record["digest"] if record else "",
             policy=policy,
-            paid_revision=(latest(conn,b,"paid") or {}).get("revision",0),
+            paid_revision=(latest(conn, b, "paid") or {}).get("revision", 0),
             payments=hashlib.sha256(
                 json.dumps([(r["id"], r["version"], r["status"]) for r in rows]).encode()
             ).hexdigest(),
@@ -444,8 +454,8 @@ class MonthEnd:
                 book_id=b,
                 company=book["company_name"],
                 period=book["period"],
-                resubmit_paid=stale_paid(conn,book),
-                policy=required_month(conn,book),
+                resubmit_paid=stale_paid(conn, book),
+                policy=required_month(conn, book),
                 entries=entries,
                 advisory=advisory(conn, book),
                 variances=variances(conn, book),
@@ -507,8 +517,8 @@ class MonthEnd:
             "",
         )
 
-    def reopen(self,actor,b,revision,previous):
-        return self._append(actor,b,"paid",revision,dict(replaces=previous),"")
+    def reopen(self, actor, b, revision, previous):
+        return self._append(actor, b, "paid", revision, dict(replaces=previous), "")
 
     def link(self, actor, b, p):
         if len(set(p.slips)) != len(p.slips):
@@ -559,31 +569,48 @@ class MonthEnd:
                     ):
                         raise AccountingError("请核对到期日、拟调整期间及依据", 422)
                     result.update(period=book["period"], rows=affected, status="ready", errors=[])
-            if kind=="paid" and "replaces" in result:
-                previous=result["replaces"]
-                if not signing and last and last["step"]=="upload" and json.loads(last["result_json"]).get("replaces")==previous:
-                    raise AccountingError("已重新提交，请等待独立签认",409)
-                if previous not in stale_paid(conn,book):
-                    raise AccountingError("原签认仍有效或已被替代",409)
-                original=latest(conn,b,kind,previous)
-                group=json.loads(original["result_json"])
-                entries=[]
-                for row in paid_rows(conn,b):
+            if kind == "paid" and "replaces" in result:
+                previous = result["replaces"]
+                if (
+                    not signing
+                    and last
+                    and last["step"] == "upload"
+                    and json.loads(last["result_json"]).get("replaces") == previous
+                ):
+                    raise AccountingError("已重新提交，请等待独立签认", 409)
+                if previous not in stale_paid(conn, book):
+                    raise AccountingError("原签认仍有效或已被替代", 409)
+                original = latest(conn, b, kind, previous)
+                group = json.loads(original["result_json"])
+                entries = []
+                for row in paid_rows(conn, b):
                     if row["id"] not in group["entries"]:
                         continue
-                    if row["document_id"] and row["status"]=="document_created":
-                        row.update(status="imported",version=row["version"]-1)
-                    if row["version"]!=group["entries"][row["id"]]:
-                        raise AccountingError("原清单版本变化，请主管核查",409)
+                    if row["document_id"] and row["status"] == "document_created":
+                        row.update(status="imported", version=row["version"] - 1)
+                    if row["version"] != group["entries"][row["id"]]:
+                        raise AccountingError("原清单版本变化，请主管核查", 409)
                     entries.append(row)
-                slips=[r for r in slips_for(conn,b) if r["id"] in group["slips"]]
-                if len(entries)!=len(group["entries"]) or len(slips)!=len(group["slips"]) or allocate(entries,slips)!=group["amount"]:
-                    raise AccountingError("原清单或回单已变化",409)
+                slips = [r for r in slips_for(conn, b) if r["id"] in group["slips"]]
+                if (
+                    len(entries) != len(group["entries"])
+                    or len(slips) != len(group["slips"])
+                    or allocate(entries, slips) != group["amount"]
+                ):
+                    raise AccountingError("原清单或回单已变化", 409)
                 if signing:
-                    if actor.user_id==group.get("originator",latest(conn,b,kind,previous-1)["actor_id"]):
-                        raise AccountingError("原经办人不能复核",403)
+                    if actor.user_id == group.get(
+                        "originator", latest(conn, b, kind, previous - 1)["actor_id"]
+                    ):
+                        raise AccountingError("原经办人不能复核", 403)
                 else:
-                    result={**group,"replaces":previous,"originator":group.get("originator",latest(conn,b,kind,previous-1)["actor_id"])}
+                    result = {
+                        **group,
+                        "replaces": previous,
+                        "originator": group.get(
+                            "originator", latest(conn, b, kind, previous - 1)["actor_id"]
+                        ),
+                    }
             elif kind == "paid":
                 ids, used = linked(conn, book)
                 entries = [
@@ -676,8 +703,14 @@ def mount_month_end(router, actor_dependency):
         return svc.propose(actor, book_id, p)
 
     @router.post(path + "/paid/{revision}/reopen/{previous}")
-    def reopen(book_id:str,revision:int,previous:int,actor=Depends(actor_dependency),svc=Depends(service)):
-        return svc.reopen(actor,book_id,revision,previous)
+    def reopen(
+        book_id: str,
+        revision: int,
+        previous: int,
+        actor=Depends(actor_dependency),
+        svc=Depends(service),
+    ):
+        return svc.reopen(actor, book_id, revision, previous)
 
     @router.post(path + "/paid")
     def link(book_id: str, p: Link, actor=Depends(actor_dependency), svc=Depends(service)):

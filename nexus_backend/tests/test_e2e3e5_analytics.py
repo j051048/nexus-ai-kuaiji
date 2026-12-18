@@ -238,7 +238,9 @@ def _reviewed_fee_batch(case):
     return driver, vehicle, driver2, vehicle2, reviewed
 
 
-def _lease_for_vehicle(case, vehicle_external_id):
+def _lease_for_vehicle(case, vehicle_external_id, *, monthly="1000.00"):
+    from decimal import Decimal
+
     with case.db.transaction(write=True, actor=case.manager) as conn:
         conn.execute(
             "INSERT OR IGNORE INTO accounts(book_id,code,name,active) VALUES(?,?,?,1)",
@@ -254,13 +256,13 @@ def _lease_for_vehicle(case, vehicle_external_id):
             vehicle_external_id=vehicle_external_id,
             start_period="2026-10",
             end_period="2026-12",
-            monthly="1000.00",
+            monthly=monthly,
         ),
     )
     for kind, amount, reference in (
-        ("receipt", "1200.00", "BANK-E5-1"),
-        ("business", "1000.00", "SERVICE-E5-1"),
-        ("invoice", "1000.00", "INV-E5-1"),
+        ("receipt", str(Decimal(monthly) + 200), "BANK-E5-1"),
+        ("business", monthly, "SERVICE-E5-1"),
+        ("invoice", monthly, "INV-E5-1"),
     ):
         service.confirm(
             case.manager,
@@ -277,7 +279,9 @@ def _lease_for_vehicle(case, vehicle_external_id):
     october = [
         item for item in view["plan"] if item["period"] == PERIOD and item["kind"] == "revenue"
     ][0]
-    assert october["status"] == "recognized" and october["advance_cents"] == 100_000
+    assert october["status"] == "recognized" and october["advance_cents"] == int(
+        Decimal(monthly) * 100
+    )
     return view
 
 
@@ -429,8 +433,8 @@ def test_e2_invoice_oa_voucher_three_way_reconciliation(tax):
     assert error.value.status == 422
 
 
-def _e3_book_revenue(case):
-    """Freeze opening, map 6001 and post a real manual voucher of 1,225.00."""
+def _e3_book_revenue(case, *, amount="1225.00"):
+    """Freeze opening, map 6001 and post a reviewed manual voucher."""
     opening = frozen_opening(case)
     posting = PostingService(case.db)
     posting.bind_opening(
@@ -477,20 +481,42 @@ def _e3_book_revenue(case):
                 ManualLine(
                     account_id=opening["bank"]["id"],
                     account_version=1,
-                    debit="1225.00",
+                    debit=amount,
                     credit="0.00",
                 ),
                 ManualLine(
                     account_id=income["id"],
                     account_version=1,
                     debit="0.00",
-                    credit="1225.00",
+                    credit=amount,
                 ),
             ],
         ),
     )
     assert posted["voucher"]["status"] == "posted"
     return opening, posting, income
+
+
+def test_recheck_missing_lease_evidence_on_same_book(tax):
+    c = tax
+    analytics = AnalyticsService(c.db)
+    _e3_book_revenue(c, amount="3775.00")
+    _reviewed_fee_batch(c)
+
+    def read():
+        return analytics.revenue_recon(c.manager, c.book["id"], PERIOD, as_of=AS_OF)
+
+    before = read()
+    assert before["pairs"]["business_vs_book"]["diff_cents"] == -355000
+    assert sum(r["cents"] for r in before["source_rows"]["business"]) == 22500
+    assert sum(r["cents"] for r in before["source_rows"]["book"]) == 377500
+    _lease_for_vehicle(c, "V1", monthly="3550.00")
+    after = read()
+    assert before["source_rows"]["book"] == after["source_rows"]["book"]
+    assert after["pairs"]["business_vs_book"]["status"] == "matched"
+    assert any(r["cents"] == 355000 and r["id"] for r in after["source_rows"]["business"])
+    assert after["pairs"]["business_vs_declared"]["status"] == "unavailable"
+    assert not after["month_end_checklist"]["ready"]
 
 
 def _e3_workpaper(case, opening, income):
@@ -568,10 +594,10 @@ def test_e3_business_book_invoice_declared_reconciliation(tax):
 
     assert pending["mode"] == "read_only"
     assert pending["source_rows"]["declared"] is None
-    for key in ("business","book","invoiced"):
+    for key in ("business", "book", "invoiced"):
         rows = pending["source_rows"][key]
         assert all(r["id"] for r in rows)
-        assert sum(r["cents"] for r in rows)==pending["measures"][key]["cents"]
+        assert sum(r["cents"] for r in rows) == pending["measures"][key]["cents"]
     assert pending["business"]["total_cents"] == 122_500
     assert pending["business"]["fee_total_cents"] == 22_500
     assert pending["business"]["lease_total_cents"] == 100_000
