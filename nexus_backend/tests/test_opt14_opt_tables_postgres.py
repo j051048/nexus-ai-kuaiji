@@ -235,6 +235,14 @@ def test_opt_explicit_funding_and_delete_triggers_on_postgres(pg):
         approver = _user(conn)
         unauthorized = _user(conn)
         source_id = _insert_source(conn, case)
+        for reviewer in (approver, unauthorized):
+            conn.execute(
+                "INSERT INTO accounting.memberships VALUES(%s,%s,'reviewer')", (case.firm, reviewer)
+            )
+            conn.execute(
+                "INSERT INTO accounting.book_access(book_id,firm_id,user_id,role) VALUES(%s,%s,%s,'reviewer')",
+                (case.book, case.firm, reviewer),
+            )
         _setup_explicit(conn, case, maker, approver)
         conn.commit()
 
@@ -288,8 +296,27 @@ def test_opt_explicit_funding_and_delete_triggers_on_postgres(pg):
             _insert_order(conn, case, source_id, maker, amount=5000)
         conn.rollback()
 
+        def identify(user_id):
+            conn.execute(
+                "SELECT set_config('app.user_id',%s,true),set_config('app.firm_id',%s,true)",
+                (user_id, case.firm),
+            )
+
+        identify(approver)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege, match="invalid payment transition"):
+            conn.execute(
+                "UPDATE accounting.payment_orders SET status='approved',approver_user_id=%s WHERE id=%s",
+                (approver, order_id),
+            )
+        conn.rollback()
+        identify(maker)
+        conn.execute(
+            "UPDATE accounting.payment_orders SET status='pending_approval' WHERE id=%s", (order_id,)
+        )
+        conn.commit()
+        identify(unauthorized)
         with pytest.raises(
-            psycopg.errors.RaiseException, match="lacks explicit funding authorization"
+            psycopg.errors.InsufficientPrivilege, match="payment approval role required"
         ):
             conn.execute(
                 "UPDATE accounting.payment_orders SET status='approved',approver_user_id=%s WHERE id=%s",
@@ -297,6 +324,7 @@ def test_opt_explicit_funding_and_delete_triggers_on_postgres(pg):
             )
         conn.rollback()
 
+        identify(approver)
         conn.execute(
             "UPDATE accounting.payment_orders SET status='approved',approver_user_id=%s WHERE id=%s",
             (approver, order_id),

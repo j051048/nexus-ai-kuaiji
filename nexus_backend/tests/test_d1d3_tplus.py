@@ -564,6 +564,7 @@ def test_voucher_export_batch_idempotency_and_versions(docs):
     assert rebuilt["versions"][0]["content_sha256"] != old_sha
     old_content = service.get_batch_content(docs.manager, batch_id, version=1)
     assert old_content["content_sha256"] == old_sha
+    assert old_content["content"] is None
     new_content = service.get_batch_content(docs.manager, batch_id)
     assert new_content["batch_version"] == 2
     assert new_content["content_sha256"] == rebuilt["batch"]["content_sha256"]
@@ -922,12 +923,12 @@ def test_receipt_diff_pool_corrected_receipt_and_no_auto_retry(docs):
     fixed_rows = [
         {
             "key": item_row["item_key"],
-            "ref": "T+-V-010",
+            "ref": f"T+-V-{index:03}",
             "debit": cents_to_money(item_row["debit_cents"]),
             "credit": cents_to_money(item_row["credit_cents"]),
             "status": "成功",
         }
-        for item_row in extra_batch["items"]
+        for index, item_row in enumerate(extra_batch["items"],10)
     ]
     service.submit_receipt(
         docs.manager,

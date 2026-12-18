@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
+import { MonthEvidence } from './MonthEvidence';
 import { api, errorMessage } from './api';
 import type { DemoBusinessSection } from './documents-types';
 import { parseYuanToCents } from './money';
@@ -308,6 +309,7 @@ export function LedgersWorkbench({
           </select>
         </label>
       </div>
+      {book && section!=='arrears' && (book.permissions.edit||book.permissions.review) && <MonthEvidence session={session} bookId={book.id} kind={section==='payment'?'paid':'workbook'} />}
       {!book ? (
         <p className="dw-empty">尚未选择账套，请先在上方选择可访问的账套。</p>
       ) : section === 'arrears' ? (
@@ -1712,6 +1714,9 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
       if (data.document)
         setLastDocument({ id: data.document.id, document_no: data.document.document_no });
       setRevision((value) => value + 1);
+      if (entry.source_type === 'oa_paid_list') {
+        return '已生成已付单据草稿，请在“单据链”提交独立复核。已付款项不得再次付款。';
+      }
       return `已生成付款台账单据${data.document ? ` ${data.document.document_no}` : ''}（草稿），请到“单据链”提交并完成独立复核；复核批准后才能制单付款。`;
     });
   }

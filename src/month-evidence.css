@@ -1,0 +1,121 @@
+.me-box {
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #cedbd8);
+  border-radius: 8px;
+  min-width: 0;
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}
+.me-box summary {
+  cursor: pointer;
+  padding: 12px;
+  font-weight: 600;
+  color: var(--accent, #135843);
+}
+.me-box section {
+  padding: 0 14px 14px;
+  min-width: 0;
+}
+.me-box [role='alert'] {
+  color: #963510;
+  padding: 6px 0;
+}
+.me-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+}
+.me-actions input {
+  min-width: 0;
+  max-width: 100%;
+}
+.me-box fieldset {
+  border: 1px solid #d8e3e0;
+  margin-block: 10px;
+  min-width: 0;
+}
+.me-box fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+}
+.me-result {
+  margin: 14px 0;
+  font-variant-numeric: tabular-nums;
+}
+.me-scroll {
+  overflow: auto;
+  max-height: 320px;
+  margin-top: 8px;
+}
+.me-scroll table {
+  border-collapse: collapse;
+  width: 100%;
+  white-space: nowrap;
+}
+.me-scroll th,
+.me-scroll td {
+  padding: 8px;
+  text-align: right;
+  border-bottom: 1px solid #e2ebe8;
+}
+.me-scroll th {
+  position: sticky;
+  top: 0;
+  background: #eef4f2;
+  color: #22473a;
+}
+.me-scroll :is(th, td):nth-child(-n + 2) {
+  text-align: left;
+}
+
+@media (max-width: 600px) {
+  .me-scroll table,
+  .me-scroll tbody {
+    display: block;
+  }
+  .me-scroll thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .me-scroll tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    border-bottom: 1px solid #d8e3e0;
+    padding: 8px 0;
+    gap: 8px;
+  }
+  .me-scroll td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 0;
+    border: none;
+    flex: 1;
+    min-width: 0;
+  }
+  .me-scroll td:nth-child(2) {
+    font-weight: 600;
+    min-width: 48%;
+    text-align: right;
+  }
+  .me-scroll td[data-label] {
+    flex: 1 1 29%;
+    text-align: left;
+  }
+  .me-scroll td[data-label]:before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    color: #485a63;
+  }
+  .me-result[data-kind='adjustment'] td:nth-child(4):before {
+    content: '应收';
+  }
+}

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field, StrictStr, field_validator, model_validator
 
 from ..accounting.domain import AccountingError
+from ..accounting.database import PostgresConnection
 from ..accounting.models import InputModel, cents_to_money, money_to_cents
 from ..accounting.service import now
 from ..treasury.funding import (
@@ -16,6 +17,7 @@ from ..treasury.funding import (
     require_account,
     stable_source_key,
 )
+from .month_end import linked, mount_month_end, verify_paid
 from .models import (
     DocumentCreate,
     DocumentLineInput,
@@ -239,7 +241,7 @@ class PaymentLedgerService:
             "SELECT * FROM payment_ledger_entries WHERE id=? AND book_id=? "
             "AND firm_id=? AND company_id=?"
         )
-        if for_update and hasattr(conn, "dialect") and getattr(conn, "dialect", "") == "postgres":
+        if for_update and isinstance(conn, PostgresConnection):
             sql += " FOR UPDATE"
         row = conn.execute(
             sql, (entry_id, book["id"], book["firm_id"], book["company_id"])
@@ -326,6 +328,8 @@ class PaymentLedgerService:
             amount_cents = money_to_cents(row.amount)
             invoice_amount_cents = money_to_cents(row.invoice_amount or "0.00")
             budget_amount_cents = money_to_cents(row.budget_amount or "0.00")
+            if row.invoice_status == "exception":
+                reasons.append("发票状态异常")
             if row.invoice_status == "verified" and invoice_amount_cents not in (0, amount_cents):
                 reasons.append("已核验发票金额与付款金额不一致")
             if not row.account_code or not row.counter_account_code:
@@ -733,7 +737,11 @@ class PaymentLedgerService:
             company_id=book["company_id"],
             write_scope="company",
         ) as conn:
-            row = self._entry_row(conn, book, entry_id)
+            book = self.documents.access.book(conn, actor, book_id, "edit")
+            self.documents._require_open_period(conn, book_id, book["period"])
+            row = self._entry_row(conn, book, entry_id, for_update=True)
+            if row["source_type"] == "oa_paid_list" and row["id"] in linked(conn, book)[0]:
+                raise AccountingError("已签认清单不可直接改写，请核查原件", 409)
             if int(row["version"]) != payload.expected_version:
                 raise AccountingError("台账记录已被更新，请刷新后重试", 409)
             if row["status"] == "closed":
@@ -778,10 +786,13 @@ class PaymentLedgerService:
                     reason
                     for reason in (row["exception_reason"] or "").split("；")
                     if reason
-                    and reason not in ("缺少核算科目映射", "已核验发票金额与付款金额不一致")
+                    and reason
+                    not in ("缺少核算科目映射", "已核验发票金额与付款金额不一致", "发票状态异常")
                 ]
                 if not values["account_code"] or not values["counter_account_code"]:
                     reasons.append("缺少核算科目映射")
+                if values["invoice_status"] == "exception":
+                    reasons.append("发票状态异常")
                 if values["invoice_status"] == "verified" and values[
                     "invoice_amount_cents"
                 ] not in (
@@ -832,77 +843,81 @@ class PaymentLedgerService:
 
     # ---------------------------------------------------------------- document
     def create_document(self, actor, book_id, entry_id, payload: PaymentLedgerDocumentRequest):
-        with self.db.transaction(actor=actor) as conn:
-            book = self.documents.access.book(conn, actor, book_id, "edit")
-            row = self._entry_row(conn, book, entry_id)
-        if int(row["version"]) != payload.expected_version:
-            raise AccountingError("台账记录已被更新，请刷新后重试", 409)
-        if row["duplicate_of"] is not None or "疑似重复" in (row["exception_reason"] or ""):
-            raise AccountingError("查重标记为重复的台账行不能生成单据", 409)
-        if row["status"] == "closed":
-            raise AccountingError("已关闭的台账记录不能生成单据", 409)
-        if row["document_id"]:
-            raise AccountingError("该台账记录已生成单据", 409)
-        if not row["account_code"] or not row["counter_account_code"]:
-            raise AccountingError("请先补全核算科目映射后再生成单据", 422)
-        document_date = payload.document_date or row["payment_date"]
-        summary = payload.summary or f"付款 {row['supplier_name']}" + (
-            f" {row['invoice_no']}" if row["invoice_no"] else ""
-        )
-        try:
-            auxiliary = json.loads(row["auxiliary_json"] or "{}")
-        except (TypeError, ValueError):
-            auxiliary = {}
-        amount = cents_to_money(int(row["amount_cents"]))
-        lines = [
-            DocumentLineInput(
-                summary=summary[:200],
-                account_code=row["account_code"],
-                direction="debit",
-                amount=amount,
-                payload={
-                    "source": "payment_ledger",
-                    "entry_id": entry_id,
-                    "supplier_name": row["supplier_name"],
-                    "invoice_no": row["invoice_no"],
-                    "auxiliary": auxiliary,
-                },
-            ),
-            DocumentLineInput(
-                summary=summary[:200],
-                account_code=row["counter_account_code"],
-                direction="credit",
-                amount=amount,
-                payload={
-                    "source": "payment_ledger",
-                    "entry_id": entry_id,
-                    "supplier_name": row["supplier_name"],
-                    "invoice_no": row["invoice_no"],
-                    "auxiliary": auxiliary,
-                },
-            ),
-        ]
-        document = self.documents.create(
-            actor,
-            book_id,
-            DocumentCreate(
-                document_type="payment_ledger",
-                document_date=document_date,
-                summary=summary[:200],
-                counterparty=row["supplier_name"],
-                lines=lines,
-            ),
-        )
-        at = now()
+        company_id = self.documents._scope(actor, book_id, "edit")
         with self.db.transaction(
-            write=True,
-            actor=actor,
-            company_id=book["company_id"],
-            write_scope="company",
+            write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
-            current = self._entry_row(conn, book, entry_id)
-            if current["status"] not in ("imported", "exception"):
-                raise AccountingError("台账记录状态不允许生成单据", 409)
+            book = self.documents.access.book(conn, actor, book_id, "edit")
+            row = self._entry_row(conn, book, entry_id, for_update=True)
+            if int(row["version"]) != payload.expected_version:
+                raise AccountingError("台账记录已被更新，请刷新后重试", 409)
+            if row["duplicate_of"] is not None or "疑似重复" in (row["exception_reason"] or ""):
+                raise AccountingError("查重标记为重复的台账行不能生成单据", 409)
+            if row["status"] == "closed":
+                raise AccountingError("已关闭的台账记录不能生成单据", 409)
+            if row["document_id"]:
+                raise AccountingError("该台账记录已生成单据", 409)
+            if not row["account_code"] or not row["counter_account_code"]:
+                raise AccountingError("请先补全核算科目映射后再生成单据", 422)
+            if (
+                row["status"] != "imported"
+                or row["exception_reason"]
+                or row["invoice_status"] == "exception"
+            ):
+                raise AccountingError("请先处理台账异常，再生成单据", 409)
+            verify_paid(conn, book, row)
+            document_date = payload.document_date or row["payment_date"]
+            if document_date[:7] != row["period"]:
+                raise AccountingError("请使用台账所属期间", 422)
+            summary = payload.summary or f"付款 {row['supplier_name']}" + (
+                f" {row['invoice_no']}" if row["invoice_no"] else ""
+            )
+            try:
+                auxiliary = json.loads(row["auxiliary_json"] or "{}")
+            except (TypeError, ValueError):
+                auxiliary = {}
+            amount = cents_to_money(int(row["amount_cents"]))
+            lines = [
+                DocumentLineInput(
+                    summary=summary[:200],
+                    account_code=row["account_code"],
+                    direction="debit",
+                    amount=amount,
+                    payload={
+                        "source": "payment_ledger",
+                        "entry_id": entry_id,
+                        "supplier_name": row["supplier_name"],
+                        "invoice_no": row["invoice_no"],
+                        "auxiliary": auxiliary,
+                    },
+                ),
+                DocumentLineInput(
+                    summary=summary[:200],
+                    account_code=row["counter_account_code"],
+                    direction="credit",
+                    amount=amount,
+                    payload={
+                        "source": "payment_ledger",
+                        "entry_id": entry_id,
+                        "supplier_name": row["supplier_name"],
+                        "invoice_no": row["invoice_no"],
+                        "auxiliary": auxiliary,
+                    },
+                ),
+            ]
+            document = self.documents._insert_draft(
+                conn,
+                actor,
+                book,
+                DocumentCreate(
+                    document_type="payment_ledger",
+                    document_date=document_date,
+                    summary=summary[:200],
+                    counterparty=row["supplier_name"],
+                    lines=lines,
+                ),
+            )
+            at = now()
             conn.execute(
                 "UPDATE payment_ledger_entries SET status='document_created', document_id=?, "
                 "version=version+1, updated_by=?, updated_at=? WHERE id=?",
@@ -961,6 +976,10 @@ class PaymentLedgerService:
                     raise AccountingError("付款单据不存在或不属于当前账套", 409)
                 if document["status"] != "approved":
                     raise AccountingError("付款单据须经独立复核批准后才能制单付款", 409)
+                if row["source_type"] == "oa_paid_list":
+                    raise AccountingError(
+                        "该来源已付款，不得重新发起付款，只能关联回单、核销或记账", 409
+                    )
                 source_id = row.get("funding_source_id")
                 mode = policy_mode(conn, book_id)
                 source = None
@@ -1023,6 +1042,7 @@ class PaymentLedgerService:
 
 def build_payment_ledger_router(actor_dependency):
     router = APIRouter(tags=["付款台账"])
+    mount_month_end(router, actor_dependency)
 
     def service(request: Request):
         return request.app.state.payment_ledger

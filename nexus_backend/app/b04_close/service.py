@@ -6,8 +6,10 @@ from uuid import uuid4
 
 from ..accounting.close_dependencies import close_dependencies
 from ..accounting.domain import AccountingError
+from ..accounting.database import PostgresConnection
 from ..accounting.service import AccountingService, now
 from ..posting.service import PostingService
+from ..documents.month_end import month_check, reviewer_active
 from ..reports.models import ReportCommand
 from ..reports.service import ReportService
 from ..subledger.service import SubledgerService
@@ -18,6 +20,42 @@ def _fingerprint(value):
     return hashlib.sha256(
         json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+
+
+def advisory_policy(conn, book_id, period):
+    if isinstance(conn, PostgresConnection):
+        policy = conn.execute(
+            "SELECT fee_variance_reasons_json FROM accounting.book_active_policy(?) "
+            "WHERE effective_from<=? AND (effective_to IS NULL OR effective_to>=?)",
+            (book_id, period, period),
+        ).fetchone()
+    else:
+        policy = conn.execute(
+            "SELECT p.fee_variance_reasons_json FROM accounting_policies p "
+            "JOIN ledger_periods lp ON lp.ledger_id=p.ledger_id "
+            "WHERE lp.book_id=? AND p.status='active' "
+            "AND p.effective_from<=? AND (p.effective_to IS NULL OR p.effective_to>=?) "
+            "ORDER BY p.version DESC LIMIT 1",
+            (book_id, period, period),
+        ).fetchone()
+    if not policy:
+        return False
+    raw = policy["fee_variance_reasons_json"] or []
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except (TypeError, ValueError):
+            return False
+    if not isinstance(raw, list):
+        return False
+    for item in raw:
+        if (
+            isinstance(item, dict)
+            and item.get("code") == "unresolved"
+            and item.get("blocks_close") is False
+        ):
+            return True
+    return False
 
 
 class CloseService:
@@ -128,7 +166,20 @@ class CloseService:
                 "detail": report_content["checks"],
             },
         ]
+        evidence = month_check(conn, book)
+        if evidence:
+            # The database requires exactly eight checks. This evidence belongs
+            # to the existing period-end work, including its original blockers.
+            periodic = next(c for c in checks if c["code"] == "unposted_periodic")
+            periodic["detail"] = {**evidence["detail"], "periodic": periodic["detail"]}
+            if evidence["status"] == "blocked":
+                periodic["status"] = "blocked"
         guidance = {
+            "month_evidence": (
+                "核算与复核会计",
+                "到付款与计提台账核对两份已付清单、修正底稿并独立签认。",
+                "month_evidence",
+            ),
             "unposted_periodic": ("复核会计", "复核期末草稿并完成记账，再重新预检。", "periodic"),
             "unapproved_drafts": (
                 "复核会计",
@@ -167,7 +218,13 @@ class CloseService:
             ),
         }
         for check in checks:
-            owner, next_action, target = guidance[check["code"]]
+            owner, next_action, target = guidance[
+                "month_evidence"
+                if check["code"] == "unposted_periodic"
+                and evidence
+                and evidence["status"] == "blocked"
+                else check["code"]
+            ]
             # Guidance describes a responsible role, never confers authorization
             # or guesses an assigned person. Preserve the exact book/period.
             check.update(
@@ -257,48 +314,13 @@ class CloseService:
             self._audit(conn, actor, book["id"], "close.preflight", run_id, {"status": status})
             return self._view(conn, run_id)
 
-    def _unresolved_variance_is_advisory(self, conn, book_id, period):
-        if self.db.is_postgres:
-            policy = conn.execute(
-                "SELECT fee_variance_reasons_json FROM accounting.book_active_policy(?) "
-                "WHERE effective_from<=? AND (effective_to IS NULL OR effective_to>=?)",
-                (book_id, period, period),
-            ).fetchone()
-        else:
-            policy = conn.execute(
-                "SELECT p.fee_variance_reasons_json FROM accounting_policies p "
-                "JOIN ledger_periods lp ON lp.ledger_id=p.ledger_id "
-                "WHERE lp.book_id=? AND p.status='active' "
-                "AND p.effective_from<=? AND (p.effective_to IS NULL OR p.effective_to>=?) "
-                "ORDER BY p.version DESC LIMIT 1",
-                (book_id, period, period),
-            ).fetchone()
-        if not policy:
-            return False
-        raw = policy["fee_variance_reasons_json"] or []
-        if isinstance(raw, str):
-            try:
-                raw = json.loads(raw)
-            except (TypeError, ValueError):
-                return False
-        if not isinstance(raw, list):
-            return False
-        for item in raw:
-            if (
-                isinstance(item, dict)
-                and item.get("code") == "unresolved"
-                and item.get("blocks_close") is False
-            ):
-                return True
-        return False
-
     def _fee_variance_check(self, conn, book_id, period):
         pending = conn.execute(
             "SELECT COUNT(*) FROM fee_receivable_variances WHERE book_id=? AND period=? "
             "AND status='pending'",
             (book_id, period),
         ).fetchone()[0]
-        advisory = pending > 0 and self._unresolved_variance_is_advisory(conn, book_id, period)
+        advisory = pending > 0 and advisory_policy(conn, book_id, period)
         blocked = pending > 0 and not advisory
         if blocked:
             detail = f"{pending} 笔规费差异尚未核实原因；待查状态不能生成正式凭证"
@@ -357,6 +379,8 @@ class CloseService:
                 raise AccountingError("该期间已经内部锁期", 409)
             book = self._assert_current(conn, actor, run)
             self._assert_no_open_fee_variances(conn, book["id"], run["period"])
+            if not reviewer_active(conn, book, run["reviewed_by"]):
+                raise AccountingError("月结复核权限已变化，请重新预检并复核", 409)
             ledger = conn.execute(
                 "SELECT ledger_id FROM ledger_periods WHERE book_id=?", (book["id"],)
             ).fetchone()

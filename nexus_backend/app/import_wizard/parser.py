@@ -116,7 +116,7 @@ def _xml(archive, name):
     return ET.fromstring(data)
 
 
-def parse_xlsx(data, sheet_name=None):
+def parse_xlsx(data, sheet_name=None, *, list_sheets=False):
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             entries = archive.infolist()
@@ -159,6 +159,8 @@ def parse_xlsx(data, sheet_name=None):
                 raise AccountingError("此Excel使用1904日期制，请将日期列转成文本后上传", 422)
             sheets = workbook.findall("s:sheets/s:sheet", NS)
             sheet_names = [item.get("name", "") for item in sheets]
+            if list_sheets:
+                return sheet_names
             if sheet_name is None:
                 if len(sheets) != 1:
                     raise AccountingError("请将目标流水工作表单独另存为一个Excel文件", 422)
@@ -205,7 +207,8 @@ def parse_xlsx(data, sheet_name=None):
                         raise AccountingError("Excel最多64列，请删除多余空列", 413)
                     if cell.find("s:f", NS) is not None:
                         raise AccountingError(
-                            "Excel含公式，请复制并粘贴为数值后上传；系统不执行公式", 422
+                            f"{chosen.get('name')}!{ref[0]} Excel含公式，请复制并粘贴为数值后上传；系统不执行公式",
+                            422,
                         )
                     value = cell.findtext("s:v", "", NS)
                     if cell.get("t") == "s":

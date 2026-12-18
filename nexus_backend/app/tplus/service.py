@@ -788,6 +788,16 @@ class TplusService:
         content_available, content_restricted_reason = self._batch_content_access(conn, book)
         current_version = int(row["current_version"])
         items_version = current_version if version is None else int(version)
+        if (
+            content_available
+            and row["dataset"] == "vouchers"
+            and (
+                items_version != current_version
+                or not self.current_voucher_export_matches(conn, book, row)
+            )
+        ):
+            content_available = False
+            content_restricted_reason = "凭证集合或批次版本已变化，请重新核对后生成当前版本"
         version_row = conn.execute(
             "SELECT * FROM tplus_export_versions WHERE batch_id=? AND version=?",
             (row["id"], items_version),
@@ -896,6 +906,13 @@ class TplusService:
                 )
             require_formal_output_allowed(conn, book, action="读取导出批次正文")
             target = int(version) if version is not None else int(row["current_version"])
+            historical = row["dataset"] == "vouchers" and target != int(row["current_version"])
+            if (
+                row["dataset"] == "vouchers"
+                and not historical
+                and not self.current_voucher_export_matches(conn, book, row)
+            ):
+                raise AccountingError("凭证集合或批次版本已变化，请重新核对", 409)
             version_row = conn.execute(
                 "SELECT * FROM tplus_export_versions WHERE batch_id=? AND version=?",
                 (batch_id, target),
@@ -907,8 +924,10 @@ class TplusService:
                 "batch_version": target,
                 "filename": version_row["filename"],
                 "content_sha256": version_row["content_sha256"],
-                "content": version_row["content_text"],
-                "note": "导出文件为静态标准格式快照，不代表 T+ 已入账",
+                "content": None if historical else version_row["content_text"],
+                "note": "历史版本仅供核对摘要，请使用最新版本"
+                if historical
+                else "导出文件为静态标准格式快照，不代表 T+ 已入账",
             }
 
     def overview(self, actor, book_id):
@@ -1231,6 +1250,7 @@ class TplusService:
             )
         parsed = []
         seen = set()
+        references = set()
         batch_version = int(batch_row["current_version"])
         for index, raw in enumerate(rows[1:], start=2):
             if not any((cell or "").strip() for cell in raw):
@@ -1262,6 +1282,10 @@ class TplusService:
             if len(external_ref) > 120:
                 raise AccountingError(f"回执第 {index} 行外部引用过长", 422)
             if dataset == "vouchers":
+                if record["回执状态"] == "成功" and external_ref:
+                    if external_ref in references:
+                        raise AccountingError(f"回执第 {index} 行外部凭证号重复，请核对", 422)
+                    references.add(external_ref)
                 if record["期末余额"] != "":
                     raise AccountingError(f"凭证回执第 {index} 行期末余额列必须留空", 422)
                 debit = _parse_money_cents(

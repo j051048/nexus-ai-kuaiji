@@ -1,0 +1,433 @@
+import { useRef, useState } from 'react';
+import { api, errorMessage } from './api';
+import type { Session } from './types';
+import { money } from './writeoff-helpers';
+import './month-evidence.css';
+
+const titles = {
+  adjustment: '规费差异与后续调整',
+  paid: '月初核对 OA 与出管已付清单',
+  workbook: '月末底稿核对',
+  external: 'T+ 三表读回核对',
+};
+type Kind = keyof typeof titles;
+type Result = {
+  revision: number;
+  kind: Kind;
+  actor_id: string;
+  step: string;
+  owner?: string;
+  target?: string;
+  reason?: string;
+  due?: string;
+  status: 'overdue' | 'blocked' | 'ready' | 'pending_report' | 'signed' | 'stale';
+  digest: string;
+  errors: string[];
+  blocks?: number;
+  sheets?: number;
+  rows: {
+    sheet?: string;
+    account: string;
+    amount: number;
+    internal?: number;
+    line?: number;
+    vehicle?: string;
+    side?: string;
+    group?: string;
+  }[];
+};
+type Entry = {
+  id: string;
+  version: number;
+  source_ref: string;
+  payment_date: string;
+  supplier_name: string;
+  amount_cents: number;
+  status: string;
+};
+type State = Record<Kind, Result | null> & {
+  book_id: string;
+  period: string;
+  company: string;
+  advisory: boolean;
+  manager: boolean;
+  variances: { id: string; account: string; amount: number; internal: number }[];
+  can_review: boolean;
+  can_edit: boolean;
+  history: Pick<Result, 'kind' | 'revision' | 'step'>[];
+  entries: Entry[];
+  slips: {
+    id: string;
+    receipt_no: string;
+    trade_date: string;
+    counterparty_name: string;
+    amount_cents: number;
+  }[];
+};
+type Props = { session: Session; bookId: string; kind: Kind; reviewOnly?: boolean };
+const labels = {
+  overdue: '已到期，请回到规费差异待办处理',
+  blocked: '有异常，修正后重传',
+  ready: '待另一位复核会计签认',
+  pending_report: '待补已发布内部报表',
+  signed: '已独立签认',
+  stale: '依据或授权变化，请重新核对',
+};
+function Comparison({ record: r }: { record: Result }) {
+  return (
+    <div className="me-result" data-kind={r.kind}>
+      {r.owner && (
+        <p>
+          负责人 {r.owner} · 拟调整 {r.target} · 到期 {r.due} · 依据 {r.reason}
+        </p>
+      )}
+      <strong>{labels[r.status]}</strong> · 版本 {r.revision} · {r.rows.length} 行
+      {r.sheets != null && (
+        <>
+          {' '}
+          · {r.sheets} 张表 · {r.blocks} 个凭证块
+        </>
+      )}
+      {r.errors.map((e, i) => (
+        <div key={i} role="alert">
+          {e}
+        </div>
+      ))}
+      {r.rows.length > 0 && (
+        <div className="me-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>依据</th>
+                <th>项目</th>
+                <th>来源（元）</th>
+                {(r.kind === 'adjustment' || r.kind === 'external') && (
+                  <>
+                    <th>{r.kind === 'adjustment' ? '应收' : '内部'}（元）</th>
+                    <th>差额</th>
+                  </>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {r.rows.map((row, i) => (
+                <tr key={i}>
+                  <td>
+                    {row.sheet
+                      ? row.sheet + ' · ' + row.line
+                      : r.kind === 'adjustment'
+                        ? '规费'
+                        : '已付'}
+                  </td>
+                  <td>
+                    {[row.group, row.vehicle, row.account, row.side].filter(Boolean).join(' · ')}
+                  </td>
+                  <td data-label="来源">{money(row.amount)}</td>
+                  {(r.kind === 'adjustment' || r.kind === 'external') && (
+                    <>
+                      <td data-label="内部">
+                        {row.internal == null ? '待补' : money(row.internal)}
+                      </td>
+                      <td data-label="差额">
+                        {row.internal == null ? '待补' : money(row.amount - row.internal)}
+                      </td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function MonthEvidence(props: Props) {
+  return (
+    <Panel
+      key={JSON.stringify([
+        props.session.scope_key,
+        props.session.user_id,
+        props.bookId,
+        props.kind,
+      ])}
+      {...props}
+    />
+  );
+}
+function Panel({ session, bookId, kind, reviewOnly }: Props) {
+  const [s, set] = useState<State | null>(null);
+  const [error, fail] = useState('');
+  const [due, setDue] = useState('');
+  const [target, setTarget] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, pending] = useState(false);
+  const [old, show] = useState<Result | null>(null);
+  const [selected, select] = useState<string[]>([]);
+  const file = useRef<HTMLInputElement>(null);
+  const path = '/books/' + encodeURIComponent(bookId) + '/month-evidence';
+  const r = s?.[kind],
+    revision = r?.revision ?? 0;
+  async function run(fn?: () => Promise<unknown>, history?: number) {
+    if (busy) return;
+    pending(true);
+    fail('');
+    show(null);
+    try {
+      if (history) {
+        show(await api<Result>(path + '/' + kind + '/' + history, session));
+        return;
+      }
+      await fn?.();
+      const state = await api<State>(path, session);
+      if (state.book_id !== bookId) throw new Error('账套已变化');
+      set(state);
+      select([]);
+      if (file.current) file.current.value = '';
+    } catch (e) {
+      set(null);
+      fail(errorMessage(e));
+    } finally {
+      pending(false);
+    }
+  }
+  const toggle = (id: string) =>
+    select((prev) => (prev.includes(id) ? prev.filter((k) => k !== id) : [...prev, id]));
+  const post = (suffix: string, body: unknown) =>
+    api(path + suffix, session, { method: 'POST', body });
+  async function upload() {
+    const f = file.current?.files?.[0];
+    if (!f || f.size > 2100000 || !f.size) {
+      fail('请选择不超过 2.1 MB 的有效文件');
+      return;
+    }
+    await run(async () => {
+      const data = await new Promise<string>((ok, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('读取文件失败'));
+        reader.onload = () => ok(String(reader.result).split(',')[1]);
+        reader.readAsDataURL(f);
+      });
+      await post('', { kind, revision, data });
+    });
+  }
+  return (
+    <details
+      className="me-box"
+      onToggle={(e) => {
+        if (e.currentTarget.open) void run();
+      }}
+    >
+      <summary>{titles[kind]}</summary>
+      <section aria-label={titles[kind]} aria-busy={busy}>
+        <div className="me-actions">
+          <strong>
+            <span data-testid="entity">{s?.company}</span> {s?.period}
+          </strong>
+          <button
+            type="button"
+            className="button secondary"
+            disabled={busy}
+            onClick={() => void run()}
+          >
+            {busy ? '核对中…' : '重新读取'}
+          </button>
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {s && (
+          <>
+            {kind === 'adjustment' ? (
+              <>
+                <strong>
+                  {!s.variances.length
+                    ? '本期无待查规费'
+                    : s.advisory
+                      ? '政策允许跟踪，主管签认后列为后续调整'
+                      : '必须处理的异常，请先核实规费差异'}
+                </strong>
+                {s.variances.map((v) => (
+                  <p key={v.id}>
+                    {v.account} · 来源 {money(v.amount)} 元 · 应收 {money(v.internal)} 元 · 差额{' '}
+                    {money(v.amount - v.internal)} 元
+                  </p>
+                ))}
+                {s.advisory && s.variances.length > 0 && !reviewOnly && s.can_edit && (
+                  <div className="me-actions">
+                    <label>
+                      拟调整期
+                      <input
+                        type="month"
+                        value={target}
+                        onChange={(e) => setTarget(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      办理期限
+                      <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+                    </label>
+                    <label>
+                      核对依据
+                      <input
+                        value={reason}
+                        maxLength={300}
+                        onChange={(e) => setReason(e.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={busy || !due || !target || reason.trim().length < 4}
+                      onClick={() =>
+                        void run(() => post('/adjustment', { revision, target, due, reason }))
+                      }
+                    >
+                      由我跟进，提交主管签认
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : kind === 'paid' ? (
+              <>
+                <p>
+                  月后第 1–2
+                  天导入两份已付清单与银行回单。按同一收款方、账号和日期勾选，核对合计后提交。仅从
+                  OA 行建单，不再付款。
+                </p>
+                {(['weaver_oa_paid', 'chuguan_payment'] as const).map((k) => {
+                  const items = s.entries.filter((e) => e.source_ref.startsWith(k + ':'));
+                  return (
+                    <fieldset key={k}>
+                      <legend>
+                        {k === 'weaver_oa_paid' ? '泛微 OA' : '出管'} · {items.length} 行待核对
+                      </legend>
+                      {items.map((e) => (
+                        <label key={e.id}>
+                          <input
+                            type="checkbox"
+                            checked={selected.includes(e.id)}
+                            disabled={busy || reviewOnly || !s.can_edit || e.status !== 'imported'}
+                            onChange={() => toggle(e.id)}
+                          />
+                          {e.payment_date} {e.supplier_name} ·{' '}
+                          {e.source_ref.split(':').slice(1).join(':')} · {money(e.amount_cents)} 元{' '}
+                          {e.status !== 'imported' ? '请先检查台账状态' : ''}
+                        </label>
+                      ))}
+                    </fieldset>
+                  );
+                })}
+                <fieldset>
+                  <legend>银行付款回单</legend>
+                  {s.slips.map((e) => (
+                    <label key={e.id}>
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(e.id)}
+                        disabled={busy || reviewOnly || !s.can_edit}
+                        onChange={() => toggle(e.id)}
+                      />
+                      {e.trade_date} {e.counterparty_name} · {e.receipt_no} ·{' '}
+                      {money(e.amount_cents)} 元
+                    </label>
+                  ))}
+                </fieldset>
+                {!reviewOnly && s.can_edit && (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={busy || selected.length < 3}
+                    onClick={() =>
+                      void run(() =>
+                        post('/paid', {
+                          revision,
+                          entries: Object.fromEntries(
+                            s.entries
+                              .filter((e) => selected.includes(e.id))
+                              .map((e) => [e.id, e.version]),
+                          ),
+                          slips: s.slips.filter((e) => selected.includes(e.id)).map((e) => e.id),
+                        }),
+                      )
+                    }
+                  >
+                    提交核对关系
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <p>
+                  {kind === 'external'
+                    ? '合成 CSV 摘要 · 企业、期间、表名、项目、单位、金额。仅核对外部文件与已发布内部快照，不能证明 T+ 记账或结账。'
+                    : '合成 XLSX · A1 摊销、B1 保单、C1 计提、D1 收入。金额单位为元，末期补差。请粘贴为数值上传，核对通过后另行制单。'}
+                </p>
+                {!reviewOnly && s.can_edit && (
+                  <div className="me-actions">
+                    <input
+                      type="file"
+                      ref={file}
+                      aria-label="选择核对文件"
+                      accept={kind === 'external' ? '.csv' : '.xlsx'}
+                      disabled={busy}
+                    />
+                    <button
+                      type="button"
+                      className="button secondary"
+                      disabled={busy}
+                      onClick={() => void upload()}
+                    >
+                      上传核对
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+            {r ? (
+              <Comparison record={r} />
+            ) : (
+              <p>
+                {kind === 'adjustment'
+                  ? '尚无调整安排'
+                  : kind === 'paid'
+                    ? '尚未提交对应关系'
+                    : '尚未上传'}
+              </p>
+            )}
+            {s.can_review &&
+              (kind !== 'adjustment' || s.manager) &&
+              r?.status === 'ready' &&
+              r.actor_id !== session.user_id && (
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={busy}
+                  onClick={() => void run(() => post('/' + kind + '/' + revision + '/sign', {}))}
+                >
+                  复核并签认当前版本
+                </button>
+              )}
+            {revision > 1 && (
+              <details>
+                <summary>查阅历史版本</summary>
+                {s.history
+                  .filter((h) => h.kind === kind && h.revision < revision)
+                  .map((h) => (
+                    <button
+                      type="button"
+                      className="button secondary"
+                      disabled={busy}
+                      key={h.revision}
+                      onClick={() => void run(undefined, h.revision)}
+                    >
+                      版本 {h.revision} · {h.step === 'sign' ? '签认' : '提交'}
+                    </button>
+                  ))}
+                {old && <Comparison record={old} />}
+              </details>
+            )}
+          </>
+        )}
+      </section>
+    </details>
+  );
+}

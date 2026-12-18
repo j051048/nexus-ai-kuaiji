@@ -104,6 +104,7 @@ import { AnalyticsWorkbench } from './AnalyticsWorkbench';
 import { StampDutyWorkbench } from './StampDutyWorkbench';
 import { PayrollWorkbench } from './PayrollWorkbench';
 import { AgentEvaluationWorkbench } from './AgentEvaluationWorkbench';
+import { MonthEvidence } from './MonthEvidence';
 import { VoucherReconciliationPanel } from './VoucherReconciliationPanel';
 import { ledgerSections, type LedgerSection } from './ledgers-types';
 import type { Book, Member, Session, Workbench } from './types';
@@ -1977,6 +1978,12 @@ export function DocumentsWorkbench({
 
       {section === 'documents' ? (
         <>
+          {workPerspective === 'reviewer' && selectedBook?.permissions.review && scopeReady && (
+            <>
+              <MonthEvidence session={session} bookId={selectedBook.id} kind="paid" reviewOnly />
+              <MonthEvidence session={session} bookId={selectedBook.id} kind="workbook" reviewOnly />
+            </>
+          )}
           {error ? (
             <div className="dw-alert" role="alert">
               <CircleAlert size={16} aria-hidden="true" /> {error}

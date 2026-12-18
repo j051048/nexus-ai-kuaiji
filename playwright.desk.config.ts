@@ -9,6 +9,7 @@ export default {
     '**/fsc-settle.pw.ts',
     '**/fsc-intake-counts.pw.ts',
     '**/fsc-fleet.pw.ts',
+    '**/fsc-month.pw.ts',
   ],
   webServer: [
     {

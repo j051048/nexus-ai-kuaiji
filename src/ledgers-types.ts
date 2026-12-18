@@ -808,10 +808,11 @@ export function paymentEntryActionState(
       open &&
       !entry.document_id &&
       !duplicate &&
+      !entry.source_ref?.startsWith('chuguan_payment:') &&
       hasMapping &&
-      entry.status !== 'exception',
+      entry.invoice_status !== 'exception' && entry.status !== 'exception',
     canCreatePaymentOrder:
-      pay && open && !!entry.document_id && documentApproved && !entry.payment_order_id,
+      entry.source_type !== 'oa_paid_list' && pay && open && !!entry.document_id && documentApproved && !entry.payment_order_id,
     canApprovePayment:
       approve && open && !!entry.payment_order && entry.payment_order.status === 'pending_approval',
     blockedReason,

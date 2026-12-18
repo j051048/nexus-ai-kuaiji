@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { MonthEvidence } from './MonthEvidence';
 import { api, apiBlob, errorMessage } from './api';
 import { downloadCsv } from './csv';
 import { currentEpoch, isCurrentScope } from './request-scope';
@@ -240,6 +241,7 @@ function TplusPanel({ session, book, initialTab }: { session: Session; book: Boo
           {overviewError}
         </div>
       ) : null}
+      {tab==='authority' && (book.permissions.edit||book.permissions.review) && <MonthEvidence session={session} bookId={book.id} kind="external" />}
       {tab === 'authority' ? (
         <AuthorityPanel
           session={session}

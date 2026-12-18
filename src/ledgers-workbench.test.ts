@@ -171,8 +171,19 @@ describe('B1–B3 台账前端纯函数', () => {
     expect(submittedDoc.canCreatePaymentOrder).toBe(false);
     expect(submittedDoc.blockedReason).toContain('复核批准');
 
+    const paid = paymentEntryActionState(
+      entry({
+        source_type: 'oa_paid_list',
+        status: 'document_created',
+        document_id: 'doc-1',
+        document: { id: 'doc-1', document_no: '记-1', status: 'approved' },
+      }),
+      full,
+    );
+    expect(paid.canCreatePaymentOrder).toBe(false);
     const approvedDoc = paymentEntryActionState(
       entry({
+        source_type: 'payment_request',
         status: 'document_created',
         document_id: 'doc-1',
         document: { id: 'doc-1', document_no: '记-1', status: 'approved' },

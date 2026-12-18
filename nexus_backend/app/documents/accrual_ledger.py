@@ -1360,7 +1360,9 @@ class AccrualLedgerService:
 
     def create_document_from_plan(self, actor, book_id, plan_id, payload: PlanDocumentRequest):
         company_id = self._book_company(actor, book_id)
-        with self.db.transaction(actor=actor) as conn:
+        with self.db.transaction(
+            write=True, actor=actor, company_id=company_id, write_scope="company"
+        ) as conn:
             book = self.documents.access.book(conn, actor, book_id, "edit")
             row = conn.execute(
                 "SELECT * FROM accrual_plans WHERE id=? AND firm_id=? AND company_id=? "
@@ -1378,19 +1380,18 @@ class AccrualLedgerService:
             version = self._version_row(
                 conn, book, plan["dictionary_id"], int(plan["dictionary_version"])
             )
-        document_date = payload.document_date or _month_end(plan["period"])
-        if document_date[:7] != plan["period"]:
-            raise AccountingError("单据日期必须落在计提计划期间内", 422)
-        debit_account = version["debit_account_code"]
-        credit_account = version["credit_account_code"]
-        try:
-            auxiliary = json.loads(version["auxiliary_json"] or "{}")
-        except (TypeError, ValueError):
-            auxiliary = {}
-        template_code = version["mapping_template_code"]
-        template_version_number = None
-        if template_code:
-            with self.db.transaction(actor=actor) as conn:
+            document_date = payload.document_date or _month_end(plan["period"])
+            if document_date[:7] != plan["period"]:
+                raise AccountingError("单据日期必须落在计提计划期间内", 422)
+            debit_account = version["debit_account_code"]
+            credit_account = version["credit_account_code"]
+            try:
+                auxiliary = json.loads(version["auxiliary_json"] or "{}")
+            except (TypeError, ValueError):
+                auxiliary = {}
+            template_code = version["mapping_template_code"]
+            template_version_number = None
+            if template_code:
                 template = conn.execute(
                     "SELECT * FROM accrual_mapping_templates WHERE book_id=? AND firm_id=? "
                     "AND company_id=? AND code=?",
@@ -1411,64 +1412,55 @@ class AccrualLedgerService:
                 if not template_version:
                     raise AccountingError("映射模板版本不存在", 422)
                 template_aux = json.loads(template_version["auxiliary_json"] or "{}")
-            debit_account = template_version["debit_account_code"]
-            credit_account = template_version["credit_account_code"]
-            auxiliary = {**auxiliary, **template_aux}
-            template_version_number = int(template_version["version"])
-        summary = (payload.summary or f"计提摊销 {dictionary['name']} {plan['period']}")[:200]
-        amount = cents_to_money(int(plan["amount_cents"]))
-        line_payload = {
-            "source": "accrual_plan",
-            "plan_id": plan_id,
-            "dictionary_id": plan["dictionary_id"],
-            "dictionary_code": dictionary["code"],
-            "dictionary_name": dictionary["name"],
-            "dictionary_version": int(plan["dictionary_version"]),
-            "version_method": version["method"],
-            "mapping_template_code": template_code,
-            "mapping_template_version": template_version_number,
-            "period": plan["period"],
-            "source_kind": plan["source_kind"],
-            "source_ref": plan["source_ref"],
-            "auxiliary": auxiliary,
-        }
-        document = self.documents.create(
-            actor,
-            book_id,
-            DocumentCreate(
-                document_type="accrual_amortization",
-                document_date=document_date,
-                summary=summary,
-                counterparty="",
-                lines=[
-                    DocumentLineInput(
-                        summary=summary,
-                        account_code=debit_account,
-                        direction="debit",
-                        amount=amount,
-                        payload=line_payload,
-                    ),
-                    DocumentLineInput(
-                        summary=summary,
-                        account_code=credit_account,
-                        direction="credit",
-                        amount=amount,
-                        payload=line_payload,
-                    ),
-                ],
-            ),
-        )
-        at = now()
-        with self.db.transaction(
-            write=True, actor=actor, company_id=company_id, write_scope="company"
-        ) as conn:
-            book = self.documents.access.book(conn, actor, book_id, "edit")
-            current = conn.execute(
-                "SELECT * FROM accrual_plans WHERE id=? AND book_id=?",
-                (plan_id, book_id),
-            ).fetchone()
-            if current["status"] != "planned":
-                raise AccountingError("该计提计划已生成单据，不可重复生成", 409)
+                debit_account = template_version["debit_account_code"]
+                credit_account = template_version["credit_account_code"]
+                auxiliary = {**auxiliary, **template_aux}
+                template_version_number = int(template_version["version"])
+            summary = (payload.summary or f"计提摊销 {dictionary['name']} {plan['period']}")[:200]
+            amount = cents_to_money(int(plan["amount_cents"]))
+            line_payload = {
+                "source": "accrual_plan",
+                "plan_id": plan_id,
+                "dictionary_id": plan["dictionary_id"],
+                "dictionary_code": dictionary["code"],
+                "dictionary_name": dictionary["name"],
+                "dictionary_version": int(plan["dictionary_version"]),
+                "version_method": version["method"],
+                "mapping_template_code": template_code,
+                "mapping_template_version": template_version_number,
+                "period": plan["period"],
+                "source_kind": plan["source_kind"],
+                "source_ref": plan["source_ref"],
+                "auxiliary": auxiliary,
+            }
+            document = self.documents._insert_draft(
+                conn,
+                actor,
+                book,
+                DocumentCreate(
+                    document_type="accrual_amortization",
+                    document_date=document_date,
+                    summary=summary,
+                    counterparty="",
+                    lines=[
+                        DocumentLineInput(
+                            summary=summary,
+                            account_code=debit_account,
+                            direction="debit",
+                            amount=amount,
+                            payload=line_payload,
+                        ),
+                        DocumentLineInput(
+                            summary=summary,
+                            account_code=credit_account,
+                            direction="credit",
+                            amount=amount,
+                            payload=line_payload,
+                        ),
+                    ],
+                ),
+            )
+            at = now()
             conn.execute(
                 "UPDATE accrual_plans SET status='document_created', document_id=?, "
                 "updated_by=?, updated_at=? WHERE id=?",
