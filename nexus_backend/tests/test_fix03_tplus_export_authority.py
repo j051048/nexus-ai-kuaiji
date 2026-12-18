@@ -366,7 +366,10 @@ def test_formal_export_permissions_revocation_and_old_versions(docs):
     assert len(rebuilt["versions"]) == 2
     old = service.get_batch_content(docs.reviewer, voucher_id, version=1)
     new = service.get_batch_content(docs.reviewer, voucher_id)
-    assert old["content"] == voucher_text
+    assert _version_text(docs, voucher_id, version=1) == voucher_text
+    assert old["content"] is None
+    assert old["content_sha256"] == next(v["content_sha256"] for v in rebuilt["versions"] if v["version"] == 1)
+    assert not service.get_batch(docs.reviewer, voucher_id, version=1)["content_available"]
     assert old["batch_version"] == 1
     assert new["batch_version"] == 2
     assert new["content"] != voucher_text
@@ -421,17 +424,19 @@ def test_formal_export_permissions_revocation_and_old_versions(docs):
     assert reviewer_overview["can_export"] is False
     assert "导出" in reviewer_overview["export_blocked_reason"]
 
-    # 档案管理岗（仅导出、无复核）可下载历史版本与当前版本，但不能创建或重建批次。
+    # 档案管理岗（仅导出、无复核）可查历史摘要与下载当前版本，但不能创建或重建批次。
     for version in (None, 1, 2):
         arc = service.get_batch_content(archivist, voucher_id, version=version)
-        assert arc["content"]
         if version in (None, 2):
             assert arc["content"] == new["content"]
         else:
-            assert arc["content"] == voucher_text
+            assert arc["content"] is None
+            assert arc["content_sha256"] == old["content_sha256"]
+            assert _version_text(docs, voucher_id) == voucher_text
     arc_detail = service.get_batch(archivist, voucher_id)
     assert arc_detail["content"]["content"] == new["content"]
     assert arc_detail["content_available"] is True
+    assert not arc_detail["voucher_trace"]
     with pytest.raises(AccountingError) as denied:
         service.create_batch(
             archivist,

@@ -1105,7 +1105,7 @@ export function GlobalAccountingAssistant({
             <Sparkles size={17} />
           </div>
           <div>
-            <h2 id="global-assistant-title">智能财税副驾</h2>
+            <h2 id="global-assistant-title">智能财税助手</h2>
           </div>
           <div className="ga-header-actions">
             <button
@@ -1456,7 +1456,7 @@ export function GlobalAccountingAssistant({
             </div>
           )}
 
-          <div className="ga-transcript ga-scroll" ref={transcript} aria-label="智能财税副驾对话">
+          <div className="ga-transcript ga-scroll" ref={transcript} aria-label="智能财税助手对话">
             {loading && !current && !pendingQuestion ? (
               <div className="ga-inline-loading" role="status">
                 <LoaderCircle className="spinner" size={18} />
@@ -1923,7 +1923,7 @@ export function GlobalAccountingAssistant({
               }}
             >
               <label className="sr-only" htmlFor="ga-question">
-                向智能财税副驾提问
+                向智能财税助手提问
               </label>
               <textarea
                 id="ga-question"

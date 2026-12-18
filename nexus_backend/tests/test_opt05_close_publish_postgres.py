@@ -9,34 +9,13 @@ import pytest
 
 from app.b04_close.models import CloseCommand
 from app.b04_close.service import CloseService
-from app.reports.service import ReportService
-from app.subledger.models import ControlApplicability
-from app.subledger.service import SubledgerService
 from test_monthly_delivery_postgres import p0_case, p0_pg  # noqa: F401
 from test_p0_close_upload_postgres import _reviewed_close
 
 
 @pytest.fixture
-def reviewed_close(p0_case, monkeypatch):  # noqa: F811
-    c = p0_case
-    original_create = ReportService.create
-
-    def create_after_applicability(service, actor, book_id, period):
-        SubledgerService(c.db).set_control_applicability(
-            c.manager,
-            ControlApplicability(
-                book_id=book_id,
-                status="not_applicable",
-                effective_from="2026-10",
-                reason="本机隔离库零余额企业本期无应收应付控制科目发生",
-            ),
-        )
-        return original_create(service, actor, book_id, period)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(ReportService, "create", create_after_applicability)
-        ready = _reviewed_close(c)
-        yield ready
+def reviewed_close(p0_case):  # noqa: F811
+    return _reviewed_close(p0_case)
 
 
 def test_close_publish_is_idempotent_after_lost_response(reviewed_close, p0_case):

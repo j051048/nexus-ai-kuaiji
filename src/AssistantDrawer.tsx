@@ -47,14 +47,14 @@ export function AssistantDrawer({
         className={`assistant-unified-drawer ${mode}` + (docked ? ' docked' : '')}
         role={docked ? 'complementary' : 'dialog'}
         aria-modal="false"
-        aria-label="智能财税副驾"
+        aria-label="智能财税助手"
       >
         <header className="assistant-unified-header">
           <span className="assistant-unified-mark">
             <Sparkles size={15} />
           </span>
           <div className="assistant-unified-title">
-            <strong>智能财税副驾</strong>
+            <strong>智能财税助手</strong>
             {scopeBadge && (
               <span className="assistant-scope-badge" title={scopeBadge}>
                 <ShieldCheck size={12} aria-hidden="true" />
@@ -78,7 +78,7 @@ export function AssistantDrawer({
               ref={closeButton}
               type="button"
               className="icon-button"
-              aria-label="收起智能财税副驾"
+              aria-label="收起智能财税助手"
               title="收起"
               onClick={onClose}
             >
@@ -87,7 +87,7 @@ export function AssistantDrawer({
           </div>
         </header>
         {contextAvailable && (
-          <div className="assistant-unified-tabs" role="tablist" aria-label="智能财税副驾模式">
+          <div className="assistant-unified-tabs" role="tablist" aria-label="智能财税助手模式">
             <button
               type="button"
               role="tab"

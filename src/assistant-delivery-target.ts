@@ -40,7 +40,7 @@ export interface AssistantCompanyNavigationTarget {
   matchPeriodOnly: boolean;
 }
 
-/** 副驾企业级快捷入口统一携带独立 company_id 与合法目标月份，避免误落旧月账套。 */
+/** 智能财税助手企业级快捷入口统一携带独立 company_id 与合法目标月份，避免误落旧月账套。 */
 export function assistantCompanyTarget(
   evidence: AssistantEvidence,
   canManageOnboarding: boolean,

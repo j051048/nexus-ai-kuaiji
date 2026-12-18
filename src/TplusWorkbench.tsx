@@ -574,6 +574,45 @@ function AuthorityPanel({
   );
 }
 
+function VoucherTrace({ rows }: { rows: NonNullable<TplusBatchDetail['voucher_trace']> }) {
+  const [term, search] = useState('');
+  const query = term.trim().toLowerCase();
+  const matches = rows.filter((r) =>
+    [r.voucher, r.external_ref, r.receipt_no].some((v) => v.toLowerCase().includes(query)),
+  );
+  return (
+    <section aria-label="凭证追溯" className="lw-section">
+      <h4>凭证追溯</h4>
+      <label className="dw-field">
+        回单号或凭证号
+        <input type="search" placeholder="查本批次回单、内部凭证或外部编号"
+          value={term} onChange={(e) => search(e.target.value)} />
+      </label>
+      <p className="tp-hint" role="status">
+        {matches.length === 0 ? '本批次没有匹配的凭证' : '找到 ' + matches.length + ' 张凭证'}
+        {matches.length > 20 && '，显示前 20 张，请输入更完整的编号'}
+      </p>
+      {matches.slice(0, 20).map((r) => (
+        <details key={r.voucher} className="me-box">
+          <summary>
+            内部 {r.voucher} · {r.external_ref ? '外部 ' + r.external_ref : '待核对回执'}
+            {r.receipt_no && ' · 回单 ' + r.receipt_no}
+          </summary>
+          {r.allocations.map((a, i) => (
+            <p key={i}>{a.period} 核销 {centsText(a.amount_cents)} 元</p>
+          ))}
+          {r.lines.map((l) => (
+            <p key={l.line_no}>
+              {l.code_snapshot} {l.name_snapshot} · {l.debit_cents ? '借方' : '贷方'}{' '}
+              {centsText(l.debit_cents || l.credit_cents)} 元
+            </p>
+          ))}
+        </details>
+      ))}
+    </section>
+  );
+}
+
 function BatchesPanel({
   session,
   book,
@@ -1042,6 +1081,9 @@ function BatchesPanel({
                   '当前账号无权读取导出文件正文；仅可查看批次元数据。'}
               </p>
             )}
+            {detail.voucher_trace?.length ? (
+              <VoucherTrace key={detail.batch.id + ':' + detail.items_version} rows={detail.voucher_trace} />
+            ) : null}
             <h4>明细项（v{detail.items_version}，供逐项回执核对）</h4>
             {detail.items.length === 0 && detail.content_available === false ? (
               <p className="tp-hint">逐项明细仅对具备导出权限的成员开放。</p>
@@ -1432,6 +1474,7 @@ function ReceiptsPanel({
             ) : null}
             <p className="tp-hint">
               回执 CSV
+              凭证成功行须有唯一外部凭证号。同版已匹配行自动沿用，可仅补交拒收行。结果未知请先人工查证。
               标准表头：批次编号,批次版本,内容指纹,对象键,外部引用,借方金额,贷方金额,期末余额,回执状态,回执说明。
               回执须与所选批次当前版本、内容指纹一致；凭证文件核对借方/贷方金额，余额表核对期末余额，逐分比较；
               格式错误整单拒绝，差异入异常池但不自动重推、不自动调账，回执只登记 T+

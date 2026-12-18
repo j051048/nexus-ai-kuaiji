@@ -48,7 +48,8 @@ class MonthlyWorkbenchService:
             values.append(period)
             no_book = """SELECT NULL AS id,NULL AS name,? AS period,NULL AS purpose,c.id AS company_id,
                 c.name AS company_name,'no_book' AS period_status,NULL AS book_role,
-                cm.role AS company_role,0 AS voucher_maker,0 AS voucher_reviewer FROM companies c
+                cm.role AS company_role,FALSE AS voucher_maker,FALSE AS voucher_reviewer,
+                FALSE AS funds_duty,FALSE AS accounting_duty FROM companies c
                 JOIN firm_clients fc ON fc.company_id=c.id AND fc.firm_id=? AND fc.status='active'
                 LEFT JOIN company_memberships cm ON cm.company_id=c.id AND cm.user_id=?
                 WHERE ?=1 AND NOT EXISTS(SELECT 1 FROM books b

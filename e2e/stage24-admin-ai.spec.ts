@@ -388,12 +388,12 @@ for (const paused of [true, false]) {
       }),
     );
     await page.goto('/workspace/home');
-    await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
-    const drawer = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
+    await page.getByRole('button', { name: '打开智能财税助手', exact: true }).click();
+    const drawer = page.getByRole('dialog', { name: '智能财税助手', exact: true });
     await drawer.getByLabel('当前查询子公司', { exact: true }).selectOption(company.id);
     await drawer.getByRole('button', { name: '查看历史对话', exact: true }).click();
     await drawer.locator('.ga-history-row').filter({ hasText: conversation.title }).click();
-    const input = drawer.getByLabel('向智能财税副驾提问', { exact: true });
+    const input = drawer.getByLabel('向智能财税助手提问', { exact: true });
     await expect(input).toBeDisabled();
     await expect(input).toHaveAttribute(
       'placeholder',

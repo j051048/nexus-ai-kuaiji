@@ -281,6 +281,19 @@ export type TplusReceipt = {
 };
 
 export type TplusBatchDetail = {
+  voucher_trace?: {
+    voucher: string;
+    external_ref: string;
+    receipt_no: string;
+    allocations: { period: string; amount_cents: number }[];
+    lines: {
+      line_no: number;
+      code_snapshot: string;
+      name_snapshot: string;
+      debit_cents: number;
+      credit_cents: number;
+    }[];
+  }[];
   batch: TplusBatch;
   versions: TplusVersion[];
   items_version: number;

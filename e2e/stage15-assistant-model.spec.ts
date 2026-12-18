@@ -45,8 +45,8 @@ test('合成兼容HTTP端点贯通真实模型网关、后台轮次、费用及�
   ).toBe(200);
   await page.goto('/');
   await choosePersona(page, 'accountant');
-  await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
-  const assistant = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
+  await page.getByRole('button', { name: '打开智能财税助手', exact: true }).click();
+  const assistant = page.getByRole('dialog', { name: '智能财税助手', exact: true });
   await assistant.getByLabel('当前查询子公司', { exact: true }).selectOption(book.company_id);
   await assistant.getByRole('button', { name: '限定专项核对资料', exact: true }).click();
   await assistant
@@ -56,7 +56,7 @@ test('合成兼容HTTP端点贯通真实模型网关、后台轮次、费用及�
     .check();
   await assistant.getByRole('button', { name: /创建会话/ }).click();
   await assistant
-    .getByLabel('向智能财税副驾提问', { exact: true })
+    .getByLabel('向智能财税助手提问', { exact: true })
     .fill('合成验收：请解释范围并准备流水草稿预览');
   await assistant.getByRole('button', { name: '发送问题', exact: true }).click();
   await expect(assistant.locator('.ga-message.assistant')).toContainText('合成模型验收回复');
@@ -78,8 +78,8 @@ test('合成兼容HTTP端点贯通真实模型网关、后台轮次、费用及�
   const persisted = await (await request.get(`/api/books/${book.id}`, { headers })).json();
   expect(persisted.drafts[0].status).toBe('draft');
   await page.screenshot({ path: 'artifacts/stage15-assistant-model-desktop.png', fullPage: false });
-  await assistant.getByRole('button', { name: '收起智能财税副驾', exact: true }).click();
-  await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
+  await assistant.getByRole('button', { name: '收起智能财税助手', exact: true }).click();
+  await page.getByRole('button', { name: '打开智能财税助手', exact: true }).click();
   await assistant.getByLabel('当前查询子公司', { exact: true }).selectOption(book.company_id);
   await assistant.getByRole('button', { name: '查看历史对话', exact: true }).click();
   await assistant.locator('.ga-history-row').first().click();

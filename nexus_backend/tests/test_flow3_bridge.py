@@ -222,6 +222,45 @@ def run_bridge(db, prev, period):
     )
     assert posted["unallocated_cents"] == 0 and posted["voucher_status"] == "posted"
     assert balances(old) == [720000] and balances(target) == [0, 0]
+    from test_d1d3_tplus import (
+        TplusService,
+        ExportBatchCreate,
+        ReceiptSubmit,
+        _receipt_csv,
+        cents_to_money,
+    )
+
+    svc = TplusService(db)
+    data = svc.create_batch(
+        c.reviewer,
+        ExportBatchCreate(book_id=target, dataset="vouchers", idempotency_key="bridge-export"),
+    )
+    batch = data["batch"]
+    lines = [
+        dict(
+            key=r["item_key"],
+            ref=f"记-{i}",
+            debit=cents_to_money(r["debit_cents"]),
+            credit=cents_to_money(r["credit_cents"]),
+        )
+        for i, r in enumerate(data["items"], 1)
+    ]
+    svc.submit_receipt(
+        c.reviewer,
+        batch["id"],
+        ReceiptSubmit(
+            receipt_ref="两期回执",
+            content=_receipt_csv(batch["id"], 1, batch["content_sha256"], lines),
+        ),
+    )
+    detail = svc.get_batch(c.reviewer, batch["id"])
+    trace = next(t for t in detail["voucher_trace"] if t["receipt_no"] == "HX-202612-0003")
+    assert trace["external_ref"] == next(
+        r["ref"] for r in lines if r["key"] == posted["voucher_id"]
+    )
+    assert trace["allocations"] == [{"period": m, "amount_cents": 720000} for m in (prev, period)]
+    assert sum(l["debit_cents"] for l in trace["lines"]) == 1440000
+    assert not svc.get_batch(c.maker, batch["id"])["voucher_trace"]
 
 
 @pytest.mark.parametrize(("prev", "period"), [("2026-11", "2026-12"), ("2026-12", "2027-01")])

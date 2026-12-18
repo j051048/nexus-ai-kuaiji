@@ -110,12 +110,12 @@ export function ClientPortalShell({
             <button
               type="button"
               className={'client-portal-assistant-btn' + (assistantOpen ? ' active' : '')}
-              aria-label="打开智能财税副驾"
+              aria-label="打开智能财税助手"
               disabled={navigationLocked}
               onClick={onOpenAssistant}
             >
               <Sparkles size={15} aria-hidden="true" />
-              <span>智能财税副驾</span>
+              <span>智能财税助手</span>
             </button>
           )}
           {onToggleManualMode && (

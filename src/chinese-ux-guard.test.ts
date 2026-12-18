@@ -23,11 +23,11 @@ describe('面向中国企业用户的母语化眉题守卫', () => {
     expect(violations).toEqual([]);
   });
 
-  it('助手产品称呼统一为「智能财税副驾」，不残留散落的「财税助手」「智能副驾」混称', () => {
+  it('助手产品称呼统一为「智能财税助手」，不残留「副驾」旧称或散落的「财税助手」混称', () => {
     const violations: string[] = [];
     for (const file of tsxFiles) {
       const content = readFileSync(new URL(file, srcDir), 'utf8');
-      for (const match of content.matchAll(/(?<!智能)财税助手|智能副驾/g)) {
+      for (const match of content.matchAll(/副驾|(?<!智能)财税助手/g)) {
         violations.push(`${file}: ${match[0]}`);
       }
     }

@@ -17,7 +17,7 @@ test('UX02/UX05 角色入口、助手范围与桌面手机截图', async ({ page
     .filter({ hasText: /^总账与凭证快捷入口$/ })
     .click();
   await expect(nav.getByRole('button', { name: '批量复核', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '打开智能财税副驾', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '打开智能财税助手', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('accounting-desktop.png'), fullPage: true });
 
   await page.setViewportSize({ width: 375, height: 812 });

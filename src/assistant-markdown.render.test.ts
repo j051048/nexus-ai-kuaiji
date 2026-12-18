@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AssistantMarkdown } from './AssistantMarkdown';
 
-describe('智能副驾安全排版渲染器', () => {
+describe('智能财税助手安全排版渲染器', () => {
   it('正确渲染财务对比表格、标题、加粗金额与列表，且数字列带右对齐类名', () => {
     const sample = [
       '### 1. 2026年12月集团对比',

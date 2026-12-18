@@ -50,14 +50,14 @@ async function fixture(request: APIRequestContext, label: string) {
 async function openDrawer(page: Page, company: string) {
   await page.goto('/');
   await choosePersona(page, 'accountant');
-  await page.getByRole('button', { name: '打开智能财税副驾', exact: true }).click();
-  const drawer = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
+  await page.getByRole('button', { name: '打开智能财税助手', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: '智能财税助手', exact: true });
   await drawer.getByLabel('当前查询子公司', { exact: true }).selectOption(company);
   return drawer;
 }
 
 async function openHistory(page: Page, title: string) {
-  const drawer = page.getByRole('dialog', { name: '智能财税副驾', exact: true });
+  const drawer = page.getByRole('dialog', { name: '智能财税助手', exact: true });
   await drawer.getByRole('button', { name: '查看历史对话', exact: true }).click();
   await drawer.locator('.ga-history-row').filter({ hasText: title }).click();
 }
@@ -141,7 +141,7 @@ test('切换企业丢弃迟到聚合响应，关闭后不继续轮询', async ({
   held.release();
   await expect(drawer.locator('.ga-context')).not.toContainText(a.conversation.title);
   const beforeClose = reads.count();
-  await drawer.getByRole('button', { name: '收起智能财税副驾', exact: true }).click();
+  await drawer.getByRole('button', { name: '收起智能财税助手', exact: true }).click();
   await page.clock.runFor(45_000);
   await expect(drawer).toHaveCount(0);
   expect(reads.count()).toBe(beforeClose);

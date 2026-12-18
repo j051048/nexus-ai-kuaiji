@@ -136,7 +136,7 @@ export function WorkspaceContextBar({
                 void (async () => {
                   const proceed = await confirmLeaveIfDirty({
                     title: '切换当前办理子公司？',
-                    description: '切换子公司会同步更新本页数据、账套与右侧智能财税副驾范围',
+                    description: '切换子公司会同步更新本页数据、账套与右侧智能财税助手的提问范围',
                     company: nextName ?? (next || undefined),
                   });
                   if (!proceed) return;

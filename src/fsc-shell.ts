@@ -7,7 +7,7 @@ export interface FscRoleProfile {
   groupLabel: '共享财务中心' | '子公司门户';
   /** 首屏一句大白话岗位职责与优先事项指引 */
   dutySummary: string;
-  /** 聊天副驾顶部「账号级别数据查询权限边界徽章」 */
+  /** 聊天助手顶部「账号级别数据查询权限边界徽章」 */
   scopeBadge: string;
   /** 权限边界补充说明（防越权透明提示） */
   scopeDetail: string;

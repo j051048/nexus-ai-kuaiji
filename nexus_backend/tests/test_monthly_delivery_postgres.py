@@ -19,8 +19,6 @@ from app.reports.models import ReportCommand
 from app.reports.service import ReportService
 from app.service_plans.models import PlanSave
 from app.service_plans.service import ServicePlansService
-from app.subledger.models import ControlApplicability
-from app.subledger.service import SubledgerService
 from test_p0_close_upload_postgres import p0_case, _reviewed_close
 
 
@@ -59,27 +57,9 @@ def p0_pg():
 
 
 @pytest.fixture
-def package_case(p0_case, monkeypatch):
+def package_case(p0_case):
     c = p0_case
-    # The old helper creates a genuinely zero opening. Complete C01 applicability
-    # through the real service, including the native trigger (forward fix 156).
-    original_create = ReportService.create
-
-    def create_after_applicability(service, actor, book_id, period):
-        SubledgerService(c.db).set_control_applicability(
-            c.manager,
-            ControlApplicability(
-                book_id=book_id,
-                status="not_applicable",
-                effective_from="2026-10",
-                reason="合成零余额企业本期无应收应付控制科目发生",
-            ),
-        )
-        return original_create(service, actor, book_id, period)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(ReportService, "create", create_after_applicability)
-        ready = _reviewed_close(c)
+    ready = _reviewed_close(c)
     ServicePlansService(c.db, c.accounting, c.business).save_plan(
         c.manager,
         c.book["id"],

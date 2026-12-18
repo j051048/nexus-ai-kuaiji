@@ -781,6 +781,54 @@ class TplusService:
             data["differences"] = [view for view in views if view["result"] != "matched"]
         return data
 
+    @staticmethod
+    def _voucher_trace(conn, book, batch, version, items, receipts):
+        # Exact batch and authorized book only. Never match on name or amount.
+        refs = {}
+        for rec in receipts:
+            if rec["batch_version"] != version:
+                continue
+            for entry in rec.get("items", []):
+                if entry["result"] == "matched":
+                    refs.setdefault(entry["item_key"], entry["external_ref"])
+        traces = {}
+        for item in items:
+            p = json.loads(item["payload_json"])
+            key = item["item_key"]
+            traces[key] = dict(
+                voucher=f"{p['voucher_type']}-{p['voucher_no']}",
+                external_ref=refs.get(key, ""),
+                receipt_no="",
+                lines=[],
+                allocations=[],
+            )
+        args = (batch, version, book["id"])
+        for line in conn.execute(
+            "SELECT t.item_key,l.line_no,l.code_snapshot,l.name_snapshot,l.debit_cents,l.credit_cents "
+            "FROM tplus_export_items t JOIN voucher_lines l ON l.voucher_id=t.item_key "
+            "JOIN vouchers v ON v.id=l.voucher_id WHERE t.batch_id=? AND t.batch_version=? "
+            "AND v.book_id=? ORDER BY t.row_no,l.line_no",
+            args,
+        ).fetchall():
+            traces[line["item_key"]]["lines"].append(dict(line))
+        for part in conn.execute(
+            "SELECT t.item_key,r.receipt_no,i.original_date,a.amount_cents "
+            "FROM tplus_export_items t JOIN writeoff_orders w ON w.voucher_id=t.item_key "
+            "JOIN writeoff_receipts r ON r.id=w.receipt_id AND r.book_id=w.book_id "
+            "JOIN writeoff_allocations a ON a.order_id=w.id AND a.book_id=w.book_id "
+            "JOIN subledger_items i ON i.id=a.item_id AND i.book_id=w.book_id "
+            "WHERE t.batch_id=? AND t.batch_version=? AND w.book_id=? "
+            "AND w.writeoff_status='confirmed' AND w.voucher_status='posted' AND a.status='confirmed' "
+            "ORDER BY i.original_date,a.id",
+            args,
+        ).fetchall():
+            trace = traces[part["item_key"]]
+            trace["receipt_no"] = part["receipt_no"]
+            trace["allocations"].append(
+                dict(period=part["original_date"][:7], amount_cents=part["amount_cents"])
+            )
+        return list(traces.values())
+
     def _batch_detail(self, conn, actor, row, version=None, book=None):
         if book is None:
             book = self.access.book(conn, actor, row["book_id"], "read")
@@ -820,6 +868,10 @@ class TplusService:
             "ORDER BY received_at DESC, id DESC",
             (row["id"],),
         ).fetchall()
+        receipts = [
+            self._receipt_view(conn, receipt_row, include_items=content_available)
+            for receipt_row in receipt_rows
+        ]
         return {
             "batch": self._batch_view(conn, row),
             "versions": [self._version_view(version_row) for version_row in version_rows],
@@ -833,10 +885,14 @@ class TplusService:
             },
             "content_available": content_available,
             "content_restricted_reason": content_restricted_reason,
-            "receipts": [
-                self._receipt_view(conn, receipt_row, include_items=content_available)
-                for receipt_row in receipt_rows
-            ],
+            "receipts": receipts,
+            "voucher_trace": self._voucher_trace(
+                conn, book, row["id"], items_version, items, receipts
+            )
+            if content_available
+            and row["dataset"] == "vouchers"
+            and book["permissions"].get("review")
+            else [],
             "ledger_authority": authority_summary(conn, actor.firm_id, row["company_id"]),
             "connectivity": "batch_file_no_realtime",
             "realtime_sync": False,
@@ -1282,7 +1338,9 @@ class TplusService:
             if len(external_ref) > 120:
                 raise AccountingError(f"回执第 {index} 行外部引用过长", 422)
             if dataset == "vouchers":
-                if record["回执状态"] == "成功" and external_ref:
+                if record["回执状态"] == "成功":
+                    if not external_ref:
+                        raise AccountingError(f"回执第 {index} 行缺少外部凭证号", 422)
                     if external_ref in references:
                         raise AccountingError(f"回执第 {index} 行外部凭证号重复，请核对", 422)
                     references.add(external_ref)
@@ -1481,6 +1539,49 @@ class TplusService:
             return f"T+ 回执状态为失败：{parsed['note'] or '未说明原因'}"
         return ""
 
+    @staticmethod
+    def _carry_matches(conn, book, prior, submitted):
+        # Preserve the actual CSV unchanged. Carry only verified lines from this
+        # exact batch version, never outstanding, unknown or refused items.
+        previous = prior[0]["id"] if prior else None
+        verified = conn.execute(
+            "SELECT ri.receipt_id,ri.item_key,ri.external_ref,ri.reported_debit_cents,"
+            "ri.reported_credit_cents FROM tplus_export_receipt_items ri "
+            "JOIN tplus_export_batches b ON b.id=ri.batch_id "
+            "WHERE b.book_id=? AND b.dataset='vouchers' AND ri.result='matched' "
+            "AND ri.external_ref<>''",
+            (book["id"],),
+        ).fetchall()
+        for r in verified:
+            key = r["item_key"]
+            entry = submitted.get(key)
+            if entry and (
+                entry["receipt_status"] != "成功"
+                or entry["external_ref"] != r["external_ref"]
+                or entry["debit_cents"] != r["reported_debit_cents"]
+                or entry["credit_cents"] != r["reported_credit_cents"]
+            ):
+                raise AccountingError("已匹配凭证的外部编号或金额变化，请人工查证", 409)
+            if r["receipt_id"] == previous and not entry:
+                submitted[key] = dict(
+                    item_key=key,
+                    external_ref=r["external_ref"],
+                    debit_cents=r["reported_debit_cents"],
+                    credit_cents=r["reported_credit_cents"],
+                    closing_cents=None,
+                    receipt_status="成功",
+                    note="沿用同版已核对回执 " + previous,
+                )
+        refs = {}
+        for item in submitted.values():
+            if item["receipt_status"] == "成功":
+                if item["external_ref"] in refs:
+                    raise AccountingError("外部凭证号已用于其他凭证", 409)
+                refs[item["external_ref"]] = item["item_key"]
+        for r in verified:
+            if r["external_ref"] in refs and refs[r["external_ref"]] != r["item_key"]:
+                raise AccountingError("外部凭证号已用于其他凭证", 409)
+
     def submit_receipt(self, actor, batch_id, payload: ReceiptSubmit):
         with self.db.transaction(actor=actor) as conn:
             row = conn.execute(
@@ -1534,6 +1635,10 @@ class TplusService:
                 raise AccountingError("导出批次版本不存在", 409)
             parsed_rows = self._parse_receipt(payload.content, row, version_row, row["dataset"])
             parsed_by_key = {entry["item_key"]: entry for entry in parsed_rows}
+            if row["dataset"] == "vouchers":
+                if not self.current_voucher_export_matches(conn, book, row):
+                    raise AccountingError("凭证集合已变化，请先人工核对旧批次及回执", 409)
+                self._carry_matches(conn, book, existing_rows, parsed_by_key)
             export_items = conn.execute(
                 "SELECT * FROM tplus_export_items WHERE batch_id=? AND batch_version=? "
                 "ORDER BY row_no, item_key",

@@ -920,16 +920,9 @@ def test_receipt_diff_pool_corrected_receipt_and_no_auto_retry(docs):
     assert still_blocked.value.status == 409
     assert "尚未回执匹配的导出批次 1 项" in still_blocked.value.detail
     # 为第二个批次登记逐项匹配回执
-    fixed_rows = [
-        {
-            "key": item_row["item_key"],
-            "ref": f"T+-V-{index:03}",
-            "debit": cents_to_money(item_row["debit_cents"]),
-            "credit": cents_to_money(item_row["credit_cents"]),
-            "status": "成功",
-        }
-        for index, item_row in enumerate(extra_batch["items"],10)
-    ]
+    # 重导同一批已记账凭证，仍应保留原已匹配的外部编号。
+    assert {r["key"] for r in corrected_rows} == {r["item_key"] for r in extra_batch["items"]}
+    fixed_rows = corrected_rows
     service.submit_receipt(
         docs.manager,
         extra_id,
@@ -1075,6 +1068,7 @@ def test_receipt_format_validation_and_permissions(docs):
         [
             {
                 "key": v_item["item_key"],
+                "ref": "T+-V-001",
                 "debit": cents_to_money(v_item["debit_cents"]),
                 "credit": cents_to_money(v_item["credit_cents"]),
                 "closing": "1.00",

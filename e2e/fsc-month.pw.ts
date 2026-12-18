@@ -108,6 +108,13 @@ for (const width of [1366, 390]) {
     await page.getByRole('button', { name: '提交回执（逐分核对）' }).click();
     expect((await saved).ok()).toBeTruthy();
     await expect(page.getByText('合成回执一', { exact: false }).first()).toBeVisible();
+    await page.locator('.tp').getByRole('button', { name: '导出批次', exact: true }).click();
+    await page.locator('.tp').getByRole('button', { name: '查看详情', exact: true }).click();
+    const trace = page.getByRole('region', { name: '凭证追溯' });
+    await trace.getByLabel('回单号或凭证号').fill('记-001', { timeout: 7000 });
+    await trace.locator('summary').filter({ hasText: '记-001' }).click();
+    await expect(trace.getByText(/借方/).first()).toBeVisible();
+    await expect(trace.getByText(/贷方/).first()).toBeVisible();
     await pinPersona(page, 'accountant');
     await page.goto('/workspace/documents');
     const ledger = page.getByRole('navigation', { name: '台账分区' });

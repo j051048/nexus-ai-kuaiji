@@ -38,7 +38,7 @@ describe('交付诊断只导航到授权账套当前月结，不执行业务动�
   });
 });
 
-describe('副驾缺账期快捷入口独立传递企业与目标月份', () => {
+describe('智能财税助手缺账期快捷入口独立传递企业与目标月份', () => {
   const missingEvidence = {
     id: 'quick:company:comp-a:2026-11',
     kind: 'company_missing',

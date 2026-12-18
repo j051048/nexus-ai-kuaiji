@@ -1344,7 +1344,7 @@ export default function App() {
         kind: 'success',
         text: next
           ? '已切换为纯手工办理模式：填单、制单、复核与结账均可离线独立完成。'
-          : '已恢复智能辅助在线模式：可继续使用智能识别与财税副驾问答。',
+          : '已恢复智能辅助在线模式：可继续使用智能识别，并可向智能财税助手提问。',
       });
       return next;
     });
@@ -1848,7 +1848,7 @@ export default function App() {
                   fallback={
                     <div className="loading-block">
                       <Spinner />
-                      正在打开智能财税副驾…
+                      正在打开智能财税助手…
                     </div>
                   }
                 >
@@ -2236,12 +2236,12 @@ export default function App() {
             </button>
             <button
               className="agent-topbar-assistant"
-              aria-label="打开智能财税副驾"
+              aria-label="打开智能财税助手"
               disabled={navigationLocked || !!modal || commandOpen || assistantOpen}
               onClick={openGlobalAssistant}
             >
               <Sparkles size={15} />
-              <span>智能财税副驾</span>
+              <span>智能财税助手</span>
               <small>{currentRoleMeta.scopeBadge}</small>
             </button>
             <button

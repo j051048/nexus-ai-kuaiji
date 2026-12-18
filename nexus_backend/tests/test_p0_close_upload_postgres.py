@@ -49,6 +49,7 @@ from app.posting.service import PostingService
 from app.reports.models import ReportCommand
 from app.reports.service import ReportService
 from app.subledger.models import BankAdjustment
+from app.subledger.models import ControlAccountCreate, ControlApplicability
 from app.subledger.service import SubledgerService
 from app.uploads import UploadCreate, UploadIntentService
 from app.upload_bindings import reference
@@ -140,7 +141,7 @@ def p0_case(p0_pg, tmp_path):
     )
 
 
-def _reviewed_close(c, adjustment=False, approved_draft=False, extra_report=False):
+def _reviewed_close(c, adjustment=False, approved_draft=False, extra_report=False, payable=False):
     opening = OpeningService(c.db)
     with c.db.transaction(actor=c.manager) as conn:
         ledger_id = conn.execute(
@@ -257,6 +258,29 @@ def _reviewed_close(c, adjustment=False, approved_draft=False, extra_report=Fals
         draft_id = draft["id"]
         c.accounting.approve(
             c.reviewer, c.book["id"], draft_id, ApprovalRequest(expected_version=draft["version"])
+        )
+    if payable:
+        SubledgerService(c.db).configure_control_account(
+            c.manager,
+            ControlAccountCreate(
+                book_id=c.book["id"],
+                kind="payable",
+                control_account_id=accounts["2202"]["id"],
+                control_account_version=1,
+                required_aux=[],
+                effective_from="2026-10",
+                reason="并发测试企业启用应付控制科目",
+            ),
+        )
+    else:
+        SubledgerService(c.db).set_control_applicability(
+            c.manager,
+            ControlApplicability(
+                book_id=c.book["id"],
+                status="not_applicable",
+                effective_from="2026-10",
+                reason="隔离测试企业期初为零，本期尚无应收应付控制科目发生",
+            ),
         )
     reports = ReportService(c.db)
     unreviewed_report_id = (
@@ -451,7 +475,7 @@ def test_real_pg_dependency_write_committed_before_waiting_close_invalidates_rev
     p0_case, dependency
 ):
     c = p0_case
-    prepared = _reviewed_close(c)
+    prepared = _reviewed_close(c, payable=dependency == "subledger")
     with ThreadPoolExecutor(max_workers=1) as pool:
         # Shared report templates are operator-owned configuration. Never
         # widen runtime grants merely to exercise their invalidation trigger.

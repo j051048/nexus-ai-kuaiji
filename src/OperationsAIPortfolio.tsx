@@ -318,7 +318,7 @@ export function OperationsAIPortfolio({
           <div className="ops-portfolio-confirm">
             <p>
               {pending.nextEnabled
-                ? '恢复后，该企业可继续调用授权模型处理票据与智能财税副驾；所有生成结果仍须会计独立复核后导出。'
+                ? '恢复后，该企业可继续调用授权模型处理票据，并使用智能财税助手；所有生成结果仍须会计独立复核后导出。'
                 : '暂停后，系统将立即拦截该企业后续所有模型外发请求；正在执行的任务不可撤回，手工录入与人工复核不受影响。'}
             </p>
             <label className="ops-confirm-field">
