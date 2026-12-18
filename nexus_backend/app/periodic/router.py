@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, Request
 
+from .register import Change, StockFile, Register
 from .links import AssetVehicleLinkRevoke, AssetVehicleLinkWrite
 from .models import (
     AccrualRule,
@@ -23,6 +24,41 @@ def build_periodic_router(actor_dependency):
 
     def link_service(request: Request):
         return request.app.state.asset_vehicle_links
+
+    @router.get("/register/{book_id}")
+    def register(book_id: str, current=Depends(actor_dependency), periodic=Depends(service)):
+        return Register(periodic).view(current, book_id)
+
+    @router.post("/register/{book_id}/assets")
+    def propose(
+        book_id: str, payload: Change, current=Depends(actor_dependency), periodic=Depends(service)
+    ):
+        return Register(periodic).propose(current, book_id, payload)
+
+    @router.post("/register/{book_id}/stock")
+    def stock(
+        book_id: str,
+        payload: StockFile,
+        digest: str | None = None,
+        current=Depends(actor_dependency),
+        periodic=Depends(service),
+    ):
+        reg = Register(periodic)
+        return (
+            reg.preview(current, book_id, payload)
+            if digest is None
+            else reg.submit(current, book_id, payload, digest)
+        )
+
+    @router.post("/register/{book_id}/decision/{eid}")
+    def decide(
+        book_id: str,
+        eid: str,
+        approve: bool,
+        current=Depends(actor_dependency),
+        periodic=Depends(service),
+    ):
+        return Register(periodic).decide(current, book_id, eid, approve)
 
     @router.get("/workspace")
     def workspace(book_id: str, current=Depends(actor_dependency), periodic=Depends(service)):

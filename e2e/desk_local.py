@@ -37,6 +37,7 @@ async def with_desks(application):
             ("author", "核算经办", "accounting_operator"),
             ("registrar", "核算登记", "accounting_operator"),
             ("archive", "档案主管", "archive_manager"),
+            ("reserve", "替补专员", None),
         ):
             uid = f"desk-{name}"
             email = f"{uid}@demo.example.invalid"
@@ -45,7 +46,9 @@ async def with_desks(application):
             )
             directory.grant_firm_member(
                 LOCAL_ACTOR,
-                FirmMemberGrant(email=email, role="reviewer" if name == "archive" else "operator"),
+                FirmMemberGrant(
+                    email=email, role="reviewer" if name in {"archive", "reserve"} else "operator"
+                ),
             )
             directory.grant_book_member(
                 LOCAL_ACTOR,
@@ -53,9 +56,10 @@ async def with_desks(application):
                 uid,
                 BookMemberGrant(role="editor" if name == "registrar" else "viewer"),
             )
-            DutyRoleService(ledger.db).grant(
-                LOCAL_ACTOR, book, uid, role=duty, reason="独立岗位浏览器验收"
-            )
+            if duty:
+                DutyRoleService(ledger.db).grant(
+                    LOCAL_ACTOR, book, uid, role=duty, reason="独立岗位浏览器验收"
+                )
             PERSONAS[uid] = {"user_id": uid, "label": label, "id": uid, "name": label}
         yield state
 

@@ -227,6 +227,18 @@ export function WriteoffOrderDetail({
         </p>
       )}
 
+      {order.proxy_check && (
+        <details>
+          <summary>代付核实依据 · 收入确认单 v{order.proxy_check.version}</summary>
+          <p>
+            核实人 {order.proxy_check.confirmed_by} · {formatTime(order.proxy_check.created_at)}
+          </p>
+          <p style={{ overflowWrap: 'anywhere' }}>
+            原单 {order.proxy_check.document_id} · 原件 {order.proxy_check.attachment_id} · 摘要{' '}
+            {order.proxy_check.sha256}
+          </p>
+        </details>
+      )}
       <section className="writeoff-facts" aria-label="四种独立事实">
         {facts.map((fact) => (
           <div key={fact.key} className={`writeoff-fact tone-${factTone(fact.key, fact.status)}`}>

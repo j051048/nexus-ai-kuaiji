@@ -85,6 +85,8 @@ class TemplateCreate(InputModel):
 
 
 class ImportCreate(InputModel):
+    date_from: StrictStr | None = Field(default=None, max_length=10)
+    date_to: StrictStr | None = Field(default=None, max_length=10)
     company_id: StrictStr = Field(min_length=1, max_length=100)
     channel: Channel
     book_id: StrictStr | None = Field(default=None, min_length=1, max_length=100)

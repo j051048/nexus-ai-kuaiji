@@ -402,6 +402,10 @@ class WriteoffService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, payload.book_id, "edit")
+            from .intake import _may_register, validate_registration
+
+            if not _may_register(conn, actor, book):
+                raise AccountingError("请从导入资料交有账套编辑授权的核算岗登记", 403)
             if payload.kind == "bank_statement" and not book["permissions"].get("review"):
                 raise AccountingError("银行流水导入需要复核权限", 403)
             self._require_open_period(conn, book)
@@ -430,10 +434,6 @@ class WriteoffService:
                     "该资料已有交接任务，请从导入资料打开原任务，由另一位经办人核对登记", 409
                 )
             if intake is not None:
-                from .intake import _may_register, validate_registration
-
-                if not _may_register(conn, actor, book):
-                    raise AccountingError("请交有账套编辑授权的核算岗登记", 403)
                 validate_registration(conn, book, *intake)
             same_file = conn.execute(
                 "SELECT * FROM writeoff_bank_files WHERE firm_id=? AND company_id=? "
@@ -941,6 +941,8 @@ class WriteoffService:
         }
 
     def overview(self, actor, book_id):
+        from .intake import _may_register
+
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, book_id, "read")
             period_problem = self._period_problem(conn, book)
@@ -1033,7 +1035,10 @@ class WriteoffService:
             return {
                 "book_id": book_id,
                 "period": book["period"],
-                "permissions": book["permissions"],
+                "permissions": {
+                    **book["permissions"],
+                    "register_bank": _may_register(conn, actor, book),
+                },
                 "period_status": book["period_status"],
                 "period_locked": period_problem is not None,
                 "receipts": receipt_views,
@@ -1556,13 +1561,14 @@ class WriteoffService:
                 raise AccountingError(
                     "有银行回单或流水来源的核销单必须全额分配，未分配金额需后续处理", 422
                 )
-            self._validate_collection(
+            proxy_check = self._validate_collection(
                 conn,
                 receipt or line_meta,
                 item_rows,
                 total,
                 payload.voucher_spec.model_dump() if payload.voucher_spec else None,
                 payload.existing_voucher_id,
+                actor.user_id,
             )
             if receipt is not None and payload.source_type != "receipt":
                 raise AccountingError("回单来源核销单必须声明 source_type=receipt", 422)
@@ -1595,6 +1601,7 @@ class WriteoffService:
             )
             item_remaining_total_after = sum(a["remaining_after_cents"] for a in allocations_input)
             suggestion = {
+                "proxy_check": proxy_check,
                 "scenario": payload.scenario,
                 "counterparty": {"id": payload.counterparty_id, "name": payload.counterparty_name},
                 "contract_no": payload.contract_no,
@@ -1953,6 +1960,7 @@ class WriteoffService:
                 "source_remaining_total_after_cents": item_remaining_after_total,
                 "source_remaining_total_after": _money(item_remaining_after_total),
                 "suggestion": suggestion,
+                "proxy_check": suggestion.get("proxy_check"),
                 "receipt": receipt,
                 "bank_line": bank_line,
                 "bank_link": bank_link,
@@ -2048,6 +2056,8 @@ class WriteoffService:
                 raise AccountingError("核销单已被更新，请刷新后重试", 409)
             if row["suggestion_status"] != "pending" or row["writeoff_status"] != "open":
                 raise AccountingError("核销建议已处理或核销单已开始办理", 409)
+            if json.loads(row["suggestion_json"] or "{}").get("proxy_check"):
+                self._live_parts(conn, row, actor_id=actor.user_id)
             at = now()
             cur = conn.execute(
                 "UPDATE writeoff_orders SET suggestion_status='accepted',accepted_by=?,"
@@ -2103,17 +2113,20 @@ class WriteoffService:
             fresh = conn.execute("SELECT * FROM writeoff_orders WHERE id=?", (order_id,)).fetchone()
             return self._order_view(conn, actor, book, fresh)
 
-    def _validate_collection(self, conn, source, items, total, spec, voucher_id):
+    def _validate_collection(self, conn, source, items, total, spec, voucher_id, actor_id):
         if source is None:
             return
         party = conn.execute(
             "SELECT name FROM company_master_entities WHERE id=? AND kind='counterparty'",
             (items[0]["counterparty_id"],),
         ).fetchone()
+        checked = None
         if not party or self._normalize_name(party["name"]) != self._normalize_name(
             source["counterparty_name"]
         ):
-            raise AccountingError("银行交易对象与往来单位不符，请先核实代付依据，不能直接核销", 409)
+            from .proxy import require_proxy
+
+            checked = require_proxy(conn, source, items, total, actor_id)
         incoming = source["direction"] == "in"
         expected = "receivable" if incoming else "payable"
         if any(i["kind"] != expected for i in items):
@@ -2143,7 +2156,9 @@ class WriteoffService:
                 "核销凭证须按实收实付金额冲减往来控制科目，不能重复确认收入或费用", 409
             )
 
-    def _live_parts(self, conn, order, *, lock=True):
+        return checked
+
+    def _live_parts(self, conn, order, *, lock=True, actor_id=None):
         allocation_rows = conn.execute(
             "SELECT * FROM writeoff_allocations WHERE order_id=? AND status='planned' ORDER BY created_at, id",
             (order["id"],),
@@ -2185,14 +2200,19 @@ class WriteoffService:
             source = self._receipt(conn, order["book_id"], order["receipt_id"])
         elif order["bank_line_id"]:
             source = self._line_meta(conn, order["bank_line_id"])
-        self._validate_collection(
+        checked = self._validate_collection(
             conn,
             source,
             [p["item"] for p in parts],
             order["allocated_cents"],
             json.loads(order["voucher_spec_json"] or "{}"),
             order["existing_voucher_id"],
+            order["created_by"],
         )
+        if checked != json.loads(order["suggestion_json"] or "{}").get("proxy_check") or (
+            checked and checked["confirmed_by"] == actor_id
+        ):
+            raise AccountingError("代付依据已变更或核实人不能兼办核销，请重新核对", 409)
         if sum(p["amount_cents"] for p in parts) != int(order["allocated_cents"]):
             raise AccountingError("核销分摊金额与核销单不一致", 409)
         return parts
@@ -2314,7 +2334,7 @@ class WriteoffService:
                 problem = self._pair_problem(receipt, line, self._line_meta(conn, line["id"]))
                 if problem:
                     raise AccountingError(problem, 409)
-            parts = self._live_parts(conn, row)
+            parts = self._live_parts(conn, row, actor_id=actor.user_id)
             self._refresh_planned_balances(conn, row["id"], parts, now())
             self._refresh_suggestion_snapshot(conn, row, parts, now())
             at = now()
@@ -2464,7 +2484,7 @@ class WriteoffService:
             if row["voucher_status"] != "pending_review" or not row["voucher_review_request_id"]:
                 raise AccountingError("当前凭证状态不能复核", 409)
             if row["receipt_id"] or row["bank_line_id"]:
-                self._live_parts(conn, row)
+                self._live_parts(conn, row, actor_id=actor.user_id)
             req = conn.execute(
                 "SELECT * FROM manual_review_requests WHERE id=?",
                 (row["voucher_review_request_id"],),
@@ -2535,7 +2555,7 @@ class WriteoffService:
                 line = self._statement_line(conn, row["book_id"], row["bank_line_id"])
                 if line["status"] != "unmatched":
                     raise AccountingError("银行流水已被匹配或排除，不能重复核销", 409)
-            parts = self._live_parts(conn, row)
+            parts = self._live_parts(conn, row, actor_id=actor.user_id)
             at = now()
             result = self.reviews.post_in_transaction(
                 conn,

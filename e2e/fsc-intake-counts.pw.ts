@@ -87,7 +87,7 @@ for (const width of [1366, 390]) {
       await center.getByLabel('办理账套').selectOption(book.id);
       await center.getByLabel('本方账号').fill('622200009999');
       await center.getByLabel('粘贴表格').fill(csv);
-      await center.getByText('一键匹配收款').click();
+      await center.getByRole('button', { name: '一键检查', exact: true }).click();
       const result = center.getByRole('region', { name: '核对结果' });
       await expect(result.getByRole('heading')).toContainText('已核对 212 笔 · 建议匹配 198 笔');
       await result.getByText('查看 11 笔问题').click();

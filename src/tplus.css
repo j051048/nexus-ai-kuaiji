@@ -1,4 +1,23 @@
 /* D1/D3 账务权威与 T+ 导出：复用 ep / lw / dw 样式，仅补充标签、摘要与代码块。 */
+.tp,
+.tp-panel,
+.tp-panel .lw-section,
+.tp-panel .lw-table-wrap,
+.tp-panel .tp-pre {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tp,
+.tp-panel,
+.tp-panel .lw-section {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tp-panel .lw-table-wrap {
+  overflow-x: auto;
+}
+
 .tp {
   display: grid;
   gap: 12px;
@@ -128,4 +147,29 @@
   .tp-pre {
     max-height: 220px;
   }
+}
+
+.tp-relief {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tp-relief article {
+  padding: 12px 0;
+  border-bottom: 1px solid currentColor;
+}
+.tp-relief form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  padding-block: 12px;
+}
+.tp-relief label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.tp-relief :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
 }

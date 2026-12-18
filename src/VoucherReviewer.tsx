@@ -375,6 +375,8 @@ export function Reviewer({
           disabled={readOnly || !!busy}
         />
         <JournalEntryGrid
+          session={session}
+          bookId={detail.book.id}
           lines={lines}
           accounts={detail.accounts}
           readonly={readOnly}

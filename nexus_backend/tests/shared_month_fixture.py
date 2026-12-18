@@ -24,13 +24,33 @@ def after_delivery(client, h, state, index):
     # upgrade either. Record both denials before running the augmented scenario.
     for key in ("reviewer", "archivist"):
         call(client, "POST", path + "/preview", h[key], payload, 403)
-    state["strict_five_blocker"] = "tplus_requires_joint_capabilities"
-    reviewer = h["owner"]
-    preview = call(client, "POST", path + "/preview", reviewer, payload).json()
-    assert preview["debit"] == preview["credit"] == 53620, preview
-    data = call(
-        client, "POST", path, reviewer, dict(**payload, preview_digest=preview["digest"]), 201
-    ).json()
+    if h.get("independent"):
+        view = call(client, "POST", path + "/review-preview", reviewer, payload).json()
+        grant = call(
+            client,
+            "POST",
+            path + "/authorize",
+            reviewer,
+            dict(**payload, preview_digest=view["digest"]),
+        ).json()
+        assert (
+            grant
+            == call(client, "GET", f"/api/tplus/overview?book_id={book}", h["archivist"]).json()[
+                "review_grant"
+            ]
+        )
+        data = call(client, "POST", path, h["archivist"], grant, 201).json()
+        assert data["content_available"] and data["batch"]["total_debit_cents"] == 53620
+        reviewer = h["archivist"]
+        state["strict_five_blocker"] = None
+    else:
+        state["strict_five_blocker"] = "tplus_requires_joint_capabilities"
+        reviewer = h["owner"]
+        preview = call(client, "POST", path + "/preview", reviewer, payload).json()
+        assert preview["debit"] == preview["credit"] == 53620, preview
+        data = call(
+            client, "POST", path, reviewer, dict(**payload, preview_digest=preview["digest"]), 201
+        ).json()
     b = data["batch"]
     state["batch_id"] = b["id"]
     items = [

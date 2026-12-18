@@ -565,6 +565,46 @@ class ArchiveService:
 
     # -- item construction ----------------------------------------------
 
+    @staticmethod
+    def _writeoff_references(conn, book):
+        """Freeze identifiers only. Receipt contents still require T+ export access."""
+        scope = book["id"], book["company_id"], book["firm_id"]
+        references = {}
+        for row in conn.execute(
+            "SELECT w.id,w.voucher_id,w.version,w.writeoff_status,w.suggestion_json,r.receipt_no "
+            "FROM writeoff_orders w JOIN writeoff_receipts r ON r.id=w.receipt_id "
+            "AND r.book_id=w.book_id AND r.company_id=w.company_id AND r.firm_id=w.firm_id "
+            "WHERE w.book_id=? AND w.company_id=? AND w.firm_id=? AND w.voucher_id IS NOT NULL "
+            "AND w.writeoff_status IN ('confirmed','reversed') ORDER BY w.id",
+            scope,
+        ).fetchall():
+            proof = json.loads(row["suggestion_json"] or "{}").get("proxy_check")
+            item = dict(
+                order_id=row["id"],
+                version=row["version"],
+                status=row["writeoff_status"],
+                receipt_no=row["receipt_no"],
+                matched_receipts=[],
+            )
+            if proof:
+                item["proxy_check"] = {
+                    k: proof[k] for k in ("id", "document_id", "version", "attachment_id", "sha256")
+                }
+            references.setdefault(row["voucher_id"], []).append(item)
+        if references:
+            for row in conn.execute(
+                "SELECT DISTINCT i.item_key,i.batch_id,i.batch_version "
+                "FROM tplus_export_receipt_items i JOIN tplus_export_batches b ON b.id=i.batch_id "
+                "WHERE b.book_id=? AND b.company_id=? AND b.firm_id=? AND b.dataset='vouchers' "
+                "AND i.result='matched' AND i.external_ref<>'' ORDER BY i.item_key,i.batch_id,i.batch_version",
+                scope,
+            ).fetchall():
+                for item in references.get(row["item_key"], []):
+                    item["matched_receipts"].append(
+                        dict(batch_id=row["batch_id"], version=row["batch_version"])
+                    )
+        return references
+
     def _build_items(self, conn, book, package, snapshot):
         book_id = book["id"]
         firm_id = book["firm_id"]
@@ -825,6 +865,7 @@ class ArchiveService:
             "AND period=? ORDER BY voucher_type, voucher_no",
             (book_id, firm_id, company_id, period),
         )
+        writeoffs = self._writeoff_references(conn, book) if vouchers else {}
         for voucher in vouchers:
             detail = {
                 "id": voucher["id"],
@@ -844,6 +885,8 @@ class ArchiveService:
                 "content_fingerprint": voucher["content_fingerprint"],
                 "document_ids": sorted(documents_by_voucher.get(voucher["id"], [])),
             }
+            if voucher["id"] in writeoffs:
+                detail["writeoffs"] = writeoffs[voucher["id"]]
             fingerprint = voucher["content_fingerprint"]
             add(
                 "voucher",

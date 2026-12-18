@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
@@ -23,12 +23,16 @@ import {
 import type {
   Catalog,
   CatalogImportPreview,
+  CatalogAccountInput,
+  AuxiliaryDimension,
   CatalogTemplate,
   CatalogTemplatePreview,
 } from './catalog-types';
 import type { Session } from './types';
 import './catalog.css';
 
+const FoundationPanel = lazy(() => import('./FoundationPanel'));
+const areas = ['制单科目与模板', '正式科目树', '辅助核算档案', '科目映射', '凭证字与账套启用'];
 const encoded = encodeURIComponent;
 const failureMessage = (failure: unknown) =>
   failure instanceof Error ? failure.message : '操作未完成，请读取最新状态后重试。';
@@ -48,6 +52,7 @@ export function CatalogWorkbench({
   onChanged?: () => void;
   embedded?: boolean;
 }) {
+  const [area, switchArea] = useState(areas[0]);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -57,6 +62,30 @@ export function CatalogWorkbench({
     { kind: 'accounts' } | { kind: 'template'; template?: CatalogTemplate } | null
   >(null);
   const [text, setText] = useState('');
+  const [search, setSearch] = useState('');
+  const [single, setSingle] = useState(false);
+  const visibleAccounts =
+    catalog?.accounts.filter((a) =>
+      [a.code, a.name, ...a.auxiliary_requirements.map((key) => auxiliaryLabels[key])].some((v) =>
+        v.toLowerCase().includes(search.trim().toLowerCase()),
+      ),
+    ) ?? [];
+  function editOne(row?: CatalogAccountInput) {
+    openEditor(
+      { kind: 'accounts' },
+      JSON.stringify([
+        row ?? {
+          code: '',
+          name: '',
+          category: 'asset',
+          normal_balance: 'debit',
+          active: true,
+          auxiliary_requirements: [],
+        },
+      ]),
+    );
+    setSingle(true);
+  }
   const [importPreview, setImportPreview] = useState<CatalogImportPreview | null>(null);
   const [templatePreview, setTemplatePreview] = useState<CatalogTemplatePreview | null>(null);
   const active = useRef(true);
@@ -105,6 +134,8 @@ export function CatalogWorkbench({
   useEffect(() => {
     const controller = new AbortController();
     setCatalog(null);
+    switchArea(areas[0]);
+    setSearch('');
     setEditor(null);
     setImportPreview(null);
     setTemplatePreview(null);
@@ -115,6 +146,7 @@ export function CatalogWorkbench({
   }, [load]);
 
   function openEditor(value: typeof editor, nextText: string) {
+    setSingle(false);
     setEditor(value);
     setText(nextText);
     setError('');
@@ -208,7 +240,7 @@ export function CatalogWorkbench({
         <section className="book-embedded-heading">
           <div>
             <h2>科目与记账模板</h2>
-            <p>客户科目、辅助核算与记账模板在这里维护，所有变更保留版本。</p>
+            <p>制单科目用于填凭证，正式科目用于记账，两者通过科目映射关联。</p>
           </div>
           <button
             className="button secondary small"
@@ -257,6 +289,25 @@ export function CatalogWorkbench({
           科目由客户会计配置，系统不会自动认定行业准则或税务处理。
         </p>
       </section>
+      {catalog && catalog.book_id === bookId && (
+        <nav className="catalog-areas" aria-label="核算设置栏目">
+          {areas.map((v) => (
+            <button
+              type="button"
+              key={v}
+              aria-pressed={v === area}
+              disabled={busy || loading}
+              onClick={() => {
+                switchArea(v);
+                setNotice('');
+                setError('');
+              }}
+            >
+              {v}
+            </button>
+          ))}
+        </nav>
+      )}
       {error && !editor && (
         <p className="inline-error" role="alert">
           <TriangleAlert size={16} />
@@ -279,7 +330,20 @@ export function CatalogWorkbench({
           正在读取客户配置…
         </div>
       ) : (
-        catalog && (
+        catalog &&
+        catalog.book_id === bookId &&
+        (area !== areas[0] ? (
+          <Suspense fallback={<p>正在打开核算设置…</p>}>
+            <FoundationPanel
+              key={target + area}
+              session={session}
+              catalog={catalog}
+              section={area}
+              setBusy={setBusy}
+              onChanged={onChanged}
+            />
+          </Suspense>
+        ) : (
           <>
             <section className="panel catalog-chart">
               <div className="panel-heading">
@@ -301,6 +365,23 @@ export function CatalogWorkbench({
                   </button>
                 )}
               </div>
+              <div className="catalog-search">
+                <label>
+                  查找会计科目
+                  <input
+                    type="search"
+                    value={search}
+                    placeholder="编码、名称或辅助项"
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </label>
+                {catalog.can_manage && (
+                  <button className="button primary small" onClick={() => editOne()}>
+                    <Plus size={15} />
+                    新增会计科目
+                  </button>
+                )}
+              </div>
               <div className="catalog-table-wrap">
                 <table>
                   <thead>
@@ -310,10 +391,18 @@ export function CatalogWorkbench({
                       <th>类型 / 余额方向</th>
                       <th>必须填入的辅助项</th>
                       <th>状态 / 版本</th>
+                      {catalog.can_manage && <th>操作</th>}
                     </tr>
                   </thead>
                   <tbody>
-                    {catalog.accounts.map((account) => (
+                    {!visibleAccounts.length && (
+                      <tr>
+                        <td colSpan={catalog.can_manage ? 6 : 5}>
+                          没有找到科目，请核对编码或名称。
+                        </td>
+                      </tr>
+                    )}
+                    {visibleAccounts.map((account) => (
                       <tr key={account.code}>
                         <td className="catalog-code">{account.code}</td>
                         <td>{account.name}</td>
@@ -332,6 +421,19 @@ export function CatalogWorkbench({
                           </span>
                           <small>v{account.version}</small>
                         </td>
+                        {catalog.can_manage && (
+                          <td>
+                            <button
+                              className="button secondary small"
+                              onClick={() => {
+                                const { version, ...row } = account;
+                                editOne({ ...row, expected_version: version });
+                              }}
+                            >
+                              修改
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -415,11 +517,12 @@ export function CatalogWorkbench({
               )}
             </section>
           </>
-        )
+        ))
       )}
       {editor && (
         <CatalogEditor
           kind={editor.kind}
+          single={single}
           text={text}
           busy={busy}
           error={error}
@@ -445,7 +548,90 @@ export function CatalogWorkbench({
   );
 }
 
+function SingleAccountForm({
+  row,
+  disabled,
+  onChange,
+}: {
+  row: CatalogAccountInput;
+  disabled: boolean;
+  onChange: (row: CatalogAccountInput) => void;
+}) {
+  const patch = (delta: Partial<CatalogAccountInput>) => onChange({ ...row, ...delta });
+  return (
+    <fieldset className="catalog-fields" disabled={disabled}>
+      <label>
+        科目编码
+        <input
+          disabled={row.expected_version != null}
+          value={row.code}
+          maxLength={30}
+          onChange={(e) => patch({ code: e.target.value })}
+        />
+      </label>
+      <label>
+        科目名称
+        <input value={row.name} maxLength={120} onChange={(e) => patch({ name: e.target.value })} />
+      </label>
+      <label>
+        科目类型
+        <select
+          value={row.category}
+          onChange={(e) => patch({ category: e.target.value as CatalogAccountInput['category'] })}
+        >
+          {Object.entries(categoryLabels).map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        余额方向
+        <select
+          value={row.normal_balance}
+          onChange={(e) => patch({ normal_balance: e.target.value as 'debit' | 'credit' })}
+        >
+          <option value="debit">借方</option>
+          <option value="credit">贷方</option>
+        </select>
+      </label>
+      <fieldset>
+        <legend>辅助核算 · 制单必填</legend>
+        {(Object.keys(auxiliaryLabels) as AuxiliaryDimension[]).map((key) => (
+          <label key={key}>
+            <input
+              type="checkbox"
+              checked={row.auxiliary_requirements.includes(key)}
+              onChange={(e) =>
+                patch({
+                  auxiliary_requirements: e.target.checked
+                    ? [...row.auxiliary_requirements, key]
+                    : row.auxiliary_requirements.filter((k) => k !== key),
+                })
+              }
+            />
+            {auxiliaryLabels[key]}
+          </label>
+        ))}
+      </fieldset>
+      <label>
+        <input
+          type="checkbox"
+          checked={row.active}
+          onChange={(e) => patch({ active: e.target.checked })}
+        />
+        启用科目
+      </label>
+      <p className="field-help">
+        这里只设置本账套科目。具体往来和项目请在“长期账套与主数据”维护，正式记账前需核对科目映射。
+      </p>
+    </fieldset>
+  );
+}
+
 function CatalogEditor({
+  single,
   kind,
   text,
   busy,
@@ -457,6 +643,7 @@ function CatalogEditor({
   onPreview,
   onSave,
 }: {
+  single: boolean;
   kind: 'accounts' | 'template';
   text: string;
   busy: boolean;
@@ -485,12 +672,18 @@ function CatalogEditor({
       <div className="modal-header">
         <div>
           <h2 id="catalog-editor-title">
-            {kind === 'accounts' ? '维护客户科目' : '配置固定记账模板'}
+            {single
+              ? '会计科目与辅助核算'
+              : kind === 'accounts'
+                ? '维护客户科目'
+                : '配置固定记账模板'}
           </h2>
           <p>
-            {kind === 'accounts'
-              ? 'JSON 数组整批校验；未列出的科目保持现状。'
-              : '只使用固定条件和 gross/net/tax 金额字段。'}
+            {single
+              ? '先设置科目，再勾选制单时必须填写的核算项目。'
+              : kind === 'accounts'
+                ? 'JSON 数组整批校验；未列出的科目保持现状。'
+                : '只使用固定条件和 gross/net/tax 金额字段。'}
           </p>
         </div>
         <button className="icon-button" aria-label="关闭客户配置" disabled={busy} onClick={onClose}>
@@ -498,24 +691,34 @@ function CatalogEditor({
         </button>
       </div>
       <div className="form-content catalog-editor-content">
-        <label>
-          <span className="field-label">
-            {kind === 'accounts' ? '科目配置 JSON' : '模板配置 JSON'}
-          </span>
-          <textarea
-            aria-label={kind === 'accounts' ? '科目配置 JSON' : '模板配置 JSON'}
-            rows={16}
+        {single ? (
+          <SingleAccountForm
+            row={JSON.parse(text)[0]}
             disabled={busy}
-            value={text}
-            spellCheck={false}
-            onChange={(event) => onChange(event.target.value)}
+            onChange={(row) => onChange(JSON.stringify([row]))}
           />
-        </label>
-        <p className="field-help">
-          {kind === 'accounts'
-            ? '新增科目省略 expected_version；更新科目保留最新版本。active:false 停用；代码不可改。辅助项支持 department、counterparty、employee、project。'
-            : '模板条件：business_type、direction，可加 category、payment_status。示例演算使用总额 113、不含税额 100、税额 13，仅验证公式，不构成客户业务的税额判断。'}
-        </p>
+        ) : (
+          <>
+            <label>
+              <span className="field-label">
+                {kind === 'accounts' ? '科目配置 JSON' : '模板配置 JSON'}
+              </span>
+              <textarea
+                aria-label={kind === 'accounts' ? '科目配置 JSON' : '模板配置 JSON'}
+                rows={16}
+                disabled={busy}
+                value={text}
+                spellCheck={false}
+                onChange={(event) => onChange(event.target.value)}
+              />
+            </label>
+            <p className="field-help">
+              {kind === 'accounts'
+                ? '新增科目省略 expected_version；更新科目保留最新版本。active:false 停用；代码不可改。辅助项支持 department、counterparty、employee、project。'
+                : '模板条件：business_type、direction，可加 category、payment_status。示例演算使用总额 113、不含税额 100、税额 13，仅验证公式，不构成客户业务的税额判断。'}
+            </p>
+          </>
+        )}
         {error && (
           <p className="form-error" role="alert">
             <TriangleAlert size={15} />
@@ -525,8 +728,8 @@ function CatalogEditor({
         {importPreview && (
           <p className="catalog-preview-note">
             <CheckCircle2 size={16} />
-            整批有效：新增 {importPreview.create_count} 项，更新 {importPreview.update_count}{' '}
-            项。保存时再次核对权限、期间与版本。
+            {single ? '校验通过，新增' : '整批有效：新增'} {importPreview.create_count} 项，更新{' '}
+            {importPreview.update_count} 项。保存时再次核对权限、期间与版本。
           </p>
         )}
         {templatePreview && (
@@ -558,11 +761,11 @@ function CatalogEditor({
           onClick={() => void onPreview()}
         >
           {busy ? <LoaderCircle size={15} className="spinner" /> : <FileJson size={15} />}
-          {kind === 'accounts' ? '预览整批科目' : '演算示例'}
+          {single ? '预览科目' : kind === 'accounts' ? '预览整批科目' : '演算示例'}
         </button>
         <button
           className="button primary"
-          disabled={busy || !text.trim() || (kind === 'accounts' && !importPreview)}
+          disabled={busy || !text.trim() || (kind === 'accounts' && !importPreview?.valid)}
           onClick={() => void onSave()}
         >
           <CheckCircle2 size={15} />

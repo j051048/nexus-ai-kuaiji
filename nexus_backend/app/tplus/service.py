@@ -25,7 +25,7 @@ import re
 from uuid import uuid4
 
 from ..accounting.access import AccessControl
-from ..accounting.domain import AccountingError
+from ..accounting.domain import AccountingError, Actor
 from ..accounting.invariants import signed_cents_to_money
 from ..accounting.models import cents_to_money
 from ..accounting.purpose import (
@@ -499,6 +499,10 @@ class TplusService:
 
     @staticmethod
     def _generate_vouchers(conn, book):
+        from ..opening.foundation import active_config
+
+        setup = active_config(conn, book)
+        used_numbers = set()
         vouchers = conn.execute(
             "SELECT * FROM vouchers WHERE firm_id=? AND company_id=? AND book_id=? "
             "ORDER BY voucher_date, voucher_type, voucher_no, id",
@@ -546,12 +550,27 @@ class TplusService:
                 "credit_cents": credit,
                 "line_count": len(lines),
             }
+            word = voucher["voucher_type"]
+            if setup:
+                word = setup["words"][word]
+                external_key = (word, voucher["voucher_no"])
+                if external_key in used_numbers:
+                    raise AccountingError(
+                        "合并凭证字后出现相同外部编号，请核对凭证字映射，不能覆盖或自动重编号", 409
+                    )
+                used_numbers.add(external_key)
+                payload["external_word"] = word
+                payload["external_book_id"] = setup["external_id"]
             for line in lines:
+                if setup and json.loads(line["aux_json"] or "{}"):
+                    raise AccountingError(
+                        "标准凭证文件不含辅助栏，请使用已核对辅助映射的交接模板", 409
+                    )
                 writer.writerow(
                     [
                         safe_csv_text(voucher["id"]),
                         voucher["voucher_date"],
-                        safe_csv_text(voucher["voucher_type"]),
+                        safe_csv_text(word),
                         str(voucher["voucher_no"]),
                         safe_csv_text(voucher["description"]),
                         safe_csv_text(line["code_snapshot"]),
@@ -834,6 +853,11 @@ class TplusService:
             book = self.access.book(conn, actor, row["book_id"], "read")
         self._owned_batch(row, book)
         content_available, content_restricted_reason = self._batch_content_access(conn, book)
+        if content_available and row["idempotency_key"].startswith("handoff:"):
+            try:
+                self._require_batch_write(conn, actor, book, row)
+            except AccountingError as error:
+                content_available, content_restricted_reason = False, str(error)
         current_version = int(row["current_version"])
         items_version = current_version if version is None else int(version)
         if (
@@ -961,6 +985,8 @@ class TplusService:
                     403,
                 )
             require_formal_output_allowed(conn, book, action="读取导出批次正文")
+            if row["idempotency_key"].startswith("handoff:"):
+                self._require_batch_write(conn, actor, book, row)
             target = int(version) if version is not None else int(row["current_version"])
             historical = row["dataset"] == "vouchers" and target != int(row["current_version"])
             if (
@@ -1026,6 +1052,10 @@ class TplusService:
                 "company_name": book["company_name"],
                 "period": book["period"],
                 "can_export": not blocked,
+                "split_role": self._split_role(conn, actor, book) if restriction is None else None,
+                "review_grant": self._pending_grant(conn, actor, book)
+                if restriction is None
+                else None,
                 "export_blocked_reason": export_blocked_reason,
                 "can_manage_authority": self._can_manage(conn, actor, book["company_id"]),
                 "ledger_authority": authority_summary(conn, actor.firm_id, book["company_id"]),
@@ -1063,7 +1093,7 @@ class TplusService:
             )
 
     @staticmethod
-    def _preview(conn, actor, book, payload, build):
+    def _preview(conn, actor, book, payload, build, delegation=None):
         authority = authority_summary(conn, actor.firm_id, book["company_id"])
         identity = [
             actor.firm_id,
@@ -1080,6 +1110,8 @@ class TplusService:
             _sha256(build["content_text"]),
             build["items"],
         ]
+        if delegation:
+            identity.append(delegation)
         return dict(
             book_id=book["id"],
             period=book["period"],
@@ -1090,6 +1122,145 @@ class TplusService:
             digest=_sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False)),
         )
 
+    def _split_role(self, conn, actor, book):
+        perms = book["permissions"]
+        if not self.access.archive_managed(conn, book["id"]):
+            return None
+        if perms["review"] and not perms["export"]:
+            return "review"
+        if (
+            perms["export"]
+            and not perms["review"]
+            and "archive_manager" in self.access.duty_roles(conn, actor, book["id"])
+        ):
+            return "archive"
+        return None
+
+    def _signing_delegation(self, conn, actor, book, signer):
+        from ..accounting.review_delegations import ReviewDelegationService
+
+        row = self.access.active_review_delegation(conn, signer, book["id"])
+        if not row:
+            return None
+        if self.access.separation_required(conn, signer.firm_id) or not any(
+            candidate["user_id"] == signer.user_id
+            for candidate in ReviewDelegationService(self.db).eligible_reserves(
+                conn, actor, book["id"]
+            )
+        ):
+            raise AccountingError("替补复核资格已变化，请重新核对", 409)
+        return row["id"]
+
+    def _review_preview(self, conn, actor, book, payload):
+        if self._split_role(conn, actor, book) != "review" or payload.dataset != "vouchers":
+            raise AccountingError("仅分岗复核人可签认已记账凭证", 403)
+        require_formal_output_allowed(conn, book, action="签认凭证文件")
+        delegation = self._signing_delegation(conn, actor, book, actor)
+        return self._preview(
+            conn, actor, book, payload, self._generate_vouchers(conn, book), delegation
+        )
+
+    def review_preview(self, actor, payload):
+        with self.db.transaction(actor=actor) as conn:
+            book = self.access.book(conn, actor, payload.book_id, "review")
+            return self._review_preview(conn, actor, book, payload)
+
+    def authorize_export(self, actor, payload):
+        book = self._resolve_book(actor, payload.book_id, "review")
+        with self.db.transaction(
+            write=True, actor=actor, company_id=book["company_id"], write_scope="company"
+        ) as conn:
+            book = self.access.book(conn, actor, payload.book_id, "review")
+            preview = self._review_preview(conn, actor, book, payload)
+            digest = preview["digest"]
+            if digest != payload.preview_digest:
+                raise AccountingError("凭证或权威版本已变更，请重新复核", 409)
+            grant = payload.model_copy(update={"idempotency_key": "handoff:" + digest}).model_dump()
+            previous = self._latest_review(conn, book)
+            if not previous or previous["object_id"] != digest:
+                self._audit(
+                    conn,
+                    actor,
+                    book["id"],
+                    "tplus_export.review",
+                    digest,
+                    {
+                        "request": payload.model_dump(),
+                        "delegation_id": self._signing_delegation(conn, actor, book, actor),
+                    },
+                )
+            return grant
+
+    @staticmethod
+    def _latest_review(conn, book):
+        return conn.execute(
+            "SELECT user_id,object_id,details FROM audit_events WHERE firm_id=? AND book_id=? "
+            "AND action='tplus_export.review' ORDER BY id DESC LIMIT 1",
+            (book["firm_id"], book["id"]),
+        ).fetchone()
+
+    def _review_grant(self, conn, actor, book, check=False):
+        from ..documents.month_end import reviewer_active
+
+        if self._split_role(conn, actor, book) != "archive":
+            raise AccountingError("须由另一名有导出权限的档案岗办理", 403)
+        require_formal_output_allowed(conn, book, action="领取已复核凭证文件")
+        row = self._latest_review(conn, book)
+        if not row or actor.user_id == row["user_id"]:
+            raise AccountingError("复核授权已失效，请重新交接", 409)
+        reviewer = Actor(row["user_id"], book["firm_id"])
+        receipt = json.loads(row["details"])
+        delegation = self._signing_delegation(conn, actor, book, reviewer)
+        if receipt.get("delegation_id") != delegation or (
+            not delegation and not reviewer_active(conn, book, row["user_id"])
+        ):
+            raise AccountingError("复核授权已失效，请重新交接", 409)
+        req = ExportBatchCreate.model_validate(receipt["request"])
+        if (
+            req.dataset != "vouchers"
+            or req.book_id != book["id"]
+            or req.preview_digest != row["object_id"]
+        ):
+            raise AccountingError("复核依据与交接范围不符", 409)
+        if check:
+            result = self._preview(
+                conn, reviewer, book, req, self._generate_vouchers(conn, book), delegation
+            )
+            if result["digest"] != req.preview_digest:
+                raise AccountingError("复核后凭证或权威版本已变化，请重新交接", 409)
+        return req.model_copy(
+            update={"idempotency_key": "handoff:" + row["object_id"]}
+        ).model_dump()
+
+    def _pending_grant(self, conn, actor, book):
+        try:
+            return self._review_grant(conn, actor, book)
+        except AccountingError:
+            return None
+
+    def _require_batch_write(self, conn, actor, book, row):
+        key = row["idempotency_key"]
+        if not key.startswith("handoff:"):
+            self._require_export_write(conn, book, "登记 T+ 导出回执")
+            return
+        grant = self._review_grant(conn, actor, book, check=True)
+        if (
+            key != grant["idempotency_key"]
+            or row["dataset"] != "vouchers"
+            or row["current_version"] != 1
+        ):
+            raise AccountingError("批次不属于当前复核交接版本", 409)
+
+    def _creation_book(self, conn, actor, payload, *, locked=False):
+        if not payload.idempotency_key.startswith("handoff:"):
+            book = self.access.book(conn, actor, payload.book_id, "review")
+            self._require_export_write(conn, book, "创建 T+ 导出批次")
+            return book
+        book = self.access.book(conn, actor, payload.book_id, "export")
+        if payload.model_dump() != self._review_grant(conn, actor, book, check=locked):
+            raise AccountingError("仅可领取当前复核人签认的原始版本", 409)
+        return book
+
     def preview_batch(self, actor, payload: ExportBatchCreate):
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, payload.book_id, "review")
@@ -1099,14 +1270,12 @@ class TplusService:
 
     def create_batch(self, actor, payload: ExportBatchCreate):
         with self.db.transaction(actor=actor) as conn:
-            book = self.access.book(conn, actor, payload.book_id, "review")
-            self._require_export_write(conn, book, "创建 T+ 导出批次")
+            book = self._creation_book(conn, actor, payload)
             pre = _row_dict(book)
         with self.db.transaction(
             write=True, actor=actor, company_id=pre["company_id"], write_scope="company"
         ) as conn:
-            book = self.access.book(conn, actor, payload.book_id, "review")
-            self._require_export_write(conn, book, "创建 T+ 导出批次")
+            book = self._creation_book(conn, actor, payload, locked=True)
             request_fp = self._request_fingerprint(book["id"], book["period"], payload.dataset)
             existing = conn.execute(
                 "SELECT * FROM tplus_export_batches WHERE firm_id=? AND company_id=? "
@@ -1121,7 +1290,8 @@ class TplusService:
                 return detail
             build = self._build_export(conn, actor, book, payload.dataset)
             if (
-                payload.preview_digest is not None
+                not payload.idempotency_key.startswith("handoff:")
+                and payload.preview_digest is not None
                 and self._preview(conn, actor, book, payload, build)["digest"]
                 != payload.preview_digest
             ):
@@ -1226,6 +1396,8 @@ class TplusService:
             book = self.access.book(conn, actor, row["book_id"], "review")
             self._owned_batch(row, book)
             self._require_export_write(conn, book, "重建 T+ 导出批次")
+            if row["idempotency_key"].startswith("handoff:"):
+                raise AccountingError("交接批次必须重新复核，不能直接重建", 409)
             pre = _row_dict(book)
         with self.db.transaction(
             write=True, actor=actor, company_id=pre["company_id"], write_scope="company"
@@ -1630,9 +1802,9 @@ class TplusService:
             ).fetchone()
             if row is None:
                 raise AccountingError("导出批次不存在或无权访问", 404)
-            book = self.access.book(conn, actor, row["book_id"], "review")
+            book = self.access.book(conn, actor, row["book_id"], "read")
             self._owned_batch(row, book)
-            self._require_export_write(conn, book, "登记 T+ 导出回执")
+            self._require_batch_write(conn, actor, book, row)
             pre_company = book["company_id"]
         with self.db.transaction(
             write=True, actor=actor, company_id=pre_company, write_scope="company"
@@ -1642,9 +1814,9 @@ class TplusService:
             ).fetchone()
             if row is None:
                 raise AccountingError("导出批次不存在或无权访问", 404)
-            book = self.access.book(conn, actor, row["book_id"], "review")
+            book = self.access.book(conn, actor, row["book_id"], "read")
             self._owned_batch(row, book)
-            self._require_export_write(conn, book, "登记 T+ 导出回执")
+            self._require_batch_write(conn, actor, book, row)
             batch_version = int(row["current_version"])
             receipt_sha = _sha256(payload.content)
             existing_rows = conn.execute(

@@ -218,7 +218,7 @@ interface WorkspaceRouteApp {
   openServiceStage: (target: ServiceJourneyTarget) => void;
   openFormalBooks: (
     target: { bookId: string; companyId?: string; period?: string },
-    panel: 'statements' | 'trial-balance',
+    panel: 'statements' | 'trial-balance' | 'periodic',
   ) => void;
   openRecordRevision: (eventId: string, scope?: { companyId: string; period: string }) => void;
   openRecordDraft: (bookId: string, draftId: string) => void;
@@ -589,6 +589,25 @@ export function WorkspaceRouteContent({
           key={[session.scope_key, workCompany, workPeriod, workPerspective].join(':')}
           companyId={workCompany}
           period={workPeriod}
+          onModuleOpen={(view, book, panel) => {
+            if (navigationLocked) return;
+            if (book && panel) {
+              openFormalBooks({ bookId: book.id, companyId: book.company_id, period: book.period }, panel);
+              return;
+            }
+            progress.clearTrail();
+            if (book) {
+              setWorkCompany(book.company_id || '');
+              setWorkPeriod(book.period);
+              setWorkBook(book.id);
+              setBookId(book.id);
+              focusBookRef.current = book.id;
+              void initialize(undefined, book.id);
+            }
+            setRouteView(view);
+          }}
+          onTeam={onManageTeam}
+          currentBook={detail?.book}
           onDeskOpen={onDeskOpen}
           onPhoto={(companyId, period) => {
             setWorkCompany(companyId);

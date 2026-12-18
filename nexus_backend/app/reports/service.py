@@ -507,7 +507,7 @@ class ReportService:
             book, ledger_id = self._book(conn, actor, book_id)
             if period != book["period"]:
                 raise AccountingError("报表期间与账套期间不一致", 422)
-            self._book(conn, actor, book_id, write=True)
+            self.accounting.access.preparation_book(conn, actor, book_id)
             policy = self._active_policy(conn, ledger_id, book_id=book["id"])
             if not policy:
                 raise AccountingError(
@@ -573,7 +573,8 @@ class ReportService:
 
     def validate(self, actor, report_id):
         with self.db.transaction(write=True, actor=actor) as conn:
-            row = self._report(conn, actor, report_id, write=True)
+            row = self._report(conn, actor, report_id)
+            self.accounting.access.preparation_book(conn, actor, row["book_id"])
             self._assert_mapping_current(conn, row)
             if row["status"] not in {"draft", "validated"}:
                 raise AccountingError("当前报表状态不能核验", 409)

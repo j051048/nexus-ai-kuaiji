@@ -3,7 +3,7 @@ import { api, errorMessage } from './api';
 import { useScopedQuery } from './useScopedQuery';
 import type { Session } from './types';
 import type { LedgerOverview } from './ledger-types';
-import { parseOpeningLines, type OpeningAccount } from './opening-preparation';
+import { parseOpeningLines, type OpeningAccount, type OpeningAux } from './opening-preparation';
 
 type Policy = {
   id: string;
@@ -41,6 +41,7 @@ export function OpeningPreparationPanel({
   bookId,
   period,
   step,
+  archives,
   onBusyChange,
 }: {
   session: Session;
@@ -48,6 +49,7 @@ export function OpeningPreparationPanel({
   bookId: string;
   period: string;
   step: string;
+  archives?: OpeningAux[];
   onBusyChange: (busy: boolean) => void;
 }) {
   const [reason, setReason] = useState(''),
@@ -511,7 +513,11 @@ export function OpeningPreparationPanel({
             />
           </label>
           <p>
-            贷方余额用负数；需要辅助维度或往来未结明细时请先交由会计完整核对，校验不通过不能提交。
+            贷方余额用负数。
+            {archives
+              ? '辅助核算在金额后按列追加，例如“项目=P01,交易对方=K01”。同一科目按不同档案分行。'
+              : '含辅助核算的期初请到会计科目与辅助核算 → 凭证字与账套启用办理。'}
+            往来未结明细须另外核对。
           </p>
           <button
             className="button secondary"
@@ -521,7 +527,7 @@ export function OpeningPreparationPanel({
                 void command(`/opening/packages/${encodeURIComponent(selectedPackage)}/versions`, {
                   idempotency_key: importKey.current,
                   reason,
-                  lines: parseOpeningLines(csv, data.accounts),
+                  lines: parseOpeningLines(csv, data.accounts, archives),
                 });
               } catch (failure) {
                 setError(errorMessage(failure));

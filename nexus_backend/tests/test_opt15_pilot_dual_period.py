@@ -443,7 +443,7 @@ def _prepare_matrix(env, suffix: str, *, shared=False):
     )
 
 
-def _run_flows(env, matrix, monkeypatch):
+def _run_flows(env, matrix, monkeypatch, *, independent=False):
     provider = env.provider
     for index, data in matrix.companies.items():
         team = data.team
@@ -459,11 +459,20 @@ def _run_flows(env, matrix, monkeypatch):
             "poster": team["E"].headers,
             "report_preparer": env.owner_headers,
             "preflight": env.owner_headers,
-            "exporter": team["E"].headers,
+            "exporter": team["A"].headers,
             "export_check": team["E"].headers,
+            "freeze_for_archive": True,
             "customer": data.customer.headers,
             "outsider": matrix.outsider.headers if matrix.shared else next_team["B"].headers,
         }
+        if independent:
+            headers.update(
+                independent=True,
+                report_preparer=team["B"].headers,
+                preflight=team["B"].headers,
+                exporter=team["A"].headers,
+                export_check=team["E"].headers,
+            )
         for spec, book in zip(PERIODS, data.books, strict=True):
             monkeypatch.setattr(journey, "PERIOD", spec["period"])
             monkeypatch.setattr(journey, "DAY", spec["day"])

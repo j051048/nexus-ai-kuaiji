@@ -9,6 +9,8 @@ import re
 
 from ..accounting.domain import AccountingError
 from ..accounting.service import now
+from ..periodic.authority import ClosingAuthorityService
+from ..tplus.authority import authority_summary
 
 PERIOD_PATTERN = r"20\d{2}-(?:0[1-9]|1[0-2])"
 
@@ -33,6 +35,26 @@ def _step(step_id, title, complete, detail, owner_role, next_action, kind, book_
     }
 
 
+def accounting_basis(conn, firm_id, company_id):
+    """Compare current choices for display. Never grant posting or export rights."""
+    ledger = authority_summary(conn, firm_id, company_id)
+    closing = ClosingAuthorityService._authority(conn, company_id)
+    source = "default" if ledger["is_default"] else ledger["authority"]
+    mode = closing["mode"] if closing["confirmed"] else "unconfirmed"
+    if source == "default" or mode in ("unconfirmed", "hybrid"):
+        status = "needs_confirmation"
+    elif (source, mode) in (("external", "tplus_voucher"), ("ours", "internal")):
+        status = "aligned"
+    else:
+        status = "conflict"
+    return {
+        "ledger_source": source,
+        "ledger_selected": not ledger["is_default"],
+        "closing_mode": mode,
+        "status": status,
+    }
+
+
 def setup_checklist(service, actor, company_id, book_id, period):
     if not isinstance(period, str) or not re.fullmatch(PERIOD_PATTERN, period):
         raise AccountingError("请选择有效的开通月份", 422)
@@ -52,8 +74,8 @@ def setup_checklist(service, actor, company_id, book_id, period):
     with service.db.transaction(actor=actor) as conn:
         service.admin.access.company(conn, actor, company_id, manage=True)
         book = conn.execute(
-            "SELECT b.id,b.company_id FROM books b WHERE b.id=? AND b.firm_id=? AND b.company_id=?",
-            (book_id, actor.firm_id, company_id),
+            "SELECT b.id,b.company_id FROM books b WHERE b.id=? AND b.firm_id=? AND b.company_id=? AND b.period=?",
+            (book_id, actor.firm_id, company_id, period),
         ).fetchone()
         if book is None:
             raise AccountingError("账套不存在或无权访问", 404)
@@ -217,6 +239,7 @@ def setup_checklist(service, actor, company_id, book_id, period):
             "book_id": book_id,
             "period": period,
             "ready": not blockers,
+            "accounting_basis": accounting_basis(conn, actor.firm_id, company_id),
             "score": {
                 "completed": len(required) - len(blockers),
                 "required": len(required),

@@ -146,7 +146,13 @@ export interface Draft {
 
 export interface BookDetail {
   book: Book;
-  accounts: { code: string; name: string; auxiliary_requirements?: string }[];
+  accounts: {
+    code: string;
+    name: string;
+    auxiliary_requirements?: string;
+    is_leaf?: boolean;
+    mapping_valid?: boolean;
+  }[];
   sources: Source[];
   drafts: Draft[];
   pagination?: Pagination;

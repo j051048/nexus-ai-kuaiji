@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ReviewRelief } from './ReviewRelief';
 import { MonthEvidence } from './MonthEvidence';
 import { api, apiBlob, errorMessage } from './api';
 import { downloadCsv } from './csv';
@@ -157,7 +158,12 @@ export function TplusWorkbench({
       {!book || !book.company_id ? (
         <p className="dw-empty">尚未选择账套，请先在上方选择可访问的账套。</p>
       ) : (
-        <TplusPanel key={book.id} session={session} book={book} initialTab={initialTab} />
+        <TplusPanel
+          key={JSON.stringify([session.scope_key, session.user_id, book.id])}
+          session={session}
+          book={book}
+          initialTab={initialTab}
+        />
       )}
     </div>
   );
@@ -189,12 +195,24 @@ function TplusPanel({
       signal: controller.signal,
       force: true,
     })
-      .then((data) => setOverview(data))
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (
+          data.book_id !== book.id ||
+          data.period !== book.period ||
+          data.company_id !== companyId
+        )
+          throw new Error('账套范围已变化，请重新读取');
+        setOverview(data);
+      })
       .catch((failure: unknown) => {
-        if (!isAbort(failure)) setOverviewError(errorMessage(failure));
+        if (!controller.signal.aborted && !isAbort(failure)) {
+          setOverview(null);
+          setOverviewError(errorMessage(failure));
+        }
       });
     return () => controller.abort();
-  }, [session, book.id, revision]);
+  }, [session, book.id, book.period, companyId, revision]);
 
   useEffect(() => {
     if (!companyId) return;
@@ -230,6 +248,7 @@ function TplusPanel({
 
   return (
     <div className="tp-panel">
+      {book.permissions.review && <ReviewRelief bookId={book.id} session={session} />}
       <div className="dw-mode-tabs" role="group" aria-label="账务权威与 T+ 导出分区">
         {tplusTabs.map((item) => (
           <button
@@ -265,6 +284,7 @@ function TplusPanel({
       ) : null}
       {tab === 'batches' ? (
         <BatchesPanel
+          overview={overview}
           session={session}
           book={book}
           canExport={canExport}
@@ -277,6 +297,7 @@ function TplusPanel({
         <ReceiptsPanel
           session={session}
           book={book}
+          archive={overview?.split_role === 'archive'}
           canExport={canExport}
           exportBlockedReason={overview?.export_blocked_reason ?? null}
           refreshKey={revision}
@@ -630,6 +651,7 @@ function VoucherTrace({ rows }: { rows: NonNullable<TplusBatchDetail['voucher_tr
 }
 
 function BatchesPanel({
+  overview,
   session,
   book,
   canExport,
@@ -639,6 +661,7 @@ function BatchesPanel({
 }: {
   session: Session;
   book: Book;
+  overview: TplusOverview | null;
   canExport: boolean;
   exportBlockedReason?: string | null;
   refreshKey: number;
@@ -667,7 +690,12 @@ function BatchesPanel({
     batch: TplusBatchDetail,
     version: TplusBatchDetail['versions'][number],
   ) {
-    if (downloadRef.current || !canExport || !batch.content_available) return;
+    if (
+      downloadRef.current ||
+      (!canExport && overview?.split_role !== 'archive') ||
+      !batch.content_available
+    )
+      return;
     const epoch = currentEpoch();
     const controller = new AbortController();
     downloadRef.current = controller;
@@ -770,7 +798,37 @@ function BatchesPanel({
     credit: number;
     digest: string;
   } | null>(null);
-  const ready = preview?.key === previewKey && canExport ? preview : null;
+  const reviewing = overview?.split_role === 'review';
+  const receiving = overview?.split_role === 'archive';
+  const grant = overview?.review_grant;
+  const ready = preview?.key === previewKey && (canExport || reviewing) ? preview : null;
+  async function receive() {
+    if (!receiving || !grant || grant.book_id !== book.id || busy) return;
+    setBusy(true);
+    setCreateError('');
+    setNotice('');
+    setDetail(null);
+    try {
+      const result = await api<TplusBatchDetail>('/tplus/export-batches', session, {
+        method: 'POST',
+        body: grant,
+      });
+      if (
+        result.batch.book_id !== book.id ||
+        result.batch.idempotency_key !== grant.idempotency_key ||
+        !result.content_available
+      )
+        throw new Error('交接版本已变化，请刷新核对');
+      setDetail(result);
+      setNotice('已领取复核版本。下载下方 CSV，导入后请登记回执。');
+      onRefresh();
+    } catch (failure) {
+      setCreateError(errorMessage(failure));
+      onRefresh();
+    } finally {
+      setBusy(false);
+    }
+  }
   const createBatch = async () => {
     const errors = createBatchErrors(idempotencyKey);
     if (errors.length > 0) {
@@ -790,15 +848,19 @@ function BatchesPanel({
           debit: number;
           credit: number;
           digest: string;
-        }>('/tplus/export-batches/preview', session, {
-          method: 'POST',
-          body: {
-            book_id: book.id,
-            dataset: createDataset,
-            idempotency_key: idempotencyKey.trim(),
-            note: note.trim(),
+        }>(
+          reviewing ? '/tplus/export-batches/review-preview' : '/tplus/export-batches/preview',
+          session,
+          {
+            method: 'POST',
+            body: {
+              book_id: book.id,
+              dataset: createDataset,
+              idempotency_key: idempotencyKey.trim(),
+              note: note.trim(),
+            },
           },
-        });
+        );
         if (
           result.book_id !== book.id ||
           result.period !== book.period ||
@@ -810,6 +872,21 @@ function BatchesPanel({
         return;
       }
       setPreview(null);
+      if (reviewing) {
+        await api('/tplus/export-batches/authorize', session, {
+          method: 'POST',
+          body: {
+            book_id: book.id,
+            dataset: 'vouchers',
+            preview_digest: ready.digest,
+            idempotency_key: idempotencyKey.trim(),
+            note: note.trim(),
+          },
+        });
+        setNotice('已交档案岗领取。请由档案岗下载并登记回执。');
+        onRefresh();
+        return;
+      }
       const result = await api<TplusBatchDetail>('/tplus/export-batches', session, {
         method: 'POST',
         body: {
@@ -881,10 +958,42 @@ function BatchesPanel({
       ) : null}
       <div className="lw-section">
         <div className="lw-section-head">
-          <h3>创建 T+ 标准导出批次</h3>
-          <Tag tone={canExport ? 'ok' : 'muted'}>{canExport ? '可导出（复核权限）' : '只读'}</Tag>
+          <h3>
+            {reviewing ? '复核已记账凭证' : receiving ? '领取复核版本' : '创建 T+ 标准导出批次'}
+          </h3>
+          <Tag tone={canExport ? 'ok' : 'muted'}>
+            {reviewing
+              ? '复核岗'
+              : receiving
+                ? '档案岗'
+                : canExport
+                  ? '可导出（复核权限）'
+                  : '只读'}
+          </Tag>
         </div>
-        {!canExport ? (
+        {receiving ? (
+          <>
+            <p>
+              {grant ? '复核人已签认本期凭证。领取时再次核对版本。' : '等待复核人交接本期凭证。'}
+            </p>
+            <button type="button" disabled={busy || !grant} onClick={() => void receive()}>
+              领取已复核凭证
+            </button>
+          </>
+        ) : reviewing ? (
+          <>
+            <p>核对本期凭证行数与借贷合计后，交档案岗下载。</p>
+            {ready && (
+              <p>
+                预览核对 · {ready.rows} 行 · 借方 {(ready.debit / 100).toFixed(2)} 元 · 贷方{' '}
+                {(ready.credit / 100).toFixed(2)} 元
+              </p>
+            )}
+            <button type="button" disabled={busy} onClick={() => void createBatch()}>
+              {ready ? '确认复核并交档案岗' : '核对待交接凭证'}
+            </button>
+          </>
+        ) : !canExport ? (
           <p className="tp-hint">{tplusExportBlockedHint(exportBlockedReason)}</p>
         ) : null}
         {createError ? (
@@ -892,67 +1001,73 @@ function BatchesPanel({
             {createError}
           </div>
         ) : null}
-        <div className="lw-form">
-          <div className="lw-form-grid">
-            <label className="dw-field">
-              <span>导出内容</span>
-              <select
-                aria-label="导出内容"
-                value={createDataset}
+        {!receiving && !reviewing && (
+          <div className="lw-form">
+            <div className="lw-form-grid">
+              <label className="dw-field">
+                <span>导出内容</span>
+                <select
+                  aria-label="导出内容"
+                  value={createDataset}
+                  disabled={!canExport || busy}
+                  onChange={(event) => setCreateDataset(event.target.value as TplusDataset)}
+                >
+                  {tplusDatasets.map((dataset) => (
+                    <option key={dataset} value={dataset}>
+                      {tplusDatasetLabels[dataset]}（{dataset}）
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="dw-field">
+                <span>幂等键（同一账套同幂等键同内容返回已有批次；同键不同内容拒绝）</span>
+                <input
+                  aria-label="导出幂等键"
+                  value={idempotencyKey}
+                  disabled={!canExport || busy}
+                  onChange={(event) => setIdempotencyKey(event.target.value)}
+                />
+              </label>
+              <label className="dw-field">
+                <span>备注（选填，≤500 字）</span>
+                <input
+                  aria-label="导出批次备注"
+                  value={note}
+                  disabled={!canExport || busy}
+                  onChange={(event) => setNote(event.target.value)}
+                />
+              </label>
+            </div>
+            <p className="tp-hint">
+              标准格式 tplus-standard-v1：凭证文件按凭证行输出（对象键=凭证
+              ID，借贷金额逐分）；余额表按科目输出（对象键= 科目
+              ID，含期初/发生额/期末）。导出只读取已入账账簿，不触发审批、不写入凭证，不代表 T+
+              已入账。
+            </p>
+            <div className="lw-actions">
+              {ready && (
+                <p role="status">
+                  预览核对 · {book.period} · {ready.rows} 行 · 借方 {(ready.debit / 100).toFixed(2)}{' '}
+                  元 · 贷方 {(ready.credit / 100).toFixed(2)} 元
+                </p>
+              )}
+              <button
+                type="button"
                 disabled={!canExport || busy}
-                onChange={(event) => setCreateDataset(event.target.value as TplusDataset)}
+                onClick={() => void createBatch()}
               >
-                {tplusDatasets.map((dataset) => (
-                  <option key={dataset} value={dataset}>
-                    {tplusDatasetLabels[dataset]}（{dataset}）
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="dw-field">
-              <span>幂等键（同一账套同幂等键同内容返回已有批次；同键不同内容拒绝）</span>
-              <input
-                aria-label="导出幂等键"
-                value={idempotencyKey}
+                {busy ? '核对中…' : ready ? '确认创建 T+ 导出批次' : '预览 T+ 导出'}
+              </button>
+              <button
+                type="button"
                 disabled={!canExport || busy}
-                onChange={(event) => setIdempotencyKey(event.target.value)}
-              />
-            </label>
-            <label className="dw-field">
-              <span>备注（选填，≤500 字）</span>
-              <input
-                aria-label="导出批次备注"
-                value={note}
-                disabled={!canExport || busy}
-                onChange={(event) => setNote(event.target.value)}
-              />
-            </label>
+                onClick={() => setIdempotencyKey(newTplusIdempotencyKey())}
+              >
+                生成新幂等键
+              </button>
+            </div>
           </div>
-          <p className="tp-hint">
-            标准格式 tplus-standard-v1：凭证文件按凭证行输出（对象键=凭证
-            ID，借贷金额逐分）；余额表按科目输出（对象键= 科目
-            ID，含期初/发生额/期末）。导出只读取已入账账簿，不触发审批、不写入凭证，不代表 T+
-            已入账。
-          </p>
-          <div className="lw-actions">
-            {ready && (
-              <p role="status">
-                预览核对 · {book.period} · {ready.rows} 行 · 借方 {(ready.debit / 100).toFixed(2)}{' '}
-                元 · 贷方 {(ready.credit / 100).toFixed(2)} 元
-              </p>
-            )}
-            <button type="button" disabled={!canExport || busy} onClick={() => void createBatch()}>
-              {busy ? '核对中…' : ready ? '确认创建 T+ 导出批次' : '预览 T+ 导出'}
-            </button>
-            <button
-              type="button"
-              disabled={!canExport || busy}
-              onClick={() => setIdempotencyKey(newTplusIdempotencyKey())}
-            >
-              生成新幂等键
-            </button>
-          </div>
-        </div>
+        )}
       </div>
 
       <div className="lw-section">
@@ -1120,7 +1235,7 @@ function BatchesPanel({
                   {detail.versions.map((version) => (
                     <tr key={version.id}>
                       <td>
-                        {canExport && detail.content_available ? (
+                        {(canExport || receiving) && detail.content_available ? (
                           <button
                             type="button"
                             disabled={detailLoading || rebuildBusy || busy}
@@ -1351,15 +1466,17 @@ function ReceiptSummary({ receipt }: { receipt: TplusReceipt }) {
 }
 
 function ReceiptsPanel({
+  archive,
   session,
   book,
-  canExport,
+  canExport: full,
   exportBlockedReason,
   refreshKey,
   onRefresh,
 }: {
   session: Session;
   book: Book;
+  archive: boolean;
   canExport: boolean;
   exportBlockedReason?: string | null;
   refreshKey: number;
@@ -1398,7 +1515,14 @@ function ReceiptsPanel({
     return () => controller.abort();
   }, [session, book.id, refreshKey]);
 
+  const canExport =
+    full ||
+    (archive &&
+      detail?.batch.id === selectedId &&
+      detail.content_available &&
+      detail.batch.idempotency_key.startsWith('handoff:'));
   const loadDetail = async (id: string) => {
+    setDetail(null);
     setSelectedId(id);
     setDetailLoading(true);
     setDetailError('');
@@ -1420,7 +1544,7 @@ function ReceiptsPanel({
   };
 
   const submitReceipt = async () => {
-    if (!detail) return;
+    if (!detail || !canExport) return;
     const errors = receiptSubmitErrors(receiptRef, content);
     if (errors.length > 0) {
       setSubmitError(errors.join(' '));
@@ -1477,7 +1601,7 @@ function ReceiptsPanel({
         <div className="lw-section-head">
           <h3>选择导出批次</h3>
           <Tag tone={canExport ? 'ok' : 'muted'}>
-            {canExport ? '可登记回执（复核权限）' : '只读'}
+            {archive ? '档案岗 · 仅交接批次' : canExport ? '可登记回执（复核权限）' : '只读'}
           </Tag>
         </div>
         {error ? (

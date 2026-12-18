@@ -19,3 +19,16 @@ it.each(['9999,0,0,0,0', '1002,0,0,0,NaN', '1002,0,0,0,1.001', '1002,0,0,0,0\n10
     expect(() => parseOpeningLines(text, accounts)).toThrow();
   },
 );
+
+it('同科目按辅助编码分行，拒绝未知和停用档案', () => {
+  const entries = [
+    { kind: 'project', id: 'a1', code: 'P01', active: 1 },
+    { kind: 'project', id: 'a2', code: 'P02', active: 1 },
+  ];
+  const rows = parseOpeningLines('1002,0,0,0,0,项目=P01\n1002,0,0,0,0,项目=P02', accounts, entries);
+  expect(rows.map((r) => r.auxiliary_values)).toEqual([{ project: 'a1' }, { project: 'a2' }]);
+  expect(() =>
+    parseOpeningLines('1002,0,0,0,0,项目=P01', accounts, [{ ...entries[0], active: 0 }]),
+  ).toThrow();
+  expect(() => parseOpeningLines('1002,0,0,0,0,项目=P03', accounts, entries)).toThrow();
+});

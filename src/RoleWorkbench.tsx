@@ -41,6 +41,7 @@ import './role-workbench.css';
 
 const ImportCenter=lazy(()=>import('./ImportCenter'));
 
+const FinanceModuleBar = lazy(() => import('./FinanceModuleBar'));
 type WorkbenchTab = 'queue' | 'agent' | 'flow';
 
 const agentLanes: {
@@ -139,6 +140,9 @@ export function RoleWorkbench({
   onRetryProfile,
   onOpenTask,
   onNavigate,
+  onModuleOpen,
+  onTeam,
+  currentBook,
   revision,
   paused = false,
   perspective = null,
@@ -159,13 +163,20 @@ export function RoleWorkbench({
   profileError: string;
   onRetryProfile: () => void;
   onOpenTask: (task: WorkspaceTask) => void;
+  onModuleOpen?: (
+    view: import('./workspace-route').WorkspaceView,
+    book?: import('./types').Book,
+    panel?: 'statements' | 'periodic',
+  ) => void;
+  onTeam?: () => void;
+  currentBook?: import('./types').Book;
   onNavigate: (view: AgentNavigationView) => void;
   revision: number;
   paused?: boolean;
   perspective?: WorkPerspectiveId | null;
   onPerspectiveChange?: (id: WorkPerspectiveId) => void;
 }) {
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<boolean|string>(false);
   const [tab, setTab] = useState<WorkbenchTab>('queue');
   const role = presentationRole(profile);
   const roles = allowedPerspectives(role, profile?.work_perspectives);
@@ -266,6 +277,7 @@ export function RoleWorkbench({
     <main className="role-workbench" aria-label="岗位工作台">
       <Suspense fallback={<p role="status">正在读取导入中心…</p>}>
         <ImportCenter
+          stockBook={typeof importing==="string"?importing:undefined}
           key={JSON.stringify([companyId, period, perspective])}
           session={session}
           company={companyId}
@@ -283,6 +295,24 @@ export function RoleWorkbench({
   );
   return (
     <main className="role-workbench" aria-label="岗位工作台">
+      {profile.can_accounting && onModuleOpen && (
+        <Suspense fallback={null}>
+          <FinanceModuleBar
+            onStock={showImports?setImporting:undefined}
+            key={[session.scope_key, companyId, period, perspective, currentBook?.id].join(':')}
+            session={session}
+            caps={capabilities}
+            paused={paused}
+            team={onTeam}
+            book={currentBook}
+            company={companyId}
+            period={period}
+            open={onModuleOpen}
+            desk={onDeskOpen}
+            counts={{ action: actionCount, waiting: waitingCount }}
+          />
+        </Suspense>
+      )}
       <header className="rw-head">
         <div>
           <p className="rw-kicker">岗位工作台 · {perspectiveRole}</p>

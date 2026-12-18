@@ -8,6 +8,18 @@ are hashed in the inventory report so the release proof never discloses them.
 """
 
 TABLE_FIELDS = {
+    "periodic_evidence": (
+        "id firm_id company_id ledger_id book_id period stream revision step actor_id asset_id "
+        "digest payload_json created_at"
+    ),
+    "writeoff_proxy_checks": (
+        "id firm_id company_id book_id receipt_id item_id document_id version attachment_id "
+        "sha256 amount_cents confirmed_by granted_at reason created_at"
+    ),
+    "connector_imports": (
+        "id firm_id company_id book_id channel template_version filename file_sha256 content_text "
+        "state total_rows accepted_rows duplicate_rows rejected_rows date_from date_to created_by created_at"
+    ),
     "payment_sources": (
         "id firm_id company_id book_id source_key source_type source_ref "
         "approval_status source_status settlement_status approved_amount_cents "
@@ -45,7 +57,7 @@ TABLE_FIELDS = {
     ),
     "writeoff_intakes": (
         "id firm_id company_id book_id period kind bank filename content bank_account_id "
-        "account fingerprint sha256 created_by created_at"
+        "account fingerprint sha256 created_by created_at date_from date_to"
     ),
     "writeoff_bank_files": (
         "id firm_id company_id book_id bank kind filename sha256 idempotency_key "
@@ -98,6 +110,9 @@ TABLE_FIELDS = {
 }
 
 HASHED_FIELDS = {
+    "periodic_evidence": ("stream", "payload_json"),
+    "writeoff_proxy_checks": ("reason", "sha256"),
+    "connector_imports": ("filename", "file_sha256", "content_text"),
     "payment_sources": (
         "source_ref",
         "supplier_name",

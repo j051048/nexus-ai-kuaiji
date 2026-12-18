@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Request
 
 from .bank_formats import bank_format_catalog
+from .proxy import Check, Checks
 from .intake import Handoff, Intake, Registration, Upload
 from .models import (
     WriteoffConfirm,
@@ -25,6 +26,16 @@ def build_writeoff_router(actor_dependency):
     def banks(current=Depends(actor_dependency), writeoff=Depends(service)):
         return {"banks": bank_format_catalog()}
 
+    @router.get("/proxy-checks")
+    def proxy_checks(book_id: str, current=Depends(actor_dependency), writeoff=Depends(service)):
+        return Checks(writeoff).list(current, book_id)
+
+    @router.post("/proxy-checks")
+    def confirm_proxy(
+        book_id: str, payload: Check, current=Depends(actor_dependency), writeoff=Depends(service)
+    ):
+        return Checks(writeoff).confirm(current, book_id, payload)
+
     @router.get("/overview")
     def overview(
         book_id: str,
@@ -44,6 +55,10 @@ def build_writeoff_router(actor_dependency):
     @router.get("/intake")
     def tasks(book_id: str, current=Depends(actor_dependency), writeoff=Depends(service)):
         return Intake(writeoff).tasks(current, book_id)
+
+    @router.get("/intake/history")
+    def history(book_id: str, current=Depends(actor_dependency), writeoff=Depends(service)):
+        return Intake(writeoff).history(current, book_id)
 
     @router.get("/intake/{task}")
     def reread(

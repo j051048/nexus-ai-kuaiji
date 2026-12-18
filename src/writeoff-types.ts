@@ -214,6 +214,14 @@ export type WriteoffFact = {
 };
 
 export type WriteoffOrder = WriteoffOrderSummary & {
+  proxy_check?: {
+    document_id: string;
+    attachment_id: string;
+    version: number;
+    confirmed_by: string;
+    created_at: string;
+    sha256: string;
+  } | null;
   firm_id?: string;
   company_id: string;
   description?: string;

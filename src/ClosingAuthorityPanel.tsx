@@ -54,7 +54,15 @@ function money(cents: number) {
   });
 }
 
-export function ClosingAuthorityPanel({ session, bookId }: { session: Session; bookId: string }) {
+export function ClosingAuthorityPanel({
+  session,
+  bookId,
+  readOnly = false,
+}: {
+  session: Session;
+  bookId: string;
+  readOnly?: boolean;
+}) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -64,7 +72,7 @@ export function ClosingAuthorityPanel({ session, bookId }: { session: Session; b
   const [sourceId, setSourceId] = useState('');
   const [sourceVersion, setSourceVersion] = useState('1');
   const [amount, setAmount] = useState('');
-  const [details, setDetails] = useState('{"voucher":"记-001"}');
+  const [details, setDetails] = useState('');
   const [reason, setReason] = useState('客户外部结转回执核对');
 
   const load = useCallback(
@@ -132,6 +140,10 @@ export function ClosingAuthorityPanel({ session, bookId }: { session: Session; b
           (result.replayed ? '（相同内容已登记，未重复）' : ''),
       );
       setSourceId('');
+      setAmount('');
+      setDetails('');
+      setSourceVersion('1');
+      setReason('客户外部结转回执核对');
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '登记失败');
@@ -226,7 +238,10 @@ export function ClosingAuthorityPanel({ session, bookId }: { session: Session; b
               </table>
             )}
           </div>
-          <fieldset className="closing-evidence-form">
+          <fieldset
+            className="closing-evidence-form"
+            disabled={readOnly || busy || !summary.authority.confirmed}
+          >
             <legend>登记外部结转回执</legend>
             <label>
               来源系统
@@ -271,8 +286,9 @@ export function ClosingAuthorityPanel({ session, bookId }: { session: Session; b
               />
             </label>
             <label className="wide">
-              详情 JSON
+              回执详情 JSON（选填）
               <textarea
+                placeholder={'示例：{"voucher":"记-001"}'}
                 value={details}
                 onChange={(event) => setDetails(event.target.value)}
                 rows={2}

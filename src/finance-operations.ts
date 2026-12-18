@@ -179,7 +179,22 @@ export function parsePeriodic(raw: unknown, e: FormalExpectedScope) {
     };
   });
   unique(drafts.map((d) => d.id));
-  return { locked, can_generate, accounts, assets, drafts };
+  const closing_mode =
+    v.closing_mode === undefined
+      ? null
+      : oneOf(v.closing_mode, ['internal', 'unconfirmed', 'hybrid', 'tplus_voucher'] as const);
+  const can_generate_closing =
+    can_generate && (closing_mode === 'internal' || closing_mode === 'unconfirmed');
+  return {
+    asset_register: v.asset_register === true,
+    locked,
+    can_generate,
+    closing_mode,
+    can_generate_closing,
+    accounts,
+    assets,
+    drafts,
+  };
 }
 export type PeriodicWorkspace = ReturnType<typeof parsePeriodic>;
 

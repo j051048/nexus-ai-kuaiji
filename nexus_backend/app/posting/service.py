@@ -251,6 +251,26 @@ class PostingService:
             raise AccountingError("正式凭证缺少版本绑定的人工复核凭据", 409)
         if voucher_date[:7] != book["period"]:
             raise AccountingError("记账日期必须属于当前账套期间", 422)
+        from ..opening.foundation import active_config, check_aux
+
+        setup = active_config(conn, book)
+        if setup and not reversal_of:
+            for line in lines:
+                valid = conn.execute(
+                    "SELECT 1 FROM ledger_account_versions v JOIN ledger_accounts a ON a.id=v.account_id AND a.current_version=v.version "
+                    "WHERE v.account_id=? AND v.version=? AND v.ledger_id=? AND v.status='active' AND a.status='active' "
+                    "AND v.is_leaf=1 AND v.effective_from<=? AND (v.effective_to IS NULL OR v.effective_to>=?)",
+                    (
+                        line["account_id"],
+                        line["account_version"],
+                        binding["ledger_id"],
+                        book["period"],
+                        book["period"],
+                    ),
+                ).fetchone()
+                if not valid:
+                    raise AccountingError("本期正式科目已失效，请核对科目版本和所属账套", 409)
+                check_aux(conn, book, json.loads(line["aux_json"]))
         number = self._next_number(conn, book["id"], voucher_type)
         voucher_id, command_id = uuid4().hex, uuid4().hex
         fingerprint = self._content_fingerprint(

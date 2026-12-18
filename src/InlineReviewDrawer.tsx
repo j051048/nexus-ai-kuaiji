@@ -899,6 +899,8 @@ export function InlineReviewDrawer({
                   />
                 </label>
                 <JournalEntryGrid
+                  session={session}
+                  bookId={bookId}
                   mode="inline"
                   lines={lines}
                   accounts={detail.accounts}

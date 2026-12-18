@@ -120,7 +120,10 @@ export function AccountingBookToolbar({
   return (
     <div className="panel-heading transaction-heading">
       <div>
-        <div className="section-eyebrow">当前账套</div>
+        <div className="book-context-heading">
+          <div className="section-eyebrow">当前账套</div>
+          {actionButton({ view: 'catalog', label: '会计科目与辅助核算', protectChanges: true })}
+        </div>
         <h2 className="selected-book-title">{book?.name ?? fallbackName ?? '尚未选择账套'}</h2>
         <nav className="book-steps" aria-label="做账五步流水线">
           {pipelineSteps.map((step) => (

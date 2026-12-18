@@ -383,6 +383,16 @@
   font-size: var(--font-size-xs);
   color: var(--text-muted);
 }
+.book-context-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.book-context-heading .section-eyebrow {
+  margin: 0;
+}
 .book-settings {
   position: relative;
 }

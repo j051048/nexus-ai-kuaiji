@@ -1,11 +1,18 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useScopedQuery } from './useScopedQuery';
 import { ArrowLeft, UploadCloud } from 'lucide-react';
 import { api, ApiError, errorMessage } from './api';
-import type { Book, Session, Workbench } from './types';
+import type { Book, Session } from './types';
+import { deskBooks } from './desk-books';
 import type { DocumentsJumpTarget } from './documents-types';
 import { groups, progress, yuan } from './intake-progress';
+import { checkCounts, monthBounds, periodHoles, sourceMenu } from './desk-collection';
 import './import-center.css';
 
+const Register = lazy(() => import('./PeriodRegister'));
+const MonthEvidence = lazy(() =>
+  import('./MonthEvidence').then((m) => ({ default: m.MonthEvidence })),
+);
 const Writeoff = lazy(() =>
   import('./WriteoffWorkbench').then((m) => ({ default: m.WriteoffWorkbench })),
 );
@@ -18,6 +25,7 @@ const Connectors = lazy(() =>
   import('./ConnectorsWorkbench').then((m) => ({ default: m.ConnectorsWorkbench })),
 );
 type Props = {
+  stockBook?: string;
   session: Session;
   company: string;
   period: string;
@@ -45,6 +53,7 @@ type Queue = {
 };
 type Row = {
   line: number;
+  column?: string;
   status: string;
   reason: string;
   amount?: number;
@@ -70,6 +79,10 @@ const tabs = [
   '出管与已付清单',
   '收款核销',
   'T+ 核对回执',
+  '泛微 OA',
+  '计提摊销底稿',
+  '资产与仓储记录',
+  '本月进度',
 ];
 const kindName = (k: string) => (k === 'bank_receipt' ? '银行回单' : '银行流水');
 const route = '/writeoff/intake';
@@ -79,7 +92,8 @@ export default function ImportCenter(props: Props) {
   const [active, setActive] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState(0);
+  const { stockBook } = props;
+  const [tab, setTab] = useState(stockBook ? 8 : 0);
   const [loaded, setLoaded] = useState(false);
   const book = books.find((b) => b.id === active);
   useEffect(() => {
@@ -89,26 +103,13 @@ export default function ImportCenter(props: Props) {
     setLoaded(false);
     setError('');
     async function list() {
-      const options: Book[] = [];
-      for (let offset = 0; ;) {
-        const result = await api<Workbench>('/workbench?limit=100&offset=' + offset, session, {
-          force: true,
-          signal: controller.signal,
-        });
-        options.push(
-          ...result.books.filter(
-            (b) =>
-              b.permissions.edit &&
-              (!company || company === b.company_id) &&
-              (!period || period === b.period),
-          ),
-        );
-        if (!result.pagination?.has_more || !result.books.length) break;
-        offset += result.books.length;
-      }
+      const options = await deskBooks(session, company, period, controller.signal, true);
       if (!controller.signal.aborted) {
         setBooks(options);
-        if (options.length === 1) setActive(options[0].id);
+        if (stockBook) {
+          if (options.some((o) => o.id === stockBook)) setActive(stockBook);
+          else setError('该账套不在当前授权范围，请重新选择');
+        } else if (options.length === 1) setActive(options[0].id);
         setLoaded(true);
       }
     }
@@ -116,7 +117,7 @@ export default function ImportCenter(props: Props) {
       if (!controller.signal.aborted) setError(errorMessage(e));
     });
     return () => controller.abort();
-  }, [company, period, session]);
+  }, [company, period, session, stockBook]);
   const block = useCallback(
     (next: boolean) => {
       setBusy(next);
@@ -153,11 +154,27 @@ export default function ImportCenter(props: Props) {
       {book && (
         <>
           <nav aria-label="选择资料类型">
-            {tabs.map((v, i) => (
-              <button key={v} disabled={busy} aria-pressed={i === tab} onClick={() => setTab(i)}>
-                {v}
+            {sourceMenu.map(({ title: v, tab: i, hint }) => (
+              <button
+                key={v}
+                aria-label={v + ' · ' + hint}
+                disabled={busy}
+                aria-pressed={i === tab}
+                onClick={() => setTab(i)}
+              >
+                <span>{v}</span>
               </button>
             ))}
+          </nav>
+          <nav aria-label="后续办理">
+            {[9, 4, 2, 5]
+              .map((i) => tabs[i])
+              .map((v) => ({ v, i: tabs.indexOf(v) }))
+              .map(({ v, i }) => (
+                <button key={v} disabled={busy} aria-pressed={i === tab} onClick={() => setTab(i)}>
+                  {v}
+                </button>
+              ))}
             {props.onPhoto && book.company_id && (
               <button
                 disabled={busy}
@@ -168,15 +185,65 @@ export default function ImportCenter(props: Props) {
             )}
           </nav>
           <Suspense fallback={<p role="status">正在读取资料…</p>}>
-            <div key={active}>
+            <div key={[session.scope_key, active, tab].join(':')}>
+              {tab === 9 && <History book={book} session={session} onOpen={onDeskOpen} />}
+              {(tab === 7 || tab === 8) && (
+                <section className="fic-form">
+                  <h2>{tabs[tab]}</h2>
+                  {tab === 7 ? (
+                    <MonthEvidence
+                      session={session}
+                      bookId={book.id}
+                      kind="workbook"
+                      onBusyChange={block}
+                    />
+                  ) : (
+                    <>
+                      <p>资产由衡账建卡。仓库可用标准模板核对，客户原表适配待提供样表。</p>
+                      <button className="rw-btn" onClick={() => setTab(1)}>
+                        核对购置发票
+                      </button>
+                      <Register session={session} bookId={book.id} mode="stock" onBusy={block} />
+                      <Register session={session} bookId={book.id} mode="asset" onBusy={block} />
+                    </>
+                  )}
+                  {onDeskOpen && tab === 7 && (
+                    <button
+                      className="rw-btn"
+                      onClick={() =>
+                        onDeskOpen({
+                          section: 'accrual',
+                          companyId: book.company_id,
+                          period: book.period,
+                          bookId: book.id,
+                        })
+                      }
+                    >
+                      办理计提摊销
+                    </button>
+                  )}
+                </section>
+              )}
+              {tab === 6 && (
+                <MonthEvidence
+                  session={session}
+                  bookId={book.id}
+                  kind="paid"
+                  onBusyChange={block}
+                />
+              )}
+              {tab === 6 && (
+                <p>仅导入已付清单。付款申请、购置和处置审批待提供样表，审批单不能作为实付依据。</p>
+              )}
               {tab === 0 && (
                 <BankPanel book={book} session={session} onBusy={block} onNext={() => setTab(4)} />
               )}
               {tab === 1 && <Invoices session={session} bookId={active} onBusyChange={block} />}
               {tab === 2 && <Tax session={session} bookId={active} />}
-              {tab === 3 && (
+              {(tab === 3 || tab === 6) && (
                 <>
                   <BusinessImport
+                    oa={tab === 6}
                     book={book}
                     session={session}
                     onBusy={block}
@@ -255,6 +322,7 @@ type IncomeSource = {
   fingerprint: string;
 };
 function BusinessImport({
+  oa,
   onOpen,
   session,
   book,
@@ -263,9 +331,11 @@ function BusinessImport({
   session: Session;
   book: Book;
   onBusy: (b: boolean) => void;
+  oa: boolean;
   onOpen?: Props['onDeskOpen'];
 }) {
-  const [channel, choose] = useState(channels[0][0]);
+  const [channel, choose] = useState(oa ? 'weaver_oa_paid' : channels[0][0]);
+  const [dates, setDates] = useState(() => monthBounds(book.period));
   const [content, change] = useState('');
   const [filename, setName] = useState('');
   const [preview, show] = useState<Result>();
@@ -309,6 +379,7 @@ function BusinessImport({
     }
   }
   const payload = {
+    ...dates,
     company_id: book.company_id,
     book_id: book.id,
     channel,
@@ -382,6 +453,15 @@ function BusinessImport({
   return (
     <section className="fic-form">
       <fieldset disabled={busy || unknown}>
+        <Range
+          dates={dates}
+          period={book.period}
+          change={(d) => {
+            setDates(d);
+            show(undefined);
+            report('');
+          }}
+        />
         <label>
           资料类别
           <select
@@ -395,11 +475,13 @@ function BusinessImport({
               setName('');
             }}
           >
-            {channels.map(([code, label]) => (
-              <option key={code} value={code}>
-                {label}
-              </option>
-            ))}
+            {channels
+              .filter(([k]) => oa === (k === 'weaver_oa_paid'))
+              .map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
           </select>
         </label>
         <label>
@@ -428,8 +510,13 @@ function BusinessImport({
           />
         </label>
         <div>
-          <button className="rw-action" disabled={!content} onClick={() => void run()}>
-            {channel === 'weaver_oa_paid' ? '合并并检查重复' : '核对并预览单据'}
+          <button
+            className="rw-action"
+            disabled={!content}
+            onClick={() => void run()}
+            title={oa ? '合并并检查重复' : '核对并预览单据'}
+          >
+            <span>一键检查</span>
           </button>
         </div>
       </fieldset>
@@ -551,7 +638,9 @@ function BankPanel({
   const [unknown, setUnknown] = useState(false);
   const lock = useRef(false);
   const endpoint = route + '?book_id=' + encodeURIComponent(book.id);
+  const [dates, setDates] = useState(() => monthBounds(book.period));
   const upload = {
+    ...dates,
     book_id: book.id,
     kind,
     bank,
@@ -703,6 +792,14 @@ function BankPanel({
                 </p>
               ) : (
                 <fieldset disabled={busy || unknown}>
+                  <Range
+                    dates={dates}
+                    period={book.period}
+                    change={(d) => {
+                      setDates(d);
+                      reset();
+                    }}
+                  />
                   <div className="fic-fields">
                     <label>
                       来源银行
@@ -818,8 +915,9 @@ function BankPanel({
                         !content || !account.trim() || (kind === 'bank_statement' && !binding)
                       }
                       onClick={() => inspect()}
+                      title="核对回单、流水和匹配建议"
                     >
-                      一键匹配收款
+                      <span>一键检查</span>
                     </button>
                     <span>规则核对 · 不记账</span>
                   </div>
@@ -909,16 +1007,24 @@ function Results({
   const { problems, duplicates, blocked } = groups(result.rows);
   const rows = mode === 'all' ? result.rows : mode === 'issues' ? problems : duplicates;
   const count = result.rows.length;
-  const pct = progress(count, count);
+  const stats = checkCounts(result.rows);
+  const pct = progress(count - stats.pending, count);
   return (
     <section className="fic-results" aria-label="核对结果">
       <h2>
-        已核对 {count} 笔 ·{' '}
+        已核对 {count - stats.pending} 笔 ·{' '}
         {business
           ? '可登记 ' + result.rows.filter((r) => r.status === 'ready').length
           : '建议匹配 ' + result.rows.filter((r) => r.status === 'suggested').length}{' '}
         笔
       </h2>
+      <p>
+        通过 {stats.passed} · 异常 {stats.problem} · 重复 {stats.duplicate} · 未处理 {stats.pending}
+      </p>
+      <p>
+        币种　人民币（元） · {business ? '核算会计' : '出纳'}核对{' '}
+        {'template_version' in result ? ' · 模板 v' + String(result.template_version) : ''}
+      </p>
       {pct && <progress value={pct.percent} max={100} aria-label="核对进度" />}
       {business ? (
         <div className="fic-totals">
@@ -964,7 +1070,10 @@ function Results({
           <strong>
             {r.amount != null ? (r.direction === 'out' ? '−' : '') + yuan(r.amount) : ''}
           </strong>
-          <span>{r.reason}</span>
+          <span>
+            {r.column ? '【' + r.column + '】' : ''}
+            {r.reason}
+          </span>
         </div>
       ))}
       {rows.length > limit && (
@@ -988,6 +1097,177 @@ function Results({
           </span>
         </div>
       )}
+    </section>
+  );
+}
+
+function Range({
+  dates,
+  period,
+  change,
+}: {
+  dates: ReturnType<typeof monthBounds>;
+  period: string;
+  change: (v: ReturnType<typeof monthBounds>) => void;
+}) {
+  const bounds = monthBounds(period);
+  return (
+    <div className="fic-actions">
+      {(['date_from', 'date_to'] as const).map((k) => (
+        <label key={k}>
+          {k === 'date_from' ? '起始日期' : '截止日期'}
+          <input
+            type="date"
+            required
+            min={bounds.date_from}
+            max={bounds.date_to}
+            value={dates[k]}
+            onChange={(e) => change({ ...dates, [k]: e.target.value })}
+          />
+        </label>
+      ))}
+    </div>
+  );
+}
+type Batch = {
+  id: string;
+  filename: string;
+  channel: string;
+  date_from?: string;
+  date_to?: string;
+  template_version?: number;
+  created_at: string;
+  created_by_name?: string;
+  finished_at?: string;
+  state: string;
+  total_rows: number;
+  accepted_rows: number;
+  duplicate_rows: number;
+  rejected_rows: number;
+  rows: {
+    row_number: number;
+    record_id?: string;
+    document_id?: string;
+    date?: string;
+    external_key?: string;
+    state: string;
+    message?: string;
+  }[];
+};
+function History({
+  book,
+  session,
+  onOpen,
+}: {
+  book: Book;
+  session: Session;
+  onOpen?: Props['onDeskOpen'];
+}) {
+  const { data: items, error } = useScopedQuery(
+    async (signal) => {
+      const r = await api<{ period: string; book_id: string; items: Batch[] }>(
+        route + '/history?book_id=' + encodeURIComponent(book.id),
+        session,
+        { force: true, signal },
+      );
+      if (r.period !== book.period || r.book_id !== book.id) throw new Error('范围已变');
+      return r.items;
+    },
+    session.scope_key + ':' + book.id + ':' + book.period,
+  );
+  if (error) return <p role="alert">无法读取采集记录，请核对权限后重试。</p>;
+  if (!items) return <p role="status">正在读取本月进度…</p>;
+  return (
+    <section className="fic-form">
+      <h2>{book.period} · 采集进度</h2>
+      <p>出管与 OA、银行各列最近 50 批。已接收的资料仍需核对、制单和复核。</p>
+      {items.some((b) => b.state === 'completed' && b.finished_at && b.accepted_rows > 0) && (
+        <details open>
+          <summary>最近成功登记（当前记录内）</summary>
+          {[...new Set(items.map((b) => b.channel))].map((channel) => {
+            const latest = items
+              .filter(
+                (b) =>
+                  b.channel === channel &&
+                  b.state === 'completed' &&
+                  b.finished_at &&
+                  b.accepted_rows > 0,
+              )
+              .sort((a, b) => Date.parse(b.finished_at!) - Date.parse(a.finished_at!))[0];
+            return (
+              latest && (
+                <p key={channel}>
+                  {channels.find(([k]) => k === channel)?.[1] || kindName(channel)} ·{' '}
+                  {latest.finished_at!.slice(0, 16).replace('T', ' ')} · {latest.accepted_rows} 行
+                </p>
+              )
+            );
+          })}
+        </details>
+      )}
+      {!items.length && <p>当前范围暂无登记记录，请选择上方资料来源。</p>}
+      {items.map((b) => {
+        const bank = b.channel.startsWith('bank_');
+        const name = channels.find(([k]) => k === b.channel)?.[1] || kindName(b.channel);
+        const gaps =
+          b.date_from && b.date_to && b.rows.length === b.total_rows
+            ? periodHoles(
+                b.date_from,
+                b.date_to,
+                b.rows.filter((r) => r.state === 'accepted').map((r) => r.date || ''),
+              )
+            : [];
+        return (
+          <details key={b.id}>
+            <summary>
+              {name} · {b.filename} · 已接收 {b.accepted_rows} 行 · 异常 {b.rejected_rows} · 重复{' '}
+              {b.duplicate_rows} · 未处理{' '}
+              {Math.max(0, b.total_rows - b.accepted_rows - b.rejected_rows - b.duplicate_rows)}
+            </summary>
+            <p>
+              {bank ? '出纳' : '核算会计'} · 经办 {b.created_by_name || '暂无姓名'} ·{' '}
+              {(b.finished_at || b.created_at).slice(0, 16).replace('T', ' ')} ·{' '}
+              {b.state === 'completed' ? '已登记' : b.state === 'queued' ? '处理中' : '待核对'}{' '}
+              {b.template_version ? ' · 模板 v' + b.template_version : ''}
+            </p>
+            {b.date_from && (
+              <p>
+                {b.date_from} 至 {b.date_to}
+              </p>
+            )}
+            {gaps.length > 0 && (
+              <p>本批未见记录（请核对是否有业务）　{gaps.map((d) => d.slice(5)).join('、')}</p>
+            )}
+            {b.rows.map((r) => (
+              <p key={r.row_number}>
+                {r.document_id && onOpen && (
+                  <button
+                    type="button"
+                    className="rw-btn"
+                    onClick={() =>
+                      onOpen({
+                        section: 'documents',
+                        companyId: book.company_id,
+                        bookId: book.id,
+                        period: book.period,
+                        documentId: r.document_id,
+                        documentType: 'income_confirmation',
+                      })
+                    }
+                  >
+                    打开收入确认单
+                  </button>
+                )}
+                {r.record_id && <span title={r.record_id}>记录 {r.record_id.slice(-8)} · </span>}第{' '}
+                {r.row_number} 行　{r.external_key} {r.date} ·{' '}
+                {r.state === 'accepted' ? '已接收' : r.state === 'duplicate' ? '重复' : '异常'}{' '}
+                {r.message}
+              </p>
+            ))}
+            {b.rows.length < b.total_rows && <p>这里只展示部分明细，请打开原任务核实。</p>}
+          </details>
+        );
+      })}
     </section>
   );
 }

@@ -303,6 +303,8 @@ function RecurringContent({
                   </label>
                 </div>
                 <JournalEntryGrid
+                  session={session}
+                  bookId={bookId}
                   lines={lines}
                   accounts={accounts}
                   readonly={!data.can_edit}
@@ -384,6 +386,8 @@ function RecurringContent({
                 <details>
                   <summary>查看本版本分录</summary>
                   <JournalEntryGrid
+                    session={session}
+                    bookId={bookId}
                     lines={plan.lines}
                     accounts={accounts}
                     readonly

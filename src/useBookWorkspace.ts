@@ -517,6 +517,8 @@ export function useBookWorkspace({
   const exportDrafts = useCallback(async () => {
     if (!session || !selectedIds.length) return;
     const id = bookId;
+    if (storedDetail?.book.id !== id || !storedDetail.book.permissions.review) return;
+    const freeze = !storedDetail.book.permissions.export;
     const ids = [...selectedIds].sort();
     const signature = `${id}:${ids.join(',')}`;
     if (exportRequest.current?.signature !== signature)
@@ -524,23 +526,25 @@ export function useBookWorkspace({
     const key = exportRequest.current.key;
     await runAction('export', async () => {
       const result = await api<{ id: string; csv: string; count: number; filename: string }>(
-        `/books/${encodeURIComponent(id)}/exports`,
+        `/books/${encodeURIComponent(id)}/exports${freeze ? '/freeze' : ''}`,
         session,
         {
           method: 'POST',
           body: { draft_ids: ids, idempotency_key: key },
         },
       );
-      downloadCsv(result.csv, result.filename);
+      if (!freeze) downloadCsv(result.csv, result.filename);
       await refresh(id);
       setSelectedIds([]);
       exportRequest.current = null;
       setNotice({
         kind: 'success',
-        text: `已导出 ${result.count} 张凭证。请在目标财务系统导入后核验回执与金额。`,
+        text: freeze
+          ? `已冻结 ${result.count} 张已审核凭证，请档案岗在导出记录中下载。`
+          : `已导出 ${result.count} 张凭证。请在目标财务系统导入后核验回执与金额。`,
       });
     });
-  }, [bookId, refresh, runAction, selectedIds, session, setNotice]);
+  }, [bookId, storedDetail, refresh, runAction, selectedIds, session, setNotice]);
 
   const stats = workbench?.stats;
   const filteredBooks = workbench?.books ?? [];

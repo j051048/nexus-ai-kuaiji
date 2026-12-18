@@ -85,6 +85,8 @@ def inspect_sheets(sheets, period, positions=None):
             block[side] += value
             rows.append(
                 dict(
+                    original_cents=basis,
+                    part=part,
                     sheet=tab,
                     line=n,
                     account=code,
@@ -95,7 +97,10 @@ def inspect_sheets(sheets, period, positions=None):
                     template=kind,
                 )
             )
-    for (_, group, _), b in blocks.items():
+    policies = {}
+    for (kind, group, vehicle), b in blocks.items():
+        if kind == "B1" and policies.setdefault(vehicle, group) != group:
+            errors.append(f"{b['cell']} 保单 {vehicle} 重复，请核对凭证块")
         if b["借"] != b["贷"]:
             errors.append(f"{b['cell']} {group} 借贷差 {b['借'] - b['贷']} 分")
     if not rows:
@@ -105,6 +110,10 @@ def inspect_sheets(sheets, period, positions=None):
         errors=errors[:50],
         rows=rows,
         sheets=len(sheets),
+        blocks_detail=[
+            dict(template=k, group=g, vehicle=v, debit=t["借"], credit=t["贷"], cell=t["cell"])
+            for (k, g, v), t in blocks.items()
+        ],
         blocks=len({k[:2] for k in blocks}),
     )
 
@@ -165,7 +174,7 @@ def channel(r):
     return r["source_ref"].partition(":")[0]
 
 
-def allocate(entries, slips):
+def allocate(entries, slips, split_basis=""):
     totals = {"weaver_oa_paid": 0, "chuguan_payment": 0}
     keys = set()
     for r in entries:
@@ -178,6 +187,12 @@ def allocate(entries, slips):
             raise AccountingError("退款或缺少账号，请人工核对", 409)
         keys.add((r["counterparty_name"], r["counterparty_account"], r["trade_date"]))
     amount = sum(r["amount_cents"] for r in slips)
+    if split_basis.strip():
+        if len(slips) < 2 or len(split_basis.strip()) < 4:
+            raise AccountingError("分次支付须提供多笔回单和付款依据", 409)
+        keys = {(name, account, str(day)[:7]) for name, account, day in keys}
+    if len(set(totals.values())) == 1 and amount > totals["weaver_oa_paid"]:
+        raise AccountingError("合计不一致，手续费须凭回单单独核对", 409)
     if not amount or len(keys) != 1 or set(totals.values()) != {amount}:
         raise AccountingError("两份已付清单与银行回单的对象、日期或合计不一致", 409)
     return amount
@@ -222,7 +237,13 @@ class Upload(InputModel):
     data: StrictStr = Field(max_length=2_800_000, min_length=1)
 
 
+class Generate(InputModel):
+    revision: int = Field(ge=1)
+    digest: StrictStr = Field(min_length=64, max_length=64)
+
+
 class Link(InputModel):
+    split_basis: StrictStr = Field(default="", max_length=300)
     revision: int = Field(ge=0)
     entries: dict[str, int] = Field(min_length=2, max_length=100)
     slips: list[StrictStr] = Field(min_length=1, max_length=100)
@@ -264,7 +285,7 @@ def paid_rows(conn, b):
     return [
         dict(r)
         for r in conn.execute(
-            "SELECT id,version,source_ref,supplier_name,payment_date,amount_cents,payee_account,status,document_id FROM payment_ledger_entries WHERE book_id=? AND source_type='oa_paid_list' AND (source_ref LIKE ? OR source_ref LIKE ?) ORDER BY source_ref,id",
+            "SELECT id,version,source_ref,supplier_name,payment_date,amount_cents,payee_account,status,document_id,invoice_status FROM payment_ledger_entries WHERE book_id=? AND source_type='oa_paid_list' AND (source_ref LIKE ? OR source_ref LIKE ?) ORDER BY source_ref,id",
             (b, "weaver_oa_paid:%", "chuguan_payment:%"),
         ).fetchall()
     ]
@@ -433,6 +454,40 @@ def month_check(conn, book):
     )
 
 
+def workbook_items(conn, b):
+    return [
+        dict(r)
+        for r in conn.execute(
+            "SELECT d.id,d.status,d.version,d.description FROM periodic_runs r JOIN periodic_drafts d ON d.id=r.draft_id WHERE r.book_id=? AND substr(r.run_key,1,9)='workbook:' ORDER BY d.id",
+            (b,),
+        ).fetchall()
+    ]
+
+
+def signed_workbook(conn, book, digest):
+    data = current(conn, book, latest(conn, book["id"], "workbook"))
+    if not data or data["status"] != "signed" or data["digest"] != digest:
+        raise AccountingError("需核对当前签认版本", 409)
+    guard_asset_overlap(conn, book, data)
+    return data
+
+
+def guard_asset_overlap(conn, book, data, extra=None):
+    accounts = {
+        r["accum_account_id"]
+        for r in conn.execute(
+            "SELECT a.accum_account_id FROM periodic_assets a JOIN ledger_periods p ON a.book_id=p.book_id JOIN ledger_periods target ON target.ledger_id=p.ledger_id WHERE target.book_id=? AND a.start_period<=? AND a.status='active'",
+            (book["id"], book["period"]),
+        ).fetchall()
+    }
+    accounts.add(extra)
+    for line in data["rows"]:
+        if line["side"] == "贷" and any(
+            a[0] in accounts for a in data["accounts"][line["account"]]
+        ):
+            raise AccountingError("与卡片自动折旧或摊销重叠，请剔除后再制单", 409)
+
+
 class MonthEnd:
     def __init__(self, docs):
         self.docs = docs
@@ -451,6 +506,7 @@ class MonthEnd:
             entries = [r for r in paid_rows(conn, b) if r["id"] not in ids]
             return dict(
                 **states,
+                drafts=workbook_items(conn, b),
                 book_id=b,
                 company=book["company_name"],
                 period=book["period"],
@@ -459,7 +515,7 @@ class MonthEnd:
                 entries=entries,
                 advisory=advisory(conn, book),
                 variances=variances(conn, book),
-                slips=[r for r in slips_for(conn, b) if r["id"] not in used] if entries else [],
+                slips=[r for r in slips_for(conn, b) if r["id"] not in used],
                 can_edit=book["permissions"]["edit"],
                 manager=self.docs.access.firm_role(conn, actor) in ("admin", "owner"),
                 can_review=book["permissions"]["review"],
@@ -520,11 +576,67 @@ class MonthEnd:
     def reopen(self, actor, b, revision, previous):
         return self._append(actor, b, "paid", revision, dict(replaces=previous), "")
 
+    def generate(self, actor, b, revision, digest):
+        from ..periodic.service import PeriodicService
+
+        with self.db.transaction(actor=actor, write=True) as conn:
+            book = self.docs.access.book(conn, actor, b, "edit")
+            self.docs._require_open_period(conn, b, book["period"])
+            if conn.execute(
+                "SELECT 1 FROM internal_period_locks WHERE book_id=? AND period=?",
+                (b, book["period"]),
+            ).fetchone():
+                raise AccountingError("已锁期", 409)
+            data = signed_workbook(conn, book, digest)
+            if (
+                data["revision"] != revision
+                or latest(conn, b, "workbook", revision - 1)["actor_id"] != actor.user_id
+            ):
+                raise AccountingError("请由当前底稿上传人制单", 403)
+            grouped = {}
+            for r in data["rows"]:
+                account, version = data["accounts"][r["account"]][0]
+                group = r["template"] + ":" + r["group"]
+                grouped.setdefault(group, []).append(
+                    dict(
+                        account_id=account,
+                        account_version=version,
+                        debit_cents=r["amount"] if r["side"] == "借" else 0,
+                        credit_cents=r["amount"] if r["side"] == "贷" else 0,
+                        source_ref=f"workbook:{revision}:{r['sheet']}:{r['line']}:{r['vehicle']}",
+                    )
+                )
+            svc = PeriodicService(self.db)
+            for group, lines in grouped.items():
+                key = "workbook:" + hashlib.sha256(group.encode()).hexdigest()
+                prior = svc._run(conn, b, key)
+                if prior:
+                    if prior["input_fingerprint"] != digest:
+                        raise AccountingError("凭证块已被使用", 409)
+                    continue
+                svc._insert_draft(
+                    conn,
+                    actor,
+                    book,
+                    kind="accrual",
+                    run_key=key,
+                    asset_id=None,
+                    description="月末底稿 " + group,
+                    lines=lines,
+                    fingerprint=digest,
+                )
+            return dict(items=workbook_items(conn, b))
+
     def link(self, actor, b, p):
         if len(set(p.slips)) != len(p.slips):
             raise AccountingError("回单重复", 409)
         return self._append(
-            actor, b, "paid", p.revision, dict(entries=p.entries, slips=p.slips), ""
+            actor,
+            b,
+            "paid",
+            p.revision,
+            dict(entries=p.entries, slips=p.slips, split_basis=p.split_basis.strip()),
+            "",
         )
 
     def _append(self, actor, b, kind, rev, result, encoded):
@@ -542,6 +654,8 @@ class MonthEnd:
                     (b, book["period"]),
                 ).fetchone():
                     raise AccountingError("已锁期", 409)
+            if kind == "workbook" and workbook_items(conn, b):
+                raise AccountingError("底稿已经制单，不能覆盖原版本", 409)
             last = latest(conn, b, kind)
             if (last["revision"] if last else 0) != rev:
                 raise AccountingError("版本已变化，请刷新核对", 409)
@@ -595,7 +709,7 @@ class MonthEnd:
                 if (
                     len(entries) != len(group["entries"])
                     or len(slips) != len(group["slips"])
-                    or allocate(entries, slips) != group["amount"]
+                    or allocate(entries, slips, group.get("split_basis", "")) != group["amount"]
                 ):
                     raise AccountingError("原清单或回单已变化", 409)
                 if signing:
@@ -628,7 +742,7 @@ class MonthEnd:
                 result.update(
                     status="ready",
                     errors=[],
-                    amount=allocate(entries, slips),
+                    amount=allocate(entries, slips, result.get("split_basis", "")),
                     rows=[dict(account=r["source_ref"], amount=r["amount_cents"]) for r in entries]
                     + [dict(account=r["receipt_no"], amount=r["amount_cents"]) for r in slips],
                 )
@@ -643,6 +757,13 @@ class MonthEnd:
                         )
                         if len(result["errors"]) >= 50:
                             break
+            if kind == "workbook" and not result["errors"]:
+                try:
+                    guard_asset_overlap(conn, book, result)
+                except AccountingError as exc:
+                    if signing:
+                        raise
+                    result.update(status="blocked", errors=[str(exc.detail)])
             if kind == "external" and not result["errors"]:
                 report = report_for(conn, b)
                 if result.get("report_hash") != (report["content_hash"] if report else None):
@@ -683,6 +804,10 @@ def mount_month_end(router, actor_dependency):
     @router.get(path)
     def state(book_id: str, actor=Depends(actor_dependency), svc=Depends(service)):
         return svc.state(actor, book_id)
+
+    @router.post(path + "/workbook/drafts")
+    def generate(book_id: str, p: Generate, actor=Depends(actor_dependency), svc=Depends(service)):
+        return svc.generate(actor, book_id, p.revision, p.digest)
 
     @router.get(path + "/{kind}/{revision}")
     def history(

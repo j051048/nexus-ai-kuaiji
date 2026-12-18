@@ -1,61 +1,93 @@
+export interface PickerAccount {
+  code: string;
+  name: string;
+  is_leaf?: boolean;
+  mapping_valid?: boolean;
+}
 export interface AccountChoice {
   code: string;
   name: string;
   selectable: boolean;
+  mappingIssue?: boolean;
 }
 
-export function isLeafAccount(code: string, accounts: { code: string }[]): boolean {
-  return !accounts.some(
-    (account) =>
-      account.code !== code &&
-      account.code.startsWith(code) &&
-      (account.code[code.length] === '.' || account.code.length === code.length + 2),
-  );
-}
-
-function isDescendant(accountCode: string, candidate: string): boolean {
-  return (
-    candidate.startsWith(accountCode) &&
-    candidate !== accountCode &&
-    (candidate[accountCode.length] === '.' || candidate.length === accountCode.length + 2)
-  );
-}
-
-export function accountChoices(
-  accounts: { code: string; name: string }[],
-  query: string,
-): AccountChoice[] {
-  const normalized = query.trim().toLocaleLowerCase();
-  const matched = accounts.filter((account) => {
-    if (!normalized) return true;
-    return (
-      account.code.toLocaleLowerCase().includes(normalized) ||
-      account.name.toLocaleLowerCase().includes(normalized)
-    );
-  });
-  const visible = new Set(matched.map((account) => account.code));
-  for (const account of matched) {
-    for (const parent of accounts) {
-      if (isDescendant(parent.code, account.code)) visible.add(parent.code);
-    }
-    if (!isLeafAccount(account.code, accounts)) {
-      for (const child of accounts) {
-        if (isDescendant(account.code, child.code)) visible.add(child.code);
+// Only infer the legacy directory when no formal leaf flag is available.
+// Look for actual intermediate codes instead of assuming a fixed child width.
+function hierarchy<T extends Omit<PickerAccount, 'name'>>(accounts: T[]) {
+  const index = new Map(accounts.map((a) => [a.code, a]));
+  const parents = new Map<string, string[]>();
+  const groups = new Set<string>();
+  for (const { code } of accounts) {
+    const ancestors: string[] = [];
+    for (let i = 1; i < code.length; i++) {
+      const key = code.slice(0, i);
+      const parent = index.get(key);
+      if (!parent || parent.is_leaf === true) continue;
+      const suffix = code.slice(i);
+      if (
+        suffix.startsWith('.') ||
+        (suffix.length === 2 && !suffix.includes('.')) ||
+        (i >= 4 && /^\d+$/.test(key) && /^\d{3}$/.test(suffix))
+      ) {
+        ancestors.push(key);
+        groups.add(key);
       }
     }
+    parents.set(code, ancestors);
   }
-  return accounts
-    .filter((account) => visible.has(account.code))
-    .map((account) => ({
-      code: account.code,
-      name: account.name,
-      selectable: isLeafAccount(account.code, accounts),
-    }))
-    .sort((left, right) => {
-      if (left.code === right.code) return 0;
-      if (isDescendant(left.code, right.code)) return -1;
-      if (isDescendant(right.code, left.code)) return 1;
-      return left.code.localeCompare(right.code, 'zh-CN', { numeric: true });
+  return { index, parents, leaf: (code: string) => index.get(code)?.is_leaf ?? !groups.has(code) };
+}
+
+export function isLeafAccount(code: string, accounts: Omit<PickerAccount, 'name'>[]): boolean {
+  return hierarchy(accounts).leaf(code);
+}
+
+export function accountChoices(accounts: PickerAccount[], query: string): AccountChoice[] {
+  const normalized = query.trim().toLocaleLowerCase();
+  const { index, parents, leaf } = hierarchy(accounts);
+  const visible = new Set<string>();
+  const children = new Map<string, string[]>();
+  for (const [child, keys] of parents) {
+    for (const key of keys) {
+      const rows = children.get(key) ?? [];
+      rows.push(child);
+      children.set(key, rows);
+    }
+  }
+  function include(seeds: string[], links: Map<string, string[]>) {
+    const pending = [...seeds],
+      seen = new Set<string>();
+    while (pending.length) {
+      const code = pending.pop()!;
+      if (seen.has(code)) continue;
+      seen.add(code);
+      visible.add(code);
+      for (const next of links.get(code) ?? []) pending.push(next);
+    }
+  }
+  const matched = accounts
+    .filter(
+      (a) =>
+        !normalized ||
+        a.code.toLocaleLowerCase().includes(normalized) ||
+        a.name.toLocaleLowerCase().includes(normalized),
+    )
+    .map((a) => a.code);
+  include(matched, parents);
+  include(matched, children);
+  const collator = new Intl.Collator('zh-CN', { numeric: true });
+  return [...visible]
+    .sort((a, b) =>
+      a === b ? 0 : a.startsWith(b) ? 1 : b.startsWith(a) ? -1 : collator.compare(a, b),
+    )
+    .map((code) => {
+      const a = index.get(code)!;
+      return {
+        code,
+        name: a.name,
+        selectable: leaf(code) && a.mapping_valid !== false,
+        ...(a.mapping_valid === false ? { mappingIssue: true } : {}),
+      };
     });
 }
 

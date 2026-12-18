@@ -543,7 +543,7 @@ export function BookWorkspaceShell({
                                       type="checkbox"
                                       aria-label="选择全部可导出凭证"
                                       disabled={
-                                        !detail.book.permissions.export ||
+                                        !detail.book.permissions.review ||
                                         !approvedDraftIds.length ||
                                         !!busy
                                       }
@@ -577,7 +577,7 @@ export function BookWorkspaceShell({
                                           type="checkbox"
                                           aria-label={`选择凭证 ${draft.description}`}
                                           disabled={
-                                            !detail.book.permissions.export ||
+                                            !detail.book.permissions.review ||
                                             draft.status !== 'approved' ||
                                             !!busy
                                           }
@@ -671,14 +671,17 @@ export function BookWorkspaceShell({
                           <button
                             className="button secondary small"
                             disabled={
-                              !detail.book.permissions.export ||
+                              !detail.book.permissions.review ||
                               !selectedIds.length ||
                               !!busy ||
                               reviewDirty
                             }
                             onClick={() => void exportDrafts()}
                           >
-                            {busy === 'export' ? <Spinner /> : <Download size={14} />}导出凭证 CSV
+                            {busy === 'export' ? <Spinner /> : <Download size={14} />}
+                            {detail.book.permissions.review && !detail.book.permissions.export
+                              ? '冻结交档案岗'
+                              : '导出凭证 CSV'}
                           </button>
                         </div>
                       </>

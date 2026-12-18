@@ -105,55 +105,76 @@ class PeriodicService:
 
     def create_asset(self, actor, request: DepreciableAsset):
         with self.db.transaction(write=True, actor=actor) as conn:
-            book, ledger_id = self._book(conn, actor, request.book_id, write=True)
-            self._account(
+            book, ledger = self._book(conn, actor, request.book_id, write=True)
+            if (
+                request.kind == "fixed"
+                and conn.execute(
+                    "SELECT 1 FROM periodic_evidence WHERE ledger_id=? AND company_id=? AND substr(stream,1,6)='asset:'",
+                    (ledger, book["company_id"]),
+                ).fetchone()
+            ):
+                raise AccountingError("本账套已启用购置验收，请从购置验收与资产变动提交建卡", 409)
+            return self._create_asset(conn, actor, request)
+
+    def _create_asset(self, conn, actor, request):
+        book, ledger_id = self._book(conn, actor, request.book_id, write=True)
+        self._account(
+            conn,
+            ledger_id,
+            request.expense_account_id,
+            request.expense_account_version,
+            book["period"],
+        )
+        self._account(
+            conn,
+            ledger_id,
+            request.accum_account_id,
+            request.accum_account_version,
+            book["period"],
+        )
+        if money_to_cents(request.residual) >= money_to_cents(request.cost):
+            raise AccountingError("残值必须小于原值", 422)
+        from ..documents.month_end import guard_asset_overlap, latest, workbook_items
+
+        if workbook_items(conn, book["id"]):
+            guard_asset_overlap(
                 conn,
-                ledger_id,
+                book,
+                json.loads(latest(conn, book["id"], "workbook")["result_json"]),
+                request.accum_account_id,
+            )
+        asset_id = uuid4().hex
+        conn.execute(
+            "INSERT INTO periodic_assets(id,book_id,kind,name,cost_cents,residual_cents,"
+            "life_months,start_period,accumulated_cents,expense_account_id,"
+            "expense_account_version,accum_account_id,accum_account_version,status,"
+            "created_by,created_at) VALUES(?,?,?,?,?,?,?,?,0,?,?,?,?,'active',?,?)",
+            (
+                asset_id,
+                book["id"],
+                request.kind,
+                request.name,
+                money_to_cents(request.cost),
+                money_to_cents(request.residual),
+                request.life_months,
+                request.start_period,
                 request.expense_account_id,
                 request.expense_account_version,
-                book["period"],
-            )
-            self._account(
-                conn,
-                ledger_id,
                 request.accum_account_id,
                 request.accum_account_version,
-                book["period"],
-            )
-            if money_to_cents(request.residual) >= money_to_cents(request.cost):
-                raise AccountingError("残值必须小于原值", 422)
-            asset_id = uuid4().hex
-            conn.execute(
-                "INSERT INTO periodic_assets(id,book_id,kind,name,cost_cents,residual_cents,"
-                "life_months,start_period,accumulated_cents,expense_account_id,"
-                "expense_account_version,accum_account_id,accum_account_version,status,"
-                "created_by,created_at) VALUES(?,?,?,?,?,?,?,?,0,?,?,?,?,'active',?,?)",
-                (
-                    asset_id,
-                    book["id"],
-                    request.kind,
-                    request.name,
-                    money_to_cents(request.cost),
-                    money_to_cents(request.residual),
-                    request.life_months,
-                    request.start_period,
-                    request.expense_account_id,
-                    request.expense_account_version,
-                    request.accum_account_id,
-                    request.accum_account_version,
-                    actor.user_id,
-                    now(),
-                ),
-            )
-            self._audit(
-                conn,
-                actor,
-                book["id"],
-                "periodic.asset.create",
-                asset_id,
-                {"reason": request.reason},
-            )
-            return {"id": asset_id, **request.model_dump()}
+                actor.user_id,
+                now(),
+            ),
+        )
+        self._audit(
+            conn,
+            actor,
+            book["id"],
+            "periodic.asset.create",
+            asset_id,
+            {"reason": request.reason},
+        )
+        return {"id": asset_id, **request.model_dump()}
 
     def _run(self, conn, book_id, run_key):
         return conn.execute(
@@ -174,6 +195,10 @@ class PeriodicService:
         fingerprint,
         reconciliation_json=None,
     ):
+        if asset_id:
+            from .register import guard_asset
+
+            guard_asset(conn, book, asset_id)
         run_id, draft_id = uuid4().hex, uuid4().hex
         stamp = now()
         conn.execute(
@@ -643,8 +668,21 @@ class PeriodicService:
         run = conn.execute("SELECT * FROM periodic_runs WHERE id=?", (draft["run_id"],)).fetchone()
         if run["status"] == "void":
             raise AccountingError("该草稿已被新的核对草稿替代，请办理新版本", 409)
+        if run["run_key"].startswith("workbook:"):
+            from ..documents.month_end import signed_workbook
+
+            signed_workbook(
+                conn,
+                self.accounting.access.book(conn, actor, draft["book_id"]),
+                run["input_fingerprint"],
+            )
         if not run["asset_id"]:
             return
+        from .register import guard_asset
+
+        guard_asset(
+            conn, self.accounting.access.book(conn, actor, draft["book_id"]), run["asset_id"]
+        )
         if run["reconciliation_json"]:
             from .reconciliation import preview
 
@@ -837,6 +875,8 @@ class PeriodicService:
                 ).fetchone()
             )
             can_operate = bool(book["permissions"]["review"]) and not locked
+            authority = ClosingAuthorityService._authority(conn, book["company_id"])
+            closing_mode = authority["mode"] if authority["confirmed"] else "unconfirmed"
             accounts = [
                 dict(row)
                 for row in conn.execute(
@@ -848,6 +888,22 @@ class PeriodicService:
                     (ledger_id, book["period"], book["period"]),
                 ).fetchall()
             ]
+            from .register import history, active
+
+            changes = history(conn, book, ledger_id)
+            status = {}
+            for key, events in changes.items():
+                if not key.startswith("asset:"):
+                    continue
+                chosen = active(events)
+                if chosen:
+                    if events[-1]["step"] == "submit":
+                        status[chosen[0]["asset_id"]] = "pending"
+                    elif (
+                        chosen[-1]["data"]["action"] in ("dispose", "loss")
+                        and chosen[-1]["period"] <= book["period"]
+                    ):
+                        status[chosen[0]["asset_id"]] = "disposed"
             assets = []
             for row in conn.execute(
                 "SELECT a.*,b.period AS origin_period FROM periodic_assets a "
@@ -872,6 +928,7 @@ class PeriodicService:
                 assets.append(
                     {
                         **dict(row),
+                        "status": status.get(row["id"], row["status"]),
                         "origin_book_id": row["book_id"],
                         "book_id": book["id"],
                         "posted_cents": int(posted),
@@ -908,7 +965,9 @@ class PeriodicService:
                 "scope": scope,
                 "locked": locked,
                 "can_generate": can_operate,
+                "closing_mode": closing_mode,
                 "accounts": accounts,
+                "asset_register": any(k.startswith("asset:") for k in changes),
                 "assets": assets,
                 "drafts": drafts,
             }

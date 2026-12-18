@@ -174,6 +174,15 @@ class AccessControl:
             )
             if flag
         )
+        if delegated and book["_access_archive_managed"]:
+            delegated = (
+                book["_access_firm_role"] == "reviewer"
+                and book["_access_book_role"] == "viewer"
+                and not duty_roles
+                and not payment_roles
+                and not voucher_roles
+                and not funding_roles
+            )
         permissions = self.permissions(
             book["_access_firm_role"],
             book["_access_book_role"],
@@ -237,6 +246,28 @@ class AccessControl:
             "permissions": {k: v for k, v in permissions.items() if k != "read"},
             "effective_conflicts": conflicts,
         }
+
+    @staticmethod
+    def can_prepare(conn, actor, book):
+        return book["permissions"]["review"] or (
+            book["permissions"]["edit"]
+            and bool(
+                conn.execute(
+                    "SELECT 1 FROM book_duty_roles d JOIN memberships m ON m.firm_id=d.firm_id AND m.user_id=d.user_id "
+                    "JOIN book_access ba ON ba.firm_id=d.firm_id AND ba.book_id=d.book_id AND ba.user_id=d.user_id "
+                    "WHERE d.book_id=? AND d.firm_id=? AND d.user_id=? AND d.state='active' AND d.role='accounting_operator' "
+                    "AND m.role='operator' AND ba.role='editor'",
+                    (book["id"], actor.firm_id, actor.user_id),
+                ).fetchone()
+            )
+        )
+
+    def preparation_book(self, conn, actor, book_id):
+        """Only prepare evidence. Review, lock and publication still require review."""
+        book = self.book(conn, actor, book_id)
+        if not self.can_prepare(conn, actor, book):
+            return self.book(conn, actor, book_id, "review")
+        return book
 
     @staticmethod
     def separation_required(conn, firm_id):

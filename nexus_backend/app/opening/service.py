@@ -224,12 +224,27 @@ class OpeningService:
         return row
 
     def _validate_account_shape(self, conn, ledger_id, request, account_id=None):
+        if request.effective_to and request.effective_to < request.effective_from:
+            raise AccountingError("科目结束期间不能早于开始期间", 422)
+        if conn.execute(
+            "SELECT 1 FROM ledger_periods p JOIN periods t ON t.book_id=p.book_id "
+            "WHERE p.ledger_id=? AND t.period=? AND (t.status<>'open' OR EXISTS "
+            "(SELECT 1 FROM internal_period_locks l WHERE l.book_id=p.book_id AND l.period=t.period))",
+            (ledger_id, request.effective_from),
+        ).fetchone():
+            raise AccountingError("生效期间已经锁定，请在开放期间维护科目", 409)
         parent = None
         level = 1
         if request.parent_account_id:
             if request.parent_account_id == account_id:
                 raise AccountingError("科目不能以自身为父级", 422)
             parent = self._account(conn, ledger_id, request.parent_account_id)
+            if (
+                parent["status"] != "active"
+                or parent["effective_from"] > request.effective_from
+                or (parent["effective_to"] and parent["effective_to"] < request.effective_from)
+            ):
+                raise AccountingError("上级科目在生效月份不可用", 409)
             level = int(parent["level"]) + 1
             if level > 6:
                 raise AccountingError("科目层级最多 6 级", 422)
@@ -248,6 +263,21 @@ class OpeningService:
                         (cursor, cursor),
                     ).fetchone()
                     cursor = row["parent_account_id"] if row else None
+        if account_id:
+            children = conn.execute(
+                "SELECT v.effective_to FROM ledger_accounts a JOIN ledger_account_versions v "
+                "ON a.id=v.account_id AND a.current_version=v.version WHERE a.ledger_id=? AND v.parent_account_id=? AND a.status='active'",
+                (ledger_id, account_id),
+            ).fetchall()
+            if children and (
+                request.is_leaf
+                or any(
+                    request.effective_to
+                    and (not c["effective_to"] or c["effective_to"] > request.effective_to)
+                    for c in children
+                )
+            ):
+                raise AccountingError("存在下级科目，不能改成末级或提前停用上级", 409)
         conflict = conn.execute(
             "SELECT 1 FROM ledger_account_versions v JOIN ledger_accounts a ON a.id=v.account_id "
             "WHERE a.ledger_id=? AND v.code=? AND v.status IN ('draft','active') "
@@ -358,6 +388,10 @@ class OpeningService:
             _, level = self._validate_account_shape(
                 conn, ledger["id"], request, account_id=account_id
             )
+            if current["parent_account_id"] != request.parent_account_id:
+                raise AccountingError("正式科目不能直接改挂上级，请另建科目并核对历史余额", 409)
+            if request.effective_from < current["effective_from"]:
+                raise AccountingError("不能追溯改写旧版科目的生效期间", 409)
             version = request.expected_version + 1
             conn.execute(
                 "INSERT INTO ledger_account_versions(id,account_id,ledger_id,firm_id,company_id,version,"
@@ -429,8 +463,19 @@ class OpeningService:
             account = self._account(
                 conn, book["ledger_id"], request.account_id, request.account_version
             )
+            from .foundation import require_open
+
+            require_open(conn, book)
+            if account["current_version"] != request.account_version:
+                raise AccountingError("正式科目版本已变化，请重新选择", 409)
+            if (
+                account["status"] != "active"
+                or account["effective_from"] > book["period"]
+                or (account["effective_to"] and account["effective_to"] < book["period"])
+            ):
+                raise AccountingError("正式科目不在本期有效范围", 409)
             exists = conn.execute(
-                "SELECT 1 FROM accounts WHERE book_id=? AND code=?",
+                "SELECT auxiliary_requirements FROM accounts WHERE book_id=? AND code=? AND active=1",
                 (book["id"], request.book_account_code),
             ).fetchone()
             if not exists:
@@ -439,6 +484,22 @@ class OpeningService:
                 "SELECT * FROM ledger_account_mappings WHERE book_id=? AND book_account_code=?",
                 (book["id"], request.book_account_code),
             ).fetchone()
+            if (
+                request.expected_mapping is not None
+                or conn.execute(
+                    "SELECT 1 FROM book_setup_events WHERE book_id=?", (book["id"],)
+                ).fetchone()
+            ):
+                if not account["is_leaf"]:
+                    raise AccountingError("仅可映射到正式末级科目", 409)
+                if set(json.loads(exists["auxiliary_requirements"])) != set(
+                    json.loads(account["auxiliary_requirements"])
+                ):
+                    raise AccountingError("两边辅助核算要求不一致，请先核对", 409)
+            if request.expected_mapping is not None and request.expected_mapping != (
+                f"{prior['account_id']}:{prior['account_version']}" if prior else ""
+            ):
+                raise AccountingError("原科目映射已变化，请刷新后重新核对", 409)
             if prior and (
                 prior["account_id"] != request.account_id
                 or int(prior["account_version"]) != request.account_version

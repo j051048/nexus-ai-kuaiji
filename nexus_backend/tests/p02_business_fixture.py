@@ -227,7 +227,7 @@ def _opening(client, h, ids, state):
         client,
         "POST",
         "/api/posting/opening-bindings",
-        h["owner"],
+        h["reviewer"] if h.get("independent") else h["owner"],
         {"book_id": book, "package_version_id": version["id"], "reason": REASON},
         201,
     )
@@ -281,6 +281,16 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
     h = headers
     book, company = _id(ids["book"]), _id(ids["company"])
     state = {"book_id": book, "company_id": company, "period": PERIOD}
+    if h.get("independent"):
+        _opening(client, h, ids, state)
+    if not h.get("independent") or "prior_close" not in ids:
+        call(
+            client,
+            "PUT",
+            f"/api/companies/{company}/intelligence/settings",
+            h["owner"],
+            {"enabled": True},
+        )
     fields = {
         "occurred_on": DAY,
         "description": "P02合成办公耗材",
@@ -339,13 +349,6 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         ).json()
     call(
         client,
-        "PUT",
-        f"/api/companies/{company}/intelligence/settings",
-        h["owner"],
-        {"enabled": True},
-    )
-    call(
-        client,
         "POST",
         event_path + "/ocr",
         h["employee"],
@@ -395,7 +398,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
     call(
         client,
         "POST",
-        f"/api/books/{book}/exports",
+        f"/api/books/{book}/exports" + ("/freeze" if h.get("freeze_for_archive") else ""),
         h.get("export_check", h["accountant"]),
         {"draft_ids": [draft_id], "idempotency_key": uuid4().hex},
         409,
@@ -407,7 +410,8 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         h["reviewer"],
         {"expected_version": draft["version"]},
     ).json()
-    _opening(client, h, ids, state)
+    if not h.get("independent"):
+        _opening(client, h, ids, state)
     voucher = call(
         client,
         "POST",
@@ -435,9 +439,14 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
             for code in ("2202", "1002")
         ],
     }
-    manual = call(client, "POST", "/api/posting/manual-requests", h["owner"], request, 201).json()[
-        "request"
-    ]
+    manual = call(
+        client,
+        "POST",
+        "/api/posting/manual-requests",
+        h["accountant"] if h.get("independent") else h["owner"],
+        request,
+        201,
+    ).json()["request"]
     policy = call(client, "GET", f"/api/books/{book}/review-policy", h["reviewer"]).json()["policy"]
     manual = call(
         client,
@@ -454,7 +463,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         client,
         "POST",
         f"/api/posting/manual-requests/{manual['id']}/post",
-        h["owner"],
+        h["reviewer"] if h.get("independent") else h["owner"],
         {"expected_version": manual["version"], "command_key": request["command_key"]},
         201,
     ).json()
@@ -485,7 +494,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         client,
         "POST",
         f"/api/books/{book}/ledger/entities",
-        h["owner"],
+        h["reviewer"] if h.get("independent") else h["owner"],
         {
             "kind": "counterparty",
             "code": f"P02-EMPLOYEE{SUFFIX}",
@@ -498,7 +507,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         client,
         "POST",
         "/api/subledger/control-accounts",
-        h["owner"],
+        h["reviewer"] if h.get("independent") else h["owner"],
         {
             "book_id": book,
             "kind": "payable",
@@ -519,7 +528,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
                 client,
                 "POST",
                 "/api/subledger/items",
-                h["owner"],
+                h["reviewer"] if h.get("independent") else h["owner"],
                 {
                     "book_id": book,
                     "kind": "payable",
@@ -540,7 +549,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         client,
         "POST",
         "/api/subledger/allocations",
-        h["owner"],
+        h["reviewer"] if h.get("independent") else h["owner"],
         {
             "book_id": book,
             "voucher_id": state["payment_voucher_id"],
@@ -556,7 +565,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         client,
         "POST",
         "/api/subledger/bank-accounts",
-        h["owner"],
+        h["reviewer"] if h.get("independent") else h["owner"],
         {
             "book_id": book,
             "name": f"P02虚构银行账户{SUFFIX}",
@@ -575,7 +584,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         client,
         "POST",
         f"/api/books/{book}/import-wizard/files",
-        h["owner"],
+        h["accountant"] if h.get("independent") else h["owner"],
         files={"file": ("synthetic-bank.csv", csv, "text/csv")},
         expected=201,
     ).json()
@@ -583,7 +592,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         client,
         "POST",
         f"/api/books/{book}/import-wizard/previews",
-        h["owner"],
+        h["accountant"] if h.get("independent") else h["owner"],
         {
             "file_id": original["file_id"],
             "namespace": "p02-" + uuid4().hex,
@@ -617,14 +626,14 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         client,
         "POST",
         f"/api/books/{book}/import-wizard/previews/{preview['id']}/confirm",
-        h["owner"],
+        h["accountant"] if h.get("independent") else h["owner"],
         {"remember_mapping": False},
     )
     line = call(
         client,
         "POST",
         "/api/subledger/bank-lines",
-        h["owner"],
+        h["reviewer"] if h.get("independent") else h["owner"],
         {
             "book_id": book,
             "bank_account_id": bank["id"],
@@ -639,7 +648,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         client,
         "POST",
         f"/api/subledger/bank-lines/{line['id']}/match",
-        h["owner"],
+        h["reviewer"] if h.get("independent") else h["owner"],
         {"voucher_line_id": bank_voucher_line["id"]},
     )
     coverage_payload = {
@@ -668,12 +677,17 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
             client,
             "POST",
             "/api/subledger/bank-coverages",
-            h["owner"],
+            h["accountant"] if h.get("independent") else h["owner"],
             {**coverage_payload, **changed},
             status,
         )
     coverage = call(
-        client, "POST", "/api/subledger/bank-coverages", h["owner"], coverage_payload, 201
+        client,
+        "POST",
+        "/api/subledger/bank-coverages",
+        h["accountant"] if h.get("independent") else h["owner"],
+        coverage_payload,
+        201,
     ).json()
     state.update(
         coverage_id=coverage["id"],
@@ -700,7 +714,7 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         client,
         "POST",
         f"/api/subledger/bank-coverages/{coverage['id']}/review",
-        h["owner"],
+        h["accountant"] if h.get("independent") else h["owner"],
         review_payload,
         403,
     )
@@ -732,15 +746,23 @@ def complete_close_delivery(client, headers, ids, state, *, stop_after_report_va
     """Review/export, internally lock, publish, then exact customer signature."""
     h, book = headers, state["book_id"]
     draft_path = f"/api/books/{book}/drafts/{state['draft_id']}"
-    draft = call(client, "GET", draft_path, h["owner"]).json()
+    draft = call(
+        client, "GET", draft_path, h["reviewer"] if h.get("independent") else h["owner"]
+    ).json()
     export = call(
         client,
         "POST",
-        f"/api/books/{book}/exports",
-        h.get("exporter", h["owner"]),
+        f"/api/books/{book}/exports" + ("/freeze" if h.get("freeze_for_archive") else ""),
+        h["reviewer"] if h.get("freeze_for_archive") else h.get("exporter", h["owner"]),
         {"draft_ids": [draft["id"]], "idempotency_key": uuid4().hex},
         200,
     ).json()
+    if h.get("freeze_for_archive"):
+        assert "csv" not in export
+        target = f"/api/books/{book}/exports/{export['id']}"
+        call(client, "GET", target, h["reviewer"], expected=403)
+        released = call(client, "GET", target, h["exporter"]).json()
+        assert released["id"] == export["id"] and draft["id"] in released["csv"]
     state["export_id"] = export["id"]
     receipt_lines = [
         {
@@ -795,7 +817,7 @@ def complete_close_delivery(client, headers, ids, state, *, stop_after_report_va
         client,
         "POST",
         "/api/subledger/bank-coverages",
-        h["owner"],
+        h["accountant"] if h.get("independent") else h["owner"],
         {**state["coverage_payload"], "reason": "锁期后不得变更已审覆盖依据"},
         409,
     )
@@ -811,7 +833,7 @@ def complete_close_delivery(client, headers, ids, state, *, stop_after_report_va
         client,
         "PUT",
         f"/api/books/{book}/service-plan",
-        h["owner"],
+        h["reviewer"] if h.get("independent") else h["owner"],
         {
             "expected_version": 0,
             "contact_user_id": _id(ids["users"]["customer"]),

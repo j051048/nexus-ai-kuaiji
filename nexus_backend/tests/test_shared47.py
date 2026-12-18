@@ -14,7 +14,7 @@ def test_shared_five(local_pilot, monkeypatch):
     run_team(local_pilot, monkeypatch)
 
 
-def run_team(env, monkeypatch):
+def run_team(env, monkeypatch, *, independent=False):
     matrix = _prepare_matrix(env, uuid4().hex[:8], shared=True)
     assert len({p.id for c in matrix.companies.values() for p in c.team.values()}) == 5
     from collections import Counter
@@ -22,18 +22,31 @@ def run_team(env, monkeypatch):
 
     original = journey.call
     actions = Counter()
+    setup = Counter()
+    daily = Counter()
     people = {p.headers["Authorization"]: key for key, p in matrix.companies[0].team.items()}
     people[env.owner_headers["Authorization"]] = "administrator"
 
     def audited(client, method, path, headers, *args, **kwargs):
         result = original(client, method, path, headers, *args, **kwargs)
         if method != "GET" and result.status_code < 300:
-            actions[people.get(headers["Authorization"], "external"), path.split("/")[2]] += 1
+            person = people.get(headers["Authorization"], "external")
+            area = path.split("/")[2]
+            actions[person, area] += 1
+            if independent and person == "administrator":
+                assert (
+                    path.startswith("/api/opening/")
+                    or path.endswith("/ledger/managers")
+                    or path.endswith("/intelligence/settings")
+                ), path
+                setup[area] += 1
+            if independent and area == "reports":
+                daily[person, path.split("/")[-1]] += 1
         return result
 
     monkeypatch.setattr(journey, "call", audited)
     monkeypatch.setattr("shared_month_fixture.call", audited)
-    _run_flows(env, matrix, monkeypatch)
+    _run_flows(env, matrix, monkeypatch, independent=independent)
     for data in matrix.companies.values():
         first, second = data.states
         assert first["bank_closing_cents"] == 973190
@@ -42,12 +55,28 @@ def run_team(env, monkeypatch):
         assert first["payable_remaining_cents"] == second["payable_remaining_cents"] == 1000000
         assert first["batch_id"] != second["batch_id"]
     _assert_matrix_and_isolation(env, matrix)
-    _assert_separation_and_leave(env, matrix)
-    assert actions["administrator", "reports"] and actions["administrator", "b04-close"]
-    assert actions["A", "books"] and actions["administrator", "tplus"]
+    if independent:
+        assert daily == {
+            ("B", "reports"): 20,
+            ("B", "validate"): 20,
+            ("E", "review"): 20,
+            ("E", "publish"): 10,
+        }, daily
+        assert setup["books"] == 10 and setup["companies"] == 5
+        assert actions["B", "b04-close"] == 20 and actions["E", "b04-close"] == 20
+        assert actions["A", "tplus"] and actions["E", "tplus"]
+        assert all(
+            s["strict_five_blocker"] is None for d in matrix.companies.values() for s in d.states
+        )
+    else:
+        _assert_separation_and_leave(env, matrix)
+        assert actions["administrator", "reports"] and actions["administrator", "b04-close"]
+        assert actions["A", "books"] and actions["administrator", "tplus"]
     evidence = {
-        "strict_five": False,
-        "augmented": True,
+        "strict_five": independent,
+        "augmented": not independent,
+        "admin_setup_only": dict(setup),
+        "report_steps": [[a, b, n] for (a, b), n in sorted(daily.items())],
         "successful_mutating_requests_including_replays": [
             [actor, area, n] for (actor, area), n in sorted(actions.items())
         ],
@@ -110,6 +139,14 @@ def run_team(env, monkeypatch):
         assert len({r[key] for r in evidence["periods"] if r[key]}) == 10
     assert all(r["customer_acknowledged"] for r in evidence["periods"])
     import json
+
+    if independent:
+        from scripts.shared_pilot_records import export_records
+
+        export_records(evidence, env.originals.parent / "daily-records")
+        from five_leave_fixture import exercise_leave
+
+        evidence["separate_leave_drill"] = exercise_leave(env, monkeypatch, matrix)
 
     (env.originals.parent / "team-evidence.json").write_text(
         json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf8"

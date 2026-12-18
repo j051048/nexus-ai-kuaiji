@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from './api';
+import { ClosingAuthorityPanel } from './ClosingAuthorityPanel';
 import { closingRequestBody } from './closing-command';
 import type { Session } from './types';
 import { useScopedQuery } from './useScopedQuery';
@@ -15,6 +16,7 @@ import { SettlementDetail } from './SettlementDetail';
 import { AssetReconciliation } from './AssetReconciliation';
 import { AssetVehicleLinkEditor } from './AssetVehicleLinkEditor';
 
+const Register = lazy(() => import('./PeriodRegister'));
 type Props = {
   session: Session;
   bookId: string;
@@ -278,6 +280,9 @@ function Periodic({ session, bookId, companyId, period, onChanged, onVoucher }: 
     );
   return (
     <>
+      <Suspense fallback={null}>
+        <Register mode="asset" session={session} bookId={bookId} onSaved={query.reload} />
+      </Suspense>
       <p>资产卡片 → 生成草稿 → 另一位会计独立复核 → 正式记账。查看和生成草稿不会自动记账或导出。</p>
       <button
         type="button"
@@ -322,7 +327,25 @@ function Periodic({ session, bookId, companyId, period, onChanged, onVoucher }: 
               onSave={(body) => command('/periodic/assets', body)}
             />
           )}
-          {data.can_generate && data.accounts.length > 0 && (
+          {data.closing_mode === null && <p role="alert">未读取到结转方式，请刷新后再办理结转。</p>}
+          {data.closing_mode === 'unconfirmed' && (
+            <p role="status">尚未核定对外结转方式。仅供内部核算，请先由主管核定正式账来源。</p>
+          )}
+          {(data.closing_mode === 'tplus_voucher' || data.closing_mode === 'hybrid') && (
+            <section className="review-section" aria-label="外部结转核对">
+              <h3>期间损益结转 · {data.closing_mode === 'hybrid' ? '混合核对' : '在 T+ 办理'}</h3>
+              <p>请核对外部结转凭证和实际记账结果，本期不再生成内部结转凭证。</p>
+              <details>
+                <summary>查看结转依据与回执</summary>
+                <ClosingAuthorityPanel
+                  session={session}
+                  bookId={bookId}
+                  readOnly={!data.can_generate}
+                />
+              </details>
+            </section>
+          )}
+          {data.can_generate_closing && data.accounts.length > 0 && (
             <section className="review-section" aria-label="期末结转">
               <h3>期末结转</h3>
               <p>
@@ -378,6 +401,8 @@ function Periodic({ session, bookId, companyId, period, onChanged, onVoucher }: 
                 原值 {amount(asset.cost_cents)} 元 · 残值 {amount(asset.residual_cents)} 元 ·
                 已记账计提 {amount(asset.posted_cents)} 元
               </p>
+              {asset.status === 'pending' && <p>有待确认变动，请先办理卡片核对。</p>}
+              {asset.status === 'disposed' && <p>本期已停提</p>}
               {data.can_generate && asset.status === 'active' && (
                 <button
                   type="button"
@@ -588,7 +613,7 @@ function AssetForm({
           <label>
             资产类型
             <select name="kind">
-              <option value="fixed">固定资产</option>
+              {!data.asset_register && <option value="fixed">固定资产</option>}
               <option value="intangible">无形资产</option>
             </select>
           </label>

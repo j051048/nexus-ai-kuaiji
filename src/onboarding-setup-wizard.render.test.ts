@@ -71,7 +71,7 @@ describe('opening setup wizard list', () => {
     const html = renderToStaticMarkup(
       createElement(SetupStepList, { body: body([step({ complete: true })]) }),
     );
-    expect(html).toContain('开账准备 1/1 项已完成，可以开始本月记账。');
+    expect(html).toContain('开账准备 1/1 项已完成，请按核定的主账与结转方式办理。');
     expect(html).toContain('已完成');
     expect(html).not.toContain('待办理');
   });

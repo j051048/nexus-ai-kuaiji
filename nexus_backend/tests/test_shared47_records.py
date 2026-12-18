@@ -73,3 +73,30 @@ def test_local_records_only_and_no_missing_denominators(tmp_path):
     invalid(lambda d: d["scorecard"].pop())
     invalid(lambda d: d["scorecard"][1].__setitem__(4, "0"))
     invalid(lambda d: d.update(successful_mutating_requests_including_replays=[]))
+
+
+def test_daily_scope_cannot_absorb_governance(tmp_path):
+    data = _example()
+    data.update(
+        strict_five=True, augmented=False, admin_setup_only=dict(books=10, companies=5, opening=120)
+    )
+    for r in data["periods"]:
+        r["strict_five_blocker"] = None
+    calls = [["administrator", a, n] for a, n in data["admin_setup_only"].items()]
+    calls.extend(
+        [
+            ["B", "reports", 40],
+            ["E", "reports", 30],
+            ["B", "b04-close", 20],
+            ["E", "b04-close", 20],
+            ["E", "tplus", 20],
+            ["A", "tplus", 40],
+            ["C", "business", 10],
+            ["D", "business", 10],
+        ]
+    )
+    data["successful_mutating_requests_including_replays"] = calls
+    export_records(data, tmp_path / "daily")
+    calls.append(["administrator", "posting", 1])
+    with pytest.raises(ValueError):
+        export_records(data, tmp_path / "bad")

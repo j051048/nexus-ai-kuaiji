@@ -649,6 +649,9 @@ class ConnectorService:
             return self._preview(conn, actor, book, payload)
 
     def _preview(self, conn, actor, book, p):
+        from ..accounting.intake_range import intake_range
+
+        window = intake_range(book["period"], p)
         if not p.auto_run or (
             not p.channel.startswith("chuguan_") and p.channel != "weaver_oa_paid"
         ):
@@ -674,6 +677,7 @@ class ConnectorService:
         seen = {}
         positions = parsed.get("row_positions") or []
         dates = {
+            "chuguan_contract": "signed_date",
             "chuguan_receivable": "receivable_date",
             "chuguan_receipt": "receipt_date",
             "chuguan_settlement": "settlement_date",
@@ -690,7 +694,11 @@ class ConnectorService:
                 key = result["external_key"]
                 record = result["record"]
                 date = record.get(dates.get(p.channel, ""))
-                if date and date[:7] != book["period"]:
+                if window and not date:
+                    raise ValueError("缺少业务日期，无法核对采集区间")
+                if window and not window[0] <= date <= window[1]:
+                    raise ValueError("业务日期超出采集区间")
+                if date and p.channel != "chuguan_contract" and date[:7] != book["period"]:
                     raise ValueError("业务日期与办理期间不一致")
                 previous = seen.get(key)
                 if previous is not None and previous != record:
@@ -712,6 +720,9 @@ class ConnectorService:
                     dict(
                         line=line,
                         status="error",
+                        column=mapping.get(dates.get(p.channel, ""))
+                        if "日期" in str(exc)
+                        else next((v for v in mapping.values() if v and v in str(exc)), None),
                         reason=exc.detail if isinstance(exc, AccountingError) else str(exc),
                     )
                 )
@@ -744,8 +755,10 @@ class ConnectorService:
             options,
             template["version"] if template else 1,
             items,
+            *([window] if window else []),
         ]
         return dict(
+            template_version=template["version"] if template else 1,
             book_id=book["id"],
             period=book["period"],
             fingerprint=_sha256(json.dumps(stamp, sort_keys=True, ensure_ascii=False)),
@@ -757,6 +770,8 @@ class ConnectorService:
 
     def create_import(self, actor, payload, *, preview=None):
         preview = preview or payload.preview_fingerprint
+        if (payload.date_from is not None or payload.date_to is not None) and not preview:
+            raise AccountingError("请先检查本次采集区间与资料", 409)
         if not payload.filename.lower().endswith(".csv"):
             raise AccountingError("登记通道当前仅接受 CSV 文件（.csv）", 422)
         filename = payload.filename.replace("\\", "/").split("/")[-1].strip()
@@ -784,7 +799,9 @@ class ConnectorService:
             ).fetchone()
             if existing is not None:
                 if (
-                    existing["file_sha256"] != file_sha
+                    existing["date_from"] != payload.date_from
+                    or existing["date_to"] != payload.date_to
+                    or existing["file_sha256"] != file_sha
                     or existing["book_id"] != payload.book_id
                     or existing["sync_mode"] != payload.sync_mode
                     or (payload.template_id and payload.template_id != existing["template_id"])
@@ -813,9 +830,9 @@ class ConnectorService:
                 "file_sha256, file_size, content_text, idempotency_key, trigger_source, state, "
                 "total_rows, accepted_rows, duplicate_rows, rejected_rows, error_message, "
                 "book_id, sync_mode, summary_json, "
-                "created_by, created_at, finished_at) "
+                "created_by, created_at, date_from,date_to,finished_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', 'queued', 0, 0, 0, 0, '', "
-                "?, ?, '{}', ?, ?, NULL)",
+                "?, ?, '{}', ?, ?, ?, ?, NULL)",
                 (
                     import_id,
                     actor.firm_id,
@@ -832,6 +849,8 @@ class ConnectorService:
                     payload.sync_mode,
                     actor.user_id,
                     at,
+                    payload.date_from,
+                    payload.date_to,
                 ),
             )
             self._audit(

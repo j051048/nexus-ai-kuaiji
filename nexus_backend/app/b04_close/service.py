@@ -73,7 +73,7 @@ class CloseService:
         # Discover the target with normal authorization, then authorize again
         # after entering the company's established shared-global/company gate.
         with self.db.transaction(actor=actor) as conn:
-            return self._book(conn, actor, book_id, write=True)["company_id"]
+            return self.accounting.access.preparation_book(conn, actor, book_id)["company_id"]
 
     def _company_for_run(self, actor, run_id):
         with self.db.transaction(actor=actor) as conn:
@@ -166,7 +166,18 @@ class CloseService:
                 "detail": report_content["checks"],
             },
         ]
+        from ..periodic.register import register_check
+
         evidence = month_check(conn, book)
+        records = register_check(conn, book, trial)
+        if records:
+            if not evidence:
+                evidence = {"status": "pass", "detail": {"pending": [], "total": 0}}
+            evidence["detail"]["register"] = records["fingerprint"]
+            if records["pending"]:
+                evidence["status"] = "blocked"
+                evidence["detail"]["pending"].extend(records["pending"])
+                evidence["detail"]["total"] += len(records["pending"])
         if evidence:
             # The database requires exactly eight checks. This evidence belongs
             # to the existing period-end work, including its original blockers.
@@ -272,7 +283,7 @@ class CloseService:
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
-            book = self._book(conn, actor, request.book_id, write=True)
+            book = self.accounting.access.preparation_book(conn, actor, request.book_id)
             if request.period != book["period"]:
                 raise AccountingError("月结期间与账套期间不一致", 422)
             if conn.execute(
@@ -448,14 +459,20 @@ class CloseService:
             row = self._run(conn, actor, run_id)
             return {"close": dict(row), "checks": json.loads(row["checks_json"])}
 
-    def list(self, actor, book_id):
+    def list(self, actor, book_id, *, with_capabilities=False):
         with self.db.transaction(actor=actor) as conn:
             book = self._book(conn, actor, book_id)
             rows = conn.execute(
                 "SELECT * FROM internal_close_runs WHERE book_id=? ORDER BY period DESC,version DESC",
                 (book["id"],),
             ).fetchall()
-            return [dict(row) for row in rows]
+            runs = [dict(row) for row in rows]
+            if with_capabilities:
+                return {
+                    "runs": runs,
+                    "can_prepare": self.accounting.access.can_prepare(conn, actor, book),
+                }
+            return runs
 
     def _run(self, conn, actor, run_id, write=False):
         row = conn.execute("SELECT * FROM internal_close_runs WHERE id=?", (run_id,)).fetchone()

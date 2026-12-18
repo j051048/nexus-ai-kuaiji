@@ -23,9 +23,20 @@ type Result = {
   status: 'overdue' | 'blocked' | 'ready' | 'pending_report' | 'signed' | 'stale';
   digest: string;
   errors: string[];
+  split_basis?: string;
+  blocks_detail?: {
+    template: string;
+    group: string;
+    vehicle: string;
+    debit: number;
+    credit: number;
+    cell: string;
+  }[];
   blocks?: number;
   sheets?: number;
   rows: {
+    original_cents?: number;
+    part?: string;
     sheet?: string;
     account: string;
     amount: number;
@@ -40,6 +51,7 @@ type Entry = {
   id: string;
   version: number;
   source_ref: string;
+  invoice_status?: string;
   payment_date: string;
   supplier_name: string;
   amount_cents: number;
@@ -57,6 +69,7 @@ type State = Record<Kind, Result | null> & {
   resubmit_paid: number[];
   policy: { version: number; required: string[] } | null;
   history: Pick<Result, 'kind' | 'revision' | 'step'>[];
+  drafts?: { id: string; status: string; description: string }[];
   entries: Entry[];
   slips: {
     id: string;
@@ -66,7 +79,13 @@ type State = Record<Kind, Result | null> & {
     amount_cents: number;
   }[];
 };
-type Props = { session: Session; bookId: string; kind: Kind; reviewOnly?: boolean };
+type Props = {
+  session: Session;
+  bookId: string;
+  kind: Kind;
+  reviewOnly?: boolean;
+  onBusyChange?: (b: boolean) => void;
+};
 const labels = {
   overdue: '已到期，请回到规费差异待办处理',
   blocked: '有异常，修正后重传',
@@ -90,6 +109,13 @@ function Comparison({ record: r }: { record: Result }) {
           · {r.sheets} 张表 · {r.blocks} 个凭证块
         </>
       )}
+      {r.split_basis && <p>分次支付依据 · {r.split_basis}</p>}
+      {r.blocks_detail?.map((t) => (
+        <div key={t.cell}>
+          {t.template} / {t.group} · {t.vehicle}　借 {money(t.debit)}　贷 {money(t.credit)}　差额{' '}
+          {money(t.debit - t.credit)} 元
+        </div>
+      ))}
       {r.errors.map((e, i) => (
         <div key={i} role="alert">
           {e}
@@ -116,7 +142,12 @@ function Comparison({ record: r }: { record: Result }) {
                 <tr key={i}>
                   <td>
                     {row.sheet
-                      ? row.sheet + ' · ' + row.line
+                      ? row.sheet +
+                        ' · ' +
+                        row.line +
+                        (row.part
+                          ? ' · ' + row.part + ' 原额 ' + money(row.original_cents ?? 0)
+                          : '')
                       : r.kind === 'adjustment'
                         ? '规费'
                         : '已付'}
@@ -158,11 +189,12 @@ export function MonthEvidence(props: Props) {
     />
   );
 }
-function Panel({ session, bookId, kind, reviewOnly }: Props) {
+function Panel({ session, bookId, kind, reviewOnly, onBusyChange }: Props) {
   const [s, set] = useState<State | null>(null);
   const [error, fail] = useState('');
   const [due, setDue] = useState('');
   const [target, setTarget] = useState('');
+  const [basis, setBasis] = useState('');
   const [reason, setReason] = useState('');
   const [busy, pending] = useState(false);
   const [old, show] = useState<Result | null>(null);
@@ -174,6 +206,7 @@ function Panel({ session, bookId, kind, reviewOnly }: Props) {
   async function run(fn?: () => Promise<unknown>, history?: number) {
     if (busy) return;
     pending(true);
+    onBusyChange?.(true);
     fail('');
     show(null);
     try {
@@ -186,12 +219,14 @@ function Panel({ session, bookId, kind, reviewOnly }: Props) {
       if (state.book_id !== bookId) throw new Error('账套已变化');
       set(state);
       select([]);
+      setBasis('');
       if (file.current) file.current.value = '';
     } catch (e) {
       set(null);
       fail(errorMessage(e));
     } finally {
       pending(false);
+      onBusyChange?.(false);
     }
   }
   const toggle = (id: string) =>
@@ -270,6 +305,37 @@ function Panel({ session, bookId, kind, reviewOnly }: Props) {
                   )}
                 </div>
               ))}
+            {kind === 'workbook' && (
+              <>
+                <p>签认后按凭证块生成待复核草稿。请在资产与期末草稿中独立复核、记账。</p>
+                {s.drafts?.map((d) => (
+                  <p key={d.id}>
+                    {d.description} ·{' '}
+                    {d.status === 'posted'
+                      ? '已记账'
+                      : d.status === 'approved'
+                        ? '待记账'
+                        : '待复核'}
+                  </p>
+                ))}
+                {!s.drafts?.length &&
+                  r?.status === 'signed' &&
+                  s.can_edit &&
+                  !reviewOnly &&
+                  r.actor_id !== session.user_id && (
+                    <button
+                      type="button"
+                      className="button primary"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(() => post('/workbook/drafts', { revision, digest: r.digest }))
+                      }
+                    >
+                      按底稿生成草稿
+                    </button>
+                  )}
+              </>
+            )}
             {old && <Comparison record={old} />}
             {kind === 'adjustment' ? (
               <>
@@ -344,6 +410,11 @@ function Panel({ session, bookId, kind, reviewOnly }: Props) {
                           />
                           {e.payment_date} {e.supplier_name} ·{' '}
                           {e.source_ref.split(':').slice(1).join(':')} · {money(e.amount_cents)} 元{' '}
+                          {['none', 'pending'].includes(e.invoice_status ?? '')
+                            ? ' · 待补票 '
+                            : e.invoice_status === 'exception'
+                              ? ' · 票据异常 '
+                              : ''}
                           {e.status !== 'imported' ? '请先检查台账状态' : ''}
                         </label>
                       ))}
@@ -365,6 +436,39 @@ function Panel({ session, bookId, kind, reviewOnly }: Props) {
                     </label>
                   ))}
                 </fieldset>
+                <p>
+                  已选{' '}
+                  {['weaver_oa_paid', 'chuguan_payment'].map((k, i) => (
+                    <span key={k}>
+                      {i ? '出管' : 'OA'}{' '}
+                      {money(
+                        s.entries
+                          .filter(
+                            (e) => selected.includes(e.id) && e.source_ref.startsWith(k + ':'),
+                          )
+                          .reduce((n, e) => n + e.amount_cents, 0),
+                      )}
+                      　
+                    </span>
+                  ))}
+                  银行实付{' '}
+                  {money(
+                    s.slips
+                      .filter((e) => selected.includes(e.id))
+                      .reduce((n, e) => n + e.amount_cents, 0),
+                  )}{' '}
+                  元
+                </p>
+                {!reviewOnly && s.can_edit && (
+                  <label>
+                    分次支付依据（同月多日填写）
+                    <input
+                      value={basis}
+                      maxLength={300}
+                      onChange={(e) => setBasis(e.target.value)}
+                    />
+                  </label>
+                )}
                 {!reviewOnly && s.can_edit && (
                   <button
                     type="button"
@@ -374,6 +478,7 @@ function Panel({ session, bookId, kind, reviewOnly }: Props) {
                       void run(() =>
                         post('/paid', {
                           revision,
+                          split_basis: basis,
                           entries: Object.fromEntries(
                             s.entries
                               .filter((e) => selected.includes(e.id))

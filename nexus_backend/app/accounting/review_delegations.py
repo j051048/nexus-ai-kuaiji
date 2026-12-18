@@ -85,6 +85,13 @@ class ReviewDelegationService:
                 "WHERE u.id=?",
                 (actor.firm_id, book["company_id"], request.to_user_id),
             ).fetchone()
+            if self.access.archive_managed(conn, book_id):
+                if request.to_user_id not in {
+                    r["user_id"] for r in self._candidates(conn, actor, book)
+                }:
+                    raise AccountingError("分岗账套仅可指定本账套无冲突的只读复核后备人员", 409)
+                # The scoped PostgreSQL projection is authoritative; RLS intentionally hides other members.
+                target = {"active": True, "firm_role": "reviewer", "company_role": None}
             if not target or not target["active"]:
                 raise AccountingError("替补账号不存在或未激活", 422)
             if target["firm_role"] in {"owner", "admin"} or (
@@ -93,6 +100,22 @@ class ReviewDelegationService:
                 raise AccountingError("管理员不能作为复核替补", 422)
             if target["firm_role"] is None and target["company_role"] is None:
                 raise AccountingError("替补账号不属于当前事务所或企业", 422)
+            if self.access.active_review_delegation(conn, actor, book_id):
+                raise AccountingError("临时替补不能再次转授复核职责", 403)
+            if conn.execute(
+                "SELECT 1 FROM book_review_delegations WHERE firm_id=? AND book_id=? "
+                "AND status IN ('active','pending') AND (from_user_id=? OR to_user_id=?) "
+                "AND starts_at<? AND ends_at>?",
+                (
+                    actor.firm_id,
+                    book_id,
+                    actor.user_id,
+                    request.to_user_id,
+                    ends.isoformat(),
+                    starts.isoformat(),
+                ),
+            ).fetchone():
+                raise AccountingError("此时段已有替补或待批申请，请先核对或撤销", 409)
             delegation_id = uuid4().hex
             try:
                 conn.execute(
@@ -153,6 +176,14 @@ class ReviewDelegationService:
                 raise AccountingError("发起人不能批准自己的替补授权", 403)
             if row["status"] != "pending":
                 raise AccountingError("替补授权不在待批准状态", 409)
+            if not conn.execute(
+                "SELECT 1 FROM users u LEFT JOIN memberships m ON m.user_id=u.id AND m.firm_id=? "
+                "LEFT JOIN company_memberships cm ON cm.user_id=u.id AND cm.company_id=? "
+                "WHERE u.id=? AND u.active=1 AND (m.role IN ('reviewer','operator','viewer') "
+                "OR (m.role IS NULL AND cm.role IN ('employee','finance')))",
+                (actor.firm_id, company_id, row["to_user_id"]),
+            ).fetchone():
+                raise AccountingError("替补人身份已变化，请重新核对", 409)
             if _parse(row["ends_at"]) <= datetime.now(timezone.utc):
                 raise AccountingError("替补授权已过期", 409)
             from .duty_roles import effective_conflicts
@@ -182,6 +213,12 @@ class ReviewDelegationService:
                     + "），不能批准",
                     409,
                 )
+            if self.access.archive_managed(conn, book_id):
+                book = self.access.book(conn, actor, book_id, "review")
+                if row["to_user_id"] not in {
+                    r["user_id"] for r in self._candidates(conn, actor, book)
+                }:
+                    raise AccountingError("替补候选人的岗位已变化，不能批准", 409)
             conn.execute(
                 "UPDATE book_review_delegations SET status='active',approved_by=?,approved_at=? WHERE id=?",
                 (actor.user_id, now(), delegation_id),
@@ -258,14 +295,62 @@ class ReviewDelegationService:
                 )
             return {"expired": len(rows)}
 
-    def list(self, actor: Actor, book_id: str):
+    def _candidates(self, conn, actor, book):
+        book_id = book["id"]
+        if self.access.active_review_delegation(
+            conn, actor, book_id
+        ) or self.access.separation_required(conn, actor.firm_id):
+            return []
+        return [
+            r for r in self.eligible_reserves(conn, actor, book_id) if r["user_id"] != actor.user_id
+        ]
+
+    def eligible_reserves(self, conn, actor, book_id):
+        if self.db.is_postgres:
+            return [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM accounting.review_reserves(?)", (book_id,)
+                ).fetchall()
+            ]
+        return [
+            dict(r)
+            for r in conn.execute(
+                "SELECT a.user_id,u.name FROM effective_book_access a JOIN users u ON u.id=a.user_id AND u.active=1 "
+                "JOIN memberships m ON m.firm_id=a.firm_id AND m.user_id=a.user_id AND m.role='reviewer' "
+                "WHERE a.firm_id=? AND a.book_id=? AND a.role='viewer' "
+                "AND NOT EXISTS (SELECT 1 FROM book_duty_roles d WHERE d.book_id=a.book_id AND d.user_id=a.user_id AND d.state='active') "
+                "AND NOT EXISTS (SELECT 1 FROM book_payment_roles p WHERE p.book_id=a.book_id AND p.user_id=a.user_id AND p.state='active') "
+                "AND NOT EXISTS (SELECT 1 FROM book_document_voucher_roles v WHERE v.book_id=a.book_id AND v.user_id=a.user_id AND v.state='active') "
+                "AND NOT EXISTS (SELECT 1 FROM book_funding_authorizations f WHERE f.book_id=a.book_id AND f.user_id=a.user_id AND f.state='active') "
+                "ORDER BY u.name,a.user_id",
+                (actor.firm_id, book_id),
+            ).fetchall()
+        ]
+
+    def list(self, actor, book_id):
         with self.db.transaction(actor=actor) as conn:
-            self.access.book(conn, actor, book_id, "read")
+            book = self.access.book(conn, actor, book_id, "review")
+            candidates = self._candidates(conn, actor, book)
             rows = conn.execute(
                 "SELECT * FROM book_review_delegations WHERE firm_id=? AND book_id=? ORDER BY created_at DESC",
                 (actor.firm_id, book_id),
             ).fetchall()
-            return {"items": [self._view(row) for row in rows]}
+            return {
+                "book_id": book_id,
+                "candidates": candidates,
+                "can_approve": self.access.firm_role(conn, actor) in {"admin", "owner"},
+                "items": [
+                    dict(
+                        self._view(row),
+                        effective=row["status"] == "active"
+                        and _parse(row["starts_at"])
+                        <= datetime.now(timezone.utc)
+                        < _parse(row["ends_at"]),
+                    )
+                    for row in rows
+                ],
+            }
 
     @staticmethod
     def _view(row):

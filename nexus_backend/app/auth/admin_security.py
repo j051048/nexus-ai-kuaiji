@@ -11,7 +11,7 @@ HIGH_RISK_ACTIONS = (
     r"/api/treasury/payment-orders/[^/]+/approve",
     r"/api/b04-close/[^/]+/lock",
     r"/api/reports/[^/]+/publish",
-    r"/api/books/[^/]+/review-delegations",
+    r"/api/books/[^/]+/review-delegations(?:/[^/]+/(?:approve|revoke))?",
     r"/api/firm/batch-operations/review-export",
 )
 

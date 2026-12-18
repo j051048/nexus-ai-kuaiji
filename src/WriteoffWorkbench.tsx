@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -104,6 +104,7 @@ const ACTION_NOTES: Record<WriteoffActionKind, string> = {
   reverse: '撤销只反向恢复往来余额并保留反向记录；原凭证、银行分录关联与回单流水配对不改写。',
 };
 
+const ProxyChecks = lazy(() => import('./ProxyChecks'));
 const EMPTY_OPEN_ITEMS: WriteoffOpenItem[] = [];
 
 export function WriteoffWorkbench({
@@ -133,6 +134,7 @@ export function WriteoffWorkbench({
   const [notice, setNotice] = useState('');
   const [tab, setTab] = useState<Tab>('receipts');
   const [order, setOrder] = useState<WriteoffOrder | null>(null);
+  const [proofOpen, setProofOpen] = useState(false);
   const [orderLoading, setOrderLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [createForm, setCreateForm] = useState<CreateForm | null>(null);
@@ -719,6 +721,31 @@ export function WriteoffWorkbench({
 
       {overview && !order && (
         <>
+          {overview.book_id === bookId && canEdit && (
+            <details open={proofOpen} onToggle={(e) => setProofOpen(e.currentTarget.open)}>
+              <summary>代付核实与补证</summary>
+              {proofOpen && (
+                <Suspense fallback={<p>正在读取代付资料…</p>}>
+                  <ProxyChecks
+                    key={scope}
+                    session={session}
+                    overview={overview}
+                    run={run}
+                    busy={busy}
+                    prepare={(receipt, item) =>
+                      openCreate({
+                        ...receiptCreateForm(createContext, receipt),
+                        counterpartyId: item.counterparty_id,
+                        counterpartyName: item.counterparty_name,
+                        allocations: [{ itemId: item.id, amount: receipt.amount }],
+                        reason: '出纳核实代付款 · ' + receipt.receipt_no,
+                      })
+                    }
+                  />
+                </Suspense>
+              )}
+            </details>
+          )}
           <section className="writeoff-scope" aria-label="当前范围与权限">
             <div>
               <span className="writeoff-muted">当前账期</span>
@@ -761,8 +788,14 @@ export function WriteoffWorkbench({
               <button
                 type="button"
                 className="button primary small"
-                disabled={busy || !canEdit || periodLocked}
-                title={!canEdit ? '当前账号没有往来核销经办权限' : undefined}
+                disabled={
+                  busy || !canEdit || periodLocked || overview.permissions.register_bank === false
+                }
+                title={
+                  overview.permissions.register_bank === false
+                    ? '请从导入资料交核算岗登记'
+                    : undefined
+                }
                 onClick={beginImport}
               >
                 <FileUp size={15} />
@@ -829,8 +862,10 @@ export function WriteoffWorkbench({
                   </p>
                 </div>
                 <span className="writeoff-muted">
-                  配对 {pairing.matched}/{pairing.total} 笔 · 收支绝对额 {yuan(pairing.matchedCents)}/{yuan(pairing.cents)} 元
-                  {pairing.other>0 && <> · 未解释 {pairing.other} 笔</>}<br/>
+                  配对 {pairing.matched}/{pairing.total} 笔 · 收支绝对额{' '}
+                  {yuan(pairing.matchedCents)}/{yuan(pairing.cents)} 元
+                  {pairing.other > 0 && <> · 未解释 {pairing.other} 笔</>}
+                  <br />
                   未处理 {overview.counts.receipts_unmatched} · 待人工判断{' '}
                   {overview.counts.receipts_ambiguous} · 已匹配 {overview.counts.receipts_matched}
                 </span>
@@ -1035,11 +1070,13 @@ export function WriteoffWorkbench({
                                       {allocation.counterparty_name} ·{' '}
                                       {SCENARIO_LABELS[allocation.item_kind] ??
                                         allocation.item_kind}{' '}
-                                      · 归属 {allocation.original_date.slice(0, 7)} · 到期 {allocation.due_date}
+                                      · 归属 {allocation.original_date.slice(0, 7)} · 到期{' '}
+                                      {allocation.due_date}
                                       {allocation.bridge_id && allocation.source_item_id && (
                                         <details>
                                           <summary>查看锁期结转依据</summary>
-                                          结转批次 {allocation.bridge_id} · 原未清事项 {allocation.source_item_id}
+                                          结转批次 {allocation.bridge_id} · 原未清事项{' '}
+                                          {allocation.source_item_id}
                                         </details>
                                       )}
                                     </span>

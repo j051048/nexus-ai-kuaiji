@@ -40,6 +40,12 @@ export interface SetupBody {
   book_id: string;
   period: string;
   ready: boolean;
+  accounting_basis?: {
+    ledger_source: 'default' | 'ours' | 'external';
+    ledger_selected: boolean;
+    closing_mode: 'unconfirmed' | 'internal' | 'tplus_voucher' | 'hybrid';
+    status: 'needs_confirmation' | 'aligned' | 'conflict';
+  };
   steps: SetupStep[];
   updated_at: string;
   note: string;
@@ -64,6 +70,43 @@ const setupKinds: Record<string, string> = {
   staffing: 'staffing',
   first: 'trial',
 };
+function AccountingBasis({ basis }: { basis: NonNullable<SetupBody['accounting_basis']> }) {
+  const source = { default: '默认本系统（未核定）', external: '外部 T+', ours: '本系统' }[
+    basis.ledger_source
+  ];
+  const closing = {
+    unconfirmed: '未确认',
+    internal: '本系统',
+    tplus_voucher: '外部 T+',
+    hybrid: '混合核对',
+  }[basis.closing_mode];
+  const aligned =
+    basis.status === 'aligned' &&
+    basis.ledger_selected &&
+    ((basis.ledger_source === 'external' && basis.closing_mode === 'tplus_voucher') ||
+      (basis.ledger_source === 'ours' && basis.closing_mode === 'internal'));
+  return (
+    <section className="review-section" aria-label="本企业当前记账分工">
+      <h4>本企业当前记账分工</h4>
+      <p>
+        主账来源　{source ?? '待核定'}　·　损益结转　{closing ?? '待核定'}
+      </p>
+      {aligned ? (
+        <p>
+          {basis.ledger_source === 'external'
+            ? '正式记账和结转在 T+ 办理，回到本系统核对凭证与回执。'
+            : '在本系统按权限审核和记账，外部凭证仅供核对。'}
+        </p>
+      ) : (
+        <p role="alert">
+          {basis.status === 'conflict' ? '口径冲突' : '待核定'} · 请主管在“账务权威与 T+
+          导出”核实主账，在试点配置核实结转方式。确认前请勿两边重复记账。
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function SetupStepList({
   body,
   onOpen,
@@ -74,9 +117,10 @@ export function SetupStepList({
   const done = body.steps.filter((step) => step.complete).length;
   return (
     <div className="setup-wizard-body" aria-label="开账准备向导">
+      {body.accounting_basis && <AccountingBasis basis={body.accounting_basis} />}
       <p role="status" className="setup-wizard-progress">
         {body.ready
-          ? `开账准备 ${done}/${body.steps.length} 项已完成，可以开始本月记账。`
+          ? `开账准备 ${done}/${body.steps.length} 项已完成，请按核定的主账与结转方式办理。`
           : `开账准备 ${done}/${body.steps.length} 项已完成；未完成项按岗位列在下方。`}
       </p>
       <ol className="setup-wizard-steps">

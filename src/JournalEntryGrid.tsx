@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
-import type { BookDetail, JournalLine } from './types';
+import { api } from './api';
+import { useScopedQuery } from './useScopedQuery';
+import type { BookDetail, JournalLine, Session } from './types';
 import { isCompositionKey } from './keyboard';
 import { AccountPicker } from './AccountPicker';
 import { MoneyCell } from './MoneyCell';
@@ -39,6 +41,8 @@ function auxiliaryKeys(line: JournalLine, accounts: BookDetail['accounts']): Aux
 export function JournalEntryGrid({
   lines,
   accounts,
+  session,
+  bookId,
   readonly,
   busy,
   mode = 'standard',
@@ -48,6 +52,8 @@ export function JournalEntryGrid({
   onSaveShortcut,
 }: {
   lines: JournalLine[];
+  session?: Session;
+  bookId?: string;
   accounts: BookDetail['accounts'];
   readonly: boolean;
   busy: boolean;
@@ -58,6 +64,20 @@ export function JournalEntryGrid({
   onAddLine?: () => void;
   onSaveShortcut?: () => void;
 }) {
+  type Choice = { id: string; code: string; name: string; kind: string };
+  const required = lines.some((line) => auxiliaryKeys(line, accounts).length > 0);
+  const auxScope = required && session && bookId ? session.scope_key + ':' + bookId : '';
+  const options = useScopedQuery(async (signal) => {
+    if (!required || !session || !bookId) return null;
+    const r = await api<{ book_id: string; items: Choice[] | null }>(
+      '/opening/foundation/' + encodeURIComponent(bookId) + '/options',
+      session,
+      { signal },
+    );
+    if (r.book_id !== bookId) throw Error('辅助档案范围已变化');
+    return { ...r, scope: auxScope };
+  }, auxScope);
+  const items = options.data?.scope === auxScope ? options.data.items : undefined;
   const size = Math.max(1, pageSize || lines.length);
   const [page, setPage] = useState(0),
     [jump, setJump] = useState(''),
@@ -302,6 +322,14 @@ export function JournalEntryGrid({
           {onSaveShortcut && 'Ctrl+Enter 保存草稿'}
         </p>
       )}
+      {auxScope && options.error && (
+        <div role="alert">
+          辅助档案读取失败，{options.error}
+          <button type="button" className="button secondary small" onClick={options.reload}>
+            重新读取档案
+          </button>
+        </div>
+      )}
       <table
         ref={table}
         className={`journal-entry-grid density-${density} width-${widthMode}${columnWidths ? ' has-custom-widths' : ''}`}
@@ -444,17 +472,57 @@ export function JournalEntryGrid({
                         {auxiliaryKeys(line, accounts).map((key) => (
                           <label key={key}>
                             <span>{auxiliaryLabels[key]}</span>
-                            <input
-                              aria-label={
-                                mode === 'inline'
-                                  ? `同屏第 ${index + 1} 行${key}辅助核算`
-                                  : `第 ${index + 1} 行${key}辅助核算`
-                              }
-                              maxLength={200}
-                              value={line.auxiliary_values?.[key] ?? ''}
-                              disabled={readonly || busy}
-                              onChange={(event) => updateAuxiliary(index, key, event.target.value)}
-                            />
+                            {!auxScope || items === null ? (
+                              <input
+                                aria-label={
+                                  mode === 'inline'
+                                    ? `同屏第 ${index + 1} 行${key}辅助核算`
+                                    : `第 ${index + 1} 行${key}辅助核算`
+                                }
+                                maxLength={200}
+                                value={line.auxiliary_values?.[key] ?? ''}
+                                disabled={readonly || busy}
+                                onChange={(event) =>
+                                  updateAuxiliary(index, key, event.target.value)
+                                }
+                              />
+                            ) : items ? (
+                              <select
+                                aria-label={
+                                  (mode === 'inline' ? '同屏' : '') +
+                                  '第 ' +
+                                  (index + 1) +
+                                  ' 行' +
+                                  key +
+                                  '辅助核算'
+                                }
+                                disabled={readonly || busy}
+                                value={line.auxiliary_values?.[key] ?? ''}
+                                onChange={(e) => updateAuxiliary(index, key, e.target.value)}
+                              >
+                                <option value="">请选择档案</option>
+                                {line.auxiliary_values?.[key] &&
+                                  !items.some(
+                                    (row) =>
+                                      row.kind === key && row.id === line.auxiliary_values?.[key],
+                                  ) && (
+                                    <option disabled value={line.auxiliary_values[key]}>
+                                      原档案待核对
+                                    </option>
+                                  )}
+                                {items
+                                  .filter((row) => row.kind === key)
+                                  .map((row) => (
+                                    <option key={row.id} value={row.id}>
+                                      {row.name} · {row.code}
+                                    </option>
+                                  ))}
+                              </select>
+                            ) : (
+                              <span aria-busy={options.loading} aria-live="polite">
+                                {options.error ? '档案暂不可用' : '正在读取档案…'}
+                              </span>
+                            )}
                           </label>
                         ))}
                       </div>

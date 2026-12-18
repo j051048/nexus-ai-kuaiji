@@ -1,0 +1,99 @@
+.period-register {
+  min-width: 0;
+  max-width: 100%;
+  margin: 10px 0;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #d5dfdc);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+  color: inherit;
+}
+.period-register summary {
+  cursor: pointer;
+  padding: 12px 14px;
+  font-weight: 600;
+  color: var(--primary, #125642);
+}
+.period-register fieldset {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: 0;
+  padding: 10px 14px 14px;
+  border: 0;
+}
+.period-register legend {
+  font-size: 13px;
+  font-weight: 600;
+}
+.period-register details {
+  border-top: 1px solid #dde6e2;
+  margin-top: 10px;
+}
+.period-register .pr-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 10px 14px;
+  margin: 12px 0;
+}
+.period-register .pr-fields label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.period-register .pr-fields :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 5px 8px;
+  border: 1px solid #bbcfc8;
+  border-radius: 4px;
+  background: white;
+  color: #193b32;
+}
+.period-register fieldset > * {
+  min-width: 0;
+}
+.period-register .pr-grid {
+  contain: inline-size;
+  overflow: auto;
+  max-height: 340px;
+  font-variant-numeric: tabular-nums;
+}
+.period-register .pr-grid table {
+  width: 100%;
+  white-space: nowrap;
+  border-collapse: collapse;
+}
+.period-register .pr-grid :is(th, td) {
+  text-align: right;
+  padding: 8px;
+  border-bottom: 1px solid #dee8e3;
+}
+.period-register .pr-grid thead th {
+  position: sticky;
+  top: 0;
+  background: #edf4f1;
+}
+.period-register .pr-grid tr > :first-child {
+  text-align: left;
+}
+.period-register .pr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0;
+}
+.period-register [role='alert'] {
+  color: #98371f;
+}
+@media (max-width: 600px) {
+  .period-register .pr-fields :is(input, select) {
+    font-size: 16px;
+    min-height: 42px;
+  }
+  .period-register fieldset {
+    padding: 8px;
+  }
+}

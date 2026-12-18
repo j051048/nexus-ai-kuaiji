@@ -1186,13 +1186,14 @@ export default function App() {
   }
   function openFormalBooks(
     target: { bookId: string; companyId?: string; period?: string },
-    panel: 'statements' | 'trial-balance',
+    panel: 'statements' | 'trial-balance' | 'periodic',
   ) {
     if (navigationLocked || monthlyDirty || !target.bookId) return;
     progress.capture(workspaceRoute);
     const query = new URLSearchParams({ book: target.bookId });
     if (target.companyId) query.set('company', target.companyId);
     if (target.period) query.set('period', target.period);
+    if (panel === 'periodic') query.set('finance', panel);
     const hash = panel === 'statements' ? '#formal-close' : '';
     void routerNavigate(`/workspace/formal-books?${query.toString()}${hash}`);
   }

@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { accountChoices, nearestChoiceIndex } from './account-picker';
+import { accountChoices, nearestChoiceIndex, type PickerAccount } from './account-picker';
 
 interface Props {
-  accounts: { code: string; name: string }[];
+  accounts: PickerAccount[];
   value: string;
   onChange: (code: string) => void;
   disabled?: boolean;
@@ -89,6 +89,7 @@ export function AccountPicker({ accounts, value, onChange, disabled = false, ari
         }}
         onBlur={() => setOpen(false)}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
           if (event.key === 'Escape') {
             setOpen(false);
             setQuery(selected ? `${selected.code} · ${selected.name}` : '');
@@ -150,7 +151,11 @@ export function AccountPicker({ accounts, value, onChange, disabled = false, ari
               >
                 <span className="account-picker-code">{choice.code}</span>
                 <span>{choice.name}</span>
-                {!choice.selectable && <span className="account-picker-tag">分组</span>}
+                {!choice.selectable && (
+                  <span className="account-picker-tag">
+                    {choice.mappingIssue ? '请核对映射' : '分组'}
+                  </span>
+                )}
               </li>
             );
           })}

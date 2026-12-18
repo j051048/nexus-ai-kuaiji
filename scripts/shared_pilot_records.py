@@ -40,7 +40,8 @@ def _csv(path, columns, rows):
 
 
 def export_records(data, directory):
-    _check(data["strict_five"] is False and data["augmented"] is True, "仅接受有支援的本地演练")
+    strict = data["strict_five"] is True and data["augmented"] is False
+    _check(strict or (data["strict_five"] is False and data["augmented"] is True), "演练模式不一致")
     cells = [(n, p) for n in range(1, 6) for p in EXPECTED]
     rows = data["periods"]
     _check(Counter((r["entity"], r["period"]) for r in rows) == Counter(cells), "缺期或重复")
@@ -56,7 +57,8 @@ def export_records(data, directory):
         i, p = r["entity"], r["period"]
         _check(
             r["customer_acknowledged"] is True
-            and r["strict_five_blocker"] == "tplus_requires_joint_capabilities",
+            and r["strict_five_blocker"]
+            == (None if strict else "tplus_requires_joint_capabilities"),
             "签收或五岗阻断证据缺失",
         )
         for account, expected, value in (
@@ -94,11 +96,35 @@ def export_records(data, directory):
         ),
         "无效请求计数",
     )
-    _check(
-        {"reports", "b04-close", "tplus"}
-        <= {area for who, area, n in calls if who == "administrator"},
-        "不能忽略治理支援",
-    )
+    if strict:
+        counts = {(who, area): n for who, area, n in calls}
+        setup = {area: n for who, area, n in calls if who == "administrator"}
+        _check(
+            len(counts) == len(calls)
+            and setup == data.get("admin_setup_only")
+            and set(setup) == {"opening", "books", "companies"}
+            and setup["books"] == 10
+            and setup["companies"] == 5,
+            "管理员介入日常办理或漏报开账",
+        )
+        for who, area, n in (
+            ("B", "reports", 40),
+            ("E", "reports", 30),
+            ("B", "b04-close", 20),
+            ("E", "b04-close", 20),
+            ("A", "tplus", 40),
+            ("E", "tplus", 20),
+        ):
+            _check(counts.get((who, area)) == n, "岗位办理记录不完整")
+        _check(
+            all(counts.get((k, "business"), 0) >= 10 for k in ("C", "D")), "部门审批或财务核验缺失"
+        )
+    else:
+        _check(
+            {"reports", "b04-close", "tplus"}
+            <= {area for who, area, n in calls if who == "administrator"},
+            "不能忽略治理支援",
+        )
     directory.mkdir(parents=True, exist_ok=False)
     _csv(
         directory / "comparison.csv",

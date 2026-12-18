@@ -10,6 +10,7 @@ export default {
     '**/fsc-intake-counts.pw.ts',
     '**/fsc-fleet.pw.ts',
     '**/fsc-month.pw.ts',
+    '**/fsc-operations.pw.ts',
   ],
   webServer: [
     {

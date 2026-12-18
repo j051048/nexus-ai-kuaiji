@@ -22,7 +22,8 @@ def _open(conn, book):
 
 
 def _evidence(service, conn, actor, request):
-    book, _ = service._book(conn, actor, request.book_id, write=True)
+    book, _ = service._book(conn, actor, request.book_id)
+    service.accounting.access.preparation_book(conn, actor, request.book_id)
     if request.period != book["period"]:
         raise AccountingError("银行覆盖期间与当前账套期间不一致", 422)
     account = conn.execute(

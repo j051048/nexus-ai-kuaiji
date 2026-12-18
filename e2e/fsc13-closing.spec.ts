@@ -33,12 +33,23 @@ for (const viewport of [
     await expect(panel.getByRole('heading', { name: '结转权威与外部证据' })).toBeVisible();
     await expect(panel).toContainText('未确认', { timeout: 25_000 });
 
-    await panel.getByLabel('外部编号').fill('CLOSE-UI-1');
-    await panel.getByLabel('金额（元）').fill('100.00');
-    await panel.getByRole('button', { name: '登记外部证据' }).click();
-    await expect(panel.getByText('试点配置中的结转权威模式尚未确认')).toBeVisible({
-      timeout: 15_000,
+    await expect(panel.getByLabel('外部编号')).toBeDisabled();
+    await expect(panel.getByRole('button', { name: '登记外部证据' })).toBeDisabled();
+    const blocked = await request.post('/api/periodic/closing/evidence', {
+      headers: f.headers,
+      data: {
+        book_id: f.book.id,
+        source_system: 'tplus',
+        source_object: 'closing_voucher',
+        source_id: 'CLOSE-UI-1',
+        source_version: '1',
+        amount: '100.00',
+        reason: '核对客户回执',
+      },
     });
+    expect(blocked.status()).toBe(409);
+    expect(await blocked.text()).toContain('试点配置中的结转权威模式尚未确认');
+    await expect(panel.getByLabel('详情 JSON')).toHaveValue('');
 
     await checked(
       await request.post(`/api/tax/pilot/companies/${f.company.id}/draft`, {
@@ -73,6 +84,7 @@ for (const viewport of [
     await panel.getByLabel('金额（元）').fill('100.00');
     await panel.getByRole('button', { name: '登记外部证据' }).click();
     await expect(panel).toContainText('仅核对（内部权威）');
+    await expect(panel.getByLabel('金额（元）')).toHaveValue('');
     await expect(panel.getByRole('table')).toContainText('CLOSE-UI-1');
     await panel.scrollIntoViewIfNeeded();
     const metrics = await panel.evaluate((el) => ({

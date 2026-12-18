@@ -61,6 +61,6 @@ def build_close_router(actor_dependency):
         current=Depends(actor_dependency),
         close=Depends(service),
     ):
-        return {"runs": close.list(current, book_id)}
+        return close.list(current, book_id, with_capabilities=True)
 
     return router

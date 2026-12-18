@@ -327,6 +327,14 @@ export type TplusBatchesResponse = {
 };
 
 export type TplusOverview = {
+  split_role?: 'review' | 'archive' | null;
+  review_grant?: {
+    book_id: string;
+    dataset: 'vouchers';
+    idempotency_key: string;
+    preview_digest: string;
+    note: string;
+  } | null;
   book_id: string;
   book_name: string;
   company_id: string;

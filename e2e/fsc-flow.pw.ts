@@ -22,7 +22,7 @@ for (const width of [1366, 390]) {
       '合同编号,客户名称,合同名称,签订日期,开始日期,结束日期,合同金额,合同状态\nHT-' +
       width +
       ',张三,车辆合同,2026-10-01,2026-10-01,2026-12-31,800.00,有效';
-    const preview = panel.getByRole('button', { name: '核对并预览单据' });
+    const preview = panel.getByRole('button', { name: '一键检查', exact: true });
     const submit = panel.getByRole('button', { name: '确认登记' });
     await panel.getByLabel('粘贴 CSV 数据').fill(csv.replace('800.00', '错'));
     await preview.click();
@@ -80,7 +80,7 @@ for (const width of [1366, 390]) {
       await expect(panel.getByLabel('办理账套')).toHaveValue(id);
       await panel.getByLabel('本方账号').fill('622200009999');
       await panel.getByLabel('粘贴表格').fill(content.replace('10-15', '11-15'));
-      await panel.getByRole('button', { name: '一键匹配收款' }).click();
+      await panel.getByRole('button', { name: '一键检查', exact: true }).click();
       await panel.getByText('查看 1 笔问题').click();
       await expect(panel.getByText(/交易日期.*期间/)).toBeVisible();
       await expect(panel.getByRole('button', { name: '确认并交接' })).toBeDisabled();
@@ -90,7 +90,7 @@ for (const width of [1366, 390]) {
         buffer: Buffer.from(content),
       });
       await expect(panel.getByLabel('粘贴表格')).toHaveValue(content);
-      await panel.getByRole('button', { name: '一键匹配收款' }).click();
+      await panel.getByRole('button', { name: '一键检查', exact: true }).click();
       await expect(panel.getByText(/14,400.00/).first()).toBeVisible();
       await page.screenshot({ path: info.outputPath('preview.png'), fullPage: true });
       await panel.getByRole('button', { name: '确认并交接' }).click();

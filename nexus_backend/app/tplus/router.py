@@ -62,6 +62,18 @@ def build_tplus_router(actor_dependency):
     ):
         return tplus.list_batches(actor, book_id, dataset, status, limit, offset)
 
+    @router.post("/export-batches/review-preview")
+    def review_preview(
+        payload: ExportBatchCreate, actor=Depends(actor_dependency), tplus=Depends(service)
+    ):
+        return tplus.review_preview(actor, payload)
+
+    @router.post("/export-batches/authorize")
+    def authorize_export(
+        payload: ExportBatchCreate, actor=Depends(actor_dependency), tplus=Depends(service)
+    ):
+        return tplus.authorize_export(actor, payload)
+
     @router.post("/export-batches/preview")
     def preview_export_batch(
         payload: ExportBatchCreate, actor=Depends(actor_dependency), tplus=Depends(service)

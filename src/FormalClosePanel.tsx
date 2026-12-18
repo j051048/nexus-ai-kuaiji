@@ -36,6 +36,7 @@ interface Props {
   accountLabels?: Record<string, string>;
 }
 interface Data {
+  canPrepare: boolean;
   reports: ReportRow[];
   closes: CloseRow[];
   coverages: CoverageRow[];
@@ -61,12 +62,12 @@ const checkLabels: Record<string, string> = {
   unposted_manual: '手工凭证',
   subledger_control: '子账与控制科目',
   bank_reconciliation: '银行对账',
-  month_evidence:'月末付款与底稿',
+  month_evidence: '月末付款与底稿',
   trial_balance: '借贷平衡',
   report_checks: '报表勾稽',
 };
 function summary(value: Record<string, unknown>): string {
-  if(Array.isArray(value.pending))return value.pending.join(' · ');
+  if (Array.isArray(value.pending)) return value.pending.join(' · ');
   if (typeof value.reason === 'string' && value.reason) return value.reason;
   return value.passed === true ? '当前证据已对平。' : '请核对下方账户、科目明细及未完成证据。';
 }
@@ -362,6 +363,11 @@ function CloseContent({
         const scope = { bookId, period };
         const value = {
           reports: parseReportRows(reports, scope),
+          canPrepare:
+            typeof closes === 'object' &&
+            closes !== null &&
+            'can_prepare' in closes &&
+            closes.can_prepare === true,
           closes: parseCloseRows(closes, scope),
           coverages: parseCoverageRows(coverages, scope),
           bank: parseReconciliation(bank),
@@ -408,7 +414,9 @@ function CloseContent({
     .filter((item) => item.report_run_id === selectedReport)
     .sort((a, b) => b.version - a.version)[0];
   const locked = data?.closes.some((item) => ['locked', 'published'].includes(item.status));
-  const disabled = busy || loading || !data || !canReview || uncertain;
+  const canPrepare = canReview || data?.canPrepare === true;
+  const pause = busy || loading || !data || uncertain;
+  const disabled = pause || !canReview;
   const needsReason = disabled || reason.trim().length < 3;
   async function downloadPublished(item: ReportRow) {
     if (
@@ -466,7 +474,9 @@ function CloseContent({
     kind: 'report' | 'close' | 'coverage',
     success: string,
   ) {
-    if (busyRef.current || disabled) return;
+    const preparing =
+      path === '/reports' || path === '/b04-close/preflight' || path.endsWith('/validate');
+    if (busyRef.current || pause || !(preparing ? canPrepare : canReview)) return;
     busyRef.current = true;
     const request = epoch.current;
     setBusy(true);
@@ -554,7 +564,10 @@ function CloseContent({
           重新读取月结进度
         </button>
       </header>
-      {!canReview && <p>你可查看进度；核验、复核与发布需本账套复核权限，请联系会计负责人。</p>}
+      {canPrepare && !canReview && (
+        <p>生成并核验报表后，交复核岗确认。复核通过后可发起月结预检。</p>
+      )}
+      {!canPrepare && <p>你可查看进度；核验、复核与发布需本账套复核权限，请联系会计负责人。</p>}
       {loading && <p role="status">正在读取月结证据…</p>}
       {error && (
         <p role="alert" className="inline-error">
@@ -654,7 +667,7 @@ function CloseContent({
             办理说明（至少 3 字）
             <input
               value={reason}
-              disabled={busy || !canReview}
+              disabled={busy || !canPrepare}
               maxLength={1000}
               onChange={(event) => setReason(event.target.value)}
               placeholder="说明已核对的原件、金额与本次处理依据"
@@ -698,7 +711,7 @@ function CloseContent({
             <div className="formal-close-actions">
               <button
                 className="button secondary"
-                disabled={disabled || !!locked}
+                disabled={pause || !canPrepare || !!locked}
                 onClick={() =>
                   void write(
                     '/reports',
@@ -713,7 +726,7 @@ function CloseContent({
               {report?.status === 'draft' && (
                 <button
                   className="button secondary"
-                  disabled={disabled || report.mode === 'trial'}
+                  disabled={pause || !canPrepare || report.mode === 'trial'}
                   title={report.mode === 'trial' ? report.mode_label : undefined}
                   onClick={() =>
                     void write(
@@ -775,7 +788,9 @@ function CloseContent({
             <button
               className="button secondary"
               disabled={
-                needsReason ||
+                pause ||
+                !canPrepare ||
+                reason.trim().length < 3 ||
                 !!locked ||
                 !report ||
                 report.mode === 'trial' ||
@@ -799,7 +814,7 @@ function CloseContent({
             >
               生成月结预检
             </button>
-            <MonthEvidence session={session} bookId={bookId} kind="adjustment"/>
+            <MonthEvidence session={session} bookId={bookId} kind="adjustment" />
             {close && (
               <>
                 <p role="status">
@@ -819,15 +834,21 @@ function CloseContent({
                             处理岗位：{check.owner_role ?? '获授权会计'} · 下一步：
                             {check.next_action ?? '核对对应原件及账务记录，完成后重新预检。'}
                           </p>
-                          {check.action_target?.kind==='month_evidence' && check.action_target?.book_id===bookId && check.action_target.period===period ? <>
-                          <MonthEvidence bookId={bookId} session={session} kind="workbook" />
-                          <MonthEvidence bookId={bookId} session={session} kind="paid" />
-                          </> : <CloseCheckAction
-                            target={check.action_target}
-                            context={{ bookId, period, companyId, canReview }}
-                            ownerRole={check.owner_role}
-                            onOpenPanel={setSetupPanel}
-                          />}
+                          {check.action_target?.kind === 'month_evidence' &&
+                          check.action_target?.book_id === bookId &&
+                          check.action_target.period === period ? (
+                            <>
+                              <MonthEvidence bookId={bookId} session={session} kind="workbook" />
+                              <MonthEvidence bookId={bookId} session={session} kind="paid" />
+                            </>
+                          ) : (
+                            <CloseCheckAction
+                              target={check.action_target}
+                              context={{ bookId, period, companyId, canReview }}
+                              ownerRole={check.owner_role}
+                              onOpenPanel={setSetupPanel}
+                            />
+                          )}
                           <EvidenceRows value={check.detail} accountLabels={accountLabels} />
                         </>
                       )}

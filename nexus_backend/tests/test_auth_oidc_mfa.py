@@ -16,6 +16,8 @@ from app.auth.admin_security import HIGH_RISK_ACTIONS, mfa_enforcement, requires
         ("POST", "/api/b04-close/run-1/lock"),
         ("POST", "/api/reports/report-1/publish"),
         ("POST", "/api/books/book-1/review-delegations"),
+        ("POST", "/api/books/book-1/review-delegations/d1/approve"),
+        ("POST", "/api/books/book-1/review-delegations/d1/revoke"),
         ("POST", "/api/firm/batch-operations/review-export"),
     ],
 )
@@ -47,9 +49,7 @@ def test_admin_paths_still_require_aal2_and_trailing_slash_is_normalised():
 
 def test_recipient_acceptance_stays_reachable_without_step_up():
     # 收件人还没加入事务所，此处校验的是待审请求本身，不是管理权。
-    assert (
-        requires_admin_mfa("/api/admin/account-requests/req-1/accept", "POST") is False
-    )
+    assert requires_admin_mfa("/api/admin/account-requests/req-1/accept", "POST") is False
 
 
 def test_the_five_high_risk_actions_are_exactly_what_the_doc_claims():

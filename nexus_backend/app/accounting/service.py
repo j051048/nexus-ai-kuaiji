@@ -827,10 +827,30 @@ class AccountingService:
             return {
                 "book": self._book_summary(conn, book, actor),
                 "accounts": [
-                    dict(x)
-                    for x in conn.execute(
-                        "SELECT code,name,auxiliary_requirements FROM accounts WHERE book_id=? AND active=1 ORDER BY code",
-                        (book_id,),
+                    {
+                        "code": row["code"],
+                        "name": row["name"],
+                        "auxiliary_requirements": row["auxiliary_requirements"],
+                        **(
+                            {
+                                "is_leaf": bool(row["is_leaf"]),
+                                "mapping_valid": bool(row["mapping_valid"]),
+                            }
+                            if row["mapped_code"] is not None
+                            else {}
+                        ),
+                    }
+                    for row in conn.execute(
+                        "SELECT a.code,a.name,a.auxiliary_requirements,m.book_account_code AS mapped_code,"
+                        "v.is_leaf,CASE WHEN l.status='active' AND v.status='active' "
+                        "AND l.current_version=m.account_version AND v.effective_from<=? "
+                        "AND (v.effective_to IS NULL OR v.effective_to>=?) THEN 1 ELSE 0 END AS mapping_valid "
+                        "FROM accounts a LEFT JOIN ledger_account_mappings m "
+                        "ON m.book_id=a.book_id AND m.book_account_code=a.code "
+                        "LEFT JOIN ledger_accounts l ON l.id=m.account_id AND l.ledger_id=m.ledger_id "
+                        "LEFT JOIN ledger_account_versions v ON v.account_id=l.id AND v.version=m.account_version "
+                        "WHERE a.book_id=? AND a.active=1 ORDER BY a.code",
+                        (book["period"], book["period"], book_id),
                     )
                 ],
                 "sources": sources,
@@ -1449,12 +1469,18 @@ class AccountingService:
         *,
         expected_drafts=None,
         before_export=None,
+        freeze_only=False,
     ):
         company_id = self._company_of_book(actor, book_id)
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book = self._book(conn, actor, book_id, reviewer=True)
+            if freeze_only:
+                if book["permissions"]["export"] or not self.access.archive_managed(conn, book_id):
+                    raise AccountingError("仅分岗复核人可以冻结交接", 403)
+            elif not book["permissions"]["export"]:
+                raise AccountingError("已分岗，请冻结后交由档案岗下载", 403)
             rehearsal_export = book_purpose(book) == "rehearsal"
             if not rehearsal_export and book_has_payroll_lineage(conn, book_id):
                 raise AccountingError(
@@ -1477,7 +1503,11 @@ class AccountingService:
                 ):
                     raise AccountingError("已存在导出的冻结版本与批量预览不一致", 409)
                 return {
-                    **{k: existing[k] for k in ("id", "csv", "count", "filename")},
+                    **{
+                        k: existing[k]
+                        for k in ("id", "csv", "count", "filename")
+                        if not freeze_only or k != "csv"
+                    },
                     "rehearsal": rehearsal_export,
                     "purpose": book_purpose(book),
                 }
@@ -1592,7 +1622,7 @@ class AccountingService:
             )
             return {
                 "id": export_id,
-                "csv": csv_text,
+                **({} if freeze_only else {"csv": csv_text}),
                 "count": len(selected),
                 "filename": filename,
                 "rehearsal": rehearsal_export,
@@ -1642,7 +1672,7 @@ class AccountingService:
 
     def get_export(self, actor: Actor, book_id: str, export_id: str):
         with self.db.transaction(actor=actor) as conn:
-            book = self._book(conn, actor, book_id, reviewer=True)
+            book = self.access.book(conn, actor, book_id, "export")
             record = conn.execute(
                 "SELECT id,csv,count,filename FROM exports WHERE id=? AND book_id=?",
                 (export_id, book_id),

@@ -1270,6 +1270,12 @@ def create_app(
     ):
         return svc.export(current, book_id, payload)
 
+    @app.post("/api/books/{book_id}/exports/freeze")
+    def freeze_export(
+        book_id: str, payload: ExportRequest, current=Depends(book_actor), svc=Depends(service)
+    ):
+        return svc.export(current, book_id, payload, freeze_only=True)
+
     @app.get("/api/books/{book_id}/exports")
     def list_exports(book_id: str, current=Depends(book_actor), svc=Depends(service)):
         return svc.list_exports(current, book_id)

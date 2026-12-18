@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, Query, Request
 
+from .foundation import Decision, Foundation, SetupDraft
 from .models import (
     AccountCreate,
     AccountRevision,
@@ -16,6 +17,29 @@ def build_opening_router(actor_dependency):
 
     def service(request: Request):
         return request.app.state.opening
+
+    @router.get("/foundation/{book_id}/options")
+    def options(book_id: str, current=Depends(actor_dependency), opening=Depends(service)):
+        return Foundation(opening).options(current, book_id)
+
+    @router.get("/foundation/{book_id}")
+    def foundation(book_id: str, current=Depends(actor_dependency), opening=Depends(service)):
+        return Foundation(opening).overview(current, book_id)
+
+    @router.post("/foundation/{book_id}/draft", status_code=201)
+    def apply_setup(
+        book_id: str,
+        payload: SetupDraft,
+        current=Depends(actor_dependency),
+        opening=Depends(service),
+    ):
+        return Foundation(opening).save(current, book_id, payload)
+
+    @router.post("/foundation/{book_id}/approve")
+    def approve_setup(
+        book_id: str, payload: Decision, current=Depends(actor_dependency), opening=Depends(service)
+    ):
+        return Foundation(opening).approve(current, book_id, payload)
 
     @router.post("/policies", status_code=201)
     def create_policy(

@@ -37,7 +37,7 @@ def admin(case):
 
 
 def ledger_of(case):
-    with case.db.transaction() as conn:
+    with case.db.transaction(actor=case.manager) as conn:
         return conn.execute(
             "SELECT ledger_id FROM ledger_periods WHERE book_id=?", (case.book["id"],)
         ).fetchone()["ledger_id"]
