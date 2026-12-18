@@ -57,6 +57,7 @@ class AuthoritySwitchRequest(InputModel):
 
 
 class ExportBatchCreate(InputModel):
+    preview_digest: StrictStr | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     book_id: StrictStr = Field(min_length=1, max_length=100)
     dataset: Dataset
     idempotency_key: StrictStr = Field(min_length=1, max_length=120)

@@ -229,7 +229,7 @@ def _grant_roles(env, book_id: str, team: dict, reason: str):
 
 
 @contextmanager
-def _local_env(tmp_path: Path, monkeypatch):
+def _local_env(tmp_path: Path, monkeypatch, *, isolated_db=None):
     monkeypatch.setattr("app.main.validate_environment", lambda settings, path: False)
     stack = ExitStack()
     identity = stack.enter_context(LocalIdentityFixture.create(tmp_path / "identity"))
@@ -265,7 +265,7 @@ def _local_env(tmp_path: Path, monkeypatch):
     stack.callback(restore)
     originals = tmp_path / "originals"
     app = create_app(
-        tmp_path / "opt15.db",
+        isolated_db or tmp_path / "opt15.db",
         seed=False,
         attachment_root=originals,
         auth_settings=AuthSettings(
@@ -327,7 +327,7 @@ def _pg_env(config_path: Path, directory: Path, major: int):
         )
 
 
-def _prepare_matrix(env, suffix: str):
+def _prepare_matrix(env, suffix: str, *, shared=False):
     """五个独立法人，各配五岗位团队、两名法定期间账套和外部签收人。"""
     actor = env.owner_actor
     directory = env.directory
@@ -351,7 +351,7 @@ def _prepare_matrix(env, suffix: str):
         ]
         team = {}
         for key, firm_role, role_name, book_role in TEAM_ROLES:
-            person = _provision(
+            person = companies[0].team[key] if shared and index else _provision(
                 env,
                 env.firm_id,
                 f"opt15-c{index + 1}-{key.lower()}-{suffix}@example.test",
@@ -431,6 +431,7 @@ def _prepare_matrix(env, suffix: str):
                 f"OPT15法人{index + 1}合成岗位配置-{book['period']}",
             )
     return SimpleNamespace(
+        shared=shared,
         companies=companies,
         other_company=other_company,
         other_book=other_book,
@@ -445,6 +446,7 @@ def _run_flows(env, matrix, monkeypatch):
         next_team = matrix.companies[(index + 1) % 5].team
         headers = {
             "owner": env.owner_headers,
+            "archivist":team["A"].headers,
             "employee": team["B"].headers,
             "department": team["D"].headers,
             "finance": team["C"].headers,
@@ -456,7 +458,7 @@ def _run_flows(env, matrix, monkeypatch):
             "exporter": team["E"].headers,
             "export_check": team["E"].headers,
             "customer": data.customer.headers,
-            "outsider": next_team["B"].headers,
+            "outsider": matrix.outsider.headers if matrix.shared else next_team["B"].headers,
         }
         for spec, book in zip(PERIODS, data.books, strict=True):
             monkeypatch.setattr(journey, "PERIOD", spec["period"])
@@ -484,15 +486,26 @@ def _run_flows(env, matrix, monkeypatch):
                 "other_book": matrix.other_book["id"],
                 "users": {"reviewer": team["E"].id, "customer": data.customer.id},
             }
+            if matrix.shared and data.states:
+                ids["prior_close"]=data.states[-1]["bank_closing_cents"]
             try:
                 state = journey.seed_nonzero_flow(env.client, headers, ids)
             except AssertionError as error:
                 raise AssertionError(
                     f"company_index={index} period={spec['period']}: {error}"
                 ) from error
+            if matrix.shared:
+                from shared_month_fixture import prepare_month
+                prepare_month(env.client,headers,state)
             journey.complete_close_delivery(env.client, headers, ids, state)
+            if matrix.shared:
+                from shared_month_fixture import after_delivery
+                after_delivery(env.client,headers,state,index)
             state["period"] = spec["period"]
             state["company_index"] = index
+            if matrix.shared:
+                # Same operator is explicitly granted this entity, never the control entity.
+                assert env.client.get(f"/api/books/{matrix.other_book['id']}/trial-balance", headers=team["B"].headers).status_code in (403,404)
             data.states.append(state)
 
 
@@ -532,7 +545,7 @@ def _assert_matrix_and_isolation(env, matrix):
                     assert caps["edit"] is False
         # 跨法人隔离：另一法人经办不能读取本法人的权限矩阵或发生业务。
         other_company_index = (index + 1) % 5
-        intruder = matrix.companies[other_company_index].team["B"]
+        intruder = matrix.outsider if matrix.shared else matrix.companies[other_company_index].team["B"]
         denied = env.client.get(
             f"/api/books/{data.books[0]['id']}/permission-matrix",
             headers=intruder.headers,

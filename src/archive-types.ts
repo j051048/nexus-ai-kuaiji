@@ -94,6 +94,7 @@ export interface ArchivePreview {
 }
 
 export interface ArchiveReadinessData {
+  recheck?: {archive_id:string; version:number; changed:number; removed:number; added:number; package_changed:boolean; affected_categories:string[]} | null;
   book: ArchiveBook;
   period: string;
   permissions: BookPermissions;

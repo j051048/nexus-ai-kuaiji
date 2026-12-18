@@ -5,14 +5,14 @@ from app.reports import xlsx
 from app.documents.month_end import HEADER, Upload
 
 
-def sample(kind="A1", code="1122", revision=0, error=False):
+def sample(kind="A1", code="1122", revision=0, error=False, period="2026-10"):
     sheet = xlsx._Sheet()
     for row in (
         HEADER,
-        [kind, "2026-10", "001", code, "借", "832.19", "车001", "1/1", "832.19"],
+        [kind, period, "001", code, "借", "832.19", "车001", "1/1", "832.19"],
         [
             kind,
-            "2026-10",
+            period,
             "001",
             "1002",
             "贷",

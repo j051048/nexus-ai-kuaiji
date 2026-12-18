@@ -51,6 +51,10 @@ def concurrent_sign(c):
 
 
 def test_reconcile_split(case):
+    reconcile_split(case)
+
+
+def reconcile_split(case):
     c = case
     c.creator = c.maker
     b = c.book["id"]
@@ -89,5 +93,23 @@ def test_reconcile_split(case):
     with pytest.raises(AccountingError):
         make(c, p)
     assert make(c, a)["document"]["status"] == "draft"
+    from app.accounting.directory import DirectoryService
+    c.book=dict(c.book,firm_id=c.manager.firm_id)
+    DirectoryService(c.db).revoke_book_member(c.manager,b,c.reviewer.user_id)
+    with c.db.transaction(actor=c.manager) as conn:
+        assert month_check(conn,c.book)["status"]=="blocked"
+    assert svc.state(c.maker,b)["resubmit_paid"] == [2]
+    assert svc.reopen(c.maker,b,2,2)["status"]=="ready"
+    with pytest.raises(AccountingError):
+        svc.reopen(c.maker,b,3,2)
+    assert svc.sign(c.manager,b,"paid",3)["status"]=="signed"
+    with c.db.transaction(actor=c.manager) as conn:
+        assert month_check(conn,c.book)["status"]=="pass"
+    assert not svc.state(c.maker,b)["resubmit_paid"]
+    assert svc.history(c.manager,b,"paid",2)["actor_id"]==c.reviewer.user_id
+    with pytest.raises(AccountingError):
+        make(c,a)
+    with pytest.raises(AccountingError):
+        svc.link(c.maker, b, link.model_copy(update={"revision": 4}))
     with pytest.raises(AccountingError):
         svc.link(c.maker, b, link.model_copy(update={"revision": 2}))

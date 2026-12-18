@@ -10,12 +10,6 @@ for (const width of [1366, 390]) {
     test.setTimeout(120000);
     await page.setViewportSize({ width, height: width === 390 ? 844 : 768 });
     const f = await formalFixture(request, false, '凭证复核下载');
-    const batch = await checked(
-      await request.post('/api/tplus/export-batches', {
-        headers: f.reviewer,
-        data: { book_id: f.book.id, dataset: 'vouchers', idempotency_key: crypto.randomUUID() },
-      }),
-    );
     await pinPersona(page, 'reviewer');
     await page.goto('/workspace/documents');
     await page
@@ -66,7 +60,12 @@ for (const width of [1366, 390]) {
     );
     await page.screenshot({ path: test.info().outputPath('readback.png'), fullPage: true });
     await page.locator('.tp').getByRole('button', { name: '导出批次', exact: true }).click();
-    await page.locator('.tp').getByRole('button', { name: '查看详情', exact: true }).click();
+    await page.getByRole('button', { name:'预览 T+ 导出' }).click({timeout:6000});
+    await expect(page.getByText(/预览核对.*借方/)).toBeVisible();
+    const created=page.waitForResponse(r=>r.url().endsWith('/api/tplus/export-batches') && r.request().method()==='POST');
+    await page.getByRole('button',{name:'确认创建 T+ 导出批次'}).click();
+    const batch=await checked(await created);
+
     await expect(page.getByLabel('导出文件内容')).toBeVisible();
     const button = page.getByRole('button', { name: '下载 CSV v1', exact: true });
     await expect(button).toBeVisible();

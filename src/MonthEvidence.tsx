@@ -54,6 +54,8 @@ type State = Record<Kind, Result | null> & {
   variances: { id: string; account: string; amount: number; internal: number }[];
   can_review: boolean;
   can_edit: boolean;
+  resubmit_paid: number[];
+  policy: {version:number;required:string[]} | null;
   history: Pick<Result, 'kind' | 'revision' | 'step'>[];
   entries: Entry[];
   slips: {
@@ -237,6 +239,13 @@ function Panel({ session, bookId, kind, reviewOnly }: Props) {
         {error && <p role="alert">{error}</p>}
         {s && (
           <>
+            {s.policy && (kind==='paid'||kind==='workbook') && <p>本期审批口径 v{s.policy.version} · {s.policy.required.includes(kind)?'应交':s.policy.required.includes(kind+':none')?'已核定无业务':s.policy.required.includes(kind+':na')?'不适用':'请主管核定'}</p>}
+            {kind==='paid' && s.resubmit_paid?.map(v=><div className="me-actions" key={v}>
+              <strong>第 {v} 版签认人已失去复核权</strong>
+              <button type="button" disabled={busy} onClick={()=>void run(undefined,v)}>查看原核对明细</button>
+              {!reviewOnly && s.can_edit && <button type="button" className="button secondary" disabled={busy} onClick={()=>void run(()=>post('/paid/'+revision+'/reopen/'+v,{}))}>按原清单重新送审</button>}
+            </div>)}
+            {old && <Comparison record={old}/>}
             {kind === 'adjustment' ? (
               <>
                 <strong>
@@ -422,7 +431,7 @@ function Panel({ session, bookId, kind, reviewOnly }: Props) {
                       版本 {h.revision} · {h.step === 'sign' ? '签认' : '提交'}
                     </button>
                   ))}
-                {old && <Comparison record={old} />}
+
               </details>
             )}
           </>

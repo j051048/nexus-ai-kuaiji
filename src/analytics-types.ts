@@ -433,6 +433,7 @@ export type RevenueReconcile = {
   period: string;
   as_of: string;
   rules: Record<string, unknown>;
+  source_rows?:Record<string, {id:string;label:string;cents:number}[]|null>;
   measures: Record<string, E3Measure>;
   pairs: Record<string, E3Pair>;
   differences: {

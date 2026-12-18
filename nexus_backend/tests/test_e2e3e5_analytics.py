@@ -567,6 +567,11 @@ def test_e3_business_book_invoice_declared_reconciliation(tax):
     assert _snapshot(case) == before
 
     assert pending["mode"] == "read_only"
+    assert pending["source_rows"]["declared"] is None
+    for key in ("business","book","invoiced"):
+        rows = pending["source_rows"][key]
+        assert all(r["id"] for r in rows)
+        assert sum(r["cents"] for r in rows)==pending["measures"][key]["cents"]
     assert pending["business"]["total_cents"] == 122_500
     assert pending["business"]["fee_total_cents"] == 22_500
     assert pending["business"]["lease_total_cents"] == 100_000

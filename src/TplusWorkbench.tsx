@@ -726,6 +726,9 @@ function BatchesPanel({
     }
   };
 
+  const previewKey=JSON.stringify([session.scope_key,session.user_id,book.id,book.period,createDataset,idempotencyKey,note]);
+  const [preview,setPreview]=useState<{key:string;rows:number;debit:number;credit:number;digest:string}|null>(null)
+  const ready = preview?.key===previewKey && canExport ? preview:null;
   const createBatch = async () => {
     const errors = createBatchErrors(idempotencyKey);
     if (errors.length > 0) {
@@ -736,11 +739,21 @@ function BatchesPanel({
     setCreateError('');
     setNotice('');
     try {
+      if(!ready){
+        const result=await api<{book_id:string;period:string;dataset:string;rows:number;debit:number;credit:number;digest:string}>('/tplus/export-batches/preview',session,{
+          method:'POST',body:{book_id:book.id,dataset:createDataset,idempotency_key:idempotencyKey.trim(),note:note.trim()}
+        })
+        if(result.book_id!==book.id||result.period!==book.period||result.dataset!==createDataset||!/^[a-f0-9]{64}$/.test(result.digest)) throw new Error('预览范围不一致，请刷新')
+        setPreview({...result,key:previewKey})
+        return
+      }
+      setPreview(null)
       const result = await api<TplusBatchDetail>('/tplus/export-batches', session, {
         method: 'POST',
         body: {
           book_id: book.id,
           dataset: createDataset,
+          preview_digest: ready.digest,
           idempotency_key: idempotencyKey.trim(),
           note: note.trim(),
         },
@@ -860,8 +873,9 @@ function BatchesPanel({
             已入账。
           </p>
           <div className="lw-actions">
+            {ready && <p role="status">预览核对 · {book.period} · {ready.rows} 行 · 借方 {(ready.debit/100).toFixed(2)} 元 · 贷方 {(ready.credit/100).toFixed(2)} 元</p>}
             <button type="button" disabled={!canExport || busy} onClick={() => void createBatch()}>
-              {busy ? '创建中…' : '创建 T+ 导出批次（幂等）'}
+              {busy ? '核对中…' : ready?'确认创建 T+ 导出批次':'预览 T+ 导出'}
             </button>
             <button
               type="button"

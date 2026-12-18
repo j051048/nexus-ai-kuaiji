@@ -415,6 +415,11 @@ export function ArchiveCenter({ session }: { session: Session }) {
                           归档条件已满足：存在冻结交付包且当前账号具备归档/导出权限。
                         </p>
                       )}
+                      {readiness?.recheck && <div className="ar-kv" role="status">
+                        <span>对照封存版本 V{readiness.recheck.version}</span>
+                        <strong>{readiness.recheck.package_changed?'交付包已更新 · ':''}
+                        {readiness.recheck.changed ? `新增 ${readiness.recheck.added}，原清单不再匹配 ${readiness.recheck.removed} · 请复核${readiness.recheck.affected_categories.join('、')}`:'归集清单一致'}</strong>
+                      </div>}
                       {preview && (
                         <>
                           <p className="ar-kv">

@@ -7,6 +7,15 @@ from app.accounting.domain import AccountingError
 from test_month4 import entry, make
 
 
+def test_reopen_paid(pg_migrated):
+    from test_opt07_writeoff import BankAccountCreate, _version
+    from test_month4_files import reconcile_split
+    c=_build_pg_case()
+    acc=c.accounts["1002"]
+    c.bank_account=c.subledger.create_bank_account(c.manager,BankAccountCreate(book_id=c.book["id"],name="合成基本户",ledger_account_id=acc["id"],ledger_account_version=_version(acc),reason="验证签认失效"))
+    reconcile_split(c)
+
+
 def test_payment_concurrent(pg_migrated):
     c = _build_pg_case()
     c.documents = DocumentService(c.db)
