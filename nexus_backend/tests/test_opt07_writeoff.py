@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
@@ -84,7 +85,7 @@ def case(tmp_path):
     return make_book(Database(tmp_path / "writeoff.db"))
 
 
-def make_book(db, period=PERIOD, *, carry=False):
+def make_book(db, period=PERIOD, *, carry=False, owner_name=None):
     directory = DirectoryService(db)
     accounting = AccountingService(db)
     ledgers = LedgersService(db)
@@ -93,7 +94,11 @@ def make_book(db, period=PERIOD, *, carry=False):
     subledger = SubledgerService(db)
     writeoff = WriteoffService(db)
 
-    owner = _user(directory, "wo-owner")
+    # A shared PG regression database legitimately runs many independent cases.
+    # Keep the production per-user cap intact, with a fresh owner for each fixture.
+    if owner_name is None:
+        owner_name = f"wo-owner-{uuid4().hex}" if db.is_postgres else "wo-owner"
+    owner = _user(directory, owner_name)
     firm = directory.create_firm(owner.user_id, FirmCreate(name="合成回单事务所"))
     manager = Actor(owner.user_id, firm["id"])
     company = directory.create_company(manager, CompanyCreate(name="合成回单公司"))

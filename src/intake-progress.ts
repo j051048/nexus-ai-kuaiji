@@ -31,3 +31,18 @@ export function coverage(rows: { state: string; amount_cents: number }[]) {
 }
 export const yuan = (n: number) =>
   (n / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function historyPage(offset: number, limit: number, total: number, rows: number) {
+  if (
+    ![offset, limit, total, rows].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+    !limit ||
+    rows !== Math.min(limit, Math.max(0, total - offset))
+  )
+    throw new Error('记录数量已变，请刷新');
+  return {
+    first: rows ? offset + 1 : 0,
+    last: rows ? offset + rows : 0,
+    previous: offset ? Math.max(0, offset - limit) : null,
+    next: offset + rows < total ? offset + rows : null,
+  };
+}

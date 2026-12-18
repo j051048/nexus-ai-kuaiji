@@ -91,7 +91,7 @@ const connectorTabs: readonly { id: ConnectorTab; label: string; hint: string }[
   { id: 'audit', label: '审计日志', hint: '通道、模板、导入与错误处理全部审计事件' },
 ];
 
-/** 单据工作台内的连接器底座分区：共享当前账套选择，不新增独立路由。 */
+/** 业务单据内的连接器底座分区：共享当前账套选择，不新增独立路由。 */
 export function ConnectorsWorkbench({
   session,
   books,

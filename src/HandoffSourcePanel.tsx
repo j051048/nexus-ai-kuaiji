@@ -25,7 +25,7 @@ export function HandoffSourcePanel({
     setItem(null);
     void run(async (signal) => {
       const target = readHandoffTarget(search);
-      if (!target) throw new Error('请从接手队列打开明确的原记录。');
+      if (!target) throw new Error('请从待人工处理打开明确的原记录。');
       const query = new URLSearchParams({
         expected_version: String(target.version),
         expected_fingerprint: target.fingerprint,
@@ -57,7 +57,7 @@ export function HandoffSourcePanel({
   return (
     <section className="panel" aria-label="接手原记录">
       <button className="button secondary" onClick={onClose}>
-        返回接手队列
+        返回待人工处理
       </button>
       <button className="button secondary" disabled={busy || denied} onClick={load}>
         重新核对来源

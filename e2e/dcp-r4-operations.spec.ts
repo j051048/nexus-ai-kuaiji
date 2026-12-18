@@ -305,7 +305,7 @@ for (const width of [1280, 390]) {
       if (!attempt) {
         await expect(handoffDialog.getByRole('alert')).toContainText('数据已被其他操作更新');
         expect(assignCount).toBe(1);
-        await handoffDialog.getByRole('button', { name: '刷新接手队列' }).click();
+        await handoffDialog.getByRole('button', { name: '刷新待人工处理' }).click();
         await expect(handoffDialog).toContainText('底稿版本 2');
       }
     }

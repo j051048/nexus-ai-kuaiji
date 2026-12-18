@@ -65,7 +65,7 @@ test('企业财务主任务：核验移交和资料入口使用现有真实权�
 
 test('事务所工作台：客户进度、人员管理和开通复用已有模块', async ({ page }) => {
   await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: '全所工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '各单位工作安排', exact: true })).toBeVisible({
     timeout: 4000,
   });
   await expect(page.getByRole('region', { name: '全所运营概览' })).toBeVisible();
@@ -156,7 +156,7 @@ test('企业财务的直接全所链接不查询全所数据，真实服务端�
     });
     await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
     await expect(
-      page.getByText('集团总览由共享中心负责人管理', { exact: true }),
+      page.getByText('各单位进度由共享中心负责人管理', { exact: true }),
     ).toBeVisible();
     expect(reads).toEqual([]);
     expect(
@@ -178,7 +178,7 @@ test('管理员展示身份有全所能力时默认落到管理工作台，管�
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/workspace\/firm/);
-  await expect(page.getByRole('heading', { name: '全所工作台', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '各单位工作安排', exact: true })).toBeVisible();
   const settings = page.locator('details[aria-label="设置"]');
   await settings.locator('summary').click();
   await settings.getByRole('button', { name: '子公司与人员', exact: true }).click();

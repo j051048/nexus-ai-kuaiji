@@ -24,7 +24,7 @@ function traceApi(page: Page) {
 async function openConnectors(page: Page) {
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'accountant');
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await page

@@ -120,3 +120,30 @@
     min-width: 680px;
   }
 }
+
+.fleet-metrics .fleet-trace {
+  font-size: 13px;
+  text-align: left;
+}
+.fleet-trace summary,
+.fleet-trace button {
+  cursor: pointer;
+  color: #1054b4;
+}
+.fleet-trace[open] {
+  width: min(350px, 76vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.fleet-trace > div {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0;
+  border-top: 1px solid #dce6f0;
+  padding: 6px 0;
+}
+.fleet-trace button {
+  background: white;
+  border: 1px solid #c2d4ea;
+  padding: 6px;
+}

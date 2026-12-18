@@ -486,7 +486,7 @@ describe('B8/B9 异常池与自动化指标前端纯函数', () => {
     expect(newIdempotencyKey()).not.toBe(key);
   });
 
-  it('单据工作台分区包含异常池与自动化指标', () => {
+  it('业务单据分区包含异常池与自动化指标', () => {
     const ids = ledgerSections.map((item) => item.id);
     expect(ids).toContain('exceptions');
     expect(ids).toContain('metrics');
@@ -648,7 +648,7 @@ describe('B8/B9 工作台服务端渲染', () => {
     expect(html).not.toContain('0.0%');
   });
 
-  it('单据工作台导航包含异常池与自动化指标入口', () => {
+  it('业务单据导航包含异常池与自动化指标入口', () => {
     const html = renderToStaticMarkup(createElement(DocumentsWorkbench, { session }));
     expect(html).toContain('异常池');
     expect(html).toContain('自动化指标');

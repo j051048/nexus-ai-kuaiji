@@ -33,7 +33,7 @@ for (const width of [1366, 390]) {
       await pinPersona(p, user);
       await p.goto('/workspace/documents');
       await p
-        .getByRole('button', { name: '账务权威与 T+ 导出', exact: true })
+        .getByRole('button', { name: '主账设置与 T+ 交接', exact: true })
         .click({ timeout: 20000 });
       await p.locator('.tp select').first().selectOption(f.book.id);
       await p.locator('.tp').getByRole('button', { name: '导出批次', exact: true }).click();

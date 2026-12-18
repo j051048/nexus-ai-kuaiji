@@ -544,7 +544,7 @@ export function WorkspaceRouteContent({
           }}
         />
       ) : routeView === 'firm' ? (
-        <EmptyState title="集团总览由共享中心负责人管理" icon={<ShieldCheck size={28} />}>
+        <EmptyState title="各单位进度由共享中心负责人管理" icon={<ShieldCheck size={28} />}>
           当前账号可以继续处理获授权子公司的资料、审批与账务事项。
         </EmptyState>
       ) : routeView === 'onboarding' ? (
@@ -586,13 +586,23 @@ export function WorkspaceRouteContent({
         />
       ) : routeView === 'workbench' ? (
         <RoleWorkbench
-          key={[session.scope_key, workCompany, workPeriod, workPerspective].join(':')}
+          key={[
+            session.scope_key,
+            workCompany,
+            workPeriod,
+            workPerspective,
+            workBook,
+            new URLSearchParams(window.location.search).get('desk'),
+          ].join(':')}
           companyId={workCompany}
           period={workPeriod}
           onModuleOpen={(view, book, panel) => {
             if (navigationLocked) return;
             if (book && panel) {
-              openFormalBooks({ bookId: book.id, companyId: book.company_id, period: book.period }, panel);
+              openFormalBooks(
+                { bookId: book.id, companyId: book.company_id, period: book.period },
+                panel,
+              );
               return;
             }
             progress.clearTrail();
@@ -606,8 +616,9 @@ export function WorkspaceRouteContent({
             }
             setRouteView(view);
           }}
+          initialBook={workBook}
           onTeam={onManageTeam}
-          currentBook={detail?.book}
+          currentBook={detail?.book.id === workBook ? detail.book : undefined}
           onDeskOpen={onDeskOpen}
           onPhoto={(companyId, period) => {
             setWorkCompany(companyId);
@@ -646,6 +657,8 @@ export function WorkspaceRouteContent({
         <ArchiveCenter session={session} />
       ) : routeView === 'insights' ? (
         <FirmInsights
+          key={session.scope_key + String(canFirmOperations)}
+          restricted={!canFirmOperations}
           session={session}
           initialPeriod={workPeriod}
           onPeriodChange={setWorkPeriod}
@@ -1020,7 +1033,7 @@ export function WorkspaceRouteContent({
               />
             ) : routeView === 'catalog' && bookId ? (
               <CatalogWorkbench
-                key={session.scope_key + ':' + bookId}
+                key={session.scope_key + ':' + bookId + window.location.search}
                 session={session}
                 bookId={bookId}
                 embedded
@@ -1040,7 +1053,7 @@ export function WorkspaceRouteContent({
               />
             ) : routeView === 'formal-books' && bookId ? (
               <FormalBooksWorkbench
-                key={session.scope_key + ':' + bookId}
+                key={session.scope_key + ':' + bookId + window.location.search}
                 session={session}
                 bookId={bookId}
                 bookName={detail?.book.name}

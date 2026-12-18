@@ -4,7 +4,7 @@ import { api, errorMessage } from './api';
 import { Spinner } from './AppPrimitives';
 import { CHART_PALETTE, DonutPieChart, TrendAreaChart, formatCompactCny } from './ExecutiveCharts';
 import type { Session } from './types';
-import { cny } from './value-baseline';
+import { boardCny as cny } from './finance-board-data';
 import './company-drilldown.css';
 
 interface BalanceItem {
@@ -310,7 +310,7 @@ export function CompanyDrilldownDrawer({
                 onClose();
               }}
             >
-              查看完整财务画像
+              查看完整财务情况
             </button>
           )}
           {bookId && onOpenLedger && (

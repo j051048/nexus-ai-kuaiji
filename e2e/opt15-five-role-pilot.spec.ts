@@ -92,7 +92,7 @@ for (const width of [1440, 390]) {
         .getByRole('navigation', { name: '主导航', exact: true })
         .locator('details[aria-label="设置"]');
       await settings.locator('summary').click();
-      await settings.getByRole('button', { name: '分管权限矩阵', exact: true }).click();
+      await settings.getByRole('button', { name: '人员分工与权限', exact: true }).click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await page.getByRole('tab', { name: '账套分工', exact: true }).click();
       const bookSelect = page.locator('#access-book');

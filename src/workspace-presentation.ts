@@ -67,11 +67,11 @@ const labels: Record<PresentationRole, { name: string; focus: string; action: st
   accountant: {
     name: '分管核算会计台',
     focus: '包干处理所分管子公司的票据核对、分录草稿、银企对账与报税月结。',
-    action: '进入待办收件箱',
+    action: '进入我的待办',
   },
   reviewer: {
     name: '总账复核主管台',
-    focus: '批量放行绿通合规单，重点严审高风险红线拦截单与月结总账把关。',
+    focus: '批量放行绿通合规单，重点严审高风险高风险需核对单与月结总账把关。',
     action: '开始复核',
   },
   firm_owner: {
@@ -81,7 +81,7 @@ const labels: Record<PresentationRole, { name: string; focus: string; action: st
   },
   admin: {
     name: '共享中心配置台',
-    focus: '管理旗下子公司建档、共享中心分管权限矩阵与智能审核规则。',
+    focus: '管理旗下子公司建档、共享中心人员分工与权限与智能审核规则。',
     action: '管理子公司与人员',
   },
   viewer: {

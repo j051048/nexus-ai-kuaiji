@@ -372,7 +372,7 @@ for (const [device, viewport] of [
     await page.screenshot({ path: `${SHOTS}/opt10-${device}-home-last.png`, fullPage: true });
   });
 
-  test(`${device} 收件箱待办展示卡点、J/K 直达、返回保留页签焦点并可暂不继续`, async ({
+  test(`${device} 收件箱待办展示未完成事项、J/K 直达、返回保留页签焦点并可暂不继续`, async ({
     page,
     request,
   }) => {
@@ -397,7 +397,7 @@ for (const [device, viewport] of [
     for (const row of myRows) await expect(row).toBeVisible();
     await expect(myRows[0].locator('.firm-inbox-facts')).toContainText('金额');
     await expect(myRows[0].locator('.firm-inbox-facts')).toContainText('负责人');
-    await expect(myRows[0].locator('.firm-inbox-next-step')).toContainText('卡点');
+    await expect(myRows[0].locator('.firm-inbox-next-step')).toContainText('未完成事项');
     await expect(myRows[0].locator('.firm-inbox-next-step')).toContainText('下一步');
 
     const rows = page.locator('[data-task-key^="writeoff:"]');

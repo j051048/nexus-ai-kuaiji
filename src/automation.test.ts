@@ -39,7 +39,7 @@ const book: Book = {
 };
 
 describe('C7/C8 自动化建议工作台', () => {
-  it('在单据工作台登记“自动化建议”分区并保持三分区任务类型与已确认单据类型', () => {
+  it('在业务单据登记“自动化建议”分区并保持三分区任务类型与已确认单据类型', () => {
     expect(ledgerSections.some((item) => item.id === 'automation')).toBe(true);
     expect(automationTaskTypes).toEqual([
       'document_classification',

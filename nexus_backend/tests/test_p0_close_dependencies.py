@@ -44,10 +44,33 @@ from test_posting_service import admin
 
 @pytest.fixture
 def close_case(business):
+    return _close_with_payment(business)
+
+
+def _close_with_payment(business, *, include_export=False):
     case = business
     opening, posting = setup_b03(case)
     reviewer = admin(case)
     sub = SubledgerService(case.db)
+    case.reviewer = reviewer
+    amount = "9999.70" if include_export else "10000.00"
+    bank_rows = [("2026-10-20", "-" + amount)]
+    if include_export:
+        from app.posting.models import PostDraft
+
+        draft = reviewed_export_draft(case)
+        case.export_draft = draft
+        posted = posting.post_draft(
+            reviewer,
+            case.book["id"],
+            draft["id"],
+            PostDraft(
+                command_key="p0-post-before-close",
+                expected_version=draft["version"],
+                voucher_date="2026-10-15",
+            ),
+        )
+        bank_rows.append(("2026-10-15", "-0.30"))
     payment = post_reviewed_manual(
         posting,
         case.manager,
@@ -60,14 +83,14 @@ def close_case(business):
                 ManualLine(
                     account_id=opening["payable"]["id"],
                     account_version=1,
-                    debit="10000.00",
+                    debit=amount,
                     credit="0.00",
                 ),
                 ManualLine(
                     account_id=opening["bank"]["id"],
                     account_version=1,
                     debit="0.00",
-                    credit="10000.00",
+                    credit=amount,
                 ),
             ],
         ),
@@ -111,13 +134,13 @@ def close_case(business):
         AllocationCreate(
             book_id=case.book["id"],
             voucher_id=payment["voucher"]["id"],
-            parts=[AllocationPart(item_id=item["id"], amount="10000.00")],
+            parts=[AllocationPart(item_id=item["id"], amount=amount)],
             idempotency_key="p0-opening-allocation",
             reason="虚构期初清偿核销",
         ),
     )
     bank_account = verified_bank_account(
-        case, sub, opening["bank"]["id"], "10000.00", "0.00", [("2026-10-20", "-10000.00")]
+        case, sub, opening["bank"]["id"], "10000.00", "0.00", bank_rows
     )
     bank = sub.add_bank_line(
         case.manager,
@@ -125,12 +148,25 @@ def close_case(business):
             book_id=case.book["id"],
             bank_account_id=bank_account["id"],
             line_date="2026-10-20",
-            amount="-10000.00",
+            amount="-" + amount,
             description="虚构期初清偿流水",
         ),
     )
     bank_line = next(row for row in payment["lines"] if row["account_id"] == opening["bank"]["id"])
     sub.match_bank_line(case.manager, bank["id"], BankMatch(voucher_line_id=bank_line["id"]))
+    if include_export:
+        line = sub.add_bank_line(
+            case.manager,
+            BankLineCreate(
+                book_id=case.book["id"],
+                bank_account_id=bank_account["id"],
+                line_date="2026-10-15",
+                amount="-0.30",
+                description="办公用品付款流水",
+            ),
+        )
+        credit = next(r for r in posted["lines"] if r["account_id"] == opening["bank"]["id"])
+        sub.match_bank_line(case.manager, line["id"], BankMatch(voucher_line_id=credit["id"]))
     reports = ReportService(case.db)
     report = reports.create(case.manager, case.book["id"], "2026-10")
     reports.validate(case.manager, report["report"]["id"])
@@ -517,9 +553,9 @@ def test_new_preflight_rejects_modified_report_content_even_with_old_input_finge
         )
 
 
-def test_locked_period_allows_real_reviewed_export_and_report_publication(close_case):
-    case = close_case
-    draft = reviewed_export_draft(case)
+def test_locked_period_allows_real_reviewed_export_and_report_publication(business):
+    case = _close_with_payment(business, include_export=True)
+    draft = case.export_draft
     run = case.close.preflight(
         case.manager,
         ClosePreflight(

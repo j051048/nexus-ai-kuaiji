@@ -10,7 +10,7 @@ from scripts.plt09_measurement import Cell, ROLES, write_csv
 
 
 # Fixed inputs for the two-month synthetic exercise, in cents.
-EXPECTED = {"2026-12": 973190, "2027-01": 946380}
+EXPECTED = {"2026-12": 889971, "2027-01": 779942}
 JOBS = dict(A="档案", B="核算", C="税务", D="出纳", E="复核")
 IDS = (
     "book_id",
@@ -19,6 +19,7 @@ IDS = (
     "event_id",
     "voucher_id",
     "payment_voucher_id",
+    "workbook_voucher_id",
     "report_id",
     "bank_account_id",
     "batch_id",

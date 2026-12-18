@@ -44,14 +44,14 @@ async function openDocumentsFromNav(page: Page) {
   // 移动端主侧栏折叠在工作空间导航弹窗内；桌面端 openNavigation 为空操作。
   await openNavigation(page);
   const nav = page.getByRole('navigation', { name: '主导航', exact: true });
-  await nav.getByRole('button', { name: '单据工作台', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await nav.getByRole('button', { name: '业务单据', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
 }
 
 async function waitDocuments(page: Page) {
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   const book = page.getByLabel('当前账套');
@@ -147,7 +147,7 @@ test('B10 Demo 业务菜单：按岗位能力隐藏无权限入口并保持状�
   // 更多入口与岗位分区一致，保留欠费复核，隐藏未开放的付款和计提入口。
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'reviewer');
-  // 复核主管切换身份后默认进入复核收件箱，需从主导航进入单据工作台。
+  // 复核主管切换身份后默认进入凭证审核，需从主导航进入业务单据。
   await openDocumentsFromNav(page);
   await expandBusiness(page);
   await waitDocuments(page);

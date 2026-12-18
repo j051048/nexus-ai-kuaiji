@@ -63,7 +63,7 @@ for (const [device, viewport] of [
         a.company.id,
       )}&period=2026-10`,
     );
-    await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+    await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
       timeout: 30_000,
     });
     await page

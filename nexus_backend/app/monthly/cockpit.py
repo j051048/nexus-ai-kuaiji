@@ -47,7 +47,7 @@ class CloseCockpitService:
         if company_id is not None and (not isinstance(company_id, str) or len(company_id) > 200):
             raise AccountingError("企业标识无效")
         if status not in FILTER_STATUSES:
-            raise AccountingError("请选择有效的月结驾驶舱状态")
+            raise AccountingError("请选择有效的结账进度状态")
         today = self._today()
         with self.db.transaction(actor=actor) as conn:
             role = self.access.firm_role(conn, actor)

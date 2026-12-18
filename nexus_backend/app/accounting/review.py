@@ -305,6 +305,7 @@ class ReviewService:
             "description": value["description"],
             "evidence_ref": value["evidence_ref"],
             "lines": value["lines"],
+            "posting_preview": value["posting_preview"],
             "review_responsibility": responsibility,
             "issues": sorted(set(issues)),
             "ready": not issues,

@@ -33,7 +33,7 @@ for (const width of [1280, 390]) {
       }
     });
     await page.goto('/workspace/firm');
-    await expect(page.getByRole('heading', { name: '全所工作台' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '各单位工作安排' })).toBeVisible();
     await page.getByLabel('搜索服务客户').fill(tag);
     await page.getByRole('button', { name: '查找', exact: true }).click();
     await expect(page.locator('.cockpit-client-details')).toContainText('共 22 家');

@@ -48,7 +48,7 @@ function renderWorkbench(overrides: Partial<Parameters<typeof RoleWorkbench>[0]>
   );
 }
 
-describe('P0 岗位工作台与蓝色外壳入口', () => {
+describe('P0 我的工作与蓝色外壳入口', () => {
   it('工作台路由独立于账套，导航注册表与路由表对应', () => {
     expect(workspaceViews).toContain('workbench');
     expect(workspaceUsesBook('workbench')).toBe(false);
@@ -58,11 +58,11 @@ describe('P0 岗位工作台与蓝色外壳入口', () => {
 
   it('共享中心负责人看到岗位标题、指标与三个工作视图', () => {
     const html = renderWorkbench();
-    expect(html).toContain('岗位工作台 · 共享中心负责人');
+    expect(html).toContain('我的工作 · 共享中心负责人');
     expect(html).toContain('集团共享中心总览');
     expect(html).toContain('待我处理');
-    expect(html).toContain('我的工作队列');
-    expect(html).toContain('智能体作业');
+    expect(html).toContain('我的待办');
+    expect(html).toContain('自动处理记录');
     expect(html).toContain('流程与职责');
     expect(html).toContain('智能体协作');
     expect(html).toContain('待我处理');
@@ -82,7 +82,7 @@ describe('P0 岗位工作台与蓝色外壳入口', () => {
       renderWorkbench({ profile: null, profileError: '' }),
     ];
     for (const html of branches) {
-      expect(html.startsWith('<main class="role-workbench" aria-label="岗位工作台">')).toBe(true);
+      expect(html.startsWith('<main class="role-workbench" aria-label="我的工作">')).toBe(true);
       expect(html.endsWith('</main>')).toBe(true);
       // 页面唯一主要地标：外壳与工作台都不再重复包一层 main。
       expect(html.match(/<main\b/g)).toHaveLength(1);
@@ -115,7 +115,7 @@ describe('P0 岗位工作台与蓝色外壳入口', () => {
         onAccountingFilter: () => {},
       }),
     );
-    expect(html).toContain('aria-label="岗位工作台"');
+    expect(html).toContain('aria-label="我的工作"');
     expect(html).toContain('aria-current="page"');
   });
 });

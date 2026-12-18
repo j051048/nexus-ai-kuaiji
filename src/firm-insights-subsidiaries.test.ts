@@ -23,7 +23,7 @@ function row(overrides: Partial<SubsidiaryComparisonRow>): SubsidiaryComparisonR
   };
 }
 
-describe('集团驾驶舱子公司卡片归集（唯一标识防覆盖）', () => {
+describe('数据看板子公司卡片归集（唯一标识防覆盖）', () => {
   it('两个同名不同法人各自独立保留，不发生后者覆盖前者', () => {
     const cards = buildSubsidiaryCards([
       row({

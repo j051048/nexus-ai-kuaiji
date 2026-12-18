@@ -223,7 +223,7 @@
   .desk-shell .role-workbench .rw-head h1 {
     font-size: 18px;
   }
-  .desk-shell .rw-head-actions .rw-btn {
+  .desk-shell .rw-head-actions .rw-btn[aria-label] {
     font-size: 0;
     padding: 5px;
     min-width: 44px;
@@ -232,8 +232,7 @@
     width: 18px;
   }
   .desk-shell .rw-subtitle,
-  .desk-shell .rw-perspectives-label,
-  .desk-shell .rw-tabs > .rw-link {
+  .desk-shell .rw-perspectives-label {
     display: none;
   }
   .desk-shell .role-workbench .rw-head-actions {
@@ -263,8 +262,7 @@
   }
   .desk-shell .role-workbench .rw-tabs {
     display: flex;
-    flex-wrap: nowrap;
-    overflow: auto;
+    flex-wrap: wrap;
     padding: 0 6px;
     gap: 6px;
   }

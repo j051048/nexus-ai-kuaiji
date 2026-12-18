@@ -12,7 +12,7 @@ import {
   formatTrendTableText,
 } from './ExecutiveCharts';
 
-describe('第二期：集团经营驾驶舱矢量商务图表组件库', () => {
+describe('第二期：数据看板矢量商务图表组件库', () => {
   it('formatCompactCny 精准格式化元、万、亿、负数与缺报态', () => {
     expect(formatCompactCny(null)).toBe('核算中');
     expect(formatCompactCny(0)).toBe('0元');

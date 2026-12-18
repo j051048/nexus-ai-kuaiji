@@ -13,6 +13,7 @@ const FinanceOperationsPanel = lazy(() =>
 const CashierPaymentDesk = lazy(() =>
   import('./CashierPaymentDesk').then((module) => ({ default: module.CashierPaymentDesk })),
 );
+import { auxiliaryLabels } from './catalog-helpers';
 import { financeSection } from './finance-operations';
 import { correctionSeed, type CorrectionSeed } from './voucher-correction';
 const LegacyReviewPanel = lazy(() =>
@@ -21,6 +22,7 @@ const LegacyReviewPanel = lazy(() =>
 import { AnalysisEvidencePanel } from './AnalysisEvidencePanel';
 import { MoneyCell } from './MoneyCell';
 import { balanceDirection } from './money';
+const CashAllocation = lazy(() => import('./CashAllocation'));
 const FormalClosePanel = lazy(() =>
   import('./FormalClosePanel').then((module) => ({ default: module.FormalClosePanel })),
 );
@@ -29,7 +31,7 @@ const OnboardingSetupWizard = lazy(() =>
 );
 import {
   FormalBooksRequestGuard,
-  formalBooksPath,
+  formalBooksRead,
   formatFormalCents,
   parseFormalBooks,
   parseFormalVoucher,
@@ -40,6 +42,7 @@ import type {
   FormalBookKind,
   FormalBookScope,
   FormalEntry,
+  FormalOpening,
   FormalVoucher,
 } from './formal-books-types';
 import { FormalBooksRangePanel } from './FormalBooksRangePanel';
@@ -112,10 +115,28 @@ export function FormalBooksWorkbench(props: FormalBooksWorkbenchProps) {
       setScope(activeScope);
     }
   }
-  const identity = `${activeScope.baseKey}#${activeScope.epoch}`;
+  const link = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+  const identity = JSON.stringify([
+    activeScope.baseKey,
+    activeScope.epoch,
+    link.get('desk'),
+    link.get('statement'),
+    link.get('action'),
+  ]);
   return (
     <Suspense fallback={<p role="status">正在打开当前办理内容…</p>}>
-      <FormalBooksContent key={identity} {...props} />
+      {typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('desk') === 'cash' ? (
+        <CashAllocation
+          key={identity}
+          session={props.session}
+          bookId={props.bookId}
+          period={props.period}
+          onBack={props.onBack}
+        />
+      ) : (
+        <FormalBooksContent key={identity} {...props} />
+      )}
     </Suspense>
   );
 }
@@ -145,14 +166,21 @@ function FormalBooksContent({
   onBack,
   onReturnService,
 }: FormalBooksWorkbenchProps) {
-  const [kind, setKind] = useState<FormalBookKind>('trial_balance');
+  const dest =
+    typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('desk');
+  const [kind, setKind] = useState<FormalBookKind>(
+    dest === 'auxiliary' ? 'aux_ledger' : dest === 'detail' ? 'account_ledger' : 'trial_balance',
+  );
   const [legacyOpen, setLegacyOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
-  const [manualOpen, setManualOpen] = useState(false);
+  const [manualOpen, setManualOpen] = useState(dest === 'manual');
   const initialFinanceTab = financeSection(
     typeof window === 'undefined' ? '' : window.location.search,
     { bookId, companyId, period },
   );
+  const closingOnly =
+    initialFinanceTab === 'periodic' &&
+    new URLSearchParams(window.location.search).get('action') === 'closing';
   const [financeOpen, setFinanceOpen] = useState(!!initialFinanceTab);
   const autoOpenedFinance = useRef(!!initialFinanceTab);
   useEffect(() => {
@@ -161,7 +189,7 @@ function FormalBooksContent({
       setFinanceOpen(true);
     }
   }, [initialFinanceTab]);
-  const [closeOpen, setCloseOpen] = useState(false);
+  const [closeOpen, setCloseOpen] = useState(dest === 'reports');
   const hashCloseHandled = useRef(false);
   useEffect(() => {
     if (hashCloseHandled.current || typeof window === 'undefined') return;
@@ -220,18 +248,14 @@ function FormalBooksContent({
     () => ({ bookId, firmId: session.firm_id, companyId, period }),
     [bookId, session.firm_id, companyId, period],
   );
-  const query = useMemo(() => {
-    if ((kind === 'account_ledger' && !accountId) || (kind === 'aux_ledger' && !auxFilter))
-      return { path: '', issue: '' };
-    try {
-      return { path: formalBooksPath(kind, bookId, { accountId, asOf, ...auxFilter }), issue: '' };
-    } catch {
-      return { path: '', issue: '查询条件无效，请检查日期、科目或辅助项目。' };
-    }
-  }, [kind, bookId, accountId, asOf, auxFilter]);
+  const query = useMemo(
+    () => formalBooksRead(kind, bookId, { accountId, asOf, ...auxFilter }),
+    [kind, bookId, accountId, asOf, auxFilter],
+  );
   const liveQuery = useRef(query.path);
   liveQuery.current = query.path;
-  const data = !revoked && resource?.path === query.path ? resource.data : null;
+  const data =
+    !revoked && !query.catalogOnly && resource?.path === query.path ? resource.data : null;
   const stop = useCallback(() => {
     reads.current.cancel();
     details.current.cancel();
@@ -276,7 +300,7 @@ function FormalBooksContent({
       .then((raw) => {
         if (!reads.current.accepts(ticket, liveScope.current)) return;
         const binding = boundScope.current;
-        const value = parseFormalBooks(kind, raw, {
+        const value = parseFormalBooks(query.readKind, raw, {
           ...expected,
           companyId: binding?.company_id ?? expected.companyId,
           period: binding?.period ?? expected.period,
@@ -284,7 +308,7 @@ function FormalBooksContent({
         boundScope.current = value.scope;
         setConfirmedScope(value.scope);
         if (value.kind === 'trial_balance') setCatalog(value.rows);
-        setResource({ path: query.path, data: value });
+        if (!query.catalogOnly) setResource({ path: query.path, data: value });
       })
       .catch((failure: unknown) => {
         if (!reads.current.accepts(ticket, liveScope.current)) return;
@@ -295,7 +319,7 @@ function FormalBooksContent({
         if (reads.current.accepts(ticket, liveScope.current)) setLoading(false);
       });
     return () => reads.current.cancel();
-  }, [query.path, kind, expected, session, scope, revision, revoked]);
+  }, [query.path, query.readKind, query.catalogOnly, expected, session, scope, revision, revoked]);
   useEffect(() => {
     setVoucher(null);
     setOriginal(null);
@@ -498,7 +522,12 @@ function FormalBooksContent({
       >
         <summary>手工凭证办理（按制单、复核、记账三步办理）</summary>
         {manualOpen && (
-          <ManualVoucherReviewPanel session={session} bookId={bookId} companyId={companyId} />
+          <ManualVoucherReviewPanel
+            session={session}
+            bookId={bookId}
+            companyId={companyId}
+            initialCreate={dest === 'manual'}
+          />
         )}
       </details>
       {period && (
@@ -531,7 +560,9 @@ function FormalBooksContent({
           hidden={taskOpen && !financeOpen}
           onToggle={(event) => setFinanceOpen(event.currentTarget.open)}
         >
-          <summary>往来与期末办理（账龄、资产及计提草稿）</summary>
+          <summary>
+            {closingOnly ? '期间损益结转' : '往来与期末办理（账龄、资产及计提草稿）'}
+          </summary>
           {financeOpen && (
             <FinanceOperationsPanel
               session={session}
@@ -539,6 +570,7 @@ function FormalBooksContent({
               bookId={bookId}
               period={period}
               initialTab={initialFinanceTab}
+              closingOnly={closingOnly}
               onVoucher={openVoucher}
               onChanged={() => setRevision((value) => value + 1)}
             />
@@ -592,7 +624,13 @@ function FormalBooksContent({
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                setAuxFilter({ key: auxKey.trim(), value: auxValue.trim() });
+                setAuxFilter({
+                  key:
+                    Object.entries(auxiliaryLabels).find(
+                      ([, label]) => label === auxKey.trim(),
+                    )?.[0] ?? auxKey.trim(),
+                  value: auxValue.trim(),
+                });
               }}
             >
               <label>
@@ -600,11 +638,17 @@ function FormalBooksContent({
                 <input
                   value={auxKey}
                   maxLength={40}
-                  placeholder="例如 counterparty"
+                  list="formal-aux-project"
+                  placeholder="选择辅助项目或输入编码"
                   onChange={(event) => setAuxKey(event.target.value)}
                   required
                 />
               </label>
+              <datalist id="formal-aux-project">
+                {Object.values(auxiliaryLabels).map((label) => (
+                  <option key={label} value={label} />
+                ))}
+              </datalist>
               <label>
                 辅助值
                 <input
@@ -780,6 +824,11 @@ function FormalBooksContent({
             )}
             {data.kind === 'aux_ledger' && (
               <>
+                <AuxiliaryBalances
+                  opening={data.opening}
+                  vouchers={data.vouchers}
+                  catalog={catalog}
+                />
                 <h3>匹配的正式期初</h3>
                 {data.opening.length ? (
                   <ul className="formal-books-openings">
@@ -906,6 +955,82 @@ function FormalBooksContent({
         </section>
       )}
     </main>
+  );
+}
+
+export function AuxiliaryBalances({
+  opening,
+  vouchers,
+  catalog,
+}: {
+  opening: FormalOpening[];
+  vouchers: Pick<
+    FormalEntry,
+    'account_id' | 'code_snapshot' | 'name_snapshot' | 'debit_cents' | 'credit_cents'
+  >[];
+  catalog: FormalBalanceRow[];
+}) {
+  const totals = new Map<
+    string,
+    { name: string; opening: bigint; debit: bigint; credit: bigint }
+  >();
+  const accounts = new Map(catalog.map((row) => [row.account_id, row]));
+  for (const line of [...opening, ...vouchers]) {
+    if (!line.account_id) return <p role="alert">分录缺少科目，无法汇总辅助余额。</p>;
+    const id = line.account_id;
+    const account = accounts.get(id);
+    const row = totals.get(id) ?? { name: id, opening: 0n, debit: 0n, credit: 0n };
+    if (row.name === id)
+      row.name =
+        [line.code_snapshot ?? account?.code, line.name_snapshot ?? account?.name]
+          .filter(Boolean)
+          .join(' · ') || id;
+    if ('opening_cents' in line) row.opening += BigInt(line.opening_cents);
+    else {
+      row.debit += BigInt(line.debit_cents);
+      row.credit += BigInt(line.credit_cents);
+    }
+    totals.set(id, row);
+  }
+  if (!totals.size) return <p>未查到相符的期初或发生额。</p>;
+  return (
+    <div className="formal-books-table-wrap" tabIndex={0} role="region" aria-label="辅助余额表">
+      <table>
+        <caption>辅助余额表 · 按查询条件和科目汇总，单位元</caption>
+        <thead>
+          <tr>
+            {['科目', '期初余额', '本期借方', '本期贷方', '方向', '期末余额'].map((label) => (
+              <th key={label} scope="col">
+                {label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {Array.from(totals.entries()).map(([id, row]) => {
+            const closing = row.opening + row.debit - row.credit;
+            return (
+              <tr key={id}>
+                <th scope="row">{row.name}</th>
+                <td>
+                  <MoneyCell cents={row.opening} />
+                </td>
+                <td>
+                  <MoneyCell cents={row.debit} />
+                </td>
+                <td>
+                  <MoneyCell cents={row.credit} />
+                </td>
+                <td>{balanceDirection(closing)}</td>
+                <td>
+                  <MoneyCell cents={closing < 0n ? -closing : closing} />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

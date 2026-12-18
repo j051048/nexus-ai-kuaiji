@@ -239,3 +239,19 @@ describe('GroupConsolidationWorkpaperView', () => {
     expect(html).not.toContain('来源凭证 1 张');
   });
 });
+
+it('缺项与零值有别，负数按分显示', () => {
+  const model = baseWorkpaper();
+  model.summary = {
+    ...model.summary,
+    revenue_cents: -101,
+    assets_cents: undefined,
+    expense_cents: 0,
+  };
+  const html = renderToStaticMarkup(
+    createElement(GroupConsolidationWorkpaperView, { workpaper: model }),
+  );
+  expect(html).toContain('— 元');
+  expect(html).toContain('-1.01 元');
+  expect(html).toContain('0.00 元');
+});

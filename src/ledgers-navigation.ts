@@ -111,7 +111,7 @@ export function visibleLedgerSectionIds(options: {
   return visibleLedgerAreas(options).flatMap((area) => [...area.sections]);
 }
 
-/** 旧链接或外部跳转指向当前岗位不可见的分区时，回退到单据链，避免空白页。 */
+/** 旧链接或外部跳转指向当前岗位不可见的分区时，回退到业务单据，避免空白页。 */
 export function resolveLedgerSection(
   requested: LedgerSection,
   options: { perspective?: WorkPerspectiveId | null; canOpenOperations?: boolean },

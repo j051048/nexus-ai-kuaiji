@@ -271,7 +271,7 @@ function StatusBadge({ tone, text }: { tone: string; text: string }) {
   return <span className={`dw-status is-${tone}`}>{text}</span>;
 }
 
-/** 单据工作台内的台账分区容器：共享当前账套选择，不新增独立路由。 */
+/** 业务单据内的台账分区容器：共享当前账套选择，不新增独立路由。 */
 export function LedgersWorkbench({
   section,
   initialArrearsId,
@@ -290,7 +290,7 @@ export function LedgersWorkbench({
           <h2>{info?.label ?? '台账'}</h2>
           <p className="dw-sub">
             {info?.hint ?? ''} ·
-            草稿、提交、独立复核、作废、证据附件、凭证生成与红冲统一在“单据链”处理。
+            草稿、提交、独立复核、作废、证据附件、凭证生成与红冲统一在“业务单据”处理。
           </p>
         </div>
         <label className="dw-field lw-book-select">
@@ -522,7 +522,7 @@ function ArrearsPanel({ book, session, onOpenDocument, initialArrearsId }: Panel
       setDetail(data);
       setRevision((value) => value + 1);
       if (data.fleet) return `已创建 ${data.document_no}，请在车队结算办理区核对原件和结算方案。`;
-      return `已创建欠费结算单 ${data.document_no}（${data.total_amount} 元），单据处于草稿状态，请到“单据链”提交并完成独立复核。`;
+      return `已创建欠费结算单 ${data.document_no}（${data.total_amount} 元），单据处于草稿状态，请到“业务单据”提交并完成独立复核。`;
     });
   }
 
@@ -915,7 +915,7 @@ function ArrearsPanel({ book, session, onOpenDocument, initialArrearsId }: Panel
                           查看
                         </button>
                         <button type="button" onClick={() => onOpenDocument(row.document_id)}>
-                          在单据链处理
+                          在业务单据处理
                         </button>
                       </div>
                     </td>
@@ -944,7 +944,7 @@ function ArrearsPanel({ book, session, onOpenDocument, initialArrearsId }: Panel
             </h3>
             <div className="lw-actions">
               <button type="button" onClick={() => onOpenDocument(detail.id)}>
-                在单据链打开
+                在业务单据打开
               </button>
               <button type="button" onClick={() => setDetail(null)}>
                 关闭详情
@@ -1006,7 +1006,7 @@ function ArrearsPanel({ book, session, onOpenDocument, initialArrearsId }: Panel
               }}
             />
           ) : (
-            <p className="lw-muted">到“单据链”上传原件、提交并交独立复核。</p>
+            <p className="lw-muted">到“业务单据”上传原件、提交并交独立复核。</p>
           )}
           <div className="lw-subsection">
             <h4>催收记录（{collectionRecords.length}）</h4>
@@ -1715,9 +1715,9 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
         setLastDocument({ id: data.document.id, document_no: data.document.document_no });
       setRevision((value) => value + 1);
       if (entry.source_type === 'oa_paid_list') {
-        return '已生成已付单据草稿，请在“单据链”提交独立复核。已付款项不得再次付款。';
+        return '已生成已付单据草稿，请在“业务单据”提交独立复核。已付款项不得再次付款。';
       }
-      return `已生成付款台账单据${data.document ? ` ${data.document.document_no}` : ''}（草稿），请到“单据链”提交并完成独立复核；复核批准后才能制单付款。`;
+      return `已生成付款台账单据${data.document ? ` ${data.document.document_no}` : ''}（草稿），请到“业务单据”提交并完成独立复核；复核批准后才能制单付款。`;
     });
   }
 
@@ -1800,7 +1800,7 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
             <>
               {' '}
               <button type="button" onClick={() => onOpenDocument(lastDocument.id)}>
-                在单据链打开 {lastDocument.document_no}
+                在业务单据打开 {lastDocument.document_no}
               </button>
             </>
           ) : null}
@@ -2005,7 +2005,7 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
                               type="button"
                               onClick={() => onOpenDocument(entry.document!.id)}
                             >
-                              在单据链查看
+                              在业务单据查看
                             </button>
                           ) : null}
                         </div>
@@ -2284,7 +2284,7 @@ function PaymentPanel({ book, session, onOpenDocument }: PanelProps) {
             <div className="lw-actions">
               {detailBookMatches && detailEntry.document ? (
                 <button type="button" onClick={() => onOpenDocument(detailEntry.document!.id)}>
-                  在单据链打开 {detailEntry.document.document_no}
+                  在业务单据打开 {detailEntry.document.document_no}
                 </button>
               ) : null}
               <button type="button" onClick={() => setDetail(null)}>
@@ -2907,7 +2907,7 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
       if (data.document)
         setLastDocument({ id: data.document.id, document_no: data.document.document_no });
       setRevision((value) => value + 1);
-      return `已按计划生成计提摊销单${data.document ? ` ${data.document.document_no}` : ''}（草稿），请到“单据链”提交并完成独立复核、生成凭证。`;
+      return `已按计划生成计提摊销单${data.document ? ` ${data.document.document_no}` : ''}（草稿），请到“业务单据”提交并完成独立复核、生成凭证。`;
     });
   }
 
@@ -2928,7 +2928,7 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
             <>
               {' '}
               <button type="button" onClick={() => onOpenDocument(lastDocument.id)}>
-                在单据链打开 {lastDocument.document_no}
+                在业务单据打开 {lastDocument.document_no}
               </button>
             </>
           ) : null}
@@ -3694,7 +3694,7 @@ function AccrualPanel({ book, session, onOpenDocument }: PanelProps) {
                           </button>
                         ) : plan.document ? (
                           <button type="button" onClick={() => onOpenDocument(plan.document!.id)}>
-                            在单据链打开
+                            在业务单据打开
                           </button>
                         ) : null}
                       </div>

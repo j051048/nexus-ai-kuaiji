@@ -201,7 +201,7 @@ export function MonthlyClientWorkbench({
         <div>
           {onBack && (
             <button type="button" className="text-button" onClick={onBack}>
-              ← 返回集团总览
+              ← 返回各单位进度
             </button>
           )}
           <h1>客户月度工作</h1>
@@ -262,7 +262,7 @@ export function MonthlyClientWorkbench({
           年度矩阵
         </button>
         <button type="button" aria-pressed={view === 'cockpit'} onClick={() => setView('cockpit')}>
-          月结驾驶舱
+          结账进度
         </button>
       </nav>
       {view === 'cockpit' ? (

@@ -11,6 +11,7 @@ from ..accounting.service import AccountingService, now
 from ..posting.models import ManualLine, ManualVoucher
 from ..posting.service import PostingService
 from .balances import pl_balances
+from .preparation import may_prepare_period, require_period_preparer
 from .authority import closing_plan, closing_stage, check_basis
 from .models import (
     AccrualRule,
@@ -38,8 +39,11 @@ class PeriodicService:
         self.accounting = AccountingService(db)
         self.posting = PostingService(db)
 
-    def _book(self, conn, actor, book_id, write=False):
-        book = self.accounting.access.book(conn, actor, book_id, "review" if write else "read")
+    def _book(self, conn, actor, book_id, write=False, *, prepare=False):
+        if prepare:
+            book = self.accounting.access.preparation_book(conn, actor, book_id)
+        else:
+            book = self.accounting.access.book(conn, actor, book_id, "review" if write else "read")
         if write and (
             book["period_status"] != "open"
             or conn.execute(
@@ -257,7 +261,8 @@ class PeriodicService:
             ).fetchone()
             if not rule:
                 raise AccountingError("计提规则不存在或已停用", 404)
-            book, _ = self._book(conn, actor, rule["book_id"], write=True)
+            book, _ = self._book(conn, actor, rule["book_id"], write=True, prepare=True)
+            require_period_preparer(conn, actor, book)
             key = f"accrual:{rule_id}:{book['period']}"
             prior = self._run(conn, book["id"], key)
             if prior:
@@ -300,7 +305,7 @@ class PeriodicService:
         return int(row[0])
 
     def _asset_context(self, conn, actor, asset, book_id):
-        book, ledger_id = self._book(conn, actor, book_id, write=True)
+        book, ledger_id = self._book(conn, actor, book_id, write=True, prepare=True)
         origin, origin_ledger = self._book(conn, actor, asset["book_id"])
         if (
             origin_ledger != ledger_id
@@ -362,6 +367,7 @@ class PeriodicService:
             if not asset or asset["status"] != "active":
                 raise AccountingError("资产不存在或已处置", 404)
             book = self._asset_context(conn, actor, asset, book_id or asset["book_id"])
+            require_period_preparer(conn, actor, book)
             key = f"{asset['kind']}:{asset_id}:{book['period']}"
             prior = self._run(conn, book["id"], key)
             if prior:
@@ -460,7 +466,8 @@ class PeriodicService:
 
     def generate_closing(self, actor, request: ClosingGenerate):
         with self.db.transaction(write=True, actor=actor) as conn:
-            book, ledger_id = self._book(conn, actor, request.book_id, write=True)
+            book, ledger_id = self._book(conn, actor, request.book_id, write=True, prepare=True)
+            require_period_preparer(conn, actor, book)
             if request.period != book["period"]:
                 raise AccountingError("结转期间与账套期间不一致", 422)
             profit = self._account(
@@ -790,7 +797,12 @@ class PeriodicService:
             authority = closing_plan(conn, book)
             closing_mode = authority["mode"]
             stage = closing_stage(conn, book, authority)
-            can_close = can_operate and closing_mode == "internal" and not authority["problem"]
+            can_prepare = (
+                self.accounting.access.can_prepare(conn, actor, book)
+                and not locked
+                and may_prepare_period(conn, actor, book)
+            )
+            can_close = can_prepare and closing_mode == "internal" and not authority["problem"]
             accounts = [
                 dict(row)
                 for row in conn.execute(
@@ -890,7 +902,7 @@ class PeriodicService:
             return {
                 "scope": scope,
                 "locked": locked,
-                "can_generate": can_operate,
+                "can_generate": can_prepare,
                 "closing_mode": closing_mode,
                 "closing_basis": authority["basis"],
                 "closing_problem": authority["problem"],

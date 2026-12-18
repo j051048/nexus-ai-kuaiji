@@ -17,6 +17,7 @@ import { reviewRiskLabel, reviewSelection, reviewTemplateLabels } from './review
 import type { ReviewList, ReviewPreview, ReviewReceipt, ReviewSelection } from './review-types';
 import { ReviewPackageWorkbench } from './ReviewPackageWorkbench';
 import { InlineReviewDrawer, type InlineReviewTarget } from './InlineReviewDrawer';
+import { FormalEntries } from './FormalEntries';
 import { ReviewResponsibility } from './ReviewResponsibility';
 import {
   boundReviewReason,
@@ -50,7 +51,7 @@ export function ReviewWorkbench({
   onChanged?: () => void;
 }) {
   const bookFilter = (new URLSearchParams(useLocation().search).get('book') ?? '').slice(0, 200);
-  const remembered = useRef(readReviewWorkspace(session.scope_key));
+  const remembered = useRef(bookFilter?null:readReviewWorkspace(session.scope_key));
   const [list, setList] = useState<ReviewList | null>(null);
   const {
     company,
@@ -538,9 +539,9 @@ export function ReviewWorkbench({
             </label>
           </div>
           <div className="review-risk-summary" aria-label="本页风险摘要">
-            <span className="risk-high">红线拦截 {riskCounts.high}</span>
+            <span className="risk-high">高风险需核对 {riskCounts.high}</span>
             <span className="risk-medium">中风险 {riskCounts.medium}</span>
-            <span className="risk-low">绿通候选 {riskCounts.low}</span>
+            <span className="risk-low">低风险凭证 {riskCounts.low}</span>
             {(() => {
               const policy = readTriagePolicy();
               const greenIds = (list?.items ?? [])
@@ -565,7 +566,7 @@ export function ReviewWorkbench({
                   disabled={loading || frozen || !greenIds.length}
                   onClick={() => setSelected(new Set(greenIds))}
                 >
-                  一键勾选绿通合规包（{greenIds.length} 张 · ≤ ¥
+                  勾选本页符合条件的凭证（{greenIds.length} 张 · ≤ ¥
                   {policy.greenMaxYuan.toLocaleString('zh-CN')} 无异常）
                 </button>
               );
@@ -762,6 +763,7 @@ export function ReviewWorkbench({
                     </strong>
                   </div>
                   <h3>{item.description}</h3>
+                  <FormalEntries value={item.posting_preview} />
                   <ReviewResponsibility
                     value={item.review_responsibility}
                     version={item.expected_version}

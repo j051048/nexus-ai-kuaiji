@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, errorMessage } from './api';
 import { Spinner } from './AppPrimitives';
 import type { Session } from './types';
-import { cny } from './value-baseline';
+import { boardCny as cny } from './finance-board-data';
 
 type BalanceItem = { section: string; code: string; name: string; amount_cents: number };
 type ProfitItem = { code: string; name: string; amount_cents: number };
@@ -102,15 +102,15 @@ export function CompanyProfile({ session, bookId }: { session: Session; bookId: 
     return (
       <div className="firm-insights-state">
         <Spinner />
-        <span>正在读取企业画像…</span>
+        <span>正在读取单位明细…</span>
       </div>
     );
   const maxHistory = Math.max(1, ...data.history.map((row) => Math.abs(row.revenue_cents)));
   return (
-    <section className="firm-insights-detail" aria-label={`${data.company_name} 财务画像`}>
+    <section className="firm-insights-detail" aria-label={`${data.company_name} 财务情况`}>
       <div className="firm-insights-detail-head">
         <div>
-          <span className="eyebrow">企业财务画像</span>
+          <span className="eyebrow">单位财务情况</span>
           <h2>{data.company_name}</h2>
           <p>
             {data.period} ·{' '}

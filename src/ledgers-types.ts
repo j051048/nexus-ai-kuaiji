@@ -1,6 +1,6 @@
 import type { DemoBusinessSection } from './documents-types';
 
-/** 单据工作台内的分区：统一单据链 + B1/B2/B3 三本台账 + B8/B9 异常池与自动化指标 + C1 连接器 + C7/C8 自动化建议 + D1/D3 账务权威与 T+ 导出 + E1/E4 税务工作台与政策库 + E2/E3/E5 对账与经营分析 + E6 印花税闭环 + H1 工资与社保 + F3 Agent 评测、运营与审计回放。 */
+/** 业务单据内的分区：统一业务单据 + B1/B2/B3 三本台账 + B8/B9 异常池与自动化指标 + C1 连接器 + C7/C8 自动化建议 + D1/D3 主账设置与 T+ 交接 + E1/E4 税务工作台与政策库 + E2/E3/E5 对账与经营分析 + E6 印花税闭环 + H1 工资与社保 + F3 Agent 评测、运营与审计回放。 */
 export type LedgerSection =
   | 'documents'
   | DemoBusinessSection
@@ -22,7 +22,7 @@ export const ledgerSections: readonly {
 }[] = [
   {
     id: 'documents',
-    label: '单据链',
+    label: '业务单据',
     hint: '收入确认、收款核销、计提摊销、欠费结算与付款台账单据的统一状态机',
   },
   {
@@ -62,8 +62,8 @@ export const ledgerSections: readonly {
   },
   {
     id: 'tplus',
-    label: '账务权威与 T+ 导出',
-    hint: '公司级账务权威受控切换（默认本系统账簿 ours；切换 external 需管理者权限与审计）；T+ 标准导出批次、版本快照、逐项回执与差异异常池（不承诺实时双向、不自动重推）',
+    label: '主账设置与 T+ 交接',
+    hint: '公司级主账设置受控切换（默认本系统账簿 ours；切换 external 需管理者权限与审计）；T+ 标准导出批次、版本快照、逐项回执与差异异常池（不承诺实时双向、不自动重推）',
   },
   {
     id: 'tax',

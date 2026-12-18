@@ -848,7 +848,8 @@ def test_receipt_diff_pool_corrected_receipt_and_no_auto_retry(docs):
         )
     assert rebuild_denied.value.status == 409
 
-    # 缺失与多出：未包含导出对象 + 多余对象
+    # 相同内容复用原批。补一张新凭证后在新批次验证缺失和多出。
+    _generate_and_post(docs, _approved_document(docs, summary="第三张合成收入"))
     extra_batch = service.create_batch(
         docs.manager,
         ExportBatchCreate(
@@ -921,8 +922,17 @@ def test_receipt_diff_pool_corrected_receipt_and_no_auto_retry(docs):
     assert "尚未回执匹配的导出批次 1 项" in still_blocked.value.detail
     # 为第二个批次登记逐项匹配回执
     # 重导同一批已记账凭证，仍应保留原已匹配的外部编号。
-    assert {r["key"] for r in corrected_rows} == {r["item_key"] for r in extra_batch["items"]}
-    fixed_rows = corrected_rows
+    prior_keys = {r["key"] for r in corrected_rows}
+    added = [r for r in extra_batch["items"] if r["item_key"] not in prior_keys]
+    assert len(added) == 1
+    fixed_rows = [*corrected_rows, {
+        "key": added[0]["item_key"],
+        "ref": "T+-V-003",
+        "debit": cents_to_money(added[0]["debit_cents"]),
+        "credit": cents_to_money(added[0]["credit_cents"]),
+        "status": "成功",
+    }]
+    assert {r["key"] for r in fixed_rows} == {r["item_key"] for r in extra_batch["items"]}
     service.submit_receipt(
         docs.manager,
         extra_id,

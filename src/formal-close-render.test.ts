@@ -74,6 +74,15 @@ describe('formal close evidence display', () => {
       { bookId: 'b', period: '2026-09' },
     );
     const html = renderToStaticMarkup(createElement(FrozenCloseReport, { report }));
+    for (const [statement, title] of Object.entries({
+      balance: '资产负债表',
+      profit: '利润表',
+      cash: '现金流量表',
+    })) {
+      const focused = renderToStaticMarkup(createElement(FrozenCloseReport, { report, statement }));
+      expect(focused.match(/<section aria-label="([^"]+)"/)?.[1]).toBe(title);
+      for (const other of ['资产负债表', '利润表', '现金流量表']) expect(focused).toContain(other);
+    }
     for (const text of [
       '报表 V3',
       '资产负债表',

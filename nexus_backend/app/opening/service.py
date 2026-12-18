@@ -466,7 +466,12 @@ class OpeningService:
             from .foundation import require_open
 
             require_open(conn, book)
-            if account["current_version"] != request.account_version:
+            from .effective import version_at_period
+
+            if (
+                version_at_period(conn, request.account_id, book["period"])
+                != request.account_version
+            ):
                 raise AccountingError("正式科目版本已变化，请重新选择", 409)
             if (
                 account["status"] != "active"

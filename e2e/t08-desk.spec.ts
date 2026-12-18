@@ -3,7 +3,7 @@ import { formalFixture } from './formal-books-fixtures';
 import { setClosing } from './t08-profile';
 
 for (const width of [1366, 390]) {
-  test('T08 期间办理方与过期回执 ' + width, async ({ page, request }) => {
+  test('T08 由谁结账与过期回执 ' + width, async ({ page, request }) => {
     test.setTimeout(120000);
     const f = await formalFixture(request, true, '期末核对');
     await page.setViewportSize({ width, height: width === 390 ? 844 : 768 });

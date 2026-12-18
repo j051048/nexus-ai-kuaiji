@@ -8,6 +8,7 @@ export type NavigationCapabilities = {
   monthly: boolean;
   review: boolean;
   operations: boolean;
+  reviewProgress?: boolean;
   quality: boolean;
   processing: boolean;
   business: boolean;
@@ -20,24 +21,24 @@ type Definition = { label: string; hint: string; gate: Gate };
 
 /** Shared menu vocabulary. Gates only project existing capabilities; they never authorize an API. */
 const definitions = {
-  workbench: { label: '岗位工作台', hint: '我的岗位任务、智能体作业与流程', gate: 'always' },
-  home: { label: '待办收件箱', hint: '需要我优先处理的事项', gate: 'always' },
-  firm: { label: '集团总览', hint: '各子公司进度与分工协同', gate: 'operations' },
-  insights: { label: '经营驾驶舱', hint: '全集团收支图表与大屏', gate: 'operations' },
-  onboarding: { label: '子公司开通', hint: '新公司建档与业态检查', gate: 'operations' },
-  inbox: { label: '异常分派箱', hint: '拦截事项分派和催办', gate: 'operations' },
+  workbench: { label: '我的工作', hint: '我的岗位任务、自动处理记录与流程', gate: 'always' },
+  home: { label: '我的待办', hint: '需要我优先处理的事项', gate: 'always' },
+  firm: { label: '各单位进度', hint: '各子公司进度与分工协同', gate: 'operations' },
+  insights: { label: '数据看板', hint: '结账进度与财务汇总', gate: 'operations' },
+  onboarding: { label: '新增单位', hint: '新公司建档与业态检查', gate: 'operations' },
+  inbox: { label: '异常处理', hint: '拦截事项分派和催办', gate: 'operations' },
   accounting: { label: '总账与凭证', hint: '子公司账套、凭证与对账', gate: 'accounting' },
-  documents: { label: '单据工作台', hint: '收入确认、收款核销与计提摊销', gate: 'accounting' },
+  documents: { label: '业务单据', hint: '收入确认、收款核销与计提摊销', gate: 'accounting' },
   monthly: { label: '报税与月结', hint: '月度报税底稿与结账锁期', gate: 'monthly' },
   materials: { label: '资料清单', hint: '每月应交票据与对账单', gate: 'always' },
   business: { label: '报销与收支', hint: '核对原办公审批并移交', gate: 'business' },
   cases: { label: '高风险与补件', hint: '拦截单据与退回补件', gate: 'always' },
-  review: { label: '批量复核', hint: '绿通放行与凭证同屏复核', gate: 'review' },
+  review: { label: '批量复核', hint: '勾选并复核凭证', gate: 'review' },
   revision: { label: '冲销与调整', hint: '保留轨迹并做红字更正', gate: 'accounting' },
   messages: { label: '消息通知', hint: '退回提醒与协同留言', gate: 'always' },
   briefing: { label: '经营简报', hint: '本公司月度收支一页纸', gate: 'always' },
   admin: { label: '子公司与人员', hint: '子公司建档、岗位与授权', gate: 'admin' },
-  access: { label: '分管权限矩阵', hint: '按岗位分配账套与单据权限', gate: 'access' },
+  access: { label: '人员分工与权限', hint: '按岗位分配账套与单据权限', gate: 'access' },
   ingestion: { label: '外部数据接入', hint: '银企或第三方导入状态', gate: 'operations' },
   observability: { label: '系统运行诊断', hint: '队列、锁与接口耗时', gate: 'operations' },
   operations: { label: '智能用量监控', hint: '模型额度与异常告警', gate: 'operations' },
@@ -45,7 +46,7 @@ const definitions = {
   queue: { label: '票据识别队列', hint: '发票解析进度与重试', gate: 'processing' },
   intelligence: { label: '票据核对异常', hint: '查看识别差异与验真记录', gate: 'processing' },
   quality: { label: '规则效果评测', hint: '验证自动做账准确率', gate: 'quality' },
-  portfolio: { label: '人员效率负荷', hint: '共享中心人效与工时分布', gate: 'accounting' },
+  portfolio: { label: '工作量与工时', hint: '共享中心人效与工时分布', gate: 'accounting' },
 } as const satisfies Record<string, Definition>;
 
 export type NavigationId = keyof typeof definitions;
@@ -85,29 +86,29 @@ const roleCopy: Partial<Record<PresentationRole, Partial<Record<NavigationId, Pa
     messages: { hint: '财务协同通知' },
   },
   accountant: {
-    home: { label: '待办收件箱', hint: '所分管子公司今日待办' },
+    home: { label: '我的待办', hint: '所分管子公司今日待办' },
     accounting: { label: '总账与凭证', hint: '做凭证、查账簿、银企对账' },
     business: { label: '子公司单据', hint: '核对报销与原审批凭证' },
     cases: { hint: '高风险拦截与补件跟踪' },
     monthly: { hint: '报税底稿与月末结账' },
   },
   reviewer: {
-    review: { label: '复核收件箱', hint: '绿通批量放行与红线严审' },
+    review: { label: '凭证审核', hint: '批量复核与重点核对' },
     cases: { hint: '拦截异常与退回重提' },
     monthly: { hint: '月结把关与锁期发布' },
     accounting: { label: '总账与账簿', hint: '查凭证与科目余额表' },
   },
   firm_owner: {
-    insights: { label: '经营驾驶舱', hint: '集团经营与月结进度' },
-    firm: { label: '集团总览', hint: '结账进度与人员分工' },
+    insights: { label: '数据看板', hint: '集团经营与月结进度' },
+    firm: { label: '各单位进度', hint: '结账进度与人员分工' },
     accounting: { label: '子公司账套', hint: '穿透查看各公司账簿' },
-    cases: { hint: '全集团卡点与异常阻塞' },
+    cases: { hint: '各单位待处理事项' },
   },
   admin: {
-    insights: { label: '经营驾驶舱', hint: '集团经营与月结进度' },
-    firm: { label: '集团总览', hint: '结账进度与人员分工' },
+    insights: { label: '数据看板', hint: '集团经营与月结进度' },
+    firm: { label: '各单位进度', hint: '结账进度与人员分工' },
     accounting: { label: '子公司账套', hint: '切换查看各公司账簿' },
-    cases: { hint: '全集团卡点与异常阻塞' },
+    cases: { hint: '各单位待处理事项' },
   },
   viewer: {
     home: { label: '首页', hint: '当前授权事项进度' },
@@ -177,12 +178,13 @@ export function navigationCurrent(view: string, businessOpen = false): Navigatio
 
 export function navigationAllowed(item: PresentationNavItem, capabilities: NavigationCapabilities) {
   if (!Object.prototype.hasOwnProperty.call(definitions, item.id)) return false;
+  if (item.id === 'insights' && capabilities.reviewProgress && capabilities.review) return true;
   const { gate } = definitions[item.id as NavigationId];
   return gate === 'always' || capabilities[gate];
 }
 
 const settingGroups: { id: string; label: string; entries: NavigationId[] }[] = [
-  { id: 'people', label: '子公司与分管授权', entries: ['admin', 'access'] },
+  { id: 'people', label: '单位与人员权限', entries: ['admin', 'access'] },
   { id: 'costs', label: '人效与智能用量', entries: ['operations', 'portfolio'] },
   {
     id: 'processing',

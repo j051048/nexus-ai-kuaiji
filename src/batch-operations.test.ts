@@ -108,7 +108,7 @@ describe('批量办理可信边界', () => {
       expect(itemActions({ status })).toEqual([]);
     expect(itemActions({ status: 'retry_wait', error_code: 'response_unknown' })).toEqual([]);
   });
-  it('拒绝错任务与重复明细；接手队列拒绝伪造版本', () => {
+  it('拒绝错任务与重复明细；待人工处理拒绝伪造版本', () => {
     const b = {
       id: 'b',
       kind: 'review_export',
@@ -124,7 +124,7 @@ describe('批量办理可信边界', () => {
   });
 });
 
-it('统一接手队列接受批量、通知和交付来源，保留种类与版本', () => {
+it('统一待人工处理接受批量、通知和交付来源，保留种类与版本', () => {
   const base = {
     scope: { book_id: 'b', period: '2026-11', company_name: '甲', book_name: '甲账' },
     role: 'ops' as const,

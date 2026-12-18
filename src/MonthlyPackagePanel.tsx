@@ -220,7 +220,7 @@ function MonthlyPackageContent({
           )
         )
           throw new PackageResponseError(
-            '交付包原版本或依据已变化，请返回接手队列；不会自动打开新版。',
+            '交付包原版本或依据已变化，请返回待人工处理；不会自动打开新版。',
           );
         setState({ scope, value: result });
         setError('');

@@ -28,6 +28,7 @@ const NoAuthorization = lazy(() =>
   import('./AuthScreen').then((module) => ({ default: module.NoAuthorization })),
 );
 import { useAccountingAuth } from './useAccountingAuth';
+import type { FinanceItem } from './finance-items';
 import type { AgentNavigationView } from './AgentNavigation';
 import { navigationCurrent } from './workspace-navigation';
 import { projectNavigationCapabilities } from './navigation-capabilities';
@@ -39,8 +40,6 @@ import {
   perspectiveNav,
   type WorkPerspectiveId,
 } from './work-perspectives';
-import type { AgentCommand } from './AgentCommandPalette';
-import { buildQuickCommands } from './quick-commands';
 import type { AgentRoute } from './agent-workspace-types';
 import type {
   AssistantInitialContext,
@@ -68,13 +67,11 @@ const ActivityTimer = lazy(() =>
 const AccountIdentity = lazy(() =>
   import('./AccountIdentity').then((module) => ({ default: module.AccountIdentity })),
 );
-const RoleQuickStart = lazy(() =>
-  import('./RoleQuickStart').then((module) => ({ default: module.RoleQuickStart })),
-);
+const AccountingHelp=lazy(()=>import('./AccountingHelp'));
+const IdentityRole = lazy(()=>import('./AccountIdentity').then(m=>({default:m.IdentityRole})));
 const WorkspaceContextBar = lazy(() =>
   import('./WorkspaceContextBar').then((module) => ({ default: module.WorkspaceContextBar })),
 );
-import { accountIdentity } from './account-identity';
 import {
   fscRoleProfile,
   readAssistantDocked,
@@ -82,7 +79,6 @@ import {
   writeAssistantDocked,
   writeManualMode,
 } from './fsc-shell';
-import { roleHomeGuide } from './workspace-role-home';
 import { workspaceExperience } from './workspace-experience';
 import {
   presentationRole,
@@ -164,6 +160,7 @@ export default function App() {
   const [workCompany, setWorkCompany] = useState('');
   const [workPeriod, setWorkPeriod] = useState('');
   const [workBook, setWorkBook] = useState('');
+  const [financeRequest, requestFinance] = useState<FinanceItem>();
   const [briefingPicker, setBriefingPicker] = useState(false);
   const [monthlyDirty, setMonthlyDirty] = useState(false);
   const [acceptedDiscardEpoch, setAcceptedDiscardEpoch] = useState(0);
@@ -244,6 +241,7 @@ export default function App() {
     setWorkCompany('');
     setWorkPeriod('');
     setWorkBook('');
+    requestFinance(undefined);
     setMonthlyDirty(false);
     bookResetRef.current();
     setQueueTarget('');
@@ -639,9 +637,16 @@ export default function App() {
       setWorkCompany(route.companyId);
       setWorkPeriod(route.period);
       setWorkBook(
-        ['review', 'cases', 'business', 'revision', 'service', 'materials', 'documents'].includes(
-          route.view,
-        )
+        [
+          'workbench',
+          'review',
+          'cases',
+          'business',
+          'revision',
+          'service',
+          'materials',
+          'documents',
+        ].includes(route.view)
           ? route.bookId
           : '',
       );
@@ -940,7 +945,8 @@ export default function App() {
         : 'accounting',
     );
     setBusinessTarget('');
-    const preserveDesk = view === 'documents' && routeView === 'workbench';
+    const preserveDesk =
+      view === 'workbench' || (view === 'documents' && routeView === 'workbench');
     setWorkCompany(preserveDesk ? workCompany : '');
     setWorkPeriod(
       preserveDesk
@@ -949,7 +955,7 @@ export default function App() {
           ? workPeriod || new Date().toISOString().slice(0, 7)
           : '',
     );
-    setWorkBook('');
+    setWorkBook(preserveDesk ? (routeUsesBook ? bookId : workBook) : '');
     setMigrationTarget('');
     setIntakeTarget('');
     setNewIntake(false);
@@ -1362,7 +1368,11 @@ export default function App() {
     setOperationsTarget(routeView === 'operations' ? nextCompanyId : '');
     setWorkspaceRevision((n) => n + 1);
     if (nextCompanyId && workbench?.books.length) {
-      const matchingBook = workbench.books.find((item) => item.company_id === nextCompanyId);
+      const matches = workbench.books.filter(
+        (item) => item.company_id === nextCompanyId && (!workPeriod || item.period === workPeriod),
+      );
+      const matchingBook = matches.length === 1 ? matches[0] : undefined;
+      setWorkBook(matchingBook?.id ?? '');
       if (matchingBook && matchingBook.id !== bookId) {
         setBookId(matchingBook.id);
         focusBookRef.current = matchingBook.id;
@@ -1536,7 +1546,7 @@ export default function App() {
       setInlineTarget({ bookId: target.book_id, draftId: target.id });
     }
   }
-  const quickCommands: AgentCommand[] = buildQuickCommands({
+  const quickCommands = {
     navigate,
     openAssistant: () => {
       setAssistantMode('global');
@@ -1546,7 +1556,7 @@ export default function App() {
     canReview: !!profile?.can_review,
     processing: experience.processing,
     businessLabel: experience.businessLabel,
-  });
+  };
 
   const routeApp = {
     session,
@@ -2086,6 +2096,17 @@ export default function App() {
       )}
       <Suspense fallback={null}>
         <AgentNavigation
+          finance={
+            canSeeAccounting && primarySurface !== 'client'
+              ? {
+                  company: workCompany,
+                  period: workPeriod,
+                  book: routeUsesBook ? bookId : workBook,
+                  request: financeRequest,
+                  clear: () => requestFinance(undefined),
+                }
+              : undefined
+          }
           session={session}
           current={navigationCurrent(routeView, showBusiness)}
           presentationNav={
@@ -2180,7 +2201,7 @@ export default function App() {
                 <div>
                   <strong>{session.user_name}</strong>
                   <span>
-                    {accountIdentity({ session, profile, me, unavailable: !!profileError }).role}
+                    <IdentityRole desk={activeWorkPerspective} session={session} profile={profile} me={me} unavailable={!!profileError} />
                   </span>
                 </div>
                 {session.mode === 'supabase' ? (
@@ -2228,12 +2249,12 @@ export default function App() {
           <div className="agent-topbar-actions">
             <button
               className="agent-topbar-workbench"
-              aria-label="打开岗位工作台"
+              aria-label="打开我的工作"
               disabled={navigationLocked || !!modal}
               onClick={() => navigate('workbench')}
             >
               <LayoutDashboard size={15} />
-              <span>岗位工作台</span>
+              <span>我的工作</span>
             </button>
             <button
               className="agent-topbar-assistant"
@@ -2263,34 +2284,58 @@ export default function App() {
             </div>
           </div>
         </header>
-        <div className="desk-strip">
+        <div id="finance-open-pages">
+          {(canFirmOperations || navigationCapabilities.reviewProgress) &&
+            new URLSearchParams(location.search).get('from') === 'insights' &&
+            routeView !== 'insights' && (
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={navigationLocked}
+                onClick={() =>
+                  void routerNavigate(
+                    '/workspace/insights?period=' +
+                      encodeURIComponent(workPeriod || loginRoute.period),
+                    { replace: true },
+                  )
+                }
+              >
+                返回数据看板
+              </button>
+            )}
+        </div>
+        <div className="desk-strip" role="region" aria-label="当前子公司、岗位与会计期间">
           <Suspense fallback={null}>
-            <WorkspaceContextBar
-              session={session}
-              companyName={activeCompanyName}
-              companies={profile?.companies}
-              companyId={workCompany}
-              period={workPeriod}
-              bookId={routeUsesBook ? bookId : routeView === 'documents' ? workBook : undefined}
-              fixedBook={routeView === 'documents'}
-              perspectiveLabel={
-                activeWorkPerspective ? perspectiveById(activeWorkPerspective).label : undefined
-              }
-              manualMode={manualMode}
-              dutySummary={currentRoleMeta.dutySummary}
-              onToggleManualMode={toggleManualMode}
-              unsavedLabels={[
-                ...(reviewDirty ? ['凭证复核编辑'] : []),
-                ...(drawerDirty ? ['复核抽屉编辑'] : []),
-                ...(monthlyDirty ? ['月度办理说明'] : []),
-              ]}
-              onCompanyChange={handleGlobalCompanyChange}
-              onPeriodChange={(next) => setWorkPeriod(next)}
-              onOpenBooks={() => navigate('accounting')}
-            />
+            {routeView !== 'insights' && (
+              <WorkspaceContextBar
+                session={session}
+                companyName={routeUsesBook && detail?.book.id===bookId ? detail.book.company_name || detail.book.name : activeCompanyName}
+                companies={profile?.companies}
+                companyId={workCompany}
+                period={routeUsesBook && detail?.book.id===bookId ? detail.book.period : workPeriod}
+                bookId={routeUsesBook ? bookId : workBook || undefined}
+                fixedBook={
+                  routeView === 'documents' ||
+                  (canSeeAccounting && primarySurface !== 'client' && (!!workBook || routeUsesBook))
+                }
+                combined
+                manualMode={manualMode}
+                dutySummary={currentRoleMeta.dutySummary}
+                onToggleManualMode={toggleManualMode}
+                unsavedLabels={[
+                  ...(reviewDirty ? ['凭证复核编辑'] : []),
+                  ...(drawerDirty ? ['复核抽屉编辑'] : []),
+                  ...(monthlyDirty ? ['月度办理说明'] : []),
+                ]}
+                onCompanyChange={handleGlobalCompanyChange}
+                onPeriodChange={(next) => setWorkPeriod(next)}
+                onOpenBooks={() => navigate('accounting')}
+              />
+            )}
           </Suspense>
           <Suspense fallback={null}>
             <AccountIdentity
+              desk={activeWorkPerspective}
               session={session}
               profile={profile}
               me={me}
@@ -2323,9 +2368,14 @@ export default function App() {
           }
         >
           <AgentCommandPalette
+            finance={
+              canSeeAccounting && primarySurface !== 'client'
+                ? { caps: navigationCapabilities, select: requestFinance }
+                : undefined
+            }
             key={session.scope_key}
             session={session}
-            commands={quickCommands}
+            context={quickCommands}
             canSearchBooks={canSeeAccounting}
             onOpenBook={openCommandBook}
             onClose={() => setCommandOpen(false)}
@@ -2448,48 +2498,9 @@ export default function App() {
           }
           onClose={() => setModal(null)}
         >
-          <div className="help-content">
-            {profile && (
-              <Suspense fallback={null}>
-                <RoleQuickStart guide={roleHomeGuide(profile)} />
-              </Suspense>
-            )}
-            <p>
-              适用于中国大陆企业、人民币账套。支持员工报销、采购 /
-              费用、日常收支录入与附件上传；经部门审批和企业财务核验后交接凭证草稿。也支持 CSV
-              流水导入、规则建议、人工修改与审核、凭证导出。
-            </p>
-            <ol>
-              <li>
-                <strong>创建账套并导入流水</strong>
-                <span>每条流水须有稳定的外部编号。重复导入相同记录不会重复创建。</span>
-              </li>
-              <li>
-                <strong>检查建议与原始依据</strong>
-                <span>
-                  建议来自规则或管理员配置的模型。模型结果会与业务事项、票据及关联流水核对；实际会计处理须由会计确认。
-                </span>
-              </li>
-              <li>
-                <strong>审核后导出</strong>
-                <span>补全借贷分录与凭据引用后审核，再导出到目标财务系统并核对回执。</span>
-              </li>
-            </ol>
-            <div className="info-callout">
-              <ShieldCheck size={18} />
-              <p>
-                {session.mode === 'local'
-                  ? '首次启动的三家企业、流水与人员均为演示用合成数据，与真实企业无关。'
-                  : '仅可访问当前账户获授权的客户企业与账套。'}
-                凭据引用是人工填写的索引，不代表附件已经验证。票据字段为模型识别转录，须核对原件。当前版本不自动过账，也不生成正式财务报表。
-              </p>
-            </div>
-          </div>
-          <div className="modal-footer">
-            <button className="button primary" onClick={() => setModal(null)}>
-              开始处理
-            </button>
-          </div>
+          <Suspense fallback={<p role="status">正在读取操作说明…</p>}>
+            <AccountingHelp local={session.mode==='local'} profile={profile} onDone={()=>setModal(null)} />
+          </Suspense>
         </Modal>
       )}
     </div>

@@ -132,44 +132,64 @@ class PostingService:
 
     # ---------- number ----------
 
-    def _next_number(self, conn, book_id, voucher_type):
-        row = conn.execute(
-            "SELECT next_no FROM voucher_sequences WHERE book_id=? AND voucher_type=?",
-            (book_id, voucher_type),
-        ).fetchone()
-        if row:
-            number = int(row["next_no"])
+    def _next_number(self, conn, book_id, voucher_type, setup):
+        # Allocate from one number range per approved export word. Never change
+        # the local word or renumber an existing voucher (including reversals).
+        words = setup["words"] if setup else {}
+        external = words.get(voucher_type, voucher_type)
+        group = [key for key, value in words.items() if value == external] or [voucher_type]
+        if getattr(self.db, "is_postgres", False):
             conn.execute(
-                "UPDATE voucher_sequences SET next_no=next_no+1 WHERE book_id=? AND voucher_type=?",
-                (book_id, voucher_type),
+                "SELECT pg_advisory_xact_lock(hashtext(?))",
+                (f"voucher-number:{book_id}:{external}",),
             )
-        else:
-            number = 1
-            conn.execute(
-                "INSERT INTO voucher_sequences(book_id,voucher_type,next_no) VALUES(?,?,2)",
-                (book_id, voucher_type),
-            )
+        slots = ",".join("?" for _ in group)
+        params = (book_id, *group)
+        next_no = conn.execute(
+            "SELECT MAX(next_no) FROM voucher_sequences WHERE book_id=? AND voucher_type IN ("
+            + slots
+            + ")",
+            params,
+        ).fetchone()[0]
+        issued = conn.execute(
+            "SELECT MAX(voucher_no) FROM vouchers WHERE book_id=? AND voucher_type IN ("
+            + slots
+            + ")",
+            params,
+        ).fetchone()[0]
+        number = max(next_no or 1, (issued or 0) + 1)
+        conn.execute(
+            "INSERT INTO voucher_sequences(book_id,voucher_type,next_no) VALUES(?,?,?) "
+            "ON CONFLICT(book_id,voucher_type) DO UPDATE SET next_no=excluded.next_no",
+            (book_id, voucher_type, number + 1),
+        )
         return number
 
     # ---------- validation ----------
 
-    def _validate_lines(self, conn, lines, allow_stale=False):
+    def _validate_lines(self, conn, lines, *, period):
+        from ..opening.effective import VERSION_AT_PERIOD
+
         if len(lines) < 2:
             raise AccountingError("凭证至少需要两条分录", 422)
         total_debit = total_credit = 0
         result = []
         for index, line in enumerate(lines, start=1):
             account = conn.execute(
-                "SELECT a.status AS account_status,a.current_version,v.* "
+                "SELECT a.status AS account_status,"
+                + VERSION_AT_PERIOD
+                + " AS current_version,v.* "
                 "FROM ledger_accounts a JOIN ledger_account_versions v "
                 "ON v.account_id=a.id AND v.version=? WHERE a.id=?",
-                (line["account_version"], line["account_id"]),
+                (period, line["account_version"], line["account_id"]),
             ).fetchone()
             if not account:
                 raise AccountingError("科目或版本不存在", 422)
             if account["account_status"] != "active" or account["status"] != "active":
                 raise AccountingError("科目已停用", 422)
-            if not allow_stale and int(account["current_version"]) != int(line["account_version"]):
+            if account["current_version"] != line["account_version"] or (
+                account["effective_to"] and account["effective_to"] < period
+            ):
                 raise AccountingError("科目版本已变化，请重新选择", 409)
             if not account["is_leaf"]:
                 raise AccountingError("汇总科目不能直接记账", 422)
@@ -253,14 +273,18 @@ class PostingService:
             raise AccountingError("记账日期必须属于当前账套期间", 422)
         from ..opening.foundation import active_config, check_aux
 
+        from ..opening.effective import VERSION_AT_PERIOD
+
         setup = active_config(conn, book)
         if setup and not reversal_of:
             for line in lines:
                 valid = conn.execute(
-                    "SELECT 1 FROM ledger_account_versions v JOIN ledger_accounts a ON a.id=v.account_id AND a.current_version=v.version "
-                    "WHERE v.account_id=? AND v.version=? AND v.ledger_id=? AND v.status='active' AND a.status='active' "
+                    "SELECT 1 FROM ledger_account_versions v JOIN ledger_accounts a ON a.id=v.account_id AND v.version="
+                    + VERSION_AT_PERIOD
+                    + " WHERE v.account_id=? AND v.version=? AND v.ledger_id=? AND v.status='active' AND a.status='active' "
                     "AND v.is_leaf=1 AND v.effective_from<=? AND (v.effective_to IS NULL OR v.effective_to>=?)",
                     (
+                        book["period"],
                         line["account_id"],
                         line["account_version"],
                         binding["ledger_id"],
@@ -271,7 +295,7 @@ class PostingService:
                 if not valid:
                     raise AccountingError("本期正式科目已失效，请核对科目版本和所属账套", 409)
                 check_aux(conn, book, json.loads(line["aux_json"]))
-        number = self._next_number(conn, book["id"], voucher_type)
+        number = self._next_number(conn, book["id"], voucher_type, setup)
         voucher_id, command_id = uuid4().hex, uuid4().hex
         fingerprint = self._content_fingerprint(
             book["id"], voucher_date, voucher_type, description, lines
@@ -445,36 +469,24 @@ class PostingService:
                 (draft_id,),
             ).fetchone():
                 raise AccountingError("该草稿已经生成过正式凭证", 409)
-            draft_lines = conn.execute(
-                "SELECT * FROM draft_lines WHERE draft_id=? AND book_id=? ORDER BY ordinal",
-                (draft_id, book["id"]),
-            ).fetchall()
-            lines = []
-            for row in draft_lines:
-                mapping = conn.execute(
-                    "SELECT * FROM ledger_account_mappings WHERE book_id=? AND book_account_code=?",
-                    (book["id"], row["account_code"]),
-                ).fetchone()
-                if not mapping:
-                    raise AccountingError(
-                        "旧账套科目尚未映射到长期稳定科目：" + row["account_code"], 409
-                    )
-                aux = conn.execute(
-                    "SELECT values_json FROM draft_line_auxiliaries "
-                    "WHERE draft_id=? AND book_id=? AND ordinal=?",
-                    (draft_id, book["id"], row["ordinal"]),
-                ).fetchone()
-                lines.append(
-                    {
-                        "account_id": mapping["account_id"],
-                        "account_version": mapping["account_version"],
-                        "debit": self._cents(row["debit_cents"]),
-                        "credit": self._cents(row["credit_cents"]),
-                        "auxiliary_values": json.loads(aux["values_json"]) if aux else {},
-                        "source_ref": source["id"],
-                    }
-                )
-            validated, total = self._validate_lines(conn, lines)
+            value = self.accounting._draft_json(conn, draft, actor)
+            formal = value["posting_preview"]
+            if not formal or len(formal["lines"]) != len(value["lines"]):
+                raise AccountingError("旧账套科目尚未映射到长期稳定科目", 409)
+            if value["issues"]:
+                raise AccountingError("不能记账：" + "；".join(value["issues"]), 409)
+            lines = [
+                {
+                    "account_id": row["account_id"],
+                    "account_version": row["account_version"],
+                    "debit": self._cents(row["debit_cents"]),
+                    "credit": self._cents(row["credit_cents"]),
+                    "auxiliary_values": row["auxiliary_values"],
+                    "source_ref": source["id"],
+                }
+                for row in formal["lines"]
+            ]
+            validated, total = self._validate_lines(conn, lines, period=book["period"])
             if total != int(source["amount_cents"]):
                 raise AccountingError("凭证金额与来源金额不一致", 409)
             return self._insert_voucher(
@@ -491,7 +503,7 @@ class PostingService:
                 source_version=draft["version"],
                 command_key=request.command_key,
                 request_fingerprint=fingerprint,
-                evidence_ref=source["evidence_ref"],
+                evidence_ref=value["evidence_ref"],
                 review_receipt=receipt,
             )
 
@@ -533,7 +545,9 @@ class PostingService:
         ):
             raise AccountingError("该手工复核请求已经正式记账，请读取原命令回执", 409)
         binding = self._binding(conn, book["id"])
-        validated, _ = self._validate_lines(conn, [line.model_dump() for line in request.lines])
+        validated, _ = self._validate_lines(
+            conn, [line.model_dump() for line in request.lines], period=book["period"]
+        )
         original = None
         if request.relation_kind:
             if not request.original_voucher_id:
@@ -652,6 +666,58 @@ class PostingService:
         return self.post_manual(actor, payload)
 
     # ---------- read models ----------
+
+    def register(self, actor, book_id, limit, offset, search):
+        """Read booked vouchers and matching single-side totals in one snapshot."""
+        with self.db.transaction(actor=actor) as conn:
+            book, _ = self._book(conn, actor, book_id)
+            clause, params = "", [book["id"]]
+            if search.strip():
+                escaped = search.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_")
+                clause = " AND (v.description LIKE ? ESCAPE '!' OR (v.voucher_type || '-' || CAST(v.voucher_no AS TEXT)) LIKE ? ESCAPE '!')"
+                params.extend(["%" + escaped + "%"] * 2)
+            rows = conn.execute(
+                "WITH entries AS (SELECT v.id,v.voucher_type,v.voucher_no,v.voucher_date,"
+                "v.description,v.status,v.source_kind,v.review_maker_id,v.review_reviewer_id,"
+                "SUM(l.debit_cents) AS debit_cents,SUM(l.credit_cents) AS credit_cents "
+                "FROM vouchers v JOIN voucher_lines l ON l.voucher_id=v.id WHERE v.book_id=?"
+                + clause
+                + " GROUP BY v.id,v.voucher_type,v.voucher_no,v.voucher_date,v.description,"
+                "v.status,v.source_kind,v.review_maker_id,v.review_reviewer_id),"
+                "totals AS (SELECT COUNT(*) AS cnt,SUM(debit_cents) AS deb,SUM(credit_cents) AS cred FROM entries),"
+                "page AS (SELECT * FROM entries ORDER BY voucher_date DESC,voucher_type,voucher_no DESC LIMIT ? OFFSET ?) "
+                "SELECT p.*,s.cnt,s.deb,s.cred,m.name AS maker_name,r.name AS reviewer_name "
+                "FROM totals s LEFT JOIN page p ON 1=1 LEFT JOIN users m ON m.id=p.review_maker_id "
+                "LEFT JOIN users r ON r.id=p.review_reviewer_id ORDER BY p.voucher_date DESC,p.voucher_type,p.voucher_no DESC",
+                [*params, limit, offset],
+            ).fetchall()
+            return {
+                "book_id": book_id,
+                "period": book["period"],
+                "total": int(rows[0]["cnt"]),
+                "debit_cents": int(rows[0]["deb"] or 0),
+                "credit_cents": int(rows[0]["cred"] or 0),
+                "rows": [
+                    {
+                        k: row[k]
+                        for k in (
+                            "id",
+                            "voucher_date",
+                            "voucher_type",
+                            "voucher_no",
+                            "description",
+                            "status",
+                            "source_kind",
+                            "debit_cents",
+                            "credit_cents",
+                            "maker_name",
+                            "reviewer_name",
+                        )
+                    }
+                    for row in rows
+                    if row["id"]
+                ],
+            }
 
     def list_vouchers(self, actor, book_id, limit=50, offset=0):
         with self.db.transaction(actor=actor) as conn:
@@ -1402,6 +1468,35 @@ class PostingService:
             result.append({**dict(row), "balance_cents": running[row["account_id"]]})
         return result
 
+    def aux_choices(self, actor, book_id):
+        """Only disclose dimensions actually used by this authorized ledger period."""
+        from ..opening.foundation import archives_for
+
+        with self.db.transaction(actor=actor) as conn:
+            book,_=self._book(conn,actor,book_id)
+            binding=self._binding(conn,book_id)
+            rows=conn.execute(
+                "SELECT aux_json FROM opening_lines WHERE package_version_id=? UNION "
+                "SELECT l.aux_json FROM voucher_lines l JOIN vouchers v ON v.id=l.voucher_id "
+                "WHERE v.book_id=? AND v.firm_id=? AND v.company_id=? AND v.period=?",
+                (binding["package_version_id"],book_id,actor.firm_id,book["company_id"],book["period"]),
+            ).fetchall()
+            keys=set()
+            for row in rows:
+                aux=json.loads(row["aux_json"] or "{}")
+                if not isinstance(aux,dict):
+                    raise AccountingError("辅助项目记录格式不正确，请核对原凭证",409)
+                for k,value in aux.items():
+                    if isinstance(value,str) and value.strip():
+                        keys.add((k,value))
+            known={(r["kind"],r["id"]):r for r in archives_for(conn,actor,book)} if keys else {}
+            choices=[]
+            for kind,value in sorted(keys):
+                ref=known.get((kind,value),{})
+                choices.append(dict(kind=kind,id=value,name=ref.get("name") or value,
+                                    code=ref.get("code") or "",active=bool(ref.get("active"))))
+            return {"scope":self._read_scope(book),"choices":choices}
+
     def aux_ledger(self, actor, book_id, auxiliary_values):
         with self.db.transaction(actor=actor) as conn:
             return self.aux_ledger_in_transaction(conn, actor, book_id, auxiliary_values)
@@ -1422,7 +1517,8 @@ class PostingService:
             dict(row)
             for row in conn.execute(
                 "SELECT l.*,v.voucher_date,v.voucher_no,v.voucher_type,v.description "
-                "FROM voucher_lines l JOIN vouchers v ON v.id=l.voucher_id WHERE v.book_id=?",
+                "FROM voucher_lines l JOIN vouchers v ON v.id=l.voucher_id WHERE v.book_id=? "
+                "ORDER BY v.voucher_date,v.voucher_type,v.voucher_no,l.line_no",
                 (book["id"],),
             )
             if self._aux_matches(row["aux_json"], wanted)

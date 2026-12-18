@@ -1,10 +1,10 @@
 export const sourceMenu = [
-  { title: '出管系统', tab: 3, hint: '出管与已付清单' },
-  { title: '泛微 OA', tab: 6, hint: '已付清单' },
-  { title: '银行网银', tab: 0, hint: '银行回单与流水' },
-  { title: '税务数字账户', tab: 1, hint: '发票清单' },
-  { title: '计提摊销底稿', tab: 7, hint: '摊销、保单、计提、收入' },
-  { title: '资产与仓储记录', tab: 8, hint: '固定资产、入库、出库' },
+  { title: '出管系统', id: 'business', tab: 3, hint: '出管与已付清单' },
+  { title: '泛微 OA', id: 'oa', tab: 6, hint: '已付清单' },
+  { title: '银行网银', id: 'bank', tab: 0, hint: '银行回单与流水' },
+  { title: '税务数字账户', id: 'invoice', tab: 1, hint: '发票清单' },
+  { title: '计提摊销底稿', id: 'workbook', tab: 7, hint: '摊销、保单、计提、收入' },
+  { title: '资产与仓储记录', id: 'register', tab: 8, hint: '固定资产、入库、出库' },
 ];
 export const modules = [
   { label: '基础设置', links: ['catalog', 'balances'] },

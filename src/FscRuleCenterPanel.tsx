@@ -241,7 +241,7 @@ export default function FscRuleCenterPanel({ session }: { session: Session }) {
               }
             />
             <span>
-              <strong>首次出现的收款账号强制红线拦截</strong>
+              <strong>首次出现的收款账号强制高风险需核对</strong>
               <small>核对合同公章与银行开户信息无误后，方可由人工复核放行。</small>
             </span>
           </label>

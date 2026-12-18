@@ -71,7 +71,7 @@ const allCapabilities = {
 };
 
 describe('P0 六岗位视角与单据入口', () => {
-  it('六个视角都有唯一标识，且每个视角都通向单据工作台', () => {
+  it('六个视角都有唯一标识，且每个视角都通向业务单据', () => {
     expect(workPerspectives.map((item) => item.id)).toEqual([
       'cashier',
       'accountant',
@@ -96,7 +96,7 @@ describe('P0 六岗位视角与单据入口', () => {
   it('默认视角由服务端呈现角色决定，权限不足时导航会隐藏', () => {
     expect(defaultWorkPerspective('accountant')).toBe('accountant');
     expect(defaultWorkPerspective('reviewer')).toBe('reviewer');
-    expect(defaultWorkPerspective('firm_owner')).toBe('management');
+    expect(defaultWorkPerspective('firm_owner')).toBe('reviewer');
     expect(defaultWorkPerspective('finance')).toBeNull();
     expect(perspectiveById('management').label).toBe('管理层');
     const noAccounting = { ...allCapabilities, accounting: false };
@@ -107,7 +107,7 @@ describe('P0 六岗位视角与单据入口', () => {
     ]);
   });
 
-  it('单据工作台是独立路由，不依赖账套，但保留父级导航归属', () => {
+  it('业务单据是独立路由，不依赖账套，但保留父级导航归属', () => {
     expect(workspaceViews).toContain('documents');
     expect(workspaceUsesBook('documents')).toBe(false);
     expect(navigationCurrent('documents')).toBe('documents');
@@ -127,8 +127,8 @@ describe('P0 六岗位视角与单据入口', () => {
         onPerspectiveChange: () => {},
       }),
     );
-    expect(html).toContain('岗位工作台 · 复核主管');
-    expect(html).toContain('复核主管工作台');
+    expect(html).toContain('我的工作 · 财务主管');
+    expect(html).toContain('财务主管工作台');
     expect(html).toContain('切换岗位视角');
     expect(html).toContain('只筛选已授权的工作，切换岗位不会增加权限。');
     const plain = renderToStaticMarkup(
@@ -142,12 +142,12 @@ describe('P0 六岗位视角与单据入口', () => {
         revision: 0,
       }),
     );
-    expect(plain).toContain('岗位工作台 · 共享中心负责人');
+    expect(plain).toContain('我的工作 · 共享中心负责人');
     expect(plain).not.toContain('切换岗位视角');
   });
 });
 
-describe('P1 前端单据工作台（纯函数与首屏）', () => {
+describe('P1 前端业务单据（纯函数与首屏）', () => {
   it('11 个 demo 业务菜单全部映射，未开放能力不伪装成可用', () => {
     expect(demoBusinessMenus).toHaveLength(11);
     expect(demoBusinessMenus.map((item) => item.label)).toEqual([
@@ -373,14 +373,14 @@ describe('P1 前端单据工作台（纯函数与首屏）', () => {
     expect(shortActorLabel('abc')).toBe('abc');
   });
 
-  it('单据工作台首屏说明用途，不自动编造单据数据', () => {
+  it('业务单据首屏说明用途，不自动编造单据数据', () => {
     const html = renderToStaticMarkup(
       createElement(DocumentsWorkbench, {
         session: session as never,
         onNavigate: () => {},
       }),
     );
-    expect(html).toContain('单据工作台');
+    expect(html).toContain('业务单据');
     expect(html).toContain('收入确认单');
     expect(html).toContain('更多业务入口');
     expect(html).not.toContain('Demo 业务菜单');

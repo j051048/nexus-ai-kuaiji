@@ -35,12 +35,12 @@ export async function assertHandoffDigest(expected: string, parts: unknown[]): P
         !(typeof part === 'number' && Number.isSafeInteger(part)),
     )
   )
-    throw new Error('来源依据不完整，请返回接手队列核对。');
+    throw new Error('来源依据不完整，请返回待人工处理核对。');
   const bytes = new TextEncoder().encode(
     parts.map((part) => (part === null ? 'None' : String(part))).join('|'),
   );
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('');
-  if (digest !== expected) throw new Error('来源依据已变化，请返回接手队列核对；不会自动重试。');
+  if (digest !== expected) throw new Error('来源依据已变化，请返回待人工处理核对；不会自动重试。');
 }

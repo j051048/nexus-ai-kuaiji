@@ -56,7 +56,7 @@ const matrix: DutyMatrix = {
   document_types: [
     {
       key: 'document_chain',
-      label: '会计单据链',
+      label: '会计业务单据',
       description: '草稿、编辑、提交、独立复核、作废与证据附件。',
       capabilities: ['edit', 'review'],
     },

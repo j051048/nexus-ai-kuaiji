@@ -389,6 +389,9 @@ class CatalogService:
             "counterparty": payload.get("counterparty"),
             "project": payload.get("project"),
         }
+        for kind in ("counterparty", "project"):
+            if values.get(kind):
+                values[kind] = self._resolve_archive(conn, actor, book, kind, values[kind])
         lines, auxiliaries = [], []
         for line in definition.lines:
             amount = amounts[line.amount_field]
@@ -421,6 +424,32 @@ class CatalogService:
             ],
         )
         return {"lines": lines, "auxiliaries": auxiliaries, "issues": issues}
+
+    def _resolve_archive(self, conn, actor, book, kind, value):
+        """Resolve a scoped ID, code or unambiguous approved name. Keep the original
+        in the business payload and leave unresolved input editable on the draft."""
+        from ..ledgers.service import LedgersService
+
+        if not isinstance(value, str) or not value.strip():
+            return value
+        # Resolve only on the formal path. Existing text-only books do not have an
+        # approved master-data catalog yet.
+        if not conn.execute(
+            "SELECT 1 FROM ledger_account_mappings WHERE book_id=? LIMIT 1",
+            (book["id"],),
+        ).fetchone():
+            return value
+        candidates = conn.execute(
+            "SELECT id FROM company_master_entities WHERE firm_id=? AND company_id=? AND kind=? AND active=1 "
+            "AND (id=? OR code=?)",
+            (book["firm_id"], book["company_id"], kind, value, value),
+        ).fetchall()
+        if candidates:
+            return candidates[0]["id"] if len(candidates) == 1 else value
+        entity = LedgersService(self.db).resolve_in_transaction(
+            conn, actor, book["company_id"], kind, value, book["id"]
+        )
+        return entity["entity_id"] if entity else value
 
     def validate_auxiliaries_in_transaction(self, conn, actor, book_id, lines):
         book = self.access.book(conn, actor, book_id)
@@ -548,6 +577,9 @@ class CatalogService:
                 )
             ):
                 raise AccountingError("辅助核算值不合法")
+            for kind in ("counterparty", "project"):
+                if values.get(kind):
+                    values[kind] = self._resolve_archive(conn, actor, book, kind, values[kind])
             if values.get("employee"):
                 self._record_employee(conn, actor, book, values["employee"])
         conn.execute(

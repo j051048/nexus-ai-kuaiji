@@ -844,7 +844,7 @@ export function WorkspaceHome({
             ? (visibleValue?.backlog_summary ?? []).filter((item) => item.count > 0)
             : [];
           const backlogSummaryText = backlogItems.length
-            ? `当前页卡点：${backlogItems.map((item) => `${item.label.split('（')[0]} ${item.count}`).join(' · ')}`
+            ? `当前页未完成事项：${backlogItems.map((item) => `${item.label.split('（')[0]} ${item.count}`).join(' · ')}`
             : '';
           return (
             <>
@@ -1223,13 +1223,13 @@ export function WorkspaceHome({
                 <div
                   className="fsc-mailbox-tab-group"
                   role="tablist"
-                  aria-label="共享中心待办收件箱分箱"
+                  aria-label="共享中心我的待办分箱"
                 >
                   {(
                     [
                       ['all', `全部待办 (${rows.length})`],
                       ['green_pass', `绿通合规包 (${greenCount})`],
-                      ['high_risk', `高风险红线拦截 (${riskCount})`],
+                      ['high_risk', `高风险高风险需核对 (${riskCount})`],
                       ['waiting', `待子公司补件 (${waitCount})`],
                     ] as const
                   ).map(([lane, label]) => (
@@ -1439,7 +1439,7 @@ export function WorkspaceHome({
                     <div className={`fsc-preview-box ${selectedDecision.lane}`}>
                       <strong>
                         {selectedDecision.lane === 'high_risk'
-                          ? '高风险红线拦截原因（须人工严审）'
+                          ? '高风险高风险需核对原因（须人工严审）'
                           : selectedDecision.lane === 'green_pass'
                             ? '绿通初审结论（建议快速放行）'
                             : selectedDecision.badge === '金额待核对'

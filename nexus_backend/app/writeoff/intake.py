@@ -299,79 +299,62 @@ class Intake:
             )
             return dict(id=task, fingerprint=fp)
 
-    def history(self, actor, book_id):
-        from app.connectors.service import ConnectorService
+    def history(self, actor, book_id, limit=50, offset=0):
         import json
+        from ..accounting.queries import page_bounds
+        from .intake_progress import month_page
 
+        page_bounds(limit, offset)
         with self.db.transaction(actor=actor) as conn:
             book = self.service.access.book(conn, actor, book_id, "edit")
             args = (book_id, book["company_id"], book["firm_id"])
-            batches = {}
-
-            def collect(records):
-                for record in records:
-                    row = dict(record)
-                    row["rows"] = []
-                    batches[row["id"]] = row
-
-            if ConnectorService(self.db)._can_manage(conn, actor, book["company_id"]):
-                collect(
-                    conn.execute(
-                        "SELECT id,channel,filename,template_version,state,accepted_rows,rejected_rows,duplicate_rows,total_rows,"
-                        "created_by,(SELECT name FROM users WHERE id=connector_imports.created_by) AS created_by_name,created_at,finished_at,date_from,date_to FROM connector_imports WHERE book_id=? AND company_id=? AND firm_id=? "
-                        "AND (channel IN ('chuguan_contract','chuguan_receivable','chuguan_receipt','chuguan_payment','chuguan_settlement') OR channel='weaver_oa_paid') ORDER BY created_at DESC LIMIT 50",
-                        args,
-                    ).fetchall()
-                )
-                if batches:
-                    keys = tuple(batches)
-                    marks = ",".join("?" for _ in keys)
-                    for raw in conn.execute(
-                        "SELECT a.import_id,a.row_number,a.external_key,a.state,a.message,a.record_json,r.id AS record_id,d.id AS document_id "
-                        "FROM connector_import_rows a LEFT JOIN connector_records r ON r.first_row_id=a.id "
-                        "AND r.first_import_id=a.import_id AND r.company_id=a.company_id AND r.firm_id=a.firm_id "
-                        "LEFT JOIN connector_record_links l ON l.record_id=r.id AND l.book_id=? "
-                        "AND l.engine='receivable_register' AND l.entity_type='income_confirmation' "
-                        "LEFT JOIN accounting_documents d ON d.id=l.entity_id AND d.book_id=l.book_id AND d.company_id=a.company_id AND d.firm_id=a.firm_id "
-                        f"WHERE a.import_id IN ({marks}) AND a.company_id=? AND a.firm_id=? ORDER BY a.import_id,a.row_number LIMIT 2000",
-                        (book_id, *keys, *args[1:]),
-                    ).fetchall():
-                        row = dict(raw)
-                        value = row.pop("record_json")
-                        data = json.loads(value) if isinstance(value, str) else value
-                        row["date"] = next(
-                            (
-                                data[k]
-                                for k in (
-                                    "signed_date",
-                                    "receivable_date",
-                                    "receipt_date",
-                                    "payment_date",
-                                    "settlement_date",
-                                )
-                                if data.get(k)
-                            ),
-                            None,
-                        )
-                        batches[row.pop("import_id")]["rows"].append(row)
-            collect(
-                conn.execute(
-                    "SELECT f.id,f.kind AS channel,f.filename,NULL AS template_version,"
-                    "CASE WHEN f.rejected_rows>0 THEN 'partial' ELSE 'completed' END AS state,"
-                    "f.imported_rows AS accepted_rows,f.rejected_rows,f.duplicate_rows,f.total_rows,f.created_by,(SELECT name FROM users WHERE id=f.created_by) AS created_by_name,f.created_at,f.created_at AS finished_at,i.date_from,i.date_to "
-                    "FROM writeoff_bank_files f LEFT JOIN writeoff_intakes i ON i.book_id=f.book_id AND i.sha256=f.sha256 AND i.kind=f.kind "
-                    "WHERE f.book_id=? AND f.company_id=? AND f.firm_id=? ORDER BY f.created_at DESC LIMIT 50",
-                    args,
-                ).fetchall()
-            )
-            for table in ("writeoff_receipts", "writeoff_statement_meta"):
+            sources, items = month_page(conn, self.db, actor, book, limit, offset)
+            batches = {item["id"]: item for item in items if item["origin"] == "connector"}
+            if batches:
+                keys = tuple(batches)
+                marks = ",".join("?" for _ in keys)
                 for raw in conn.execute(
-                    f"SELECT source_file_id,source_row,trade_date FROM {table} WHERE book_id=? AND company_id=? AND firm_id=? "
-                    "ORDER BY trade_date DESC,source_row LIMIT 2000",
-                    args,
+                    "SELECT a.import_id,a.row_number,a.external_key,a.state,a.code,a.message,a.record_json,r.id AS record_id,d.id AS document_id "
+                    "FROM connector_import_rows a LEFT JOIN connector_records r ON r.first_row_id=a.id "
+                    "AND r.first_import_id=a.import_id AND r.company_id=a.company_id AND r.firm_id=a.firm_id "
+                    "LEFT JOIN connector_record_links l ON l.record_id=r.id AND l.book_id=? "
+                    "AND l.engine='receivable_register' AND l.entity_type='income_confirmation' "
+                    "LEFT JOIN accounting_documents d ON d.id=l.entity_id AND d.book_id=l.book_id AND d.company_id=a.company_id AND d.firm_id=a.firm_id "
+                    f"WHERE a.import_id IN ({marks}) AND a.company_id=? AND a.firm_id=? ORDER BY a.import_id,a.row_number LIMIT 2000",
+                    (book_id, *keys, *args[1:]),
                 ).fetchall():
-                    if raw["source_file_id"] in batches:
-                        batches[raw["source_file_id"]]["rows"].append(
+                    row = dict(raw)
+                    value = row.pop("record_json")
+                    data = json.loads(value) if isinstance(value, str) else value
+                    row["date"] = next(
+                        (
+                            data[k]
+                            for k in (
+                                "effective_date",
+                                "approved_date",
+                                "submit_date",
+                                "signed_date",
+                                "receivable_date",
+                                "receipt_date",
+                                "payment_date",
+                                "settlement_date",
+                            )
+                            if data.get(k)
+                        ),
+                        None,
+                    )
+                    batches[row.pop("import_id")]["rows"].append(row)
+
+            files = {item["id"]: item for item in items if item["origin"] == "file"}
+            if files:
+                marks = ",".join("?" for _ in files)
+                for table in ("writeoff_receipts", "writeoff_statement_meta"):
+                    for raw in conn.execute(
+                        f"SELECT source_file_id,source_row,trade_date FROM {table} WHERE book_id=? AND company_id=? AND firm_id=? "
+                        f"AND source_file_id IN ({marks}) ORDER BY trade_date DESC,source_row LIMIT 2000",
+                        (*args, *files),
+                    ).fetchall():
+                        files[raw["source_file_id"]]["rows"].append(
                             dict(
                                 row_number=raw["source_row"],
                                 date=raw["trade_date"],
@@ -381,7 +364,11 @@ class Intake:
             return dict(
                 book_id=book_id,
                 period=book["period"],
-                items=sorted(batches.values(), key=lambda b: str(b["created_at"]), reverse=True),
+                items=items,
+                limit=limit,
+                offset=offset,
+                total=sum(s["batches"] for s in sources.values() if s),
+                sources=sources,
             )
 
     def tasks(self, actor, book_id):

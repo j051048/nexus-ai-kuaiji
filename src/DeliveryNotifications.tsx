@@ -132,7 +132,7 @@ function NotificationScope({
               selected[0].attempts !== focusNotification.attempts ||
               selected[0].state !== 'unknown')
           )
-            throw new Error('通知原记录或发送次数已变化，请返回接手队列核对。');
+            throw new Error('通知原记录或发送次数已变化，请返回待人工处理核对。');
           if (focusNotification) {
             const item = selected[0];
             await assertHandoffDigest(focusNotification.fingerprint, [

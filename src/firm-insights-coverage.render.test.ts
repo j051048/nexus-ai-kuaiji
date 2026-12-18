@@ -101,8 +101,8 @@ describe('集团首页法人口径展示', () => {
     expect(html).toContain('小企业会计准则');
     expect(html).toContain('企业会计准则');
     expect(html).toContain('不得相加');
-    expect(html).toContain('¥250.00');
-    expect(html).toContain('¥310.00');
+    expect(html).toContain('¥2,500,000.00');
+    expect(html).toContain('¥3,100,000.00');
     // 表头 1 行 + 两个准则各 1 行，没有“合计”汇总行。
     expect(html.match(/<tr>/g)?.length).toBe(3);
     expect(html).not.toContain('合计');

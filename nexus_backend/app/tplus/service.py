@@ -39,7 +39,7 @@ from ..exception_pool.models import POOL_STATUSES
 from ..posting.service import PostingService
 from ..tplus_recon.gate import deactivation_gate
 from .authority import authority_summary
-from .handoff import annotate, dimensions, posted_keys
+from .handoff import annotate, dimensions, posted_keys, bridge_mapping, external_code
 from .models import (
     AUTHORITY_ACTION_LABELS,
     AUTHORITY_LABELS,
@@ -488,6 +488,10 @@ class TplusService:
     def current_voucher_export_matches(conn, book, batch):
         """Compare both the actual file and each frozen source including voucher identity."""
         current = TplusService._generate_vouchers(conn, book)
+        return TplusService._same_build(conn, batch, current)
+
+    @staticmethod
+    def _same_build(conn, batch, current):
         if _sha256(current["content_text"]) != batch["content_sha256"]:
             return False
         frozen = conn.execute(
@@ -544,6 +548,16 @@ class TplusService:
             )
         if setup:
             contract["setup_hash"] = fingerprint(setup)
+        mapping = bridge_mapping(conn, book)
+        if mapping:
+            if setup and setup.get("external_id") and setup["external_id"] != mapping["target"]:
+                raise AccountingError("账套设置与外部映射的目标账套不同，请先核对", 409)
+            contract.update(
+                mapping_version=mapping["version"],
+                mapping_hash=mapping["fingerprint"],
+                external_book_id=mapping["target"],
+                account_pairs={},
+            )
         items = []
         total_debit = 0
         total_credit = 0
@@ -587,7 +601,7 @@ class TplusService:
                 or not voucher["review_reviewer_id"]
             ):
                 raise AccountingError("存在缺少复核依据的凭证，请先补齐复核", 409)
-            if with_aux or setup or profile:
+            if with_aux or setup or profile or mapping:
                 payload.update(
                     contract=contract,
                     review_version=voucher["review_policy_version"],
@@ -607,12 +621,20 @@ class TplusService:
                 used_numbers.add(external_key)
                 payload["external_word"] = word
                 payload["external_book_id"] = setup["external_id"]
+            if mapping:
+                payload["external_book_id"] = mapping["target"]
+                payload["contract"] = {
+                    key: value for key, value in contract.items() if key != "account_pairs"
+                }
             for line in lines:
+                code = external_code(mapping, line["code_snapshot"])
+                if mapping:
+                    contract["account_pairs"][line["code_snapshot"]] = code
                 extra_values = []
                 if with_aux:
                     extra_values = [
                         str(line["line_no"]),
-                        dimensions(conn, book, json.loads(line["aux_json"])),
+                        dimensions(conn, book, json.loads(line["aux_json"]), mapping),
                         safe_csv_text(voucher["voucher_type"]),
                         safe_csv_text(payload.get("external_book_id") or book["id"]),
                         book["period"],
@@ -625,7 +647,7 @@ class TplusService:
                         safe_csv_text(word),
                         str(voucher["voucher_no"]),
                         safe_csv_text(voucher["description"]),
-                        safe_csv_text(line["code_snapshot"]),
+                        safe_csv_text(code),
                         safe_csv_text(line["name_snapshot"]),
                         cents_to_money(int(line["debit_cents"])),
                         cents_to_money(int(line["credit_cents"])),
@@ -671,8 +693,16 @@ class TplusService:
         items = []
         total_debit = 0
         total_credit = 0
+        mapping = bridge_mapping(conn, book)
         for row in rows:
             row = _row_dict(row)
+            if mapping:
+                row.update(
+                    local_code=row["code"],
+                    mapping_hash=mapping["fingerprint"],
+                    external_book_id=mapping["target"],
+                    code=external_code(mapping, row["code"]),
+                )
             account_id = row["account_id"]
             writer.writerow(
                 [
@@ -1305,12 +1335,22 @@ class TplusService:
             self._require_export_write(conn, book, "登记 T+ 导出回执")
             return
         grant = self._review_grant(conn, actor, book, check=True)
-        if (
-            key != grant["idempotency_key"]
-            or row["dataset"] != "vouchers"
-            or row["current_version"] != 1
-        ):
+        if row["dataset"] != "vouchers" or row["current_version"] != 1:
             raise AccountingError("批次不属于当前复核交接版本", 409)
+        if key != grant["idempotency_key"]:
+            # A newly authorized substitute may release identical content. Keep
+            # the former batch and all receipts, but require a fresh pickup.
+            acquired = conn.execute(
+                "SELECT details FROM audit_events WHERE firm_id=? AND book_id=? AND user_id=? "
+                "AND action='tplus_export.reauthorize' AND object_id=? ORDER BY id DESC LIMIT 1",
+                (book["firm_id"], book["id"], actor.user_id, row["id"]),
+            ).fetchone()
+            if (
+                not acquired
+                or json.loads(acquired["details"]).get("grant") != grant["idempotency_key"]
+                or not self.current_voucher_export_matches(conn, book, row)
+            ):
+                raise AccountingError("批次不属于当前复核交接版本", 409)
 
     def _creation_book(self, conn, actor, payload, *, locked=False):
         if not payload.idempotency_key.startswith("handoff:"):
@@ -1357,6 +1397,48 @@ class TplusService:
                 != payload.preview_digest
             ):
                 raise AccountingError("导出来源或口径已变化，请重新预览", 409)
+            # The enterprise write lock serializes concurrent keys. A duplicate file
+            # may not displace its posted/unknown receipt or open another send path.
+            previous = conn.execute(
+                "SELECT * FROM tplus_export_batches WHERE firm_id=? AND company_id=? "
+                "AND book_id=? AND period=? AND dataset=? AND content_sha256=? "
+                "ORDER BY created_at DESC,id DESC LIMIT 1",
+                (
+                    book["firm_id"],
+                    book["company_id"],
+                    book["id"],
+                    book["period"],
+                    payload.dataset,
+                    _sha256(build["content_text"]),
+                ),
+            ).fetchone()
+            if previous is not None and self._same_build(conn, previous, build):
+                if payload.idempotency_key.startswith("handoff:") and previous[
+                    "idempotency_key"
+                ].startswith("handoff:"):
+                    acquired = conn.execute(
+                        "SELECT details FROM audit_events WHERE firm_id=? AND book_id=? AND user_id=? "
+                        "AND action='tplus_export.reauthorize' AND object_id=? ORDER BY id DESC LIMIT 1",
+                        (book["firm_id"], book["id"], actor.user_id, previous["id"]),
+                    ).fetchone()
+                    if (
+                        not acquired
+                        or json.loads(acquired["details"]).get("grant") != payload.idempotency_key
+                    ):
+                        self._audit(
+                            conn,
+                            actor,
+                            book["id"],
+                            "tplus_export.reauthorize",
+                            previous["id"],
+                            dict(
+                                grant=payload.idempotency_key,
+                                content_sha256=previous["content_sha256"],
+                            ),
+                        )
+                detail = self._batch_detail(conn, actor, previous, book=book)
+                detail["idempotent_replay"] = True
+                return detail
             batch_id = uuid4().hex
             stamp = now()
             content_sha = _sha256(build["content_text"])

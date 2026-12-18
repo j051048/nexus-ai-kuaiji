@@ -27,6 +27,7 @@ import type { WorkspaceView } from './workspace-route';
 import { currentReviewError, type ReviewFeedbackNotice } from './review-operation-feedback';
 import './book-focused-shell.css';
 
+const VoucherRegister = lazy(() => import('./VoucherRegister'));
 const ProposalTasksPanel = lazy(() =>
   import('./ProposalTasksPanel').then((module) => ({ default: module.ProposalTasksPanel })),
 );
@@ -63,11 +64,11 @@ const focusedViewHeadings: Partial<Record<WorkspaceView, { title: string; subtit
       '导入银行回单与流水，按候选分摊核销应收应付；接受建议、确认核销、凭证复核与过账分别留痕。',
   },
   balances: {
-    title: '月度余额核对',
+    title: '期初余额与差异核对',
     subtitle: '比对账面余额与外部参考余额，定位并核清差异项。',
   },
   recurring: {
-    title: '固定事项草稿',
+    title: '常用凭证',
     subtitle: '核对月度重复发生的固定凭证模板并按期生成草稿。',
   },
   briefing: {
@@ -79,7 +80,7 @@ const focusedViewHeadings: Partial<Record<WorkspaceView, { title: string; subtit
     subtitle: '按目标财务软件模板导出凭证包并跟踪导入回执。',
   },
   catalog: {
-    title: '科目与核算模板',
+    title: '会计科目与辅助核算',
     subtitle: '维护本账套会计科目表与常用分录模板。',
   },
   learning: {
@@ -236,9 +237,19 @@ export function BookWorkspaceShell({
   const embeddedBusy = !!bookView && bookViewBusy;
   const embeddedDirty = !!bookView && bookViewDirty;
   const focused = !!bookView && routeView !== 'accounting';
-  const [selectorOpen, setSelectorOpen] = useState(
-    () => typeof window !== 'undefined' && window.innerWidth > 960,
+  const [register, setRegister] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(
+    () => typeof window === 'undefined' || window.innerWidth > 740,
   );
+  useEffect(() => {
+    const wide = window.matchMedia('(min-width:741px)');
+    const sync = () => setToolsOpen(wide.matches);
+    wide.addEventListener('change', sync);
+    return () => wide.removeEventListener('change', sync);
+  }, []);
+  const posted = register && !focused && listTab === 'drafts';
+  useEffect(() => setRegister(false), [bookId, routeView, filter]);
+  const [selectorOpen, setSelectorOpen] = useState(() => false);
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onResize = () => {
@@ -272,22 +283,17 @@ export function BookWorkspaceShell({
     />
   );
   return (
-    <main>
+    <main className="voucher-workspace">
       {!focused && (
         <section className="page-heading">
           <div>
-            <p className="eyebrow">清晰记账 · 有据可核</p>
-            <h1>
-              {filter === 'all'
-                ? '每一笔，都有据可循。'
-                : navItems.find((item) => item.id === filter)?.label}
-            </h1>
-            <p className="page-description">
-              多企业协同记账，从原始流水到会计审核，在一个工作台完成。
-            </p>
+            <h1>凭证管理</h1>
+            {!posted && filter !== 'all' && (
+              <small>{navItems.find((item) => item.id === filter)?.label}</small>
+            )}
           </div>
           <button
-            className="button primary"
+            className="button secondary small"
             type="button"
             disabled={!!busy || reviewDirty || !me?.permissions.create_book}
             title={!me?.permissions.create_book ? '当前账号没有新建账套权限' : undefined}
@@ -328,66 +334,76 @@ export function BookWorkspaceShell({
         <>
           {!focused && (
             <>
-              <section className="stats-grid" aria-label="事务所账务概览">
-                <StatCard
-                  label="管理账套"
-                  value={stats?.book_count ?? 0}
-                  unit="家"
-                  icon={<Building2 size={19} />}
-                  hint="当前事务所客户企业"
-                />
-                <StatCard
-                  label="待审核凭证"
-                  value={stats?.pending_count ?? 0}
-                  unit="张"
-                  icon={<ClipboardCheck size={19} />}
-                  hint="等待会计核对与确认"
-                />
-                <StatCard
-                  label="待处理异常"
-                  value={stats?.exception_count ?? 0}
-                  unit="项"
-                  icon={<TriangleAlert size={19} />}
-                  hint="优先处理缺证及校验问题"
-                  warning
-                />
-                <StatCard
-                  label="已审核凭证"
-                  value={stats?.approved_count ?? 0}
-                  unit="张"
-                  icon={<CheckCheck size={19} />}
-                  hint="含已导出，交付后请核对回执"
-                />
-              </section>
-              <section className="process-strip" aria-label="记账流程">
-                <span>
-                  <span className="step-number">01</span>导入网银流水 / 传票
-                </span>
-                <ArrowRight size={15} />
-                <span>
-                  <span className="step-number">02</span>智能起草或纯手工填制凭证
-                </span>
-                <ArrowRight size={15} />
-                <span>
-                  <span className="step-number">03</span>总账复核与四步月结锁期
-                </span>
-                <p>
-                  <ShieldCheck size={14} />
-                  支持断网纯手工 · 按 = 键自动配平
-                </p>
-              </section>
+              <details className="voucher-extra">
+                <summary>账套概况与记账流程</summary>
+                <section className="stats-grid" aria-label="事务所账务概览">
+                  <StatCard
+                    label="管理账套"
+                    value={stats?.book_count ?? 0}
+                    unit="家"
+                    icon={<Building2 size={19} />}
+                    hint="当前事务所客户企业"
+                  />
+                  <StatCard
+                    label="待审核凭证"
+                    value={stats?.pending_count ?? 0}
+                    unit="张"
+                    icon={<ClipboardCheck size={19} />}
+                    hint="等待会计核对与确认"
+                  />
+                  <StatCard
+                    label="待处理异常"
+                    value={stats?.exception_count ?? 0}
+                    unit="项"
+                    icon={<TriangleAlert size={19} />}
+                    hint="优先处理缺证及校验问题"
+                    warning
+                  />
+                  <StatCard
+                    label="已审核凭证"
+                    value={stats?.approved_count ?? 0}
+                    unit="张"
+                    icon={<CheckCheck size={19} />}
+                    hint="含已导出，交付后请核对回执"
+                  />
+                </section>
+                <section className="process-strip" aria-label="记账流程">
+                  <span>
+                    <span className="step-number">01</span>导入网银流水 / 传票
+                  </span>
+                  <ArrowRight size={15} />
+                  <span>
+                    <span className="step-number">02</span>智能起草或纯手工填制凭证
+                  </span>
+                  <ArrowRight size={15} />
+                  <span>
+                    <span className="step-number">03</span>总账复核与四步月结锁期
+                  </span>
+                  <p>
+                    <ShieldCheck size={14} />
+                    支持断网纯手工 · 按 = 键自动配平
+                  </p>
+                </section>
+              </details>
             </>
           )}
           {!focused && detail?.book && (
-            <IndustryPanel
-              companyId={detail.book.company_id}
-              companyName={detail.book.company_name || detail.book.name}
-              period={detail.book.period}
-            />
+            <details className="voucher-extra">
+              <summary>行业核算</summary>
+              <IndustryPanel
+                companyId={detail.book.company_id}
+                companyName={detail.book.company_name || detail.book.name}
+                period={detail.book.period}
+              />
+            </details>
           )}
-          <div className={'workspace-grid' + (bookView ? ' book-focus' : '')}>
+          <div
+            className={
+              'workspace-grid' + (posted ? ' posted-only' : '') + (bookView ? ' book-focus' : '')
+            }
+          >
             <div className="work-column">
-              {focused ? (
+              {activeBookMeta || focused ? (
                 <details
                   className="book-focus-selector"
                   open={selectorOpen}
@@ -395,7 +411,7 @@ export function BookWorkspaceShell({
                 >
                   <summary>
                     <span>切换账套</span>
-                    {activeBookMeta && (
+                    {selectorOpen && activeBookMeta && (
                       <small className="book-focus-current">
                         {activeBookMeta.company_name || activeBookMeta.name}
                         {activeBookMeta.period ? ` · ${activeBookMeta.period}` : ''}
@@ -409,70 +425,106 @@ export function BookWorkspaceShell({
               )}
 
               <section className="panel transaction-panel">
-                <AccountingBookToolbar
-                  book={detail?.book}
-                  fallbackName={workbench?.books.find((book) => book.id === bookId)?.name}
-                  busy={!!busy || embeddedBusy}
-                  loading={bookLoading}
-                  dirty={reviewDirty || embeddedDirty}
-                  activeStep={bookPipelineStep(routeView, listTab)}
-                  onImport={() => {
-                    setNotice(null);
-                    onOpenImport();
-                  }}
-                  onWorkspace={(view, step) => {
-                    // 第①步回到“原始流水”，第③步回到“凭证队列”，避免同名视图停留旧标签。
-                    if (step === 'intake') setListTab('sources');
-                    else if (step === 'queue') setListTab('drafts');
-                    setRouteView(view);
-                  }}
-                />
+                {!posted && (
+                  <details
+                    className="voucher-tools"
+                    open={toolsOpen || focused}
+                    onToggle={(event) => {
+                      if (!focused) setToolsOpen(event.currentTarget.open);
+                    }}
+                  >
+                    <summary>账套操作与记账流程</summary>
+                    <AccountingBookToolbar
+                      book={detail?.book}
+                      fallbackName={workbench?.books.find((book) => book.id === bookId)?.name}
+                      busy={!!busy || embeddedBusy}
+                      loading={bookLoading}
+                      dirty={reviewDirty || embeddedDirty}
+                      activeStep={bookPipelineStep(routeView, listTab)}
+                      onImport={() => {
+                        setNotice(null);
+                        onOpenImport();
+                      }}
+                      onWorkspace={(view, step) => {
+                        // 第①步回到“原始流水”，第③步回到“凭证列表”，避免同名视图停留旧标签。
+                        if (step === 'intake') setListTab('sources');
+                        else if (step === 'queue') {
+                          setRegister(false);
+                          setListTab('drafts');
+                        }
+                        setRouteView(view);
+                      }}
+                    />
+                  </details>
+                )}
                 {detail?.book.period && (
-                  <AnalysisEvidencePanel
-                    session={session}
-                    bookId={bookId}
-                    period={detail.book.period}
-                    companyId={
-                      detail.book.company_id ??
-                      workbench?.books.find((book) => book.id === bookId)?.company_id ??
-                      ''
-                    }
-                  />
+                  <details className="voucher-extra">
+                    <summary>查看核对依据</summary>
+                    <AnalysisEvidencePanel
+                      session={session}
+                      bookId={bookId}
+                      period={detail.book.period}
+                      companyId={
+                        detail.book.company_id ??
+                        workbench?.books.find((book) => book.id === bookId)?.company_id ??
+                        ''
+                      }
+                    />
+                  </details>
                 )}
                 {bookView ? (
                   <div className="book-embedded-view">{bookView}</div>
                 ) : (
                   <>
                     {detail?.book.permissions.edit && (
-                      <Suspense
-                        fallback={
-                          <div className="loading-block">
-                            <Spinner />
-                            正在读取后台任务…
-                          </div>
-                        }
-                      >
-                        <ProposalTasksPanel
-                          key={session.scope_key + ':' + bookId}
-                          session={session}
-                          bookId={bookId}
-                          companyId={detail.book.company_id}
-                          paused={reviewDirty || !!busy}
-                          onBusyChange={changeBusinessBusy}
-                          onChanged={() => refresh(bookId)}
-                        />
-                      </Suspense>
+                      <details className="voucher-extra">
+                        <summary>后台制单任务</summary>
+                        <Suspense
+                          fallback={
+                            <div className="loading-block">
+                              <Spinner />
+                              正在读取后台任务…
+                            </div>
+                          }
+                        >
+                          <ProposalTasksPanel
+                            key={session.scope_key + ':' + bookId}
+                            session={session}
+                            bookId={bookId}
+                            companyId={detail.book.company_id}
+                            paused={reviewDirty || !!busy}
+                            onBusyChange={changeBusinessBusy}
+                            onChanged={() => refresh(bookId)}
+                          />
+                        </Suspense>
+                      </details>
                     )}
                     <div className="list-tabs">
                       <div role="tablist" aria-label="账套数据">
                         <button
                           type="button"
                           role="tab"
-                          aria-selected={listTab === 'drafts'}
-                          className={listTab === 'drafts' ? 'active' : ''}
-                          onClick={() => setListTab('drafts')}
+                          aria-selected={listTab === 'drafts' && !posted}
+                          className={listTab === 'drafts' && !posted ? 'active' : ''}
+                          onClick={() => {
+                            setRegister(false);
+                            setListTab('drafts');
+                          }}
                         >
-                          凭证队列<span>{drafts.length}</span>
+                          凭证草稿<span>{detail?.pagination?.total ?? drafts.length}</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={posted}
+                          className={posted ? 'active' : ''}
+                          disabled={!!busy || reviewDirty || !detail?.book}
+                          onClick={() => {
+                            setRegister(true);
+                            setListTab('drafts');
+                          }}
+                        >
+                          已记账凭证
                         </button>
                         <button
                           type="button"
@@ -496,20 +548,22 @@ export function BookWorkspaceShell({
                           导出记录
                         </button>
                       </div>
-                      <button
-                        type="button"
-                        className="text-button"
-                        disabled={
-                          !detail?.book.permissions.edit ||
-                          !detail?.sources.length ||
-                          !!busy ||
-                          bookLoading ||
-                          reviewDirty
-                        }
-                        onClick={() => void generateSuggestions()}
-                      >
-                        {busy === 'suggest' ? <Spinner /> : <Sparkles size={14} />}生成记账建议
-                      </button>
+                      {!posted && (
+                        <button
+                          type="button"
+                          className="text-button"
+                          disabled={
+                            !detail?.book.permissions.edit ||
+                            !detail?.sources.length ||
+                            !!busy ||
+                            bookLoading ||
+                            reviewDirty
+                          }
+                          onClick={() => void generateSuggestions()}
+                        >
+                          {busy === 'suggest' ? <Spinner /> : <Sparkles size={14} />}生成记账建议
+                        </button>
+                      )}
                     </div>
                     {bookLoading ? (
                       <div className="loading-block">
@@ -531,6 +585,14 @@ export function BookWorkspaceShell({
                       <EmptyState title="选择一个账套开始处理">
                         每家企业的流水、凭证和审核记录独立保存。
                       </EmptyState>
+                    ) : posted ? (
+                      <Suspense fallback={<p role="status">正在读取凭证…</p>}>
+                        <VoucherRegister
+                          key={session.scope_key + bookId}
+                          session={session}
+                          book={detail.book}
+                        />
+                      </Suspense>
                     ) : listTab === 'drafts' ? (
                       <>
                         {drafts.length ? (
@@ -701,7 +763,7 @@ export function BookWorkspaceShell({
                               setListTab('drafts');
                             }}
                           >
-                            返回凭证队列
+                            返回凭证列表
                           </button>
                         </div>
                       ) : exportHistory.length ? (
@@ -790,7 +852,7 @@ export function BookWorkspaceShell({
                         支持带表头的 UTF-8 CSV，点击“导入流水”开始。
                       </EmptyState>
                     )}
-                    {detail && listTab !== 'exports' && (
+                    {detail && !posted && listTab !== 'exports' && (
                       <PageControls
                         label={listTab === 'sources' ? '原始流水' : '凭证待办'}
                         page={listTab === 'sources' ? detail.source_pagination : detail.pagination}
@@ -809,7 +871,7 @@ export function BookWorkspaceShell({
               </section>
             </div>
 
-            {!bookView && (
+            {!bookView && !posted && (
               <aside className="panel review-panel" aria-label="凭证复核">
                 <div className="review-panel-header">
                   <div className="review-heading">
@@ -821,7 +883,7 @@ export function BookWorkspaceShell({
                       <p>核对来源，再确认入账建议</p>
                     </div>
                   </div>
-                  <span className="review-step">REVIEW</span>
+                  <span className="review-step">核对分录</span>
                 </div>
                 {draftError ? (
                   <div className="inline-error" role="alert">

@@ -21,7 +21,7 @@ it('负责人从业务工作台进入，初始加载也给出明确主任务', (
       onOpenInbox: () => undefined,
     }),
   );
-  expect(html).toContain('全所工作台');
+  expect(html).toContain('各单位工作安排');
   expect(html).toContain('集团共享财务中心');
   expect(html).toContain('各子公司月结进度、待协调事项和分管会计安排');
   expect(html).not.toContain('FIRM OPERATIONS / ONE TRUTH');

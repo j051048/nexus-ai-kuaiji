@@ -499,18 +499,25 @@ class AccountingService:
                 (source["id"], source["book_id"]),
             ).fetchone()
             mapping = dict(row) if row else None
+        from .posting_review import preview
+
+        evidence = self._effective_evidence(conn, source)
+        formal, formal_issues = preview(
+            conn, draft, source, evidence, mapping, lines, auxiliary_values
+        )
         return {
+            "posting_preview": formal,
             "id": draft["id"],
             "source_id": draft["source_id"],
             "description": draft["description"],
             "status": draft["status"],
             "version": draft["version"],
             "explanation": draft["explanation"],
-            "issues": self._issues(conn, source, lines, actor) + auxiliary_issues,
+            "issues": self._issues(conn, source, lines, actor) + auxiliary_issues + formal_issues,
             "source_date": source["date"],
             "source_amount": cents_to_money(source["amount_cents"]),
             "source_description": source["description"],
-            "evidence_ref": self._effective_evidence(conn, source),
+            "evidence_ref": evidence,
             "source_kind": source["source_kind"],
             "business_origin": mapping,
             "review_responsibility": ReviewPolicyService(self.db).responsibility_in_transaction(
@@ -1372,6 +1379,7 @@ class AccountingService:
                 request.expected_version,
                 request.expected_policy_version,
                 request.review_reason,
+                request.expected_posting_fingerprint,
             )
 
     def _approve_in_transaction(
@@ -1383,11 +1391,19 @@ class AccountingService:
         expected_version,
         expected_policy_version=None,
         review_reason="",
+        expected_posting_fingerprint=None,
     ):
         """Single and batch review share every guard and the caller's transaction."""
         book = self._book(conn, actor, book_id, reviewer=True)
         self._open(book)
-        draft = self._editable_draft(conn, book_id, draft_id, expected_version)
+        rechecking = (
+            expected_posting_fingerprint
+            and conn.execute(
+                "SELECT * FROM drafts WHERE id=? AND book_id=? AND version=? AND status IN ('approved','exported')",
+                (draft_id, book_id, expected_version),
+            ).fetchone()
+        )
+        draft = rechecking or self._editable_draft(conn, book_id, draft_id, expected_version)
         from ..tax.lease_guards import assert_lease_source_current
 
         assert_lease_source_current(conn, book_id, draft["source_id"], draft_id)
@@ -1404,6 +1420,35 @@ class AccountingService:
         if own_variance:
             raise AccountingError("差异处理人不能复核自己生成的凭证", 403)
         value = self._draft_json(conn, draft, actor)
+        formal = value["posting_preview"]
+        if expected_posting_fingerprint and (
+            not formal or formal["fingerprint"] != expected_posting_fingerprint
+        ):
+            raise AccountingError("正式分录与当前预览不一致，请刷新后重新复核", 409)
+        if rechecking:
+            from .posting_review import RECHECK, recheck
+
+            receipt = recheck(conn, actor, book, draft, value, expected_policy_version)
+            current_policy = ReviewPolicyService(self.db).policy_in_transaction(conn, book_id)
+            if current_policy["version"] != receipt["policy_version"]:
+                raise AccountingError("复核政策已变化，请重新核对", 409)
+            if value["issues"] != [RECHECK]:
+                raise AccountingError("请先处理其他校验问题，再复核正式分录", 409)
+            self._audit(
+                conn,
+                actor,
+                book_id,
+                "draft.posting.recheck",
+                draft_id,
+                {
+                    "reviewed_version": receipt["reviewed_version"],
+                    "posting_preview": formal | {"needs_review": False},
+                    "original_reviewer": receipt["reviewer_user_id"],
+                    "policy_version": receipt["policy_version"],
+                    "reason": review_reason.strip() or "已独立核对变更后的正式分录与依据",
+                },
+            )
+            return self._draft_json(conn, draft, actor)
         if value["issues"]:
             raise AccountingError("不能审核通过：" + "；".join(value["issues"]))
         policy_version, review_reason = ReviewPolicyService(self.db).validate_review(
@@ -1444,6 +1489,7 @@ class AccountingService:
             draft_id,
             {
                 "reviewed_version": expected_version,
+                "posting_preview": formal,
                 "lines": value["lines"],
                 "evidence_ref": value["evidence_ref"],
                 "review_policy_version": REVIEW_POLICY_VERSION,

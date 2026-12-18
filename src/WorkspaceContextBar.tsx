@@ -43,6 +43,7 @@ export function WorkspaceContextBar({
   onCompanyChange,
   onOpenBooks,
   fixedBook = false,
+  combined=false,
   perspectiveLabel,
 }: {
   session: Session;
@@ -62,6 +63,7 @@ export function WorkspaceContextBar({
   onCompanyChange?: (companyId: string) => void;
   onOpenBooks: () => void;
   fixedBook?: boolean;
+  combined?: boolean;
   perspectiveLabel?: string;
 }) {
   const [close, setClose] = useState<CloseRow | null>(null);
@@ -116,12 +118,12 @@ export function WorkspaceContextBar({
   const hasMultiCompanies = !fixedBook && !!companies && companies.length > 0 && !!onCompanyChange;
 
   return (
-    <section className="workspace-context-bar" aria-label="当前子公司、岗位与会计期间">
+    <section className="workspace-context-bar" data-book-fixed={fixedBook && !!bookId} aria-label={combined ? undefined : "当前子公司、岗位与会计期间"}>
       <div className="workspace-context-row">
-        <div className="workspace-context-item workspace-context-firm">
+        {!combined && <div className="workspace-context-item workspace-context-firm">
           <span className="workspace-context-label">中心</span>
           <strong>{session.firm_name || '未载入'}</strong>
-        </div>
+        </div>}
         <div className="workspace-context-item workspace-context-company">
           <span className="workspace-context-label">子公司</span>
           {hasMultiCompanies ? (
@@ -175,12 +177,12 @@ export function WorkspaceContextBar({
             账套
           </button>
         </div>
-        <div className="workspace-context-item workspace-context-role">
+        {!combined && <div className="workspace-context-item workspace-context-role">
           <span className="workspace-context-label">岗位</span>
           <strong>
             {perspectiveLabel ?? roleLabels[session.role ?? ''] ?? session.role ?? '未载入'}
           </strong>
-        </div>
+        </div>}
         <label className="workspace-context-item workspace-context-period">
           <span className="workspace-context-label">期间</span>
           <input

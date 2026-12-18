@@ -387,3 +387,21 @@ describe('administration identity uses current membership and management scope',
     ).toMatchObject({ role: '身份确认中', confirmed: false, capabilities: [] });
   });
 });
+
+it('共享中心身份须显示后台获准的当前办理岗位', () => {
+  const opts = {
+    session,
+    profile: profile({
+      role: 'accountant',
+      display_role: 'accountant',
+      can_accounting: true,
+      work_perspectives: ['cashier'],
+    }),
+    me: me(),
+  };
+  expect(accountIdentity({ ...opts, desk: 'cashier' }).role).toBe('出纳');
+  expect(accountIdentity({ ...opts, desk: 'reviewer' }).role).not.toBe('财务主管');
+  expect(accountIdentity({ ...opts, desk: 'cashier', unavailable: true }).role).toBe(
+    '权限待重新确认',
+  );
+});

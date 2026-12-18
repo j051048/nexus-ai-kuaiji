@@ -50,7 +50,7 @@ const book: Book = {
 };
 
 describe('F3 Agent 评测、运营与审计回放类型与展示辅助', () => {
-  it('注册单据工作台分区并挂载 AgentEvaluationWorkbench', () => {
+  it('注册业务单据分区并挂载 AgentEvaluationWorkbench', () => {
     const section = ledgerSections.find((item) => item.id === 'agent-eval');
     expect(section?.label).toBe('Agent 评测与运营');
     expect(section?.hint).toContain('不调用模型');

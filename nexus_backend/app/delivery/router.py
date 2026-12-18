@@ -1,4 +1,6 @@
 from typing import Literal
+from urllib.parse import quote
+from .handoff import Handoff, Step
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from .models import ReceiptCreate, ReceiptImport, DeliveryNote
@@ -26,6 +28,45 @@ def build_delivery_router(actor_dependency):
 
     def external_evidence(request: Request):
         return request.app.state.external_evidence
+
+    @router.get("/external-transfer")
+    def transfer_status(book_id: str, actor=Depends(actor_dependency), monthly=Depends(packages)):
+        return Handoff(monthly).status(actor, book_id)
+
+    @router.post("/external-transfer")
+    def transfer_action(
+        book_id: str, payload: Step, actor=Depends(actor_dependency), monthly=Depends(packages)
+    ):
+        return Handoff(monthly).apply(actor, book_id, payload)
+
+    @router.get("/external-transfer/{event_id}/report")
+    def transfer_report(
+        book_id: str, event_id: str, actor=Depends(actor_dependency), monthly=Depends(packages)
+    ):
+        data = Handoff(monthly).download(actor, book_id, event_id)
+        return Response(
+            content=data,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Cache-Control": "private, no-store",
+                "Content-Disposition": 'attachment; filename="report.xlsx"',
+            },
+        )
+
+    @router.get("/external-transfer/{event_id}/original")
+    def transfer_original(
+        book_id: str, event_id: str, actor=Depends(actor_dependency), monthly=Depends(packages)
+    ):
+        raw, name = Handoff(monthly).original(actor, book_id, event_id)
+        return Response(
+            content=raw,
+            media_type="application/octet-stream",
+            headers={
+                "Cache-Control": "private, no-store",
+                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     @router.get("/monthly-followup")
     def followup_status(

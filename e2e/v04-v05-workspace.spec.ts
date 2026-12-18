@@ -155,15 +155,15 @@ for (const viewport of [
   test(`${device} V04 所长导航：四项主入口，设置区分人员、费用和技术诊断`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: '全所工作台', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '各单位工作安排', exact: true })).toBeVisible();
     await openNavigation(page);
     const nav = page.getByRole('navigation', { name: '主导航', exact: true });
     const primary = nav.locator(':scope > button.agent-primary-item');
     await expect(primary).toHaveCount(6);
     for (const name of [
-      '经营驾驶舱',
-      '集团总览',
-      '单据工作台',
+      '数据看板',
+      '各单位进度',
+      '业务单据',
       '子公司账套',
       '报税与月结',
       '高风险与补件',
@@ -177,7 +177,7 @@ for (const viewport of [
     await expect(settings).not.toHaveAttribute('open', '');
     await page.screenshot({ path: `${output}/firm-primary-${device}.png`, fullPage: false });
     await settings.locator(':scope > summary').click();
-    for (const name of ['子公司与分管授权', '人效与智能用量', '高级运维工具']) {
+    for (const name of ['单位与人员权限', '人效与智能用量', '高级运维工具']) {
       await expect(settings.getByText(name, { exact: true })).toBeVisible();
     }
     await expect(settings.getByRole('button', { name: '子公司与人员', exact: true })).toBeVisible();

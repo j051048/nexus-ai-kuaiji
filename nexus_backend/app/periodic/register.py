@@ -11,9 +11,19 @@ from ..accounting.invariants import money_to_cents
 from ..accounting.domain import AccountingError
 from ..accounting.service import now
 from ..fsc.industry import TradeInventoryDrafts
+from .stock_evidence import (
+    inventory_code,
+    latest_accounts,
+    stock_pending,
+    validate_scope,
+    gross_gaps,
+    previous_stock,
+    continuity,
+)
 from .models import DepreciableAsset
 from .service import _fingerprint, _month_index
 from .parts import HEADER, calculate
+from .preparation import may_prepare_period, require_period_preparer
 
 
 class Change(InputModel):
@@ -26,6 +36,44 @@ class Change(InputModel):
     card: DepreciableAsset | None = None
     cost_account: StrictStr = ""
     revision: int = Field(default=0, ge=0)
+
+
+class CountItem(InputModel):
+    number: StrictStr = Field(min_length=1, max_length=60)
+    revision: int = Field(strict=True,ge=1)
+    action: Literal["count","loss"]
+    reason: StrictStr = Field(default="",max_length=200)
+
+
+class CountBatch(InputModel):
+    evidence: StrictStr = Field(min_length=3,max_length=200)
+    items: list[CountItem] = Field(min_length=1,max_length=100)
+
+
+def checklist(cards,period):
+    results=[]
+    for info in cards:
+        approved=active(info["history"])
+        if not approved:
+            continue
+        latest=info["latest"]
+        action=approved[-1]["data"]["action"]
+        if action=="dispose" or (action=="loss" and approved[-1]["period"]!=period):
+            continue
+        checks=[e for e in info["history"] if e["period"]==period and e["data"]["action"] in ("count","loss")]
+        event=checks[-1] if checks else None
+        data=approved[-1]["data"]
+        status="unseen"
+        if event:
+            status={"approve":"loss" if event["data"]["action"]=="loss" else "counted",
+                    "submit":"pending","reject":"returned"}[event["step"]]
+        results.append(dict(number=data["number"],name=approved[0]["data"]["card"]["name"],
+                            department=data["department"],plate=data["plate"],period=period,
+                            revision=latest["revision"],status=status,
+                            blocked=latest["step"]=="submit",
+                            evidence=event["data"]["evidence"] if event else "",
+                            reason=event["data"].get("count_reason","") if event else ""))
+    return sorted(results,key=lambda r:r["number"])
 
 
 class StockFile(InputModel):
@@ -102,9 +150,43 @@ def check_account(s, conn, book, ledger, aid):
     return item[0]
 
 
-def register_check(conn, book, trial):
-    from ..documents.month_end import reviewer_active
+def retirement_voucher(conn, book, card_entry):
+    data = card_entry["data"]
+    ref = "资产处置:" + data["number"]
+    rows = conn.execute(
+        "SELECT v.id,l.account_id,l.debit_cents,l.credit_cents FROM vouchers v "
+        "JOIN voucher_lines l ON l.voucher_id=v.id "
+        "WHERE v.book_id=? AND v.period=? AND v.company_id=? AND v.firm_id=? "
+        "AND v.status='posted' AND v.review_request_id IS NOT NULL AND v.review_maker_id<>v.review_reviewer_id "
+        "AND v.reversal_of IS NULL AND l.source_ref=? "
+        "AND NOT EXISTS(SELECT 1 FROM vouchers c WHERE c.reversal_of=v.id AND c.period<=v.period)",
+        (book["id"], book["period"], book["company_id"], book["firm_id"], ref),
+    ).fetchall()
+    if len({row["id"] for row in rows}) != 1:
+        return None
+    prior = conn.execute(
+        "SELECT COALESCE(SUM(l.debit_cents),0) FROM periodic_runs r "
+        "JOIN vouchers v ON v.id=r.voucher_id JOIN voucher_lines l ON l.voucher_id=v.id "
+        "WHERE r.asset_id=? AND r.status='posted' AND r.period<? AND v.status='posted' "
+        "AND NOT EXISTS(SELECT 1 FROM vouchers c WHERE c.reversal_of=v.id AND c.period<=?)",
+        (card_entry["asset_id"], book["period"], book["period"]),
+    ).fetchone()[0]
+    cost = sum(
+        r["credit_cents"] - r["debit_cents"]
+        for r in rows
+        if r["account_id"] == data["cost_account"]
+    )
+    accum = sum(
+        r["debit_cents"] - r["credit_cents"]
+        for r in rows
+        if r["account_id"] == data["card"]["accum_account_id"]
+    )
+    return (
+        rows[0]["id"] if cost == money_to_cents(data["card"]["cost"]) and accum == prior else None
+    )
 
+
+def register_check(conn, book, trial, actor=None):
     lp = conn.execute(
         "SELECT ledger_id FROM ledger_periods WHERE book_id=?", (book["id"],)
     ).fetchone()
@@ -116,34 +198,15 @@ def register_check(conn, book, trial):
     gl = {r["account_id"]: r["closing_cents"] for r in trial["rows"] if r["is_leaf"]}
     labels = {r["account_id"]: r["code"] + " " + r["name"] for r in trial["rows"]}
     expected = {}
-    for name, events in streams.items():
+    stock_pending(
+        conn, book, streams.pop("stock:" + book["id"], []), trial, versions, pending, lp[0], actor
+    )
+    for events in streams.values():
         events = [r for r in events if r["period"] <= book["period"]]
         if not events:
             continue
         row = events[-1]
         versions.append(row["digest"])
-        if name.startswith("stock:"):
-            if row["step"] != "approve" or not reviewer_active(conn, book, row["actor_id"]):
-                pending.append("库存明细待核对或签认失效")
-                continue
-            account = row["data"]["file"]["account_id"]
-            info = row["data"]["result"]
-            contract = conn.execute(
-                "SELECT id FROM fsc_industry_contracts WHERE company_id=? AND firm_id=? AND processor_code='trade_inventory' AND status='active' ORDER BY version DESC LIMIT 1",
-                (book["company_id"], book["firm_id"]),
-            ).fetchone()
-            if (
-                gl.get(account, 0) != info["total"]
-                or (contract["id"] if contract else None) != info["contract"]
-                or not conn.execute(
-                    "SELECT 1 FROM ledger_accounts WHERE id=? AND current_version=? AND status='active'",
-                    (account, info["account_version"]),
-                ).fetchone()
-            ):
-                pending.append(
-                    f"库存计价依据或总账余额已变化，请重核 {labels.get(account, account)}，总账与库存差额 {gl.get(account, 0) - info['total']} 分"
-                )
-            continue
         if row["step"] == "submit":
             pending.append("资产待确认：" + row["data"]["number"])
         approved = active(events)
@@ -152,12 +215,33 @@ def register_check(conn, book, trial):
         data = approved[0]["data"]
         card = data["card"]
         retired = approved[-1]["data"]["action"] in ("dispose", "loss")
+        if retired and approved[-1]["period"] == book["period"]:
+            voucher_id = retirement_voucher(conn, book, approved[0])
+            if voucher_id:
+                versions.append(voucher_id)
+            else:
+                pending.append(
+                    f"资产 {data['number']} 处置凭证未核对，请检查原值、累计折旧和分录依据引用"
+                )
         cost = 0 if retired else money_to_cents(card["cost"])
         months = card["life_months"]
         elapsed = max(0, _month_index(book["period"]) - _month_index(card["start_period"]))
         elapsed += int(_month_index(book["period"]) >= _month_index(card["start_period"]))
         maximum = cost - money_to_cents(card["residual"])
         due = 0 if retired else maximum if elapsed >= months else maximum // months * elapsed
+        if (
+            not retired
+            and 0 < elapsed <= months
+            and due
+            and not conn.execute(
+                "SELECT 1 FROM periodic_runs r JOIN vouchers v ON v.id=r.voucher_id AND v.book_id=r.book_id "
+                "AND v.periodic_review_id=r.draft_id AND v.status='posted' "
+                "WHERE r.book_id=? AND r.period=? AND r.asset_id=? AND r.status='posted' "
+                "AND NOT EXISTS(SELECT 1 FROM vouchers c WHERE c.reversal_of=v.id AND c.period<=r.period)",
+                (book["id"], book["period"], approved[0]["asset_id"]),
+            ).fetchone()
+        ):
+            pending.append(f"资产 {data['number']} 本期折旧尚未记账，请核对卡片和折旧凭证")
         for key, title, value in (
             (data["cost_account"], "原值", cost),
             (card["accum_account_id"], "累计折旧", -due),
@@ -174,7 +258,9 @@ def register_check(conn, book, trial):
                 + " 分，请核对卡片与凭证"
             )
     return (
-        dict(fingerprint=_fingerprint(sorted(versions)), pending=pending[:12]) if versions else None
+        dict(fingerprint=_fingerprint(sorted(versions)), pending=pending[:12])
+        if versions or pending
+        else None
     )
 
 
@@ -190,6 +276,8 @@ class Register:
             and not (readonly and book["permissions"]["review"])
         ):
             raise AccountingError("需要制单权限", 403)
+        if not readonly and not review:
+            require_period_preparer(conn, actor, book)
         if not readonly and (
             book["period_status"] != "open"
             or conn.execute(
@@ -238,96 +326,126 @@ class Register:
             write=True, actor=actor, company_id=company, write_scope="company"
         ) as conn:
             book, ledger = self.scope(conn, actor, b)
-            data = p.model_dump()
-            for k in ("number", "plate", "department", "acceptance", "evidence"):
-                data[k] = data[k].strip()
-            number = data["number"].upper()
-            data["number"] = number
-            data["plate"] = data["plate"].upper()
-            streams = history(conn, book, ledger)
-            stream = "asset:" + number
-            events = streams.get(stream, [])
-            if (
-                not number
-                or len(data["evidence"]) < 3
-                or len(events) != p.revision
-                or (
-                    events
-                    and (events[-1]["step"] == "submit" or events[-1]["period"] > book["period"])
-                )
-            ):
-                raise AccountingError("请核对编号、依据或当前版本，不能重复申请", 409)
-            prior = active(events)
-            aid = None
-            if p.action == "new":
-                if (
-                    prior
-                    or not p.card
-                    or p.card.kind != "fixed"
-                    or p.card.book_id != b
-                    or p.card.start_period < book["period"]
-                    or not data["department"]
-                    or len(data["acceptance"]) < 3
-                    or data["acceptance"] == data["evidence"]
-                ):
-                    raise AccountingError("需独立购置审批与验收依据、部门及未使用编号", 409)
-                if len({p.cost_account, p.card.accum_account_id, p.card.expense_account_id}) != 3:
-                    raise AccountingError("卡片三项科目不能相同", 409)
-                data["cost_version"] = check_account(self.s, conn, book, ledger, p.cost_account)
-                if money_to_cents(p.card.cost) <= money_to_cents(p.card.residual):
-                    raise AccountingError("原值应大于残值", 422)
-                for field in ("expense", "accum"):
-                    account = self.s._account(
-                        conn,
-                        ledger,
-                        data["card"][field + "_account_id"],
-                        data["card"][field + "_account_version"],
-                        book["period"],
-                    )
-                    if field == "accum" and (
-                        account["category"] != "asset" or account["normal_balance"] != "credit"
-                    ):
-                        raise AccountingError("累计折旧应选贷方余额的资产科目", 409)
-                    if field == "expense" and account["category"] not in ("expense", "cost"):
-                        raise AccountingError("费用栏应选成本或费用科目", 409)
-            else:
-                if not prior or p.card or prior[-1]["data"]["action"] in ("dispose", "loss"):
-                    raise AccountingError("请核对原资产和变动类型", 409)
-                aid = prior[0]["asset_id"]
-                if conn.execute(
-                    "SELECT 1 FROM periodic_runs WHERE asset_id=? AND status<>'void' AND period>=?",
-                    (aid, book["period"]),
-                ).fetchone():
-                    raise AccountingError("已计提或有草稿，请在后续开放期间办理", 409)
-                if p.action == "move" and prior[-1]["data"]["plate"] and not data["plate"]:
-                    raise AccountingError("车辆变动须保留车牌", 409)
-                if p.action == "move" and not data["department"]:
-                    raise AccountingError("请填写责任部门", 409)
-                if p.action != "move":
-                    data.update(
-                        plate=prior[-1]["data"]["plate"], department=prior[-1]["data"]["department"]
-                    )
-            for other, items in streams.items():
-                if other == stream or not other.startswith("asset:"):
-                    continue
-                for item in items:
-                    d = item["data"]
-                    if item["step"] != "approve" and not (
-                        item == items[-1] and item["step"] == "submit"
-                    ):
-                        continue
-                    if (
-                        p.action == "new"
-                        and d["action"] == "new"
-                        and d["acceptance"] == data["acceptance"]
-                    ) or (data["plate"] and d["plate"] == data["plate"]):
-                        raise AccountingError("验收单行或车辆已经建卡或待确认", 409)
-            return self.append(
-                conn, actor, book, ledger, stream, len(events) + 1, "submit", data, aid
+            return self._propose(conn,actor,b,book,ledger,history(conn,book,ledger),p)
+
+    def count(self, actor,b,batch):
+        company=self.s.accounting._company_of_book(actor,b)
+        with self.s.db.transaction(write=True,actor=actor,company_id=company,write_scope="company") as conn:
+            book,ledger=self.scope(conn,actor,b)
+            streams=history(conn,book,ledger)
+            seen=set()
+            items=[]
+            for item in batch.items:
+                number=item.number.strip().upper()
+                if not number or number in seen:
+                    raise AccountingError("请核对盘点表，资产编号不能为空或重复",409)
+                seen.add(number)
+                if item.action=="loss" and len(item.reason.strip())<3:
+                    raise AccountingError("盘亏请填写差异原因",422)
+                change=Change(action=item.action,number=item.number,evidence=batch.evidence,revision=item.revision)
+                items.append(self._propose(conn,actor,b,book,ledger,streams,change,item.reason.strip()))
+            return {"items":items}
+
+    def _propose(self,conn,actor,b,book,ledger,streams,p,count_reason=""):
+        data = p.model_dump()
+        for k in ("number", "plate", "department", "acceptance", "evidence"):
+            data[k] = data[k].strip()
+        number = data["number"].upper()
+        data["number"] = number
+        data["plate"] = data["plate"].upper()
+        stream = "asset:" + number
+        events = streams.get(stream, [])
+        if (
+            not number
+            or len(data["evidence"]) < 3
+            or len(events) != p.revision
+            or (
+                events
+                and (events[-1]["step"] == "submit" or events[-1]["period"] > book["period"])
             )
+        ):
+            raise AccountingError("请核对编号、依据或当前版本，不能重复申请", 409)
+        prior = active(events)
+        if p.action in ("count","loss"):
+            if any(e["period"]==book["period"] and e["data"]["action"] in ("count","loss") for e in prior):
+                raise AccountingError("本期已确认过盘点，请核对历史记录",409)
+            data["count_reason"]=count_reason
+        aid = None
+        if p.action == "new":
+            if (
+                prior
+                or not p.card
+                or p.card.kind != "fixed"
+                or p.card.book_id != b
+                or p.card.start_period < book["period"]
+                or not data["department"]
+                or len(data["acceptance"]) < 3
+                or data["acceptance"] == data["evidence"]
+            ):
+                raise AccountingError("需独立购置审批与验收依据、部门及未使用编号", 409)
+            if len({p.cost_account, p.card.accum_account_id, p.card.expense_account_id}) != 3:
+                raise AccountingError("卡片三项科目不能相同", 409)
+            data["cost_version"] = check_account(self.s, conn, book, ledger, p.cost_account)
+            if money_to_cents(p.card.cost) <= money_to_cents(p.card.residual):
+                raise AccountingError("原值应大于残值", 422)
+            for field in ("expense", "accum"):
+                account = self.s._account(
+                    conn,
+                    ledger,
+                    data["card"][field + "_account_id"],
+                    data["card"][field + "_account_version"],
+                    book["period"],
+                )
+                if field == "accum" and (
+                    account["category"] != "asset" or account["normal_balance"] != "credit"
+                ):
+                    raise AccountingError("累计折旧应选贷方余额的资产科目", 409)
+                if field == "expense" and account["category"] not in ("expense", "cost"):
+                    raise AccountingError("费用栏应选成本或费用科目", 409)
+        else:
+            if not prior or p.card or prior[-1]["data"]["action"] in ("dispose", "loss"):
+                raise AccountingError("请核对原资产和变动类型", 409)
+            aid = prior[0]["asset_id"]
+            if conn.execute(
+                "SELECT 1 FROM periodic_runs WHERE asset_id=? AND status<>'void' AND period>=?",
+                (aid, book["period"]),
+            ).fetchone():
+                raise AccountingError("已计提或有草稿，请在后续开放期间办理", 409)
+            if p.action in ("count","loss"):
+                self.s._asset_history_access(conn,actor,conn.execute("SELECT * FROM periodic_assets WHERE id=?", (aid,)).fetchone(),book,ledger)
+            if p.action == "move" and prior[-1]["data"]["plate"] and not data["plate"]:
+                raise AccountingError("车辆变动须保留车牌", 409)
+            if p.action == "move" and not data["department"]:
+                raise AccountingError("请填写责任部门", 409)
+            if p.action != "move":
+                data.update(
+                    plate=prior[-1]["data"]["plate"], department=prior[-1]["data"]["department"]
+                )
+        for other, items in streams.items():
+            if other == stream or not other.startswith("asset:"):
+                continue
+            for item in items:
+                d = item["data"]
+                if item["step"] != "approve" and not (
+                    item == items[-1] and item["step"] == "submit"
+                ):
+                    continue
+                if (
+                    p.action == "new"
+                    and d["action"] == "new"
+                    and d["acceptance"] == data["acceptance"]
+                ) or (data["plate"] and d["plate"] == data["plate"]):
+                    raise AccountingError("验收单行或车辆已经建卡或待确认", 409)
+        return self.append(
+            conn, actor, book, ledger, stream, len(events) + 1, "submit", data, aid
+        )
 
     def compute(self, conn, actor, book, ledger, p):
         version = check_account(self.s, conn, book, ledger, p.account_id)
+        if not inventory_code(
+            self.s._account(conn, ledger, p.account_id, version, book["period"])["code"]
+        ):
+            raise AccountingError("请选择原材料、库存商品等已核准的存货科目", 409)
         contract = conn.execute(
             "SELECT * FROM fsc_industry_contracts WHERE company_id=? AND firm_id=? AND status='active' AND processor_code='trade_inventory' ORDER BY version DESC LIMIT 1",
             (book["company_id"], book["firm_id"]),
@@ -352,7 +470,15 @@ class Register:
         except csv.Error as exc:
             raise AccountingError("无法读取仓库明细", 422) from exc
         result = calculate(rows, book["period"])
-        gl = balances(self.s, conn, actor, book["id"]).get(p.account_id, 0)
+        trial = self.s.posting.trial_balance_in_transaction(conn, actor, book["id"])
+        line = next(
+            (r for r in trial["rows"] if r["is_leaf"] and r["account_id"] == p.account_id), {}
+        )
+        gl = line.get("closing_cents", 0)
+        prior = previous_stock(conn, book, ledger, actor)
+        result["continuity"], errors = continuity(prior, p.account_id, result)
+        result["errors"].extend(errors)
+        result["turnover_differences"] = gross_gaps(result, line)
         result.update(
             gl=gl,
             gap=result["total"] - gl,
@@ -382,6 +508,7 @@ class Register:
                 or (prev and prev[-1]["step"] == "submit")
             ):
                 raise AccountingError("有异常或依据已变化，请重新复算", 409)
+            validate_scope(prev, p.account_id, result)
             return self.append(
                 conn,
                 actor,
@@ -416,6 +543,15 @@ class Register:
             if approve:
                 if row["stream"].startswith("stock:"):
                     result = self.compute(conn, actor, book, ledger, StockFile(**d["file"]))
+                    gaps = [
+                        f"{title}相差 {diff} 分"
+                        for title, diff in result["turnover_differences"].items()
+                        if diff
+                    ]
+                    if gaps:
+                        raise AccountingError(
+                            "库存与总账不符：" + "，".join(gaps) + "，请核对后重导", 409
+                        )
                     if (
                         result["errors"]
                         or result["gap"]
@@ -448,7 +584,14 @@ class Register:
             stock = streams.pop("stock:" + b, [])
             cards = []
             groups = {}
-            gl = balances(self.s, conn, actor, b) if streams or stock else {}
+            trial = self.s.posting.trial_balance_in_transaction(conn,actor,b)["rows"] if streams or stock else []
+            live={r["account_id"]:r for r in trial if r["is_leaf"]}
+            gl={k:r["closing_cents"] for k,r in live.items()}
+            stock_accounts=[]
+            for aid,item in latest_accounts(stock).items():
+                result=item["data"]["result"]
+                stock_accounts.append(dict(account_id=aid,step=item["step"],revision=item["revision"],
+                            gaps=gross_gaps(result,live[aid]) if aid in live and result.get("summary") else None))
             for events in streams.values():
                 visible = [r for r in events if r["period"] <= book["period"]]
                 chosen = active(visible)
@@ -470,6 +613,8 @@ class Register:
                         (row["data"]["cost_account"], a["accum_account_id"]), [0, 0, []]
                     )
                     info["inactive"] = True
+                    if chosen[-1]["period"] == book["period"]:
+                        info["retirement_voucher_id"] = retirement_voucher(conn, book, row)
                     continue
                 prior = self.s._asset_prior_posted(conn, aid, book["period"])
                 elapsed = max(_month_index(book["period"]) - _month_index(a["start_period"]) + 1, 0)
@@ -530,11 +675,13 @@ class Register:
                 book_id=b,
                 period=book["period"],
                 company=book["company_name"],
+                counts=checklist(cards,book["period"]),
+                stock_accounts=stock_accounts,
                 cards=cards,
                 totals=totals,
                 stock=stock[-1] if stock else None,
                 versions=stock,
                 accounts=accounts,
-                can_edit=book["permissions"]["edit"],
+                can_edit=may_prepare_period(conn, actor, book),
                 can_review=book["permissions"]["review"],
             )

@@ -759,12 +759,20 @@ class LedgersService:
                     (actor.firm_id, company_id),
                 ).fetchall()
             ]
+            can_manage = book["permissions"]["review"] and book["period_status"] == "open"
+            if can_manage:
+                try:
+                    self.access.company(conn, actor, company_id, manage=True)
+                except AccountingError as exc:
+                    if exc.status != 403:
+                        raise
+                    can_manage = False
             return {
                 "subjects": subjects,
                 "relations": relations,
                 "assignments": assignments,
                 "aliases": aliases,
-                "can_manage": True,
+                "can_manage": can_manage,
             }
 
     def add_transport_alias(self, actor, book_id, request):

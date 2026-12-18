@@ -498,6 +498,7 @@ export function useBookWorkspace({
                 draft.version,
                 session.user_id,
                 reviewReason,
+                draft.posting_preview,
               ),
             },
           );

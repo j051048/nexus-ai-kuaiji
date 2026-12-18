@@ -168,11 +168,11 @@ const managerView: Pick<AuthorityView, 'authority' | 'can_manage'> = {
   can_manage: true,
 };
 
-describe('D1/D3 账务权威与 T+ 导出类型与校验', () => {
-  it('分区与异常池来源包含账务权威/T+ 导出差异', () => {
+describe('D1/D3 主账设置与 T+ 交接类型与校验', () => {
+  it('分区与异常池来源包含主账设置/T+ 导出差异', () => {
     const ids = sections.map((item) => item.id);
     expect(ids).toContain('tplus');
-    expect(ledgerSections.find((item) => item.id === 'tplus')?.label).toBe('账务权威与 T+ 导出');
+    expect(ledgerSections.find((item) => item.id === 'tplus')?.label).toBe('主账设置与 T+ 交接');
     expect(poolSourceTypes).toContain('tplus_export');
     expect(poolSourceLabels.tplus_export).toBe('T+ 导出差异');
   });
@@ -287,7 +287,7 @@ describe('D1/D3 账务权威与 T+ 导出类型与校验', () => {
       }),
     );
     expect(emptyHtml).toContain('尚未选择账套');
-    expect(emptyHtml).toContain('账务权威与 T+ 导出');
+    expect(emptyHtml).toContain('主账设置与 T+ 交接');
 
     const html = renderToStaticMarkup(
       createElement(TplusWorkbench, {
@@ -297,12 +297,14 @@ describe('D1/D3 账务权威与 T+ 导出类型与校验', () => {
         onBookChange: () => {},
       }),
     );
-    expect(html).toContain('账务权威与 T+ 导出');
+    expect(html).toContain('主账设置与 T+ 交接');
     expect(html).toContain('不承诺实时双向');
-    expect(html).toContain('账务权威');
+    expect(html).toContain('主账设置');
     expect(html).toContain('导出批次');
     expect(html).toContain('回执登记');
-    expect(html).toContain('暂无账务权威数据');
+    expect(html).toContain('对外资料交接');
+    expect(html).not.toMatch(/幂等|账务权威|owner\/admin/);
+    expect(html).toContain('暂无主账设置');
     expect(html).toContain('合成租赁有限公司');
     expect(html).not.toContain('undefined');
   });
@@ -387,6 +389,8 @@ describe('D5 双轨并跑对账类型与校验', () => {
     expect(html).toContain('双轨对账');
     expect(html).toContain('导出批次');
     expect(html).toContain('回执登记');
+    expect(html).toContain('对外资料交接');
+    expect(html).not.toMatch(/幂等|账务权威|owner\/admin/);
     expect(html).toContain('不承诺实时双向');
   });
 });

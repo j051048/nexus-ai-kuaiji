@@ -1,0 +1,135 @@
+.cf-panel {
+  background: #fff;
+  color: #18304d;
+  padding: 16px;
+  font-size: 14px;
+}
+.cf-panel header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #dde5ef;
+  padding: 8px 0;
+}
+.cf-panel h2,
+.cf-panel h3,
+.cf-panel p {
+  margin: 4px 0;
+}
+.cf-panel h2 {
+  font-size: 18px;
+}
+.cf-panel h3 {
+  font-size: 16px;
+}
+.cf-panel header > span {
+  margin-right: auto;
+}
+.cf-panel header button {
+  padding: 6px 14px;
+  border: 1px solid #cedbe9;
+  background: white;
+  color: #114bb3;
+  border-radius: 4px;
+}
+.cf-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 32%) minmax(0, 1fr);
+  gap: 16px;
+}
+.cf-list {
+  overflow: auto;
+  max-height: 64vh;
+}
+.cf-list button {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 6px 10px;
+  text-align: left;
+  width: 100%;
+  padding: 10px;
+  background: white;
+  color: inherit;
+  border: 0;
+  border-bottom: 1px solid #dae4ef;
+  font-size: 13px;
+}
+.cf-list button[aria-pressed='true'] {
+  background: #eaf3ff;
+  color: #144daf;
+  box-shadow: inset 3px 0 #2166e2;
+}
+.cf-list span:nth-child(4) {
+  grid-column: span 2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.cf-list b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cf-edit {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+}
+.cf-edit p {
+  font-size: 13px;
+  color: #536580;
+}
+.cf-edit fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+  border: 1px solid #cedbe9;
+  min-width: 0;
+  padding: 12px;
+}
+.cf-edit label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  flex: 1;
+  min-width: 94px;
+}
+.cf-edit input {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 4px;
+  border: 1px solid #c6d3e4;
+  padding: 7px;
+}
+.cf-edit fieldset input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cf-edit fieldset span {
+  padding-bottom: 6px;
+  font-size: 13px;
+  color: #056654;
+}
+.cf-edit fieldset .cf-error {
+  color: #b32a14;
+}
+@media (max-width: 860px) {
+  .cf-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .cf-list {
+    max-height: 24vh;
+  }
+  .cf-edit input {
+    font-size: 16px;
+  }
+  .cf-panel {
+    padding: 10px;
+  }
+}

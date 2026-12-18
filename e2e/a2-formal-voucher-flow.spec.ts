@@ -23,9 +23,9 @@ async function selectBook(page: Page) {
 async function openDocumentsFromNav(page: Page) {
   await page
     .getByRole('navigation', { name: '主导航', exact: true })
-    .getByRole('button', { name: '单据工作台', exact: true })
+    .getByRole('button', { name: '业务单据', exact: true })
     .click();
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
 }
@@ -52,7 +52,7 @@ async function traceApi(page: Page) {
 }
 
 /**
- * 周敏（企业财务，账套 editor）没有「单据工作台」主导航项；本地验证身份在整页刷新时
+ * 周敏（企业财务，账套 editor）没有「业务单据」主导航项；本地验证身份在整页刷新时
  * 会回落到默认账号。这里在应用内切换到已授权的单据路由（等价于深链进入、不刷新页面、
  * 不更换身份），走真实的路由守卫与权限校验，不绕过任何后端岗位校验。
  */
@@ -70,7 +70,7 @@ async function enterDocumentsAsFinance(page: Page) {
     );
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await selectBook(page);
@@ -94,7 +94,7 @@ test('A2 正式账套凭证全链路：草稿→独立复核→生成凭证→�
   // ---------------------------------------------------------------- 张丽敏：制单草稿 + 证据附件
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'accountant');
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await selectBook(page);

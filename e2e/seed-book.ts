@@ -8,7 +8,7 @@ export const SEED_BOOK = {
 
 /**
  * 通过真实 API 分页找到预置演示账套。共享 E2E 数据库里前置用例会创建名称更靠前的
- * 账套，页面列表和全所工作台均按名称排序，因此不能依赖默认选中项。
+ * 账套，页面列表和各单位工作安排均按名称排序，因此不能依赖默认选中项。
  */
 export async function seedBookId(request: APIRequestContext): Promise<string> {
   const session = await request.get('/api/session?persona=accountant');

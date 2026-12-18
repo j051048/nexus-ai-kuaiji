@@ -25,8 +25,14 @@ import {
 import { clearReviewSession, inputOwnsKeyboard } from './review-session';
 import { WorkflowGuide } from './WorkflowGuide';
 import { reviewGuidance } from './review-guidance';
+import { FormalEntries } from './FormalEntries';
 import { ClaimPreparation, ReviewResponsibility } from './ReviewResponsibility';
-import { approvalBody, canApproveResponsibility, parseReviewResponsibility } from './review-policy';
+import {
+  approvalBody,
+  canApproveResponsibility,
+  canRecheck,
+  parseReviewResponsibility,
+} from './review-policy';
 import { TermHelp } from './TermHelp';
 import { QuickPhraseChips } from './QuickPhraseChips';
 import type { BusinessEvent } from './business-types';
@@ -135,6 +141,16 @@ export function InlineReviewDrawer({
   const review = draft
     ? parseReviewResponsibility(draft.review_responsibility, draft.version)
     : null;
+  const canRecheckEntry =
+    !!draft &&
+    !draft.source_inactive &&
+    !!detail?.book.permissions.review &&
+    detail.book.period_status === 'open' &&
+    draft.issues.length === 1 &&
+    !dirty &&
+    !evidenceError &&
+    balanced &&
+    canRecheck(draft.posting_preview, review, session.user_id);
   const canApprove =
     draft?.status === 'draft' &&
     !draft.source_inactive &&
@@ -440,7 +456,7 @@ export function InlineReviewDrawer({
   }
   async function mutate(action: 'save' | 'approve', continueTo?: InlineReviewTarget | 'close') {
     if (!draft || command.current || !detail) return;
-    if (action === 'approve' && !canApprove) return;
+    if (action === 'approve' && !canApprove && !canRecheckEntry) return;
     command.current = true;
     setBusy(action);
     setError('');
@@ -460,6 +476,7 @@ export function InlineReviewDrawer({
                   draft.version,
                   session.user_id,
                   reviewReason,
+                  draft.posting_preview,
                 )
               : {
                   expected_version: draft.version,
@@ -820,6 +837,13 @@ export function InlineReviewDrawer({
                     acknowledged,
                   })}
                 />
+                {!dirty && (
+                  <FormalEntries
+                    value={draft.posting_preview}
+                    disabled={!!busy}
+                    onRecheck={canRecheckEntry ? () => void mutate('approve') : undefined}
+                  />
+                )}
                 <ReviewResponsibility
                   value={draft.review_responsibility}
                   version={draft.version}

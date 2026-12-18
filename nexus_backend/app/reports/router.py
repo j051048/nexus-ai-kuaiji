@@ -8,6 +8,7 @@ from .models import (
     ReportReconcile,
 )
 from .profit import ProfitMappingWrite
+from .cash_allocation import Allocation, Verify, CashFlow
 
 
 def build_report_router(actor_dependency):
@@ -21,6 +22,22 @@ def build_report_router(actor_dependency):
 
     def fleet(request: Request):
         return request.app.state.fleet
+
+    @router.get("/cash-allocation/{book_id}")
+    def cash_allocations(book_id: str, current=Depends(actor_dependency), reports=Depends(service)):
+        return CashFlow(reports).overview(current, book_id)
+
+    @router.post("/cash-allocation/{book_id}")
+    def save_cash(
+        book_id: str, body: Allocation, current=Depends(actor_dependency), reports=Depends(service)
+    ):
+        return CashFlow(reports).save(current, book_id, body)
+
+    @router.post("/cash-allocation/{book_id}/review")
+    def review_cash(
+        book_id: str, body: Verify, current=Depends(actor_dependency), reports=Depends(service)
+    ):
+        return CashFlow(reports).verify(current, book_id, body)
 
     @router.get("/profit/mapping")
     def profit_mapping(

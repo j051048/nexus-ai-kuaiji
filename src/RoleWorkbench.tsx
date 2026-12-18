@@ -39,7 +39,7 @@ import {
 import { projectNavigationCapabilities } from './navigation-capabilities';
 import './role-workbench.css';
 
-const ImportCenter=lazy(()=>import('./ImportCenter'));
+const ImportCenter = lazy(() => import('./ImportCenter'));
 
 const FinanceModuleBar = lazy(() => import('./FinanceModuleBar'));
 type WorkbenchTab = 'queue' | 'agent' | 'flow';
@@ -134,6 +134,7 @@ function shortDate(value: string | null | undefined) {
 }
 
 export function RoleWorkbench({
+  initialBook,
   session,
   profile,
   profileError,
@@ -163,6 +164,7 @@ export function RoleWorkbench({
   profileError: string;
   onRetryProfile: () => void;
   onOpenTask: (task: WorkspaceTask) => void;
+  initialBook?: string;
   onModuleOpen?: (
     view: import('./workspace-route').WorkspaceView,
     book?: import('./types').Book,
@@ -176,7 +178,12 @@ export function RoleWorkbench({
   perspective?: WorkPerspectiveId | null;
   onPerspectiveChange?: (id: WorkPerspectiveId) => void;
 }) {
-  const [importing, setImporting] = useState<boolean|string>(false);
+  const [importing, setImporting] = useState<boolean | string>(() => {
+    const dest = new URLSearchParams(
+      typeof window === 'undefined' ? '' : window.location.search,
+    ).get('desk');
+    return dest === 'stock' && initialBook ? initialBook : dest === 'import';
+  });
   const [tab, setTab] = useState<WorkbenchTab>('queue');
   const role = presentationRole(profile);
   const roles = allowedPerspectives(role, profile?.work_perspectives);
@@ -187,6 +194,7 @@ export function RoleWorkbench({
     period,
     revision,
     !!profile && !profileError,
+    initialBook,
   );
   const { tasks, counts, loading, error } = desk;
   const home = roleHome(role, profile);
@@ -231,9 +239,9 @@ export function RoleWorkbench({
     ? {
         cashier: ['payment', '付款台账', '核对收付款'],
         tax: ['tax', '税务工作台与政策库', '核对税费'],
-        accountant: ['documents', '单据链', '处理单据'],
-        reviewer: ['documents', '单据链', '核对待审单据'],
-        archive: ['tplus', '账务权威与 T+ 导出', '查验归档依据'],
+        accountant: ['documents', '业务单据', '处理单据'],
+        reviewer: ['documents', '业务单据', '核对待审单据'],
+        archive: ['tplus', '主账设置与 T+ 交接', '查验归档依据'],
         management: ['analytics', '对账与经营分析', '查看经营分析'],
       }[activePerspective]
     : null;
@@ -246,7 +254,7 @@ export function RoleWorkbench({
 
   if (profileError) {
     return (
-      <main className="role-workbench" aria-label="岗位工作台">
+      <main className="role-workbench" aria-label="我的工作">
         <div className="rw-state rw-state-error">
           <TriangleAlert size={20} />
           <div>
@@ -263,7 +271,7 @@ export function RoleWorkbench({
 
   if (!profile) {
     return (
-      <main className="role-workbench" aria-label="岗位工作台">
+      <main className="role-workbench" aria-label="我的工作">
         <div className="rw-state">
           <RefreshCw size={18} className="rw-spin" />
           <span>正在读取岗位与授权范围…</span>
@@ -272,55 +280,72 @@ export function RoleWorkbench({
     );
   }
 
-  const showImports = profile.can_accounting && !!perspective && ['cashier','accountant','reviewer','tax','management'].includes(perspective);
-  if (importing && showImports) return (
-    <main className="role-workbench" aria-label="岗位工作台">
-      <Suspense fallback={<p role="status">正在读取导入中心…</p>}>
-        <ImportCenter
-          stockBook={typeof importing==="string"?importing:undefined}
-          key={JSON.stringify([companyId, period, perspective])}
-          session={session}
-          company={companyId}
-          period={period}
-          onPhoto={profile.can_submit ? onPhoto : undefined}
-          onClose={() => {
-            setImporting(false);
-            desk.refresh();
-          }}
-          onBusyChange={onBusyChange}
-          onDeskOpen={onDeskOpen}
-        />
-      </Suspense>
-    </main>
-  );
-  return (
-    <main className="role-workbench" aria-label="岗位工作台">
-      {profile.can_accounting && onModuleOpen && (
-        <Suspense fallback={null}>
-          <FinanceModuleBar
-            onStock={showImports?setImporting:undefined}
-            key={[session.scope_key, companyId, period, perspective, currentBook?.id].join(':')}
+  const showImports =
+    profile.can_accounting &&
+    !!perspective &&
+    ['cashier', 'accountant', 'reviewer', 'tax', 'archive'].includes(perspective);
+  if (importing && showImports)
+    return (
+      <main className="role-workbench" aria-label="我的工作">
+        <Suspense fallback={<p role="status">正在读取导入中心…</p>}>
+          <ImportCenter
+            initialBook={initialBook}
+            stockBook={typeof importing === 'string' ? importing : undefined}
+            key={JSON.stringify([companyId, period, perspective])}
             session={session}
-            caps={capabilities}
-            paused={paused}
-            team={onTeam}
-            book={currentBook}
             company={companyId}
             period={period}
-            open={onModuleOpen}
-            desk={onDeskOpen}
-            counts={{ action: actionCount, waiting: waitingCount }}
+            onPhoto={profile.can_submit ? onPhoto : undefined}
+            onClose={() => {
+              setImporting(false);
+              desk.refresh();
+            }}
+            onBusyChange={onBusyChange}
+            onDeskOpen={onDeskOpen}
           />
         </Suspense>
+      </main>
+    );
+  return (
+    <main className="role-workbench" aria-label="我的工作">
+      {profile.can_accounting && onModuleOpen && (
+        <details className="finance-paths">
+          <summary>按流程办理</summary>
+          <Suspense fallback={null}>
+            <FinanceModuleBar
+              onStock={showImports ? setImporting : undefined}
+              key={[session.scope_key, companyId, period, perspective, currentBook?.id].join(':')}
+              session={session}
+              caps={capabilities}
+              paused={paused}
+              team={onTeam}
+              book={currentBook}
+              company={companyId}
+              period={period}
+              open={onModuleOpen}
+              desk={onDeskOpen}
+              counts={{ action: actionCount, waiting: waitingCount }}
+            />
+          </Suspense>
+        </details>
       )}
       <header className="rw-head">
         <div>
-          <p className="rw-kicker">岗位工作台 · {perspectiveRole}</p>
+          <p className="rw-kicker">我的工作 · {perspectiveRole}</p>
           <h1>{headerTitle}</h1>
           <p className="rw-subtitle">{headerFocus}</p>
         </div>
         <div className="rw-head-actions">
-          {showImports && <button type="button" className="rw-btn" disabled={paused} onClick={()=>setImporting(true)}>导入资料</button>}
+          {showImports && (
+            <button
+              type="button"
+              className="rw-btn"
+              disabled={paused}
+              onClick={() => setImporting(true)}
+            >
+              导入资料
+            </button>
+          )}
           <button
             type="button"
             className="rw-btn"
@@ -401,11 +426,11 @@ export function RoleWorkbench({
 
       <div className="rw-grid">
         <div className="rw-card rw-main">
-          <div className="rw-tabs" role="tablist" aria-label="岗位工作台视图">
+          <div className="rw-tabs" role="tablist" aria-label="我的工作视图">
             {(
               [
-                ['queue', '我的工作队列', ListChecks],
-                ['agent', '智能体作业', Bot],
+                ['queue', '我的待办', ListChecks],
+                ['agent', '自动处理记录', Bot],
                 ['flow', '流程与职责', Workflow],
               ] as const
             ).map(([id, label, Icon]) => (
@@ -582,7 +607,7 @@ export function RoleWorkbench({
               {!loading && !error && (
                 <div className="rw-queue-foot">
                   <button type="button" className="rw-link" onClick={() => onNavigate('home')}>
-                    打开待办收件箱
+                    打开我的待办
                   </button>
                   {!!desk.total && (
                     <span>

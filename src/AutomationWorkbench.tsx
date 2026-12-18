@@ -30,7 +30,7 @@ function bookTitle(book: Book): string {
   return `${book.company_name ? `${book.company_name} · ` : ''}${book.name} · ${book.period}`;
 }
 
-/** 单据工作台内的 C7/C8 自动化建议分区：只出建议/草稿，金额税额由确定性引擎计算，人工负责确认。 */
+/** 业务单据内的 C7/C8 自动化建议分区：只出建议/草稿，金额税额由确定性引擎计算，人工负责确认。 */
 export function AutomationWorkbench({
   session,
   books,

@@ -119,7 +119,7 @@ export function HandoffDialog({
   return (
     <Modal
       title="人工接手"
-      subtitle={`${period} · 税务、批量失败、通知核查与交付签收的统一接手队列`}
+      subtitle={`${period} · 税务、批量失败、通知核查与交付签收的统一待人工处理`}
       onClose={onClose}
       busy={busy}
     >
@@ -132,7 +132,7 @@ export function HandoffDialog({
         <div className="batch-operations">
           {notice && <p role="status">{notice}</p>}
           <button className="button secondary" disabled={busy} onClick={() => void load()}>
-            刷新接手队列
+            刷新待人工处理
           </button>
           {!items.length && !busy && <p>本月没有待接手的异常事项。</p>}
           <div className="batch-rows">

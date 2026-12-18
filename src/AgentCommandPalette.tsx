@@ -11,6 +11,9 @@ import {
 import { api, errorMessage } from './api';
 import type { Book, Session, Workbench } from './types';
 
+import {buildQuickCommands} from './quick-commands';
+import { financeItems, type FinanceItem } from './finance-items';
+import type { NavigationCapabilities } from './workspace-navigation';
 export interface AgentCommand {
   id: string;
   label: string;
@@ -20,17 +23,20 @@ export interface AgentCommand {
 
 export function AgentCommandPalette({
   session,
-  commands,
+  context,
+  finance,
   canSearchBooks,
   onOpenBook,
   onClose,
 }: {
   session: Session;
-  commands: AgentCommand[];
+  context: Parameters<typeof buildQuickCommands>[0];
+  finance?: { caps: NavigationCapabilities; select: (item: FinanceItem) => void };
   canSearchBooks: boolean;
   onOpenBook: (book: Book) => void;
   onClose: () => void;
 }) {
+  const commands=buildQuickCommands(context);
   const [query, setQuery] = useState(''),
     [books, setBooks] = useState<Book[]>([]),
     [loading, setLoading] = useState(false),
@@ -134,9 +140,29 @@ export function AgentCommandPalette({
       }
     }
   }
-  const filtered = commands.filter((command) =>
-    (command.label + command.description).includes(query.trim()),
-  );
+  const term = query.trim().toLowerCase();
+  const items =
+    finance && term
+      ? financeItems(finance.caps)
+          .filter(
+            (item) =>
+              !item.unavailable && (item.name + (item.aliases ?? '')).toLowerCase().includes(term),
+          )
+          .map((item) => ({
+            id: 'finance-' + item.name,
+            label: item.name,
+            description: item.note ?? item.module,
+            run: () => finance.select(item),
+          }))
+      : [];
+  const filtered = [
+    ...items,
+    ...commands.filter(
+      (command) =>
+        !items.some((i) => i.label === command.label) &&
+        (command.label + command.description).toLowerCase().includes(term),
+    ),
+  ];
   return (
     <div
       className="agent-command-overlay"

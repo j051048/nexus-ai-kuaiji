@@ -8,7 +8,8 @@ for (const width of [1366, 390]) {
     const id = await seedBookId(request);
     await pinPersona(page, 'accountant');
     await page.goto('/');
-    const home = page.getByRole('main', { name: '岗位工作台' });
+    const home = page.getByRole('main', { name: '我的工作' });
+    await home.getByText('按流程办理',{exact:true}).click();
     const menu = home.getByRole('navigation', { name: '财务模块' });
     await expect(menu.getByRole('button')).toHaveCount(7);
     await menu.getByRole('button', { name: '总账', exact: true }).click();
@@ -59,6 +60,10 @@ for (const width of [1366, 390]) {
     await panel.getByRole('button', { name: '本月进度', exact: true }).click();
     await expect(panel.getByText(/已接收 1 行/).first()).toBeVisible();
     await expect(panel.getByText(/最近成功登记/).first()).toBeVisible();
+    const intakeTable = panel.getByRole('table', { name: '本月资料汇总' });
+    await expect(intakeTable.getByRole('row')).toHaveCount(7);
+    await expect(intakeTable.getByRole('row', {name: /出管系统/})).toContainText(/[1-9]/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await panel
       .getByText(/已接收 1 行/)
       .first()
@@ -66,7 +71,7 @@ for (const width of [1366, 390]) {
     await expect(panel.getByText(/本批未见记录/).first()).toBeVisible();
     await panel.getByRole('button', { name: '收款核销', exact: true }).click();
     await panel.getByText('代付核实与补证', { exact: true }).click();
-    await expect(panel.getByText(/出纳核实后由核算会计办理/)).toBeVisible();
+    await expect(panel.getByText(/复核会计先关联回单、应收与已审核的代付原件。出纳核实后交核算会计办理，记账后扣减余额/)).toBeVisible();
     await expect(panel.getByRole('button', { name: '确认代付依据' })).toHaveCount(0);
     await page.screenshot({ path: 'tmp_test/t456-proof-' + width + '.png', fullPage: true });
   });
@@ -78,7 +83,8 @@ for (const width of [1366, 390]) {
     const id = await seedBookId(request);
     await pinPersona(page, 'accountant');
     await page.goto('/');
-    const home = page.getByRole('main', { name: '岗位工作台' });
+    const home = page.getByRole('main', { name: '我的工作' });
+    await home.getByText('按流程办理',{exact:true}).click();
     await home
       .getByRole('navigation', { name: '财务模块' })
       .getByRole('button', { name: '基础设置' })
@@ -93,7 +99,7 @@ for (const width of [1366, 390]) {
 }
 
 for (const [moduleName, label] of [
-  ['总账', '单据工作台'],
+  ['总账', '业务单据'],
   ['总账', '批量复核'],
   ['固定资产', '资产卡片与折旧'],
   ['财务报表', '月结与报表发布'],
@@ -104,7 +110,8 @@ for (const [moduleName, label] of [
       const id = await seedBookId(request);
       await pinPersona(page, 'accountant');
       await page.goto('/');
-      const home = page.getByRole('main', { name: '岗位工作台' });
+      const home = page.getByRole('main', { name: '我的工作' });
+      await home.getByText('按流程办理',{exact:true}).click();
       await home
         .getByRole('navigation', { name: '财务模块' })
         .getByRole('button', { name: moduleName, exact: true })
@@ -112,7 +119,7 @@ for (const [moduleName, label] of [
       const entry = home.getByLabel('模块办理入口');
       await entry.getByLabel('模块账套').selectOption(id);
       await entry.getByRole('button', { name: label, exact: true }).click();
-      if (label === '单据工作台')
+      if (label === '业务单据')
         await expect(page.getByLabel('当前账套', { exact: true })).toHaveValue(id);
       if (label === '批量复核')
         await expect(page.getByText(/当前仅复核链接指定的账套/)).toBeVisible();

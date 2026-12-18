@@ -40,6 +40,7 @@ type Assignment = {
 };
 type Alias = { id: string; subject_id: string; alias: string; source: string; status: string };
 type Overview = {
+  can_manage: boolean;
   subjects: Subject[];
   relations: Relation[];
   assignments: Assignment[];
@@ -51,11 +52,13 @@ export function TransportMasterPanel({
   bookId,
   entities,
   canManage,
+  period,
 }: {
   session: Session;
   bookId: string;
   entities: MasterEntity[];
   canManage: boolean;
+  period?: string;
 }) {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState('');
@@ -67,7 +70,8 @@ export function TransportMasterPanel({
   const [targetId, setTargetId] = useState('');
   const [contract, setContract] = useState('');
   const [right, setRight] = useState('');
-  const [from, setFrom] = useState('2026-10-01');
+  const [from, setFrom] = useState(period ? period + '-01' : '');
+  const [to, setTo] = useState('');
   const [vehicleId, setVehicleId] = useState('');
   const [driverId, setDriverId] = useState('');
   const [shift, setShift] = useState<'day' | 'night' | 'full'>('day');
@@ -103,9 +107,7 @@ export function TransportMasterPanel({
             <Truck size={18} />
             运输主数据
           </h2>
-          <p>
-            车辆和驾驶员用稳定外部 ID 识别；名称可重复，有效期决定当月适用关系。旧月份历史不覆盖。
-          </p>
+          <p>按原系统编号核对，车辆对应项目，驾驶员对应往来方。合同和班次未核定时不自动关联。</p>
         </div>
         <button className="button secondary small" onClick={() => void load()}>
           <RefreshCw size={14} />
@@ -146,14 +148,23 @@ export function TransportMasterPanel({
                   </strong>
                   <small>
                     {item.external_id} · {item.active ? '启用' : '停用'} ·{' '}
-                    {relation ? `→ ${relation.target_name}` : '未挂接'}
+                    {relation
+                      ? [
+                          relation.contract_external_id,
+                          '→ ' + relation.target_name,
+                          relation.valid_from + ' 至 ' + (relation.valid_to || '长期'),
+                        ].join(' · ')
+                      : '尚未关联'}
                     {aliases.length ? ` · 历史名 ${aliases.join('、')}` : ''}
                   </small>
                 </article>
               );
             })}
           </div>
-          {canManage && (
+          {(!canManage || !data.can_manage) && (
+            <p>当前仅供查看。维护须具备企业管理和账套复核权限，并在开放期间办理。</p>
+          )}
+          {canManage && data.can_manage && (
             <div className="transport-forms">
               <form
                 onSubmit={(event) => {
@@ -217,7 +228,7 @@ export function TransportMasterPanel({
                         contract_external_id: contract,
                         operating_right: right,
                         valid_from: from,
-                        valid_to: null,
+                        valid_to: to || null,
                       },
                     });
                     return '有效关系已记录；历史月份不受影响。';
@@ -251,7 +262,7 @@ export function TransportMasterPanel({
                     <option value="">请选择</option>
                     {targets.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.name}
+                        {item.code} · {item.name}
                       </option>
                     ))}
                   </select>
@@ -273,9 +284,18 @@ export function TransportMasterPanel({
                     onChange={(e) => setFrom(e.target.value)}
                   />
                 </label>
+                <label>
+                  失效日期
+                  <input
+                    type="date"
+                    min={from}
+                    value={to}
+                    onChange={(e) => setTo(e.target.value)}
+                  />
+                </label>
                 <button
                   className="button secondary"
-                  disabled={!subjectId || !targetId || !contract.trim() || !right.trim()}
+                  disabled={!subjectId || !targetId || !contract.trim() || !right.trim() || !from}
                 >
                   记录关系
                 </button>
@@ -292,7 +312,7 @@ export function TransportMasterPanel({
                         shift,
                         contract_external_id: contract,
                         valid_from: from,
-                        valid_to: null,
+                        valid_to: to || null,
                       },
                     });
                     return '班次已生效；同一驾驶员有效期重叠会被拒绝。';
@@ -350,9 +370,18 @@ export function TransportMasterPanel({
                     onChange={(e) => setFrom(e.target.value)}
                   />
                 </label>
+                <label>
+                  失效日期
+                  <input
+                    type="date"
+                    min={from}
+                    value={to}
+                    onChange={(e) => setTo(e.target.value)}
+                  />
+                </label>
                 <button
                   className="button secondary"
-                  disabled={!vehicleId || !driverId || !contract.trim()}
+                  disabled={!vehicleId || !driverId || !contract.trim() || !from}
                 >
                   记录班次
                 </button>

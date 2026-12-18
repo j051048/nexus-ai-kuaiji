@@ -184,7 +184,7 @@ describe('B4 异常原因与跳转', () => {
 describe('B4 工作台渲染', () => {
   it('渲染待办入口与异常相关表单静态骨架', () => {
     const html = renderToStaticMarkup(createElement(DocumentsWorkbench, { session }));
-    expect(html).toContain('单据工作台');
+    expect(html).toContain('业务单据');
     expect(html).toContain('全部单据');
     expect(html).toContain('我的待办');
   });

@@ -24,6 +24,7 @@ type Props = {
   companyId: string;
   period: string;
   initialTab?: 'aging' | 'periodic';
+  closingOnly?: boolean;
   onChanged?: () => void;
   onVoucher?: (id: string) => void;
 };
@@ -73,7 +74,7 @@ function Content(props: Props) {
           aria-pressed={tab === 'periodic'}
           onClick={() => setTab('periodic')}
         >
-          资产与期末草稿
+          {props.closingOnly ? '期间损益结转' : '资产与期末草稿'}
         </button>
       </nav>
       {tab === 'aging' ? <Aging {...props} /> : <Periodic {...props} />}
@@ -203,7 +204,15 @@ function Aging({ session, bookId, companyId, period, onChanged, onVoucher }: Pro
     </>
   );
 }
-function Periodic({ session, bookId, companyId, period, onChanged, onVoucher }: Props) {
+function Periodic({
+  closingOnly,
+  session,
+  bookId,
+  companyId,
+  period,
+  onChanged,
+  onVoucher,
+}: Props) {
   const [reconciling, setReconciling] = useState<string | null>(null);
   const expected = { firmId: session.firm_id, bookId, companyId, period };
   const query = useScopedQuery(
@@ -259,6 +268,7 @@ function Periodic({ session, bookId, companyId, period, onChanged, onVoucher }: 
     }
   }
   const data = query.data;
+  const drafts = data?.drafts.filter((draft) => !closingOnly || draft.closing) ?? [];
   const tax = resolveCloseAction(
     { kind: 'tax', book_id: bookId, period },
     { bookId, period, companyId, canReview: data?.can_generate === true },
@@ -282,10 +292,18 @@ function Periodic({ session, bookId, companyId, period, onChanged, onVoucher }: 
     );
   return (
     <>
-      <Suspense fallback={null}>
-        <Register mode="asset" session={session} bookId={bookId} onSaved={query.reload} />
-      </Suspense>
-      <p>资产卡片 → 生成草稿 → 另一位会计独立复核 → 正式记账。查看和生成草稿不会自动记账或导出。</p>
+      {closingOnly ? (
+        <p>核对本期损益余额，按主账设置办理结转并交独立复核。</p>
+      ) : (
+        <>
+          <Suspense fallback={null}>
+            <Register mode="asset" session={session} bookId={bookId} onSaved={query.reload} />
+          </Suspense>
+          <p>
+            资产卡片 → 生成草稿 → 另一位会计独立复核 → 正式记账。查看和生成草稿不会自动记账或导出。
+          </p>
+        </>
+      )}
       <button
         type="button"
         className="button secondary"
@@ -394,7 +412,7 @@ function Periodic({ session, bookId, companyId, period, onChanged, onVoucher }: 
               </button>
             </section>
           )}
-          {data.can_generate && (
+          {!closingOnly && data.can_generate && (
             <AssetForm
               data={data}
               bookId={bookId}
@@ -403,58 +421,59 @@ function Periodic({ session, bookId, companyId, period, onChanged, onVoucher }: 
               onSave={(body) => command('/periodic/assets', body)}
             />
           )}
-          <h3>资产卡片</h3>
-          {!data.assets.length && (
+          {!closingOnly && <h3>资产卡片</h3>}
+          {!closingOnly && !data.assets.length && (
             <p>尚无本账套资产卡片。仅需对确有依据的资产建卡，不因此补造期初或采购凭证。</p>
           )}
-          {data.assets.map((asset) => (
-            <article className="review-section" key={asset.id}>
-              <h4>{asset.name}</h4>
-              <p>
-                {asset.kind === 'fixed' ? '固定资产' : '无形资产'} · 起始 {asset.start_period} ·{' '}
-                {asset.life_months} 个月
-              </p>
-              <p>
-                建卡月份 {asset.origin_period} · 当前办理 {period}，沿用同一卡片和已记账历史。
-              </p>
-              <p>
-                原值 {amount(asset.cost_cents)} 元 · 残值 {amount(asset.residual_cents)} 元 ·
-                已记账计提 {amount(asset.posted_cents)} 元
-              </p>
-              {asset.status === 'pending' && <p>有待确认变动，请先办理卡片核对。</p>}
-              {asset.status === 'disposed' && <p>本期已停提</p>}
-              {data.can_generate && asset.status === 'active' && (
+          {!closingOnly &&
+            data.assets.map((asset) => (
+              <article className="review-section" key={asset.id}>
+                <h4>{asset.name}</h4>
+                <p>
+                  {asset.kind === 'fixed' ? '固定资产' : '无形资产'} · 起始 {asset.start_period} ·{' '}
+                  {asset.life_months} 个月
+                </p>
+                <p>
+                  建卡月份 {asset.origin_period} · 当前办理 {period}，沿用同一卡片和已记账历史。
+                </p>
+                <p>
+                  原值 {amount(asset.cost_cents)} 元 · 残值 {amount(asset.residual_cents)} 元 ·
+                  已记账计提 {amount(asset.posted_cents)} 元
+                </p>
+                {asset.status === 'pending' && <p>有待确认变动，请先办理卡片核对。</p>}
+                {asset.status === 'disposed' && <p>本期已停提</p>}
+                {data.can_generate && asset.status === 'active' && (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={busy || uncertain}
+                    onClick={() =>
+                      command(
+                        `/periodic/assets/${encodeURIComponent(asset.id)}/generate?book_id=${encodeURIComponent(bookId)}`,
+                      )
+                    }
+                  >
+                    生成或查看本期草稿
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="button secondary"
-                  disabled={busy || uncertain}
-                  onClick={() =>
-                    command(
-                      `/periodic/assets/${encodeURIComponent(asset.id)}/generate?book_id=${encodeURIComponent(bookId)}`,
-                    )
-                  }
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() => setReconciling(asset.id)}
                 >
-                  生成或查看本期草稿
+                  核对历史差异与科目版本
                 </button>
-              )}
-              <button
-                type="button"
-                className="text-button"
-                disabled={busy}
-                onClick={() => setReconciling(asset.id)}
-              >
-                核对历史差异与科目版本
-              </button>
-              <AssetVehicleLinkEditor
-                session={session}
-                assetId={asset.id}
-                assetActive={asset.status === 'active'}
-              />
-            </article>
-          ))}
+                <AssetVehicleLinkEditor
+                  session={session}
+                  assetId={asset.id}
+                  assetActive={asset.status === 'active'}
+                />
+              </article>
+            ))}
           <h3>期末草稿</h3>
-          {!data.drafts.length && <p>暂无期末草稿。生成后请先核对分录，再交另一位会计复核。</p>}
-          {data.drafts.map((draft) => (
+          {!drafts.length && <p>暂无期末草稿。生成后请先核对分录，再交另一位会计复核。</p>}
+          {drafts.map((draft) => (
             <article className="review-section" key={draft.id}>
               <h4>{draft.description}</h4>
               {draft.stale && (

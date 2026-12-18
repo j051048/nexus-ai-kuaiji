@@ -1,5 +1,6 @@
 """Cashier confirmation binds a third-party receipt to one receivable and approved proof."""
 
+import json
 from uuid import uuid4
 
 from pydantic import Field, StrictStr, StrictInt
@@ -27,7 +28,30 @@ def grant(conn, book, user):
     return row["granted_at"] if row else None
 
 
-def proof(conn, r, item, doc_id, version, attachment_id):
+def _link(conn, book_id, receipt_id):
+    row = conn.execute(
+        "SELECT details FROM audit_events WHERE book_id=? AND action='writeoff.proxy.link' AND object_id=? ORDER BY id DESC LIMIT 1",
+        (book_id, receipt_id),
+    ).fetchone()
+    return json.loads(row["details"]) if row else None
+
+
+def _fields(r, item, doc_id, version, attachment_id, digest):
+    return dict(
+        receipt_id=r["id"],
+        contract_no=r["contract_no"],
+        payer=r["counterparty_name"],
+        receipt_no=r["receipt_no"],
+        amount_cents=r["amount_cents"],
+        item_id=item["id"],
+        document_id=doc_id,
+        version=version,
+        attachment_id=attachment_id,
+        sha256=digest,
+    )
+
+
+def proof(conn, r, item, doc_id, version, attachment_id, *, linker=None):
     doc = conn.execute(
         "SELECT d.*,e.name AS debtor FROM accounting_documents d JOIN company_master_entities e ON e.id=? AND e.company_id=d.company_id AND e.kind='counterparty' WHERE d.book_id=? AND d.id=? AND d.status='approved' AND d.document_type='income_confirmation' AND d.reversal_of_id IS NULL",
         (item["counterparty_id"], r["book_id"], doc_id),
@@ -44,19 +68,36 @@ def proof(conn, r, item, doc_id, version, attachment_id):
         or not r["contract_no"]
         or not r["counterparty_name"]
         or not r["receipt_no"]
-        or not any(
-            f" {r['contract_no']} {r['counterparty_name']}代付 {r['receipt_no']} "
-            in f" {text or ''} "
-            for text in (doc["summary"], doc["review_note"])
-        )
+        or doc["firm_id"] != item["firm_id"]
+        or doc["company_id"] != item["company_id"]
+        or doc["book_id"] != item["book_id"]
     ):
         raise AccountingError(
-            "代付需同一账套、同一客户及全额应收的已审核收入确认单。摘要或审核意见请按顺序用空格分隔合同号、付款人名称加代付、回单号。",
+            "请核对代付方、合同号与回单号，选择本账套同一客户、金额等于原应收的已审核收入确认单。",
             409,
         )
     digest = evidence(conn, doc_id).get(attachment_id)
     if not digest:
         raise AccountingError("代付证明缺失或已撤回，请车队补证后重新核实", 409)
+    if linker:
+        if linker == doc["created_by"]:
+            raise AccountingError("代付关联须由制单人以外的复核会计核对", 403)
+        return digest
+    link = _link(conn, r["book_id"], r["id"])
+    if link:
+        from ..documents.month_end import reviewer_active
+
+        fields = _fields(r, item, doc_id, version, attachment_id, digest)
+        if any(link.get(k) != v for k, v in fields.items()) or not reviewer_active(
+            conn, {"id": r["book_id"], "firm_id": doc["firm_id"]}, link["reviewer"]
+        ):
+            raise AccountingError("代付关联、原件或审核权限已变化，请重新核对", 409)
+    elif not current(conn, r) or not any(
+        f" {r['contract_no']} {r['counterparty_name']}代付 {r['receipt_no']} " in f" {text or ''} "
+        for text in (doc["summary"], doc["review_note"])
+    ):
+        # Retain the previous exact checks for old already-reviewed documents.
+        raise AccountingError("请先由复核会计选择回单、应收和原件，确认代付关联", 409)
     return digest
 
 
@@ -115,7 +156,43 @@ class Checks:
                 (bid,),
             ).fetchall()
             docs = []
-            if cashier:
+            review = bool(book["permissions"]["review"] and not grant(conn, bid, actor.user_id))
+            links = []
+            invalid_links = set()
+            if cashier or review or book["permissions"]["edit"]:
+                from ..documents.month_end import reviewer_active
+
+                active_reviewers = {}
+                seen = set()
+                for entry in conn.execute(
+                    "SELECT object_id,details FROM audit_events WHERE book_id=? AND action='writeoff.proxy.link' ORDER BY id DESC",
+                    (bid,),
+                ).fetchall():
+                    if entry["object_id"] not in seen:
+                        seen.add(entry["object_id"])
+                        data = json.loads(entry["details"])
+                        uid = data["reviewer"]
+                        if uid not in active_reviewers:
+                            active_reviewers[uid] = reviewer_active(conn, book, uid)
+                        if not active_reviewers[uid]:
+                            invalid_links.add(entry["object_id"])
+                            continue
+                        if not (cashier or review):
+                            continue
+                        links.append(
+                            {
+                                k: data[k]
+                                for k in (
+                                    "receipt_id",
+                                    "item_id",
+                                    "document_id",
+                                    "version",
+                                    "attachment_id",
+                                    "summary",
+                                )
+                            }
+                        )
+            if cashier or review:
                 docs = [
                     dict(x)
                     for x in conn.execute(
@@ -128,11 +205,76 @@ class Checks:
             return dict(
                 book_id=bid,
                 can_confirm=cashier,
+                can_link=review,
+                links=links,
                 proofs=docs,
-                confirmed=[{**dict(x), "active": bool(x["active"])} for x in rows]
+                confirmed=[
+                    {
+                        **dict(x),
+                        "active": bool(x["active"]) and x["receipt_id"] not in invalid_links,
+                    }
+                    for x in rows
+                ]
                 if book["permissions"]["edit"] or book["permissions"]["review"]
                 else [],
             )
+
+    def link(self, actor, bid, p):
+        """Authorize an explicit relation on reviewed evidence. Cashier confirmation
+        still happens separately and cannot change the reviewed receipt or proof."""
+        company = self.service._read_book(actor, bid)["company_id"]
+        with self.service.db.transaction(
+            actor=actor, write=True, company_id=company, write_scope="company"
+        ) as conn:
+            book = self.service.access.book(conn, actor, bid, "review")
+            self.service._require_open_period(conn, book)
+            if grant(conn, bid, actor.user_id):
+                raise AccountingError("出纳不能审核代付关联", 403)
+            r = self.service._receipt(conn, bid, p.receipt_id)
+            item = conn.execute(
+                "SELECT * FROM subledger_items WHERE id=? AND book_id=? AND kind='receivable' AND status IN ('open','partial')",
+                (p.item_id, bid),
+            ).fetchone()
+            if (
+                not item
+                or r["state"] not in ("unmatched", "ambiguous")
+                or len(p.reason.strip()) < 4
+                or r["amount_cents"]
+                > item["amount_cents"] - self.service.subledger._remaining(conn, item["id"])
+            ):
+                raise AccountingError("请核对回单、应收余额和代付依据", 409)
+            digest = proof(
+                conn, r, item, p.document_id, p.version, p.attachment_id, linker=actor.user_id
+            )
+            fields = _fields(r, item, p.document_id, p.version, p.attachment_id, digest)
+            fields.update(
+                reason=p.reason.strip(),
+                reviewer=actor.user_id,
+                summary=f"合同 {r['contract_no']} · {r['counterparty_name']}代付 · 回单 {r['receipt_no']}",
+            )
+            previous = _link(conn, bid, r["id"])
+            if fields == previous:
+                return {"replay": True}
+            checked = current(conn, r)
+            if checked and checked["confirmed_by"] == actor.user_id:
+                raise AccountingError("原核实人不能复核代付关联", 403)
+            if checked and any(
+                checked[k] != fields[k]
+                for k in ("item_id", "document_id", "version", "attachment_id", "sha256")
+            ):
+                raise AccountingError("回单已有其他核实依据，请先核查历史记录", 409)
+            conn.execute(
+                "INSERT INTO audit_events(firm_id,book_id,user_id,action,object_id,details,created_at) VALUES(?,?,?,'writeoff.proxy.link',?,?,?)",
+                (
+                    actor.firm_id,
+                    bid,
+                    actor.user_id,
+                    r["id"],
+                    json.dumps(fields, ensure_ascii=False),
+                    now(),
+                ),
+            )
+            return {"replay": False}
 
     def confirm(self, actor, bid, p):
         company = self.service._read_book(actor, bid)["company_id"]
@@ -157,7 +299,12 @@ class Checks:
                 > item["amount_cents"] - self.service.subledger._remaining(conn, item["id"])
             ):
                 raise AccountingError("请核对回单、应收余额和代付核实说明", 409)
+            link = _link(conn, bid, r["id"])
+            if not link:
+                raise AccountingError("请先由复核会计选择回单、应收和原件，确认代付关联", 409)
             sha = proof(conn, r, item, p.document_id, p.version, p.attachment_id)
+            if link["reviewer"] == actor.user_id:
+                raise AccountingError("代付关联审核人不能兼办出纳核实", 403)
             if conn.execute(
                 "SELECT 1 FROM writeoff_proxy_checks WHERE book_id=? AND sha256=? AND receipt_id<>?",
                 (bid, sha, r["id"]),

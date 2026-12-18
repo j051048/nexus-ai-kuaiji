@@ -35,8 +35,10 @@ def test_single_stock_revision_and_tenant_visibility(pg_migrated):
         b = a.book["id"]
         service = Register(PeriodicService(db))
         company = service.view(a.maker, b)["company"]
+        from test_t12_t17_close import account
+
         file = StockFile(
-            account_id=a.accounts["1122"]["id"],
+            account_id=account(a, "1403", "原材料"),
             basis="试点仓库明细01",
             csv=",".join(HEADER) + "\n" + company + ",2026-10-31,1,E1,仓库1,配件,件,结存,0,0.00,,,",
         )

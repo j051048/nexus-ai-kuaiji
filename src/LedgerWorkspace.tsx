@@ -187,6 +187,7 @@ export function LedgerWorkspace({
             session={session}
             bookId={bookId}
             entities={data.entities}
+            period={data.period}
             canManage={data.can_manage}
           />
           <SubjectAliasPanel

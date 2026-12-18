@@ -4,7 +4,7 @@ import { choosePersona } from './ui-navigation';
 test('事务所驾驶舱、客户开通与客户极简门户可用', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: '全所工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '各单位工作安排', exact: true })).toBeVisible({
     timeout: 60_000,
   });
   await expect(page.getByLabel('全所运营概览')).toBeVisible();

@@ -142,7 +142,7 @@ describe('E6 印花税闭环类型、边界文案与工具', () => {
 });
 
 describe('E6 印花税闭环挂载与渲染', () => {
-  it('单据工作台分区包含印花税闭环，且挂载 StampDutyWorkbench', () => {
+  it('业务单据分区包含印花税闭环，且挂载 StampDutyWorkbench', () => {
     const ids = ledgerSections.map((item) => item.id);
     expect(ids).toContain('stamp-duty');
     expect(ledgerSections.find((item) => item.id === 'stamp-duty')?.label).toBe('印花税闭环');

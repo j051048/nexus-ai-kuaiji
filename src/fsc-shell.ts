@@ -35,7 +35,7 @@ const ROLE_PROFILES: Record<PresentationRole, FscRoleProfile> = {
   admin: {
     title: '共享中心管理员',
     groupLabel: '共享财务中心',
-    dutySummary: '管理旗下子公司档案与业态、配置共享中心分管权限矩阵及智能审核规则。',
+    dutySummary: '管理旗下子公司档案与业态、配置共享中心人员分工与权限及智能审核规则。',
     scopeBadge: '全集团管理与配置范围',
     scopeDetail: '可查询全集团已授权子公司的运营进度、权限分工与系统配置状态。',
     quickPrompts: [
@@ -48,7 +48,7 @@ const ROLE_PROFILES: Record<PresentationRole, FscRoleProfile> = {
   reviewer: {
     title: '总账复核主管',
     groupLabel: '共享财务中心',
-    dutySummary: '优先放行绿通合规包，逐笔严审高风险红线拦截单，把关正式凭证与月结锁期。',
+    dutySummary: '优先放行绿通合规包，逐笔严审高风险高风险需核对单，把关正式凭证与月结锁期。',
     scopeBadge: '获授权复核子公司范围',
     scopeDetail: '仅查询您获授权复核的子公司凭证、原件与异常单据，未授权公司自动拦截。',
     quickPrompts: [

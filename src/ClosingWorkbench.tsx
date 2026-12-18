@@ -120,7 +120,7 @@ export function ClosingWorkbench({
             <h2>四步傻瓜式报税与月末结账向导</h2>
             <p className="field-help">
               ① 核对发票与税源 → ② 税费计提与底稿复核 → ③ 银企对平与损益结转 → ④
-              正式报表发布与锁期（任一步有卡点均可在下方一键定位处理）
+              正式报表发布与锁期（任一步有未完成事项均可在下方一键定位处理）
             </p>
             <p>核对资料、任务、匹配和交付结果，确认当前快照后才锁定期间。</p>
           </div>
@@ -190,7 +190,7 @@ export function ClosingWorkbench({
             <section className="panel">
               <div className="panel-heading">
                 <div>
-                  <h2>预检与复核快照</h2>
+                  <h2>结账检查与复核记录</h2>
                   <p>每次快照独立留存。事实或回执变化后，旧快照不能继续关期。</p>
                 </div>
                 <History size={19} />

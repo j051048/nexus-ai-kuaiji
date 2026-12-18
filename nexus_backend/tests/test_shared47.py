@@ -49,9 +49,9 @@ def run_team(env, monkeypatch, *, independent=False):
     _run_flows(env, matrix, monkeypatch, independent=independent)
     for data in matrix.companies.values():
         first, second = data.states
-        assert first["bank_closing_cents"] == 973190
-        assert second["coverage_payload"]["opening"] == "9731.90"
-        assert second["bank_closing_cents"] == 946380
+        assert first["bank_closing_cents"] == 889971
+        assert second["coverage_payload"]["opening"] == "8899.71"
+        assert second["bank_closing_cents"] == 779942
         assert first["payable_remaining_cents"] == second["payable_remaining_cents"] == 1000000
         assert first["batch_id"] != second["batch_id"]
     _assert_matrix_and_isolation(env, matrix)
@@ -94,6 +94,7 @@ def run_team(env, monkeypatch, *, independent=False):
                         "bank_account_id",
                         "report_id",
                         "payment_voucher_id",
+                        "workbook_voucher_id",
                         "voucher_id",
                         "batch_id",
                         "archive_id",
@@ -132,6 +133,7 @@ def run_team(env, monkeypatch, *, independent=False):
         "event_id",
         "voucher_id",
         "payment_voucher_id",
+        "workbook_voucher_id",
         "attachment_id",
         "bank_account_id",
         "report_id",
@@ -157,6 +159,7 @@ def test_true_year_rollover():
     import p02_business_fixture as flow
 
     assert flow.opening_terms("2027-01", prior_close=973190)["3104"] == 26810
+    assert flow.opening_terms("2027-01", prior_close=889971, shared=True)["3104"] == 110029
     import pytest
 
     with pytest.raises(ValueError):

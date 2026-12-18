@@ -8,7 +8,7 @@ import {
   parseOaRef,
 } from './fsc-triage';
 
-describe('第三期：绿通合规分流、高风险红线拦截与原办公审批衔接', () => {
+describe('第三期：绿通合规分流、高风险高风险需核对与原办公审批衔接', () => {
   it('小额无异常报销与复核单进入绿通合规包', () => {
     const decision = classifyTaskLane({
       kind: 'review',
@@ -49,7 +49,7 @@ describe('第三期：绿通合规分流、高风险红线拦截与原办公审�
     expect(crossPeriod.reasons.some((r) => r.includes('跨期'))).toBe(true);
   });
 
-  it('批量复核台精准识别绿通可批审凭证与红线拦截凭证', () => {
+  it('批量复核台精准识别绿通可批审凭证与高风险需核对凭证', () => {
     expect(
       classifyReviewDraft({
         amount: '860.00',

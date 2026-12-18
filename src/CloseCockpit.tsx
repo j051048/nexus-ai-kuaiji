@@ -240,12 +240,12 @@ export function CloseCockpit({
   const summary = data?.summary;
 
   return (
-    <div className="close-cockpit" aria-label="月结驾驶舱">
-      <section className="close-cockpit-filters" aria-label="驾驶舱筛选">
+    <div className="close-cockpit" aria-label="结账进度">
+      <section className="close-cockpit-filters" aria-label="结账进度筛选">
         <label>
           <span>期间</span>
           <input
-            aria-label="驾驶舱期间"
+            aria-label="结账期间"
             type="month"
             min="2000-01"
             max="2099-12"
@@ -259,7 +259,7 @@ export function CloseCockpit({
         <label>
           <span>公司</span>
           <select
-            aria-label="驾驶舱公司筛选"
+            aria-label="结账单位筛选"
             value={companyValue}
             disabled={revoked || companies.length === 0}
             onChange={(event) => setCompanyId(event.target.value)}
@@ -275,7 +275,7 @@ export function CloseCockpit({
         <label>
           <span>状态</span>
           <select
-            aria-label="驾驶舱状态筛选"
+            aria-label="结账状态筛选"
             value={status}
             disabled={revoked}
             onChange={(event) => setStatus(event.target.value as CockpitStatusFilter)}
@@ -294,7 +294,7 @@ export function CloseCockpit({
           onClick={() => void load()}
         >
           <RefreshCw size={15} />
-          刷新驾驶舱
+          刷新结账进度
         </button>
         <p className="close-cockpit-hint">
           只读汇总：进度按当前账号可见账套的真实单据、凭证、归档、报表与税务记录计算，不代审批、不代过账。
@@ -356,7 +356,7 @@ export function CloseCockpit({
 
       {loading && !data ? (
         <p className="close-cockpit-state" role="status" aria-live="polite">
-          正在读取月结驾驶舱…
+          正在读取结账进度…
         </p>
       ) : data ? (
         data.items.length === 0 ? (

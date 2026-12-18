@@ -2,14 +2,14 @@ import type { FirmRole } from './types';
 import type { WorkspaceView } from './workspace-route';
 
 export const workspaceViewLabels: Partial<Record<WorkspaceView, string>> = {
-  workbench: '岗位工作台',
-  home: '待办收件箱',
-  documents: '单据工作台',
+  workbench: '我的工作',
+  home: '我的待办',
+  documents: '业务单据',
   archive: '电子凭证档案中心',
-  firm: '集团总览',
-  insights: '集团经营驾驶舱',
-  onboarding: '子公司开通',
-  inbox: '异常收件箱',
+  firm: '各单位进度',
+  insights: '数据看板',
+  onboarding: '新增单位',
+  inbox: '异常处理',
   observability: '系统运行诊断',
   runs: '后台处理记录',
   business: '报销与收支单',
@@ -23,7 +23,7 @@ export const workspaceViewLabels: Partial<Record<WorkspaceView, string>> = {
   service: '月度结账清单',
   materials: '周期资料清单',
   messages: '消息与通知',
-  portfolio: '人员效率负荷',
+  portfolio: '工作量与工时',
   balances: '科目余额与差异',
   recurring: '周期固定凭证',
   migration: '历史旧账迁移',
@@ -39,7 +39,7 @@ export const workspaceViewLabels: Partial<Record<WorkspaceView, string>> = {
   reconciliation: '银企流水对账',
   delivery: '导出回执核验',
   briefing: '经营财税简报',
-  learning: '绿通规则与样例',
+  learning: '批量复核规则与示例',
   catalog: '会计科目与模板',
 };
 

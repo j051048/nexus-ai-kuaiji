@@ -11,6 +11,7 @@ from ..accounting.models import InputModel, cents_to_money
 from ..accounting.service import now
 from ..documents.models import DocumentCreate, DocumentLineInput
 from ..documents.service import DocumentService
+from .contract_changes import effective_version
 
 
 class PrepareIncome(InputModel):
@@ -18,27 +19,43 @@ class PrepareIncome(InputModel):
     fingerprint: str = Field(pattern="^[0-9a-f]{64}$")
 
 
-def _rows(conn, book):
+def _rows(conn, book, actor):
     # Never project contracts, vehicles or driver details from inaccessible books.
     records = conn.execute(
         "SELECT r.id,r.channel,r.external_key,r.record_json,r.first_row_id,i.book_id,"
         "l.entity_id,l.detail_json FROM connector_records r "
         "JOIN connector_imports i ON i.id=r.first_import_id AND i.company_id=r.company_id AND i.firm_id=r.firm_id "
+        "LEFT JOIN ledger_periods src ON src.book_id=i.book_id AND src.company_id=i.company_id AND src.firm_id=i.firm_id "
+        "LEFT JOIN ledger_periods dst ON dst.book_id=? AND dst.ledger_id=src.ledger_id "
+        "AND dst.company_id=src.company_id AND dst.firm_id=src.firm_id "
         "LEFT JOIN connector_record_links l ON l.record_id=r.id AND l.book_id=i.book_id "
         "AND l.engine='receivable_register' AND l.entity_type='income_confirmation' "
         "WHERE r.company_id=? AND r.firm_id=? AND r.channel IN ('chuguan_receivable','chuguan_contract') "
+        "AND (i.book_id=? OR (dst.ledger_id IS NOT NULL AND src.period<=dst.period)) "
         "ORDER BY r.external_key,r.id",
-        (book["company_id"], book["firm_id"]),
+        (book["id"], book["company_id"], book["firm_id"], book["id"]),
     ).fetchall()
+    from ..accounting.access import AccessControl
+
+    access = AccessControl()
     contracts = {}
+    authorized = {book["id"]: True}
     items = []
     totals = {}
     for r in records:
         raw = json.loads(r["record_json"])
         key = raw.get("contract_no")
         if r["channel"] == "chuguan_contract":
-            if r["book_id"] == book["id"]:
-                contracts[key] = (r["id"], raw)
+            src = r["book_id"]
+            if src not in authorized:
+                try:
+                    access.book(conn, actor, src)
+                    authorized[src] = True
+                except AccountingError as error:
+                    if error.status not in (403, 404):
+                        raise
+                    authorized[src] = False
+            contracts.setdefault(key, []).append((r["id"] if authorized[src] else None, raw))
         else:
             totals[key] = totals.get(key, 0) + int(raw["amount_cents"])
             if r["book_id"] == book["id"]:
@@ -46,8 +63,8 @@ def _rows(conn, book):
     result = []
     for r, raw in items:
         key = raw.get("contract_no")
-        contract_id, contract = contracts.get(key, (None, {}))
         date = raw["receivable_date"]
+        contract_id, contract = effective_version(contracts.get(key, []), date)
         problem = ""
         if not contract_id or not key:
             problem = "请补齐本账套合同并核对应收来源"
@@ -84,6 +101,9 @@ def _rows(conn, book):
                 number=r["external_key"],
                 party=raw["customer_name"],
                 contract=key,
+                contract_change=contract.get("change_type", ""),
+                vehicle=contract.get("vehicle", ""),
+                driver=contract.get("driver", ""),
                 date=date,
                 amount=raw["amount_cents"],
                 fingerprint=fp,
@@ -94,7 +114,7 @@ def _rows(conn, book):
     return result
 
 
-def verify_income(conn, row, party, date, total, *, ready=False):
+def verify_income(conn, row, party, date, total, *, actor, ready=False):
     link = conn.execute(
         "SELECT record_id FROM connector_record_links WHERE book_id=? AND entity_id=? "
         "AND engine='receivable_register' AND entity_type='income_confirmation'",
@@ -121,7 +141,7 @@ def verify_income(conn, row, party, date, total, *, ready=False):
     item = next(
         (
             x
-            for x in _rows(conn, book)
+            for x in _rows(conn, book, actor)
             if x["id"] == link["record_id"] and x["document_id"] == row["id"]
         ),
         None,
@@ -144,13 +164,16 @@ class Income:
         # A cashier-only duty permits collecting originals, not drafting income.
         from ..writeoff.intake import _may_register
 
-        if not _may_register(conn, actor, book):
+        if not _may_register(conn, actor, book) or (
+            self.docs.access.duty_roles(conn, actor, book_id)
+            and not self.docs.access.can_prepare(conn, actor, book)
+        ):
             raise AccountingError("请交给获授权的核算岗核对收入", 403)
         return book
 
     def pending(self, actor, book_id):
         with self.db.transaction(actor=actor) as conn:
-            return _rows(conn, self._book(conn, actor, book_id))
+            return _rows(conn, self._book(conn, actor, book_id), actor)
 
     def prepare(self, actor, book_id, record_id, fingerprint):
         company = self.docs._scope(actor, book_id, "edit")
@@ -159,7 +182,7 @@ class Income:
         ) as conn:
             book = self._book(conn, actor, book_id)
             self.docs._require_open_period(conn, book_id, book["period"])
-            item = next((r for r in _rows(conn, book) if r["id"] == record_id), None)
+            item = next((r for r in _rows(conn, book, actor) if r["id"] == record_id), None)
             if not item:
                 raise AccountingError("应收资料不可用", 404)
             if item["problem"] or item["fingerprint"] != fingerprint:

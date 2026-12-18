@@ -88,19 +88,62 @@ def label_dimensions(conn, book, balances):
 
 
 def review_queue(conn, b):
+    # Never infer posting from approval, export, or an external file receipt.
     rows = conn.execute(
-        "SELECT s.external_id AS reference,d.id,d.version,s.amount_cents,COUNT(*) OVER() AS total "
+        "SELECT q.*,COUNT(*) OVER() AS total FROM ("
+        "SELECT s.external_id AS reference,d.id,d.version,s.amount_cents,d.status,'draft' AS kind "
         "FROM drafts d JOIN sources s ON s.id=d.source_id AND s.book_id=d.book_id "
-        "WHERE d.book_id=? AND d.status NOT IN ('approved','exported') ORDER BY s.external_id,d.id LIMIT 20",
-        (b,),
+        "WHERE d.book_id=? AND (d.status NOT IN ('approved','exported') OR NOT EXISTS ("
+        "SELECT 1 FROM vouchers v WHERE v.book_id=d.book_id AND v.source_id=d.id "
+        "AND v.source_kind='draft' AND v.status='posted')) UNION ALL "
+        "SELECT d.document_no,d.id,d.version,d.total_amount_cents,d.status,'document' "
+        "FROM accounting_documents d WHERE d.book_id=? AND d.status NOT IN ('cancelled','reversed') "
+        "AND NOT EXISTS (SELECT 1 FROM accounting_document_vouchers g JOIN vouchers v "
+        "ON v.id=g.voucher_id AND v.book_id=g.book_id AND v.status='posted' "
+        "WHERE g.document_id=d.id AND g.book_id=d.book_id AND g.kind='generation')"
+        ") q ORDER BY q.reference,q.id LIMIT 20",
+        (b, b),
     ).fetchall()
     total = int(rows[0]["total"]) if rows else 0
-    items = [{key: r[key] for key in ("reference", "id", "version", "amount_cents")} for r in rows]
+    items = [
+        {key: r[key] for key in ("reference", "id", "version", "amount_cents", "status", "kind")}
+        for r in rows
+    ]
     return {
         "total": total,
         "items": items,
-        "reason": f"{total} 张草稿尚未完成会计复核；正式月结与外部导入回执分别核验",
+        "reason": f"{total} 项业务单据或凭证尚未完成复核和记账，请先核对凭证管理清单",
     }
+
+
+def posting_check(conn, book):
+    from ..documents.month_end import month_check
+
+    periodic = conn.execute(
+        "SELECT COUNT(*) FROM periodic_drafts d JOIN periodic_runs r ON r.id=d.run_id "
+        "WHERE d.book_id=? AND d.period=? AND r.status<>'void' AND (d.status<>'posted' OR "
+        "NOT EXISTS (SELECT 1 FROM vouchers v WHERE v.id=d.posted_voucher_id AND v.book_id=d.book_id "
+        "AND v.status='posted' AND v.periodic_review_id=d.id))",
+        (book["id"], book["period"]),
+    ).fetchone()[0]
+    manual = conn.execute(
+        "SELECT COUNT(*) FROM manual_review_requests m WHERE m.book_id=? "
+        "AND NOT EXISTS(SELECT 1 FROM manual_review_withdrawals w WHERE w.request_id=m.id) "
+        "AND NOT EXISTS(SELECT 1 FROM vouchers v WHERE v.review_request_id=m.id AND v.book_id=m.book_id AND v.status='posted')",
+        (book["id"],),
+    ).fetchone()[0]
+    return periodic, manual, review_queue(conn, book["id"]), month_check(conn, book)
+
+
+def require_posted_sources(conn, book):
+    """Recheck even historical locks made before posting completeness was required."""
+    periodic, manual, queue, month = posting_check(conn, book)
+    if queue["total"]:
+        raise AccountingError(queue["reason"], 409)
+    if periodic or manual:
+        raise AccountingError(f"仍有 {periodic} 张期末凭证、{manual} 张手工凭证未记账", 409)
+    if month and month["status"] == "blocked":
+        raise AccountingError("月末资料未完成：" + "、".join(month["detail"]["pending"][:3]), 409)
 
 
 def period_end(conn, book, trial, db, plan):

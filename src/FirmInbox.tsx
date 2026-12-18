@@ -317,7 +317,7 @@ export function FirmInbox({
     try {
       await api('/firm/tasks/claim', session, {
         method: 'POST',
-        body: { kind: item.kind, ref: item.ref, note: '从异常收件箱领取' },
+        body: { kind: item.kind, ref: item.ref, note: '从异常处理领取' },
       });
       setRevision((value) => value + 1);
     } catch (failure) {
@@ -393,7 +393,7 @@ export function FirmInbox({
           刷新
         </button>
       </header>
-      <div className="firm-inbox-tabs" role="tablist" aria-label="异常收件箱分类">
+      <div className="firm-inbox-tabs" role="tablist" aria-label="异常处理分类">
         {(Object.keys(labels) as Bucket[]).map((id) => (
           <button
             key={id}
@@ -650,7 +650,7 @@ export function FirmInbox({
                   </p>
                   <p className="firm-inbox-next-step">
                     <span>
-                      <strong>卡点</strong> {summary.label}：{summary.detail}
+                      <strong>未完成事项</strong> {summary.label}：{summary.detail}
                     </span>
                     <span>
                       <strong>下一步</strong> {summary.next}

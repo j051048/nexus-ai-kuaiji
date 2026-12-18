@@ -65,6 +65,8 @@ def exercise_leave(env, monkeypatch, matrix=None):
             dict(**payload, preview_digest=view["digest"]),
         )
         result = _call(env, "POST", path, a, grant, 201)
+        # Reauthorization after a leave must not mint another identical file.
+        assert result["batch"]["id"] == case.states[0]["batch_id"] and result["idempotent_replay"]
         content = path + "/" + result["batch"]["id"] + "/content"
         _call(env, "GET", content, a)
     _call(

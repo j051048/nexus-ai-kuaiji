@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 
-test('全所工作台切换月份后，客户进度与客户开通保留所选月份', async ({ page }) => {
+test('各单位工作安排切换月份后，客户进度与客户开通保留所选月份', async ({ page }) => {
   await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: '全所工作台', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '各单位工作安排', exact: true })).toBeVisible();
   await page.getByLabel('服务月份', { exact: true }).fill('2025-12');
   await expect(page.getByRole('button', { name: '客户进度', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '客户进度', exact: true }).click();

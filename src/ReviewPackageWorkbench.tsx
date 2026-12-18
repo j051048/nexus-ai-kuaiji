@@ -15,6 +15,7 @@ import { basisLabel, eligiblePacketIds, packetSelection } from './review-package
 import type { ReviewPacketSet } from './review-package-types';
 import type { ReviewReceipt, ReviewSelection } from './review-types';
 import { InlineReviewDrawer, type InlineReviewTarget } from './InlineReviewDrawer';
+import { FormalEntries } from './FormalEntries';
 import { ReviewResponsibility } from './ReviewResponsibility';
 import {
   boundReviewReason,
@@ -554,6 +555,7 @@ export function ReviewPackageWorkbench({
                       {item.source_date} · ¥{item.source_amount} · 草稿 v{item.expected_version}
                       {item.fact_version !== null && ` / 事实 v${item.fact_version}`}
                     </p>
+                    <FormalEntries value={item.posting_preview} />
                     <ReviewResponsibility
                       value={item.review_responsibility}
                       version={item.expected_version}

@@ -99,7 +99,7 @@ function AccountingBasis({ basis }: { basis: NonNullable<SetupBody['accounting_b
         </p>
       ) : (
         <p role="alert">
-          {basis.status === 'conflict' ? '口径冲突' : '待核定'} · 请主管在“账务权威与 T+
+          {basis.status === 'conflict' ? '口径冲突' : '待核定'} · 请主管在“主账设置与 T+
           导出”核实主账，在试点配置核实结转方式。确认前请勿两边重复记账。
         </p>
       )}

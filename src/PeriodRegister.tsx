@@ -15,6 +15,11 @@ type Props = {
 type Result = {
   digest: string;
   gap: number;
+  turnover_differences?: Record<string, number>;
+  continuity?: {
+    prior_period: string;
+    status: 'initial' | 'matched' | 'missing' | 'mismatch';
+  };
   gl: number;
   total: number;
   errors: string[];
@@ -101,7 +106,13 @@ type View = {
   locked: boolean;
   versions: Entry[];
   stock: Entry | null;
-  cards: { history: Entry[]; latest: Entry; monthly: number; inactive?: boolean }[];
+  cards: {
+    history: Entry[];
+    latest: Entry;
+    monthly: number;
+    inactive?: boolean;
+    retirement_voucher_id?: string | null;
+  }[];
   totals: {
     cost: number;
     accum: number;
@@ -121,7 +132,26 @@ function Replay({ result: r }: { result: Result }) {
         期末结存 <b>{money(r.total)}</b> 元　总账 {money(r.gl)} 元　差额{' '}
         <strong>{money(r.gap)}</strong> 元
       </p>
-      {!!r.gap && <p role="alert">请核查原单和总账，差异清零后才能确认。不会自动配平。</p>}
+      <p>
+        {r.continuity?.status === 'initial'
+          ? '首次启用，请按仓库盘点依据核对账套期初。'
+          : r.continuity?.status === 'matched'
+            ? `已与 ${r.continuity.prior_period} 期末逐项核对仓库、物料、单位、数量和金额。`
+            : r.continuity?.status === 'mismatch'
+              ? '上月期末与本月期初不符，请核查原系统后重新导入。'
+              : '上月结存未核，请检查上月仓库文件、签认和访问权限。'}
+      </p>
+      {r.turnover_differences && (
+        <p>
+          与总账差额（元）　
+          {Object.entries(r.turnover_differences)
+            .map(([k, v]) => k + ' ' + money(v))
+            .join('　')}
+        </p>
+      )}
+      {(!!r.gap || Object.values(r.turnover_differences ?? {}).some(Boolean)) && (
+        <p role="alert">请核查原单和总账，期初、收入、发出和结存均相符后才能确认。不会自动配平。</p>
+      )}
       {r.summary?.length ? (
         <details>
           <summary>收发存汇总 · {r.summary.length} 项</summary>
@@ -323,7 +353,15 @@ function Editor({ session, bookId, mode, onBusy, onSaved }: Props) {
           <button
             className={'button ' + (ok ? 'primary' : 'secondary')}
             key={String(ok)}
-            disabled={ok && mode === 'stock' && Boolean(row.live_gap || row.data.result.gap)}
+            disabled={
+              ok &&
+              mode === 'stock' &&
+              Boolean(
+                row.live_gap ||
+                row.data.result.gap ||
+                Object.values(row.data.result.turnover_differences ?? {}).some(Boolean),
+              )
+            }
             onClick={() =>
               void run('/decision/' + encodeURIComponent(row.id) + '?approve=' + ok, {})
             }
@@ -541,7 +579,9 @@ function Editor({ session, bookId, mode, onBusy, onSaved }: Props) {
               >
                 {create ? '提交建卡' : '提交变动'}
               </button>
-              <p>由另一位会计核对原单并确认年限平均法。处置、盘亏自本期停提，账务处理另行制单。</p>
+              <p>
+                由另一位会计核对原单并确认年限平均法。处置、盘亏自本期停提，另制手工凭证。原值和累计折旧分录的“原件或依据引用”均填写“资产处置:卡片编号”，经独立审核记账后核对。
+              </p>
             </>
           )}
           {v.totals.map((t) => (
@@ -583,6 +623,14 @@ function Editor({ session, bookId, mode, onBusy, onSaved }: Props) {
                 {c.latest.data.number} · {states[c.latest.step]} ·{' '}
                 {c.inactive ? '已停提' : '本期应提 ' + money(c.monthly) + ' 元'}
               </summary>
+              {c.retirement_voucher_id !== undefined && (
+                <p>
+                  {c.retirement_voucher_id
+                    ? '处置凭证已核对'
+                    : '处置凭证待核对，请检查原值、累计折旧及依据引用'}{' '}
+                  · 资产处置:{c.latest.data.number}
+                </p>
+              )}
               {c.history.map(({ id, data: d, period, step }) => (
                 <div key={id}>
                   <b>

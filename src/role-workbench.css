@@ -638,7 +638,9 @@
     padding: 0 10px;
   }
   .rw-tabs .rw-link {
-    display: none;
+    display: inline-flex;
+    font-size: 13px;
+    white-space: nowrap;
   }
 }
 

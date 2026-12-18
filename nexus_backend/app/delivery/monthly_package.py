@@ -173,6 +173,28 @@ def readable_files(book, version, report, trial, contact_user_id):
     }
 
 
+def release_basis(gate):
+    if not gate["required"]:
+        return None
+    return {key: gate[key] for key in ("authority", "rule", "receipt", "readback", "mapping")}
+
+
+def check_release(conn, book, manifest, postgres=False):
+    frozen = manifest.get("tplus_basis")
+    if postgres:
+        if not conn.execute(
+            "SELECT accounting.monthly_handoff_current(?,?)", (book["id"], manifest["package_id"])
+        ).fetchone()[0]:
+            raise AccountingError("外部主账六表、回执或配置已变化，请重新核对并冻结", 409)
+        return
+    report = conn.execute(
+        "SELECT * FROM report_runs WHERE id=? AND book_id=?", (manifest["report_id"], book["id"])
+    ).fetchone()
+    gate = external_completion_gate(conn, book, report=report, stage="monthly_delivery")
+    if gate["blockers"] or release_basis(gate) != frozen:
+        raise AccountingError("外部主账六表、回执或配置已变化，请重新核对并冻结", 409)
+
+
 class MonthlyPackageService:
     def __init__(self, db, plans=None):
         self.db, self.access = db, AccessControl()
@@ -359,7 +381,7 @@ class MonthlyPackageService:
             reports.append(
                 {**pick(row, "id version status published_at content_hash"), "current": current}
             )
-            if current:
+            if current and current_report_row is None:
                 current_report_row = dict(row)
         current_report = next((row for row in reports if row["current"]), None)
         if current_report is None:
@@ -377,11 +399,9 @@ class MonthlyPackageService:
         )
         for item in completion_gate["blockers"]:
             block(item["code"], item["message"], item["owner"], item["entry"])
-        external_mode = bool(
-            conn.execute(
-                "SELECT 1 FROM bridge_configurations WHERE book_id=? LIMIT 1", (book["id"],)
-            ).fetchone()
-        )
+        from ..tplus.handoff import bridge_mapping
+
+        external_mode = bool(bridge_mapping(conn, book))
         external_evidence = None
         if external_mode and current_report is not None:
             external_evidence = MonthlyExternalEvidenceService.verified_for(
@@ -422,14 +442,14 @@ class MonthlyPackageService:
                 "客户或记账会计",
                 "资料请求",
             )
-        pending = conn.execute(
-            "SELECT COUNT(*) FROM drafts d WHERE d.book_id=? AND (d.status NOT IN('approved','exported') OR NOT EXISTS(SELECT 1 FROM vouchers v WHERE v.book_id=d.book_id AND v.source_kind='draft' AND v.source_id=d.id))",
-            (book["id"],),
-        ).fetchone()[0]
-        if pending:
+        from ..b04_close.period_end import require_posted_sources
+
+        try:
+            require_posted_sources(conn, book)
+        except AccountingError as exc:
             block(
                 "drafts_not_posted",
-                "存在未复核或尚未正式入账的凭证草稿",
+                f"存在未复核或尚未正式入账的凭证草稿或期末资料：{exc}",
                 "记账会计",
                 "凭证 · 复核过账",
             )
@@ -448,6 +468,7 @@ class MonthlyPackageService:
             "blockers": blockers,
             "warnings": warnings,
             "reports": reports,
+            "tplus_basis": release_basis(completion_gate),
             "external_mode": external_mode,
             "external_evidence": external_evidence,
             "contact": contact,
@@ -742,6 +763,7 @@ class MonthlyPackageService:
                     else "separate_workflow"
                 ),
                 "external_evidence": evidence.get("external_evidence"),
+                "tplus_basis": evidence["tplus_basis"],
                 "files": [
                     {
                         "path": path,
@@ -838,7 +860,7 @@ class MonthlyPackageService:
                 raise AccountingError(
                     "只有仍有本版资料包访问权限的本版客户联系人可以打开交付包", 403
                 )
-            self._snapshot(row)
+            check_release(conn, book, self._snapshot(row)["manifest"], self.db.is_postgres)
             if not conn.execute(
                 "SELECT 1 FROM monthly_delivery_opens WHERE package_id=?", (package_id,)
             ).fetchone():
@@ -873,7 +895,8 @@ class MonthlyPackageService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             # Re-authorize in the same transaction that records the download.
-            _, current = self._package(conn, actor, book_id, package_id)
+            book, current = self._package(conn, actor, book_id, package_id)
+            check_release(conn, book, snapshot["manifest"], self.db.is_postgres)
             write_download_audit(
                 conn,
                 actor,
@@ -905,7 +928,7 @@ class MonthlyPackageService:
                 or row["created_by"] == actor.user_id
             ):
                 raise AccountingError("只有仍有本版资料包访问权限的本版客户联系人可以签收", 403)
-            self._snapshot(row)
+            check_release(conn, book, self._snapshot(row)["manifest"], self.db.is_postgres)
             if request.manifest_sha256 != row["manifest_sha256"]:
                 raise AccountingError("签收哈希与本版冻结清单不一致", 409)
             previous = conn.execute(

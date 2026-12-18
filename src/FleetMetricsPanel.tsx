@@ -1,10 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, ApiError } from './api';
+import { Entries } from './VoucherRegister';
+import { api, ApiError, apiBlob, errorMessage } from './api';
 import { scheduleSubpanel } from './subpanel-scheduler';
 import type { Session } from './types';
 import './fleet-metrics.css';
 
-type Vehicle = {
+type Evidence = {
+  kind: string;
+  source_id: string;
+  row_no?: number;
+  day?: string;
+  original_ref?: string;
+  amount_cents: number;
+  outstanding?: number | null;
+  draft_id: string | null;
+  voucher: null | { id: string; word: string; number: number; status: string };
+};
+type Traced = { evidence?: Evidence[]; source_count?: number };
+type Vehicle = Traced & {
   id: string;
   external_id: string;
   name: string;
@@ -29,14 +42,14 @@ type Driver = {
   aging: { zero_30: number; days_31_60: number; days_61_90: number; over_90: number } | null;
 };
 type Fleet = {
-  contracts?: {
+  contracts?: (Traced & {
     contract: string;
     vehicle: string;
     driver: string;
     fee_cents: number;
     cost_cents: number;
     outstanding_cents: number | null;
-  }[];
+  })[];
   contract_unassigned_cost_cents: number;
   contract_unassigned_fee_cents: number;
   book_id: string;
@@ -64,13 +77,106 @@ type Fleet = {
   };
 };
 
-const money = (cents: number | null) =>
+export const fleetMoney = (cents: number | null) =>
   cents === null
     ? '未知'
-    : `¥${(Math.abs(cents) / 100).toLocaleString('zh-CN', {
+    : `¥${(cents / 100).toLocaleString('zh-CN', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })}`;
+const money = fleetMoney;
+const kinds: Record<string, string> = {
+  fee: '规费收入',
+  lease: '租赁收入',
+  repair: '维修',
+  insurance: '保险',
+  oa: 'OA 费用',
+};
+export function FleetSources({
+  session,
+  bookId,
+  period,
+  group,
+}: {
+  session: Session;
+  bookId: string;
+  period: string;
+  group: Traced;
+}) {
+  const [id, pick] = useState('');
+  const [error, fail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const controller = useRef<AbortController>();
+  useEffect(() => () => controller.current?.abort(), []);
+  const rows = group.evidence;
+  if (!rows?.length) return null;
+  async function original(source: string) {
+    if (busy) return;
+    setBusy(true);
+    fail('');
+    const task = new AbortController();
+    controller.current = task;
+    try {
+      const blob = await apiBlob(
+        '/tax/books/' +
+          encodeURIComponent(bookId) +
+          '/sources/' +
+          encodeURIComponent(source) +
+          '/original',
+        session,
+        { signal: task.signal },
+      );
+      if (task.signal.aborted) return;
+      const a = document.createElement('a');
+      const url = URL.createObjectURL(blob);
+      a.href = url;
+      a.download = '规费来源-' + source + '.bin';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (e) {
+      if (!task.signal.aborted) fail(errorMessage(e));
+    } finally {
+      if (!task.signal.aborted) setBusy(false);
+    }
+  }
+  return (
+    <details className="fleet-trace">
+      <summary>
+        查看来源 · 已显示 {rows.length} / {group.source_count ?? rows.length}
+      </summary>
+      {rows.map((e, i) => (
+        <div key={i}>
+          <strong>
+            {kinds[e.kind] ?? '本期发生'} {money(e.amount_cents)}
+          </strong>
+          <span>
+            {e.day} {e.original_ref || e.source_id}
+            {e.row_no != null ? ' · 第 ' + e.row_no + ' 行' : ''}
+          </span>
+          {e.kind === 'fee' && (
+            <>
+              <span>{e.outstanding == null ? '欠款待核对' : '未收 ' + money(e.outstanding)}</span>
+              <button type="button" disabled={busy} onClick={() => void original(e.source_id)}>
+                下载来源文件
+              </button>
+            </>
+          )}
+          {e.voucher ? (
+            <button type="button" onClick={() => pick(id === e.voucher!.id ? '' : e.voucher!.id)}>
+              {e.voucher.word}-{e.voucher.number} · 查看分录
+            </button>
+          ) : (
+            <span>未查到记账凭证</span>
+          )}
+        </div>
+      ))}
+      {error && <p role="alert">{error}</p>}
+      {id && rows.some((e) => e.voucher?.id === id) && (
+        <Entries session={session} book={{ id: bookId, period }} id={id} key={id} />
+      )}
+    </details>
+  );
+}
 const percent = (value: number | null) =>
   value === null ? '未知' : `${(value * 100).toFixed(1)}%`;
 
@@ -83,7 +189,13 @@ export function FleetMetricsPanel({
   bookId: string;
   period: string;
 }) {
-  const [data, setData] = useState<Fleet | null>(null);
+  const [snapshot, setData] = useState<{ scope: string; result: Fleet } | null>(null);
+  const data =
+    snapshot?.scope === session.scope_key &&
+    snapshot?.result.book_id === bookId &&
+    snapshot.result.period === period
+      ? snapshot.result
+      : null;
   const [failure, setFailure] = useState('');
   const [loading, setLoading] = useState(false);
   const loadSequence = useRef(0);
@@ -91,6 +203,7 @@ export function FleetMetricsPanel({
   async function load(signal?: AbortSignal) {
     const sequence = ++loadSequence.current;
     setLoading(true);
+    setData(null);
     setFailure('');
     try {
       const result = await scheduleSubpanel(
@@ -104,7 +217,8 @@ export function FleetMetricsPanel({
         'front',
       );
       if (sequence !== loadSequence.current || signal?.aborted) return;
-      setData(result);
+      if (result.book_id !== bookId || result.period !== period) throw new Error('账套已变更');
+      setData({ scope: session.scope_key, result });
     } catch (error) {
       if (sequence !== loadSequence.current || signal?.aborted) return;
       setFailure(error instanceof ApiError ? error.message : '单车贡献与驾驶员欠款读取失败。');
@@ -120,7 +234,7 @@ export function FleetMetricsPanel({
       loadSequence.current += 1;
       controller.abort();
     };
-  }, [bookId, period]);
+  }, [bookId, period, session]);
 
   return (
     <section className="fleet-metrics" aria-label="单车贡献与驾驶员欠款">
@@ -200,6 +314,12 @@ export function FleetMetricsPanel({
                     <td>
                       规费 {vehicle.fee_batch_ids.length} · 租赁 {vehicle.lease_contract_ids.length}{' '}
                       · 成本 {vehicle.cost_batch_ids.length}
+                      <FleetSources
+                        session={session}
+                        bookId={bookId}
+                        period={period}
+                        group={vehicle}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -226,7 +346,15 @@ export function FleetMetricsPanel({
                   <tbody>
                     {data.contracts.map((r) => (
                       <tr key={JSON.stringify([r.contract, r.vehicle, r.driver])}>
-                        <td>{r.contract}</td>
+                        <td>
+                          {r.contract}
+                          <FleetSources
+                            session={session}
+                            bookId={bookId}
+                            period={period}
+                            group={r}
+                          />
+                        </td>
                         <td>{r.vehicle}</td>
                         <td>{r.driver}</td>
                         <td>{money(r.fee_cents)}</td>

@@ -20,6 +20,30 @@ FIELDS = (
 )
 
 
+def parse_return(data):
+    """One normalized Excel sheet or six distinctly named tabs. No formulas."""
+    from ..import_wizard.parser import parse_csv, parse_xlsx
+
+    if not data.startswith(b"PK"):
+        return parse_csv(data)
+    tabs = parse_xlsx(data, list_sheets=True)
+    if len(tabs) != 1 and sorted(tabs) != sorted(SHEETS):
+        raise AccountingError("请上传单表模板，或按六张表名逐页填写，不能缺页或多页", 422)
+    result = dict(headers=HEAD, rows=[], row_positions=[])
+    for tab in tabs:
+        part = parse_xlsx(data, sheet_name=tab)
+        if part["headers"] != HEAD:
+            raise AccountingError(f"{tab} 表头与六表核对模板不符", 422)
+        for n, row in zip(part["row_positions"], part["rows"], strict=True):
+            if len(row) != len(HEAD) or (len(tabs) > 1 and row[4] != tab):
+                raise AccountingError(f"{tab} 第{n}行 表名或列数不符", 422)
+            if len(result["rows"]) >= MAX_ROWS:
+                raise AccountingError("六表总行数超过上限", 413)
+            result["rows"].append(row)
+            result["row_positions"].append(n)
+    return result
+
+
 def snapshot(db, conn, actor, book, report):
     if not report:
         raise AccountingError("请先发布本期报表，再核对账表", 409)

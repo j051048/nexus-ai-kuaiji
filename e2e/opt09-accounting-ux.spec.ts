@@ -8,7 +8,7 @@ mkdirSync(out, { recursive: true });
 
 const ledgerNav = (page: Page) => page.getByRole('navigation', { name: '台账分区', exact: true });
 const documentsHeading = (page: Page) =>
-  page.getByRole('heading', { name: '单据工作台', exact: true });
+  page.getByRole('heading', { name: '业务单据', exact: true });
 
 async function settle(page: Page, ms = 900) {
   await page.waitForLoadState('domcontentloaded');
@@ -40,17 +40,17 @@ async function openAccounting(page: Page, persona: string) {
   try {
     await expect(heading).toBeVisible({ timeout: 8000 });
   } catch {
-    // 复核主管登录后落在复核工作台，需要从主导航进入单据工作台。
+    // 复核主管登录后落在复核工作台，需要从主导航进入业务单据。
     if ((page.viewportSize()?.width ?? 1366) > 740) {
       await page
         .getByRole('navigation', { name: '主导航', exact: true })
-        .getByRole('button', { name: '单据工作台', exact: true })
+        .getByRole('button', { name: '业务单据', exact: true })
         .click();
     } else {
       await openNavigation(page);
       await page
         .getByRole('dialog', { name: '工作空间导航', exact: true })
-        .getByRole('button', { name: '单据工作台', exact: true })
+        .getByRole('button', { name: '业务单据', exact: true })
         .click();
     }
     await expect(heading).toBeVisible({ timeout: 30_000 });
@@ -78,7 +78,7 @@ test('桌面：共享中心负责人按五类入口进入台账办理并返回�
     '集团管理',
   ]);
   expect(await tabLabels(page)).toEqual([
-    '单据链',
+    '业务单据',
     '异常池',
     '欠费结算',
     '付款台账',
@@ -86,7 +86,7 @@ test('桌面：共享中心负责人按五类入口进入台账办理并返回�
     '自动化建议',
     '对账与经营分析',
     '自动化指标',
-    '账务权威与 T+ 导出',
+    '主账设置与 T+ 交接',
     '税务工作台与政策库',
     '印花税闭环',
     '连接器',
@@ -96,7 +96,7 @@ test('桌面：共享中心负责人按五类入口进入台账办理并返回�
   await expect(page.locator('.dw-eyebrow')).toHaveText('单据处理与台账');
   await expect(page.getByText('查看审计依据与流转规则', { exact: true })).toBeVisible();
   const dwText = (await page.locator('.dw').innerText()).replace(/\s+/g, ' ');
-  expect(dwText).not.toContain('P1 单据链');
+  expect(dwText).not.toContain('P1 业务单据');
   expect(dwText).not.toContain('当前登录：');
   expect(dwText).not.toContain('· owner');
   await page.screenshot({ path: `${out}/desktop-accountant-documents.png` });
@@ -107,10 +107,10 @@ test('桌面：共享中心负责人按五类入口进入台账办理并返回�
   await openTab(page, '税务工作台与政策库');
   await openTab(page, '连接器');
   await openTab(page, '异常池');
-  await openTab(page, '单据链');
+  await openTab(page, '业务单据');
 
-  // 从台账返回岗位工作台，再经浏览器后退回到原台账。
-  await page.getByRole('button', { name: '岗位工作台', exact: true }).click();
+  // 从台账返回我的工作，再经浏览器后退回到原台账。
+  await page.getByRole('button', { name: '我的工作', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: '管理层工作台', exact: true, level: 1 }),
   ).toBeVisible({ timeout: 30_000 });
@@ -142,13 +142,13 @@ test('桌面：出纳视角只显示资金与单据办理区，不再展开集�
   ).toBeVisible({ timeout: 30_000 });
   await page
     .getByRole('navigation', { name: '主导航', exact: true })
-    .getByRole('button', { name: '单据工作台', exact: true })
+    .getByRole('button', { name: '业务单据', exact: true })
     .click();
   await expect(documentsHeading(page)).toBeVisible({ timeout: 30_000 });
   await settle(page);
   expect(await areaLabels(page)).toEqual(['今日工作', '单据处理', '资金与对账']);
   expect(await tabLabels(page)).toEqual([
-    '单据链',
+    '业务单据',
     '异常池',
     '欠费结算',
     '付款台账',
@@ -165,12 +165,12 @@ test('桌面：复核主管只见复核业务分区与业务台账，不见集�
   await openAccounting(page, 'reviewer');
   expect(await areaLabels(page)).toEqual(['今日工作', '单据处理', '资金与对账', '核算与月结']);
   expect(await tabLabels(page)).toEqual([
-    '单据链',
+    '业务单据',
     '异常池',
     '欠费结算',
     '对账与经营分析',
     '自动化指标',
-    '账务权威与 T+ 导出',
+    '主账设置与 T+ 交接',
     '税务工作台与政策库',
     '印花税闭环',
   ]);
@@ -210,10 +210,10 @@ test('手机：核算会计台账分组换行且无横向溢出', async ({ page 
   expect(metrics.groupWidths.every((value) => value <= metrics.viewport)).toBe(true);
   await page.screenshot({ path: `${out}/mobile-accountant-documents.png`, fullPage: true });
   await openTab(page, '付款台账');
-  await openTab(page, '单据链');
+  await openTab(page, '业务单据');
 });
 
-test('手机：复核主管单据工作台按岗位收敛且可点开分区', async ({ page }) => {
+test('手机：复核主管业务单据按岗位收敛且可点开分区', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openAccounting(page, 'reviewer');
   expect(await areaLabels(page)).toEqual(['今日工作', '单据处理', '资金与对账', '核算与月结']);
@@ -223,7 +223,7 @@ test('手机：复核主管单据工作台按岗位收敛且可点开分区', as
   expect(await tabLabels(page)).not.toContain('工资与社保');
   await page.screenshot({ path: `${out}/mobile-reviewer-documents.png`, fullPage: true });
   await openTab(page, '印花税闭环');
-  await openTab(page, '单据链');
+  await openTab(page, '业务单据');
 });
 
 test('桌面与手机：各角色首页实拍与横向溢出核对', async ({ page }) => {
@@ -251,12 +251,12 @@ test('桌面：五个岗位视角的分区权限与截图', async ({ page }) => 
   const expected: Record<string, { areas: string[]; tabs: string[] }> = {
     出纳: {
       areas: ['今日工作', '单据处理', '资金与对账'],
-      tabs: ['单据链', '异常池', '欠费结算', '付款台账', '自动化建议', '对账与经营分析'],
+      tabs: ['业务单据', '异常池', '欠费结算', '付款台账', '自动化建议', '对账与经营分析'],
     },
     核算会计: {
       areas: ['今日工作', '单据处理', '资金与对账', '核算与月结'],
       tabs: [
-        '单据链',
+        '业务单据',
         '异常池',
         '欠费结算',
         '付款台账',
@@ -264,7 +264,7 @@ test('桌面：五个岗位视角的分区权限与截图', async ({ page }) => 
         '自动化建议',
         '对账与经营分析',
         '自动化指标',
-        '账务权威与 T+ 导出',
+        '主账设置与 T+ 交接',
         '税务工作台与政策库',
         '印花税闭环',
       ],
@@ -272,7 +272,7 @@ test('桌面：五个岗位视角的分区权限与截图', async ({ page }) => 
     税务会计: {
       areas: ['今日工作', '资金与对账', '核算与月结'],
       tabs: [
-        '单据链',
+        '业务单据',
         '异常池',
         '自动化建议',
         '对账与经营分析',
@@ -284,24 +284,24 @@ test('桌面：五个岗位视角的分区权限与截图', async ({ page }) => 
     复核主管: {
       areas: ['今日工作', '单据处理', '资金与对账', '核算与月结'],
       tabs: [
-        '单据链',
+        '业务单据',
         '异常池',
         '欠费结算',
         '对账与经营分析',
         '自动化指标',
-        '账务权威与 T+ 导出',
+        '主账设置与 T+ 交接',
         '税务工作台与政策库',
         '印花税闭环',
       ],
     },
     档案: {
       areas: ['今日工作', '资金与对账', '核算与月结'],
-      tabs: ['单据链', '异常池', '对账与经营分析', '账务权威与 T+ 导出'],
+      tabs: ['业务单据', '异常池', '对账与经营分析', '主账设置与 T+ 交接'],
     },
     管理层: {
       areas: ['今日工作', '单据处理', '资金与对账', '核算与月结', '集团管理'],
       tabs: [
-        '单据链',
+        '业务单据',
         '异常池',
         '欠费结算',
         '付款台账',
@@ -309,7 +309,7 @@ test('桌面：五个岗位视角的分区权限与截图', async ({ page }) => 
         '自动化建议',
         '对账与经营分析',
         '自动化指标',
-        '账务权威与 T+ 导出',
+        '主账设置与 T+ 交接',
         '税务工作台与政策库',
         '印花税闭环',
         '连接器',
@@ -322,7 +322,7 @@ test('桌面：五个岗位视角的分区权限与截图', async ({ page }) => 
     await openPerspective(page, label);
     await page
       .getByRole('navigation', { name: '主导航', exact: true })
-      .getByRole('button', { name: '单据工作台', exact: true })
+      .getByRole('button', { name: '业务单据', exact: true })
       .click();
     await expect(documentsHeading(page)).toBeVisible({ timeout: 30_000 });
     await settle(page);
@@ -338,7 +338,7 @@ test('桌面：刷新保持岗位视角，键盘可切换分区且焦点可见',
   await openPerspective(page, '税务会计');
   await page
     .getByRole('navigation', { name: '主导航', exact: true })
-    .getByRole('button', { name: '单据工作台', exact: true })
+    .getByRole('button', { name: '业务单据', exact: true })
     .click();
   await expect(documentsHeading(page)).toBeVisible({ timeout: 30_000 });
   await settle(page);
@@ -377,7 +377,7 @@ test('桌面：等效 200% 缩放下台账页无横向溢出', async ({ page }) 
   });
 });
 
-test('撤权/非会计岗位深链到单据工作台会回到本岗位工作台且不显示台账', async ({ page }) => {
+test('撤权/非会计岗位深链到业务单据会回到本我的工作且不显示台账', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 900 });
   for (const persona of ['finance', 'department', 'employee']) {
     await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });

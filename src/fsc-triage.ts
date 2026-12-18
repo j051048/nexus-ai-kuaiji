@@ -104,7 +104,7 @@ export function classifyTaskLane(
     );
   }
   if (task.overdue) {
-    reasons.push('已超目标办理期限，请优先排查卡点');
+    reasons.push('已超目标办理期限，请优先排查未完成事项');
   }
   if (HIGH_RISK_KINDS.has(task.kind) || HIGH_RISK_STATES.has(task.state)) {
     reasons.push('命中异常或差异红线，须对照原始票据逐项核实');
@@ -187,7 +187,7 @@ export function classifyReviewDraft(
     if (yuan === null) {
       reasons.unshift('金额缺失或格式待确认，请打开原件核对');
     }
-    return { lane: 'high_risk', badge: '红线拦截', reasons };
+    return { lane: 'high_risk', badge: '高风险需核对', reasons };
   }
   if (yuan === null) {
     return {

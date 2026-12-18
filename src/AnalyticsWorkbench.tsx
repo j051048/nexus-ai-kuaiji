@@ -793,7 +793,7 @@ function RevenuePanel({
             ) : null}
           </section>
           <section className="an-block">
-            <h3>四口径金额</h3>
+            <h3>业务、账簿、开票、申报金额</h3>
             <dl className="an-stats">
               {['business', 'book', 'invoiced', 'declared'].map((key) => {
                 const measure = data.measures[key];
@@ -865,7 +865,7 @@ function RevenuePanel({
             )}
           </section>
           <section className="an-block">
-            <h3>六对口径比对</h3>
+            <h3>各项金额差异</h3>
             <div className="an-table-wrap">
               <table className="an-table">
                 <thead>

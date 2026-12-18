@@ -26,11 +26,11 @@ for (const width of [1366, 390]) {
     await pinPersona(page, 'reviewer');
     await page.goto('/workspace/documents');
     await page
-      .getByRole('button', { name: '账务权威与 T+ 导出', exact: true })
+      .getByRole('button', { name: '主账设置与 T+ 交接', exact: true })
       .click({ timeout: 20000 });
     await page.locator('.tp select').first().selectOption(f.book.id);
-    await page.getByText('T+ 三表读回核对', { exact: true }).click();
-    const panel = page.getByRole('region', { name: 'T+ 三表读回核对' });
+    await page.getByText('T+ 六表核对', { exact: true }).click();
+    const panel = page.getByRole('region', { name: 'T+ 六表核对' });
     await expect(panel.getByText('尚未上传')).toBeVisible();
     const company = await panel.getByTestId('entity').innerText();
     const rows = [
@@ -131,7 +131,7 @@ for (const width of [1366, 390]) {
     await page.screenshot({ path: test.info().outputPath('partial.png'), fullPage: true });
     await page.reload();
     await page
-      .getByRole('button', { name: '账务权威与 T+ 导出', exact: true })
+      .getByRole('button', { name: '主账设置与 T+ 交接', exact: true })
       .click({ timeout: 20000 });
     await page.locator('.tp select').first().selectOption(f.book.id);
     await page.getByRole('button', { name: '回执登记', exact: true }).click();

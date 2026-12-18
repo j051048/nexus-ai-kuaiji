@@ -1,3 +1,4 @@
+import { workPerspectives, type WorkPerspectiveId } from './work-perspectives';
 import type { CompanyRole, Me, Session } from './types';
 import type { PresentationRole, WorkspaceProfile } from './workspace-types';
 import { presentationRole } from './workspace-presentation';
@@ -6,6 +7,7 @@ export interface AccountIdentityOptions {
   session: Session;
   profile?: WorkspaceProfile | null;
   me?: Me | null;
+  desk?: WorkPerspectiveId | null;
   administration?: boolean;
   unavailable?: boolean;
 }
@@ -74,6 +76,7 @@ export function accountIdentity({
   session,
   profile,
   me,
+  desk,
   administration = false,
   unavailable = false,
 }: AccountIdentityOptions): {
@@ -156,6 +159,13 @@ export function accountIdentity({
   const primary = presentationRole(profile);
   // Older API projections merge both firm-manager roles. The authenticated
   // membership distinguishes an administrator from the firm's owner.
+  const duty =
+    (primary === 'accountant' || primary === 'reviewer') &&
+    desk &&
+    desk !== 'management' &&
+    profile.work_perspectives?.includes(desk)
+      ? workPerspectives.find((p) => p.id === desk)?.label
+      : undefined;
   const legacyAdmin = !profile.display_role && primary === 'firm_owner' && session.role === 'admin';
   const capabilities: string[] = [];
   if (profile.can_submit === true) capabilities.push('提交本人报销与单据');
@@ -171,7 +181,7 @@ export function accountIdentity({
         (primary === 'viewer' &&
           ['client_employee', 'client_member'].includes(currentFirm?.role ?? session.role ?? '')),
     ),
-    role: legacyAdmin ? primaryRoles.admin : primaryRoles[primary],
+    role: duty ?? (legacyAdmin ? primaryRoles.admin : primaryRoles[primary]),
     scope: allFirm ? firmScope : limitedScope,
     capabilities,
     confirmed: true,

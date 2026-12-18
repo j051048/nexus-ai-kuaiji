@@ -944,7 +944,7 @@ export function formatAttachmentSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** B1–B3 台账分区；由单据工作台内的页签承载，不新增独立路由。 */
+/** B1–B3 台账分区；由业务单据内的页签承载，不新增独立路由。 */
 export type DemoBusinessSection = 'arrears' | 'payment' | 'accrual';
 
 /** Truthful implementation status. Never label a placeholder as implemented. */
@@ -1063,9 +1063,9 @@ export const demoBusinessMenus: readonly DemoBusinessMenu[] = [
   {
     id: 'operating-report',
     label: '经营报表',
-    hint: '集团经营驾驶舱',
+    hint: '数据看板',
     state: 'partial',
-    note: '集团经营驾驶舱与经营指标已可用；单车/驾驶员/项目多维损益与日报/月报尚未上线。',
+    note: '数据看板与经营指标已可用；单车/驾驶员/项目多维损益与日报/月报尚未上线。',
     requires: 'operations',
     view: 'insights',
   },

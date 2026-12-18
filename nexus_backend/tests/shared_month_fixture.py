@@ -12,6 +12,42 @@ def prepare_month(client, h, state):
     assert result["status"] == "ready", result
     signed = call(client, "POST", path + "/workbook/1/sign", h["reviewer"], {}).json()
     assert signed["digest"] == result["digest"] and signed["status"] == "signed"
+    created = call(
+        client,
+        "POST",
+        path + "/workbook/drafts",
+        h["accountant"],
+        dict(revision=signed["revision"], digest=signed["digest"]),
+    ).json()["items"]
+    assert len(created) == 1 and created[0]["status"] == "draft"
+    action = "/api/periodic/drafts/" + created[0]["id"]
+    approved = call(
+        client,
+        "POST",
+        action + "/approve",
+        h["reviewer"],
+        dict(expected_version=created[0]["version"], reason="核对底稿及本期费用"),
+    ).json()["draft"]
+    posted = call(
+        client,
+        "POST",
+        action + "/post",
+        h["reviewer"],
+        dict(
+            expected_version=approved["version"],
+            reason="登记已审月末费用",
+            command_key="workbook-" + created[0]["id"],
+            voucher_date=state["period"] + "-31",
+        ),
+    ).json()["draft"]
+    assert posted["status"] == "posted"
+    state["workbook_voucher_id"] = posted["posted_voucher_id"]
+    voucher = call(
+        client, "GET", "/api/posting/vouchers/" + posted["posted_voucher_id"], h["reviewer"]
+    ).json()
+    line = next(x for x in voucher["lines"] if x["code_snapshot"] == "1002")
+    assert line["credit_cents"] == 83219
+    return line["id"]
 
 
 def after_delivery(client, h, state, index):
@@ -40,14 +76,14 @@ def after_delivery(client, h, state, index):
             ]
         )
         data = call(client, "POST", path, h["archivist"], grant, 201).json()
-        assert data["content_available"] and data["batch"]["total_debit_cents"] == 53620
+        assert data["content_available"] and data["batch"]["total_debit_cents"] == 136839
         reviewer = h["archivist"]
         state["strict_five_blocker"] = None
     else:
         state["strict_five_blocker"] = "tplus_requires_joint_capabilities"
         reviewer = h["owner"]
         preview = call(client, "POST", path + "/preview", reviewer, payload).json()
-        assert preview["debit"] == preview["credit"] == 53620, preview
+        assert preview["debit"] == preview["credit"] == 136839, preview
         data = call(
             client, "POST", path, reviewer, dict(**payload, preview_digest=preview["digest"]), 201
         ).json()
@@ -62,7 +98,7 @@ def after_delivery(client, h, state, index):
         )
         for i, r in enumerate(data["items"], 1)
     ]
-    assert len(items) == 2
+    assert len(items) == 3
 
     def submit(ref, rows):
         csv = _receipt_csv(b["id"], 1, b["content_sha256"], rows)
@@ -76,12 +112,14 @@ def after_delivery(client, h, state, index):
         ).json()
 
     assert (
-        submit("首批", [items[0], dict(items[1], status="失败", ref="")])["batch"]["status"]
+        submit("首批", [items[0], dict(items[1], status="失败", ref=""), *items[2:]])["batch"][
+            "status"
+        ]
         == "receipt_diff"
     )
-    fixed = submit("补交", items[1:])
-    assert fixed["receipt"]["matched_count"] == 2 and not fixed["batch"]["external_posted"]
-    assert submit("补交", items[1:])["idempotent_replay"]
+    fixed = submit("补交", items[1:2])
+    assert fixed["receipt"]["matched_count"] == 3 and not fixed["batch"]["external_posted"]
+    assert submit("补交", items[1:2])["idempotent_replay"]
     result = call(
         client, "GET", f"/api/analytics/revenue?book_id={book}&period={period}", h["finance"]
     ).json()

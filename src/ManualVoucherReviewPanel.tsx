@@ -25,6 +25,7 @@ interface Props {
   bookId: string;
   companyId?: string;
   correction?: CorrectionSeed;
+  initialCreate?: boolean;
 }
 const emptyLine = (): ManualReviewLine => ({
   account_id: '',
@@ -42,7 +43,13 @@ export function ManualVoucherReviewPanel(props: Props) {
     />
   );
 }
-function ManualReviewContentPanel({ session, bookId, companyId, correction }: Props) {
+function ManualReviewContentPanel({
+  session,
+  bookId,
+  companyId,
+  correction,
+  initialCreate,
+}: Props) {
   const [data, setData] = useState<ManualReviewList | null>(null);
   const [error, setError] = useState(''),
     [notice, setNotice] = useState('');
@@ -189,13 +196,13 @@ function ManualReviewContentPanel({ session, bookId, companyId, correction }: Pr
       <button className="text-button" disabled={busy || loading} onClick={() => void load()}>
         重新读取手工凭证
       </button>
-      {correction && data && !data.can_prepare && (
+      {(correction || initialCreate) && data && !data.can_prepare && (
         <p role="status">
           当前授权或期间状态不允许制单。请联系本账套主办会计确认可办理期间；原凭证继续保留。
         </p>
       )}
       {data?.can_prepare && !submittedCorrection && (
-        <details open={!!correction || !data.requests.length}>
+        <details open={initialCreate || !!correction || !data.requests.length}>
           <summary>{correction ? '从原凭证准备更正' : '新增手工凭证'}</summary>
           <form
             onSubmit={(event) => {

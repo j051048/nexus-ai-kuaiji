@@ -17,6 +17,7 @@ from ..accounting.database import PostgresConnection
 from ..accounting.models import InputModel
 from ..accounting.service import now
 from ..tplus_recon import readback
+from ..periodic.preparation import may_prepare_period, require_period_preparer
 from ..import_wizard.parser import convert_money, parse_csv, parse_xlsx
 
 HEADER = "模板 期间 凭证块 科目 方向 金额 辅助 分摊期 原始合计".split()
@@ -81,6 +82,9 @@ def inspect_sheets(sheets, period, positions=None):
             due = basis // count + (basis % count if seq == count else 0)
             if value != due or value <= 0:
                 issue("F", f"金额与分摊依据不一致或为零，按末期补差应为 {due} 分")
+            vehicle, sep, spec = vehicle.partition("|")
+            if sep and (not vehicle.strip() or not spec.strip()):
+                issue("G", "请填写原始依据和辅助档案编码")
             key = (kind, group, vehicle)
             block = blocks.setdefault(key, {"借": 0, "贷": 0, "cell": f"{tab}!F{n}"})
             block[side] += value
@@ -94,6 +98,7 @@ def inspect_sheets(sheets, period, positions=None):
                     amount=value,
                     side=side,
                     vehicle=vehicle,
+                    auxiliary_spec=spec,
                     group=group,
                     template=kind,
                 )
@@ -243,6 +248,10 @@ class Generate(InputModel):
     digest: StrictStr = Field(min_length=64, max_length=64)
 
 
+class Withdraw(Generate):
+    reason: StrictStr = Field(min_length=4, max_length=300)
+
+
 class Link(InputModel):
     split_basis: StrictStr = Field(default="", max_length=300)
     revision: int = Field(ge=0)
@@ -354,14 +363,138 @@ def verify_paid(conn, book, row):
 def account_versions(conn, b, rows):
     active = {}
     for item in conn.execute(
-        "SELECT a.id,a.current_version,v.code FROM ledger_accounts a "
-        "JOIN ledger_periods lp ON lp.ledger_id=a.ledger_id "
-        "JOIN ledger_account_versions v ON v.account_id=a.id AND v.version=a.current_version "
-        "WHERE lp.book_id=? AND a.status='active' AND v.status='active' AND v.is_leaf=1",
+        "SELECT a.id,v.version AS current_version,v.code FROM ledger_accounts a "
+        "JOIN ledger_periods lp ON lp.ledger_id=a.ledger_id JOIN books b ON b.id=lp.book_id "
+        "JOIN ledger_account_versions v ON v.account_id=a.id AND v.version=("
+        "SELECT MAX(av.version) FROM ledger_account_versions av WHERE av.account_id=a.id AND av.effective_from<=b.period) "
+        "WHERE lp.book_id=? AND a.status='active' AND v.status='active' AND v.is_leaf=1 "
+        "AND (v.effective_to IS NULL OR v.effective_to>=b.period)",
         (b,),
     ).fetchall():
         active.setdefault(item["code"], []).append([item["id"], item["current_version"]])
     return {r["account"]: active.get(r["account"], []) for r in rows}
+
+
+def _transport_reference(conn, book, cell, source, aux):
+    """Verify explicit external codes without deriving a project from a plate or a name."""
+    day = source.get("日期", "")
+    if set(source) != {"车辆", "驾驶员", "合同", "日期"} or not (
+        "project" in aux or "counterparty" in aux
+    ):
+        raise AccountingError(
+            f"{cell} 运输对照须填车辆、驾驶员、合同、日期及科目要求的项目或往来编码", 422
+        )
+    try:
+        parsed = date.fromisoformat(day)
+    except ValueError:
+        raise AccountingError(f"{cell} 运输日期应为年-月-日", 422)
+    if parsed.isoformat() != day or day[:7] != book["period"]:
+        raise AccountingError(f"{cell} 运输日期不在本期", 422)
+    # In contrast to a search by historical name, the workbook requires both
+    # external IDs, a shared contract and exactly one valid assignment.
+    rows = conn.execute(
+        "SELECT a.id AS assignment_id,v.id AS vehicle_id,v.version AS vehicle_version,"
+        "d.id AS driver_id,d.version AS driver_version,p.id AS project_link,c.id AS customer_link,"
+        "p.target_id AS project,c.target_id AS counterparty FROM transport_assignments a "
+        "JOIN transport_subjects v ON v.id=a.vehicle_id AND v.company_id=a.company_id AND v.firm_id=a.firm_id "
+        "JOIN transport_subjects d ON d.id=a.driver_id AND d.company_id=a.company_id AND d.firm_id=a.firm_id "
+        "JOIN transport_relations p ON p.subject_id=v.id AND p.company_id=a.company_id AND p.firm_id=a.firm_id "
+        "AND p.target_kind='project' AND p.status='active' AND p.contract_external_id=a.contract_external_id "
+        "JOIN transport_relations c ON c.subject_id=d.id AND c.company_id=a.company_id AND c.firm_id=a.firm_id "
+        "AND c.target_kind='counterparty' AND c.status='active' AND c.contract_external_id=a.contract_external_id "
+        "JOIN company_master_entities e ON e.id=p.target_id AND e.company_id=a.company_id AND e.firm_id=a.firm_id AND e.active=1 AND e.kind='project' "
+        "JOIN company_master_entities f ON f.id=c.target_id AND f.company_id=a.company_id AND f.firm_id=a.firm_id AND f.active=1 AND f.kind='counterparty' "
+        "WHERE a.firm_id=? AND a.company_id=? AND a.contract_external_id=? "
+        "AND v.kind='vehicle' AND d.kind='driver' AND v.active=TRUE AND d.active=TRUE AND v.external_id=? AND d.external_id=? "
+        "AND a.valid_from<=? AND (a.valid_to IS NULL OR a.valid_to>=?) "
+        "AND p.valid_from<=? AND (p.valid_to IS NULL OR p.valid_to>=?) "
+        "AND c.valid_from<=? AND (c.valid_to IS NULL OR c.valid_to>=?) LIMIT 2",
+        (
+            book["firm_id"],
+            book["company_id"],
+            source["合同"],
+            source["车辆"],
+            source["驾驶员"],
+            *(day,) * 6,
+        ),
+    ).fetchall()
+    if len(rows) != 1 or any(rows[0][k] != aux[k] for k in ("project", "counterparty") if k in aux):
+        raise AccountingError(
+            f"{cell} 运输关系未核定或与档案不符，请到辅助核算档案核对车辆、驾驶员、合同和有效期",
+            409,
+        )
+    return dict(rows[0])
+
+
+def workbook_archives(conn, book, result, *, bind=False):
+    """G records the source reference. Bind explicitly named dimensions only.
+    Revalidate the same IDs and versions at signature, approval and posting."""
+    from ..subledger.auxiliary import _entity_valid
+
+    labels = {"项目": "project", "往来": "counterparty", "部门": "department", "人员": "employee"}
+    names = {v: k for k, v in labels.items()}
+    requirements = {}
+    resolved = {}
+    for r in result["rows"]:
+        cell = f"{r['sheet']}!G{r['line']}"
+        ref = tuple(result["accounts"][r["account"]][0])
+        if ref not in requirements:
+            spec = conn.execute(
+                "SELECT auxiliary_requirements FROM ledger_account_versions WHERE account_id=? AND version=?",
+                ref,
+            ).fetchone()
+            if not spec:
+                raise AccountingError(f"{cell} 科目版本已失效", 409)
+            requirements[ref] = set(json.loads(spec[0]))
+        required = requirements[ref]
+        supplied = {}
+        transport = {}
+        for field in filter(None, r.get("auxiliary_spec", "").split("|")):
+            label, sep, value = field.partition("=")
+            key = labels.get(label.strip())
+            value = value.strip()
+            label = label.strip()
+            if (
+                label in {"车辆", "驾驶员", "合同", "日期"}
+                and sep
+                and value
+                and label not in transport
+            ):
+                transport[label] = value
+                continue
+            if not sep or not value or not key or key in supplied:
+                raise AccountingError(f"{cell} 辅助档案格式错误，例如 车001|项目=XM01", 422)
+            supplied[key] = value
+        if set(supplied) != required:
+            expected = "、".join(names.get(k, k) for k in sorted(required)) or "不填辅助"
+            raise AccountingError(f"{cell} 请按科目要求填写{expected}。车号不代替辅助档案", 422)
+        aux = {}
+        versions = {}
+        for key, value in supplied.items():
+            if (key, value) not in resolved:
+                if key in ("project", "counterparty"):
+                    entity = conn.execute(
+                        "SELECT id,version FROM company_master_entities WHERE firm_id=? AND company_id=? "
+                        "AND kind=? AND code=? AND active=1",
+                        (book["firm_id"], book["company_id"], key, value),
+                    ).fetchone()
+                    if not entity:
+                        raise AccountingError(f"{cell} {names[key]}编码不存在或档案已停用", 422)
+                    resolved[key, value] = (entity["id"], entity["version"])
+                else:
+                    if not _entity_valid(conn, book, key, value):
+                        raise AccountingError(f"{cell} {names[key]}档案不属于本企业或已停用", 422)
+                    resolved[key, value] = (value, None)
+            aux[key], versions[key] = resolved[key, value]
+        if transport:
+            refkey = ("transport", tuple(sorted(transport.items())), tuple(sorted(aux.items())))
+            if refkey not in resolved:
+                resolved[refkey] = _transport_reference(conn, book, cell, transport, aux)
+            versions["transport"] = resolved[refkey]
+        if bind:
+            r.update(aux=aux, archive_versions=versions)
+        elif r.get("aux", {}) != aux or r.get("archive_versions", {}) != versions:
+            raise AccountingError(f"{cell} 辅助档案版本已变化，请退回重新核对", 409)
 
 
 def report_matches(result, report):
@@ -385,6 +518,11 @@ def current(conn, book, row):
     if row["kind"] == "workbook" and not result["errors"]:
         if result.get("accounts") != account_versions(conn, book["id"], result["rows"]):
             view["status"] = "stale"
+        else:
+            try:
+                workbook_archives(conn, book, result)
+            except AccountingError as exc:
+                view.update(status="stale", errors=[str(exc.detail)])
     if row["kind"] == "adjustment":
         if not advisory(conn, book) or result["rows"] != variances(conn, book):
             view["status"] = "stale"
@@ -436,6 +574,24 @@ def month_check(conn, book):
                 pending.append("月末适用性缺失或与资料冲突，请主管核定：" + key)
     if record and record["status"] != "signed":
         pending.extend(record["errors"][:3] or ["底稿待独立签认或签认已失效"])
+    if record and record["status"] == "signed":
+        # A signature approves only the input. Every group requires a distinct
+        # posted journal, from this very version of the workbook.
+        posted = {
+            r["run_key"]
+            for r in conn.execute(
+                "SELECT r.run_key FROM periodic_runs r "
+                "JOIN periodic_drafts d ON d.id=r.draft_id AND d.run_id=r.id AND d.book_id=r.book_id "
+                "JOIN vouchers v ON v.id=r.voucher_id AND v.book_id=r.book_id AND v.period=r.period "
+                "AND v.id=d.posted_voucher_id AND v.periodic_review_id=d.id AND v.status='posted' "
+                "WHERE r.book_id=? AND r.period=? AND r.status='posted' AND d.status='posted' "
+                "AND r.input_fingerprint=? AND substr(r.run_key,1,9)='workbook:'",
+                (b, book["period"], record["digest"]),
+            )
+        }
+        for group in sorted({r["template"] + ":" + r["group"] for r in record["rows"]}):
+            if "workbook:" + hashlib.sha256(group.encode()).hexdigest() not in posted:
+                pending.append(f"底稿 {group} 已签认，尚未按本版完成制单、复核和记账")
     ids, _ = linked(conn, book)
     valid = {}
     for r in rows:
@@ -529,6 +685,7 @@ class MonthEnd:
                 slips=[r for r in slips_for(conn, b) if r["id"] not in used],
                 can_export=book["permissions"]["export"],
                 can_edit=book["permissions"]["edit"],
+                can_prepare_workbook=may_prepare_period(conn, actor, book),
                 manager=self.docs.access.firm_role(conn, actor) in ("admin", "owner"),
                 can_review=book["permissions"]["review"],
                 history=[
@@ -597,7 +754,7 @@ class MonthEnd:
         try:
             if p.kind == "workbook":
                 result = workbook(data, book["period"])
-            elif (table := parse_csv(data))["headers"] == readback.HEAD:
+            elif (table := readback.parse_return(data))["headers"] == readback.HEAD:
                 with self.db.transaction(actor=actor) as conn:
                     book = self.docs.access.book(conn, actor, b, "edit")
                     report = report_for(conn, b)
@@ -641,6 +798,7 @@ class MonthEnd:
             actor=actor, write=True, company_id=company, write_scope="company"
         ) as conn:
             book = self.docs.access.book(conn, actor, b, "edit")
+            require_period_preparer(conn, actor, book)
             self.docs._require_open_period(conn, b, book["period"])
             if conn.execute(
                 "SELECT 1 FROM internal_period_locks WHERE book_id=? AND period=?",
@@ -663,6 +821,7 @@ class MonthEnd:
                         account_version=version,
                         debit_cents=r["amount"] if r["side"] == "借" else 0,
                         credit_cents=r["amount"] if r["side"] == "贷" else 0,
+                        aux=r.get("aux", {}),
                         source_ref=f"workbook:{revision}:{r['sheet']}:{r['line']}:{r['vehicle']}",
                     )
                 )
@@ -699,6 +858,23 @@ class MonthEnd:
             "",
         )
 
+    def withdraw(self, actor, b, revision, digest, reason):
+        if len(reason.strip()) < 4:
+            raise AccountingError("请填写具体退回原因", 422)
+        return self._append(
+            actor,
+            b,
+            "workbook",
+            revision,
+            dict(
+                withdrawn=digest,
+                rows=[],
+                status="blocked",
+                errors=["已退回，请重新上传。" + reason.strip()],
+            ),
+            "",
+        )
+
     def _append(self, actor, b, kind, rev, result, encoded):
         signing = result is None
         cap = "review" if signing else "edit"
@@ -707,6 +883,8 @@ class MonthEnd:
             actor=actor, write=True, company_id=company, write_scope="company"
         ) as conn:
             book = self.docs.access.book(conn, actor, b, cap)
+            if kind == "workbook" and not signing and not (result and "withdrawn" in result):
+                require_period_preparer(conn, actor, book)
             if kind != "external":
                 self.docs._require_open_period(conn, b, book["period"])
                 if conn.execute(
@@ -714,11 +892,36 @@ class MonthEnd:
                     (b, book["period"]),
                 ).fetchone():
                     raise AccountingError("已锁期", 409)
-            if kind == "workbook" and workbook_items(conn, b):
-                raise AccountingError("底稿已经制单，不能覆盖原版本", 409)
             last = latest(conn, b, kind)
             if (last["revision"] if last else 0) != rev:
                 raise AccountingError("版本已变化，请刷新核对", 409)
+            if kind == "workbook" and result and "withdrawn" in result:
+                self.docs.access.book(conn, actor, b, "review")
+                if not last or last["step"] != "sign" or last["digest"] != result["withdrawn"]:
+                    raise AccountingError("请刷新并核对底稿版本", 409)
+                runs = conn.execute(
+                    "SELECT id,created_by,status,input_fingerprint FROM periodic_runs "
+                    "WHERE book_id=? AND substr(run_key,1,9)='workbook:'",
+                    (b,),
+                ).fetchall()
+                if not runs or any(
+                    x["status"] not in ("generated", "approved")
+                    or x["input_fingerprint"] != last["digest"]
+                    for x in runs
+                ):
+                    raise AccountingError("仅可退回当前底稿未记账的全部草稿", 409)
+                if any(x["created_by"] == actor.user_id for x in runs):
+                    raise AccountingError("请由其他有复核权的会计退回", 403)
+                for run in runs:
+                    changed = conn.execute(
+                        "UPDATE periodic_runs SET status='void',run_key=? WHERE id=? AND book_id=? AND status IN ('generated','approved')",
+                        ("withdrawn:" + run["id"], run["id"], b),
+                    )
+                    if changed.rowcount != 1:
+                        raise AccountingError("底稿已变化，请刷新", 409)
+                result["withdrawn_runs"] = [r["id"] for r in runs]
+            elif kind == "workbook" and workbook_items(conn, b):
+                raise AccountingError("底稿已经制单，不能覆盖原版本", 409)
             if signing:
                 if (
                     not last
@@ -819,6 +1022,7 @@ class MonthEnd:
                             break
             if kind == "workbook" and not result["errors"]:
                 try:
+                    workbook_archives(conn, book, result, bind=not signing)
                     guard_asset_overlap(conn, book, result)
                 except AccountingError as exc:
                     if signing:
@@ -878,6 +1082,10 @@ def mount_month_end(router, actor_dependency):
     @router.get(path + "/readback-template")
     def readback_template(book_id: str, actor=Depends(actor_dependency), svc=Depends(service)):
         return svc.readback_template(actor, book_id)
+
+    @router.post(path + "/workbook/withdraw")
+    def withdraw(book_id: str, p: Withdraw, actor=Depends(actor_dependency), svc=Depends(service)):
+        return svc.withdraw(actor, book_id, p.revision, p.digest, p.reason)
 
     @router.post(path + "/workbook/drafts")
     def generate(book_id: str, p: Generate, actor=Depends(actor_dependency), svc=Depends(service)):

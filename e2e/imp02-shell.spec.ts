@@ -41,9 +41,9 @@ for (const viewport of [
         const actionable = page.locator('main button:not([disabled]), main a[href]').first();
         await expect(actionable).toBeAttached();
       }
-      // 岗位工作台是专业岗位默认落点，自身即页面唯一 main 地标（加载/错误/正常一致）。
+      // 我的工作是专业岗位默认落点，自身即页面唯一 main 地标（加载/错误/正常一致）。
       await page.goto('/workspace/workbench', { waitUntil: 'domcontentloaded' });
-      await expect(page.getByRole('main', { name: '岗位工作台' })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('main', { name: '我的工作' })).toBeVisible({ timeout: 30_000 });
       await expect(page.locator('main')).toHaveCount(1);
     });
 

@@ -235,10 +235,17 @@ export function ReportModeNotice({ report }: { report: ReportRow }) {
   );
 }
 
-export function FrozenCloseReport({ report }: { report: ReportRow }) {
+export function FrozenCloseReport({
+  report,
+  statement,
+}: {
+  report: ReportRow;
+  statement?: string | null;
+}) {
   const content = report.content;
   const groups = [
     {
+      key: 'balance',
       title: '资产负债表',
       check: 'balance_sheet_passed',
       totals: [
@@ -250,6 +257,7 @@ export function FrozenCloseReport({ report }: { report: ReportRow }) {
       items: content.balance_sheet.items,
     },
     {
+      key: 'profit',
       title: '利润表',
       check: 'profit_statement_passed',
       totals: [
@@ -260,6 +268,7 @@ export function FrozenCloseReport({ report }: { report: ReportRow }) {
       items: content.profit_statement.items,
     },
     {
+      key: 'cash',
       title: '现金流量表',
       check: 'cash_flow_passed',
       totals: [
@@ -278,30 +287,32 @@ export function FrozenCloseReport({ report }: { report: ReportRow }) {
     <details className="formal-close-report" open>
       <summary>报表 V{report.version} · 冻结三表与勾稽依据</summary>
       <p>下列数值直接读取该版本冻结内容；后台复核时还会校验当前来源和内容指纹。</p>
-      {groups.map((group) => (
-        <section key={group.title} aria-label={group.title}>
-          <h4>
-            {group.title} · {content.checks[group.check] ? '勾稽通过' : '勾稽未通过'}
-          </h4>
-          <dl>
-            {group.totals.map(([name, cents]) => (
-              <div key={name}>
-                <dt>{name}</dt>
-                <dd>{formatFormalCents(cents)}</dd>
-              </div>
-            ))}
-          </dl>
-          {group.items.length > 0 && (
-            <ul>
-              {group.items.map((item) => (
-                <li key={item.account_id}>
-                  {item.code} {item.name}：{formatFormalCents(item.amount_cents)}
-                </li>
+      {groups
+        .sort((a, b) => Number(b.key === statement) - Number(a.key === statement))
+        .map((group) => (
+          <section key={group.title} aria-label={group.title}>
+            <h4>
+              {group.title} · {content.checks[group.check] ? '勾稽通过' : '勾稽未通过'}
+            </h4>
+            <dl>
+              {group.totals.map(([name, cents]) => (
+                <div key={name}>
+                  <dt>{name}</dt>
+                  <dd>{formatFormalCents(cents)}</dd>
+                </div>
               ))}
-            </ul>
-          )}
-        </section>
-      ))}
+            </dl>
+            {group.items.length > 0 && (
+              <ul>
+                {group.items.map((item) => (
+                  <li key={item.account_id}>
+                    {item.code} {item.name}：{formatFormalCents(item.amount_cents)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ))}
       <details>
         <summary>本版内容指纹</summary>
         <p>{report.content_hash}</p>
@@ -429,6 +440,16 @@ function CloseContent({
         if (live.current && request === epoch.current && !signal?.aborted) {
           dataRef.current = value;
           setData(value);
+          if (new URLSearchParams(window.location.search).get('desk') === 'reports') {
+            setSelectedReport((prior) =>
+              value.reports.some((item) => item.id === prior)
+                ? prior
+                : (value.reports.reduce<ReportRow | undefined>(
+                    (best, row) => (!best || row.version > best.version ? row : best),
+                    undefined,
+                  )?.id ?? ''),
+            );
+          }
           setUncertain(false);
         }
       } catch (failure) {
@@ -462,6 +483,17 @@ function CloseContent({
     window.addEventListener('accounting:forbidden', revoke);
     return () => window.removeEventListener('accounting:forbidden', revoke);
   }, []);
+  const filters = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+  const reportView = filters.get('desk') === 'reports';
+  const statement = reportView ? filters.get('statement') : null;
+  const statementTitle =
+    statement === 'balance'
+      ? '资产负债表'
+      : statement === 'profit'
+        ? '利润表'
+        : statement === 'cash'
+          ? '现金流量表'
+          : null;
   const report = data?.reports.find((item) => item.id === selectedReport);
   const close = data?.closes
     .filter((item) => item.report_run_id === selectedReport)
@@ -632,81 +664,86 @@ function CloseContent({
       {notice && <p role="status">{notice}</p>}
       {data && (
         <>
-          <div className="formal-close-grid">
-            <article aria-label="银行对账检查">
-              <h3>1. 银行对账 · {data.bank.passed ? '已对平' : '需处理'}</h3>
-              <p>{summary(data.bank)}</p>
-              <EvidenceRows value={data.bank} accountLabels={accountLabels} />
-              <p>由获授权会计核对账户、已导入流水与原件，再由另一位复核员核验覆盖。</p>
-              {data.coverages.map((coverage) => (
-                <div className="formal-close-coverage" key={coverage.id}>
-                  <strong>
-                    银行覆盖 {coverage.account_id} · {labels[coverage.state]}
-                  </strong>
-                  <p>
-                    期初 {formatFormalCents(coverage.opening_cents)} → 期末{' '}
-                    {formatFormalCents(coverage.closing_cents)} · V{coverage.version}
-                  </p>
-                  <details>
-                    <summary>原件证据定位</summary>
-                    <p>原件：{coverage.source_file_id || '待补齐'}</p>
-                    <p>导入批次：{coverage.source_preview_id || '待补齐'}</p>
-                    <p>SHA-256：{coverage.source_sha256 || '待补齐，不能核验或下载'}</p>
-                    <button
-                      className="button secondary"
-                      disabled={
-                        busy ||
-                        loading ||
-                        coverage.state === 'legacy_unverified' ||
-                        !coverage.source_file_id ||
-                        !coverage.source_sha256
-                      }
-                      onClick={() => void downloadOriginal(coverage)}
-                    >
-                      下载银行原件核对
-                    </button>
-                  </details>
-                  {coverage.state === 'pending_review' && (
-                    <>
-                      <p>
-                        {coverage.created_by === session.user_id
-                          ? '你是本次声明人，请交给另一位获授权复核员核验。'
-                          : '核对原件、账户及期初期末金额后，填写下方办理说明再确认。'}
-                      </p>
+          <details open={!reportView || !!setupPanel}>
+            <summary>
+              银行与子账核对 · {data.bank.passed && data.control.passed ? '已对平' : '请检查差异'}
+            </summary>
+            <div className="formal-close-grid">
+              <article aria-label="银行对账检查">
+                <h3>1. 银行对账 · {data.bank.passed ? '已对平' : '需处理'}</h3>
+                <p>{summary(data.bank)}</p>
+                <EvidenceRows value={data.bank} accountLabels={accountLabels} />
+                <p>由获授权会计核对账户、已导入流水与原件，再由另一位复核员核验覆盖。</p>
+                {data.coverages.map((coverage) => (
+                  <div className="formal-close-coverage" key={coverage.id}>
+                    <strong>
+                      银行覆盖 {coverage.account_id} · {labels[coverage.state]}
+                    </strong>
+                    <p>
+                      期初 {formatFormalCents(coverage.opening_cents)} → 期末{' '}
+                      {formatFormalCents(coverage.closing_cents)} · V{coverage.version}
+                    </p>
+                    <details>
+                      <summary>原件证据定位</summary>
+                      <p>原件：{coverage.source_file_id || '待补齐'}</p>
+                      <p>导入批次：{coverage.source_preview_id || '待补齐'}</p>
+                      <p>SHA-256：{coverage.source_sha256 || '待补齐，不能核验或下载'}</p>
                       <button
                         className="button secondary"
                         disabled={
-                          needsReason ||
-                          !!locked ||
-                          !canIndependentlyReview(coverage, session.user_id, canReview)
+                          busy ||
+                          loading ||
+                          coverage.state === 'legacy_unverified' ||
+                          !coverage.source_file_id ||
+                          !coverage.source_sha256
                         }
-                        onClick={() =>
-                          void write(
-                            `/subledger/bank-coverages/${encodeURIComponent(coverage.id)}/review`,
-                            { ...command(coverage.version), decision: 'verified' },
-                            'coverage',
-                            '银行覆盖已独立核验。',
-                          )
-                        }
+                        onClick={() => void downloadOriginal(coverage)}
                       >
-                        核验银行覆盖
+                        下载银行原件核对
                       </button>
-                    </>
-                  )}
-                </div>
-              ))}
-            </article>
-            <article aria-label="子账控制检查">
-              <h3>2. 子账控制 · {data.control.passed ? '已对平' : '需处理'}</h3>
-              <p>{summary(data.control)}</p>
-              <EvidenceRows value={data.control} accountLabels={accountLabels} />
-              {!data.control.passed && (
-                <p>
-                  下一步：由会计负责人确认控制科目及辅助项目配置，补齐未结事项或收付核销后重新读取。没有业务不能用空配置跳过。
-                </p>
-              )}
-            </article>
-          </div>
+                    </details>
+                    {coverage.state === 'pending_review' && (
+                      <>
+                        <p>
+                          {coverage.created_by === session.user_id
+                            ? '你是本次声明人，请交给另一位获授权复核员核验。'
+                            : '核对原件、账户及期初期末金额后，填写下方办理说明再确认。'}
+                        </p>
+                        <button
+                          className="button secondary"
+                          disabled={
+                            needsReason ||
+                            !!locked ||
+                            !canIndependentlyReview(coverage, session.user_id, canReview)
+                          }
+                          onClick={() =>
+                            void write(
+                              `/subledger/bank-coverages/${encodeURIComponent(coverage.id)}/review`,
+                              { ...command(coverage.version), decision: 'verified' },
+                              'coverage',
+                              '银行覆盖已独立核验。',
+                            )
+                          }
+                        >
+                          核验银行覆盖
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </article>
+              <article aria-label="子账控制检查">
+                <h3>2. 子账控制 · {data.control.passed ? '已对平' : '需处理'}</h3>
+                <p>{summary(data.control)}</p>
+                <EvidenceRows value={data.control} accountLabels={accountLabels} />
+                {!data.control.passed && (
+                  <p>
+                    下一步：由会计负责人确认控制科目及辅助项目配置，补齐未结事项或收付核销后重新读取。没有业务不能用空配置跳过。
+                  </p>
+                )}
+              </article>
+            </div>
+          </details>
           {setupPanel && (
             <SubledgerSetupPanel
               session={session}
@@ -738,7 +775,8 @@ function CloseContent({
             />
           )}
           <article id="formal-close-report">
-            <h3>3. 报表独立复核</h3>
+            <h3>{statementTitle ?? '3. 报表独立复核'}</h3>
+            {statementTitle && !report && <p>本期暂无选定报表。请先选择报表版本或生成本期报表。</p>}
             <label>
               本次报表版本
               <select
@@ -760,7 +798,7 @@ function CloseContent({
             {report && (
               <>
                 <ReportModeNotice report={report} />
-                <FrozenCloseReport report={report} />
+                <FrozenCloseReport report={report} statement={statement} />
               </>
             )}
             <div className="formal-close-actions">

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ExternalTransfer } from './ExternalTransfer';
 import { ReviewRelief } from './ReviewRelief';
 import { MonthEvidence } from './MonthEvidence';
 import { api, apiBlob, errorMessage } from './api';
@@ -68,28 +69,33 @@ import './ledgers-workbench.css';
 import './exception-pool.css';
 import './tplus.css';
 
-type TplusTab = 'authority' | 'batches' | 'receipts' | 'recon';
+type TplusTab = 'authority' | 'batches' | 'receipts' | 'recon' | 'transfer';
 
 const tplusTabs: readonly { id: TplusTab; label: string; hint: string }[] = [
   {
     id: 'authority',
-    label: '账务权威',
-    hint: '公司级账务权威（默认本系统账簿 ours；切换 external 需管理者权限、显式确认与原因并写入审计）；只影响报表/交付/导出展示口径，不绕过独立复核，不做 T+ 实时推送',
+    label: '主账设置',
+    hint: '请核对本单位使用的主账。如以 T+ 为主账，交付前须取得已记账回执，完成六表核对和独立复核。',
   },
   {
     id: 'batches',
     label: '导出批次',
-    hint: 'T+ 标准导出批次（凭证文件/余额表）：幂等建批次、版本快照、同内容重建不重复；导出成功不代表 T+ 已入账',
+    hint: '按批次生成凭证或余额表文件。相同内容不重复建批，请在导入 T+ 后核对回执。',
   },
   {
     id: 'receipts',
     label: '回执登记',
-    hint: '登记 T+ 逐项回执并逐分核对；格式错误整单拒绝，差异进入异常池但不自动重推、不自动调账',
+    hint: '登记 T+ 逐项回执并逐分核对；格式错误整单拒绝，差异进入异常清单但不自动重推、不自动调账',
+  },
+  {
+    id: 'transfer',
+    label: '对外资料交接',
+    hint: '通过原 OA 等授权渠道交接报表。这里仅留存凭据，不替接收方在线签收，也不代表 T+ 已记账。',
   },
   {
     id: 'recon',
     label: '双轨对账',
-    hint: 'T+ 与自研账日报/月报只读对账：逐分定位差异分类、差异报告可下载并追溯凭证；差异归零后由独立复核人签认，归零且签认前阻断停用 T+ 记账；不自动调平或调账',
+    hint: 'T+ 与衡账日报/月报只读对账：逐分定位差异分类、差异报告可下载并追溯凭证；差异归零后由独立复核人签认，归零且签认前阻断停用 T+ 记账；不自动调平或调账',
   },
 ];
 
@@ -133,11 +139,8 @@ export function TplusWorkbench({
     <div className="ep cn tp">
       <div className="ep-head">
         <div>
-          <h2>账务权威与 T+ 导出</h2>
-          <p className="dw-sub">
-            公司级账务权威受控切换（默认本系统账簿，不改变现有账务与复核规则）与 T+
-            标准导出批次、版本快照、 逐项回执与差异异常池。{authorityBoundaryText}
-          </p>
+          <h2>主账设置与 T+ 交接</h2>
+          <p className="dw-sub">{authorityBoundaryText}</p>
         </div>
         <label className="dw-field ep-book-select">
           <span>当前账套</span>
@@ -249,18 +252,22 @@ function TplusPanel({
   return (
     <div className="tp-panel">
       {book.permissions.review && <ReviewRelief bookId={book.id} session={session} />}
-      <div className="dw-mode-tabs" role="group" aria-label="账务权威与 T+ 导出分区">
-        {tplusTabs.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-pressed={tab === item.id}
-            className={tab === item.id ? 'dw-chip is-active' : 'dw-chip'}
-            onClick={() => setTab(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
+      <div className="dw-mode-tabs" role="group" aria-label="主账设置与 T+ 交接分区">
+        {tplusTabs
+          .filter(
+            (item) => item.id !== 'transfer' || book.permissions.review || book.permissions.export,
+          )
+          .map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={tab === item.id}
+              className={tab === item.id ? 'dw-chip is-active' : 'dw-chip'}
+              onClick={() => setTab(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
       </div>
       <p className="dw-sub">{tplusTabs.find((item) => item.id === tab)?.hint}</p>
       {overviewError ? (
@@ -305,6 +312,9 @@ function TplusPanel({
           onRefresh={refresh}
         />
       ) : null}
+      {tab === 'transfer' && (book.permissions.review || book.permissions.export) && (
+        <ExternalTransfer session={session} bookId={book.id} />
+      )}
       {tab === 'recon' ? (
         <ReconPanel
           session={session}
@@ -356,7 +366,7 @@ function AuthorityPanel({
           </div>
         ) : (
           <p className="dw-empty">
-            {loading ? '正在加载账务权威（默认本系统账簿）…' : '暂无账务权威数据。'}
+            {loading ? '正在加载主账设置（默认本系统账簿）…' : '暂无主账设置。'}
           </p>
         )}
       </>
@@ -387,7 +397,7 @@ function AuthorityPanel({
       setReason('');
       setConfirmed(false);
       setNotice(
-        `账务权威已切换为「${result.authority_label}」（版本 v${result.version}，审计事件 ${result.event_id ?? '—'}）。切换只影响报表/交付/导出展示口径，不绕过独立复核。`,
+        `主账设置已切换为「${result.authority_label}」（版本 v${result.version}，审计事件 ${result.event_id ?? '—'}）。切换只影响报表/交付/导出展示口径，不绕过独立复核。`,
       );
       onRefresh();
     } catch (failure: unknown) {
@@ -406,17 +416,15 @@ function AuthorityPanel({
       ) : null}
       <div className="lw-section">
         <div className="lw-section-head">
-          <h3>当前账务权威</h3>
+          <h3>当前主账设置</h3>
           <Tag tone={authority.is_default ? 'muted' : 'pending'}>
             {authority.is_default ? '默认（未切换）' : '已受控切换'}
           </Tag>
         </div>
         <div className="tp-summary">
           <div>
-            <span>权威模式</span>
-            <strong>
-              {authority.authority_label}（{authority.authority}）
-            </strong>
+            <span>本单位主账</span>
+            <strong>{authority.authority_label}</strong>
           </div>
           <div>
             <span>配置版本</span>
@@ -476,7 +484,7 @@ function AuthorityPanel({
         </div>
         <p className="tp-hint">
           未解决阻断异常、未解决 T+
-          导出差异与尚未回执匹配的导出批次归零前不可切换；差异须在异常池逐项人工核对处理。
+          导出差异与尚未回执匹配的导出批次归零前不可切换；差异须在异常清单逐项人工核对处理。
         </p>
       </div>
 
@@ -499,9 +507,7 @@ function AuthorityPanel({
         </div>
         <p className="tp-hint">{authoritySwitchNote}</p>
         {!authority.can_manage ? (
-          <p className="tp-hint">
-            仅事务所 owner/admin 或公司 owner/admin 可切换账务权威；当前账号只读。
-          </p>
+          <p className="tp-hint">仅共享中心或本单位管理员可更换主账，当前账号只能查看。</p>
         ) : null}
         {formError ? (
           <div className="dw-alert" role="alert">
@@ -511,16 +517,16 @@ function AuthorityPanel({
         <div className="lw-form">
           <div className="lw-form-grid">
             <label className="dw-field">
-              <span>目标账务权威</span>
+              <span>新主账</span>
               <select
-                aria-label="目标账务权威"
+                aria-label="新主账"
                 value={target}
                 disabled={!authority.can_manage || busy}
                 onChange={(event) => setTarget(event.target.value as AuthorityMode)}
               >
                 {authorityModes.map((mode) => (
                   <option key={mode} value={mode}>
-                    {authorityLabels[mode]}（{mode}）
+                    {authorityLabels[mode]}
                   </option>
                 ))}
               </select>
@@ -544,7 +550,7 @@ function AuthorityPanel({
               disabled={!authority.can_manage || busy}
               onChange={(event) => setConfirmed(event.target.checked)}
             />
-            我确认执行本次账务权威切换（禁止静默切换；需管理者权限；仅改变展示与确认口径，不绕过复核）
+            我确认执行本次主账设置切换（禁止静默切换；需管理者权限；仅改变展示与确认口径，不绕过复核）
           </label>
           <div className="lw-actions">
             <button
@@ -800,6 +806,9 @@ function BatchesPanel({
       fields: string[];
       target?: string;
       template_hash?: string;
+      mapping_version?: number;
+      external_book_id?: string;
+      account_pairs?: Record<string, string>;
     };
     rows: number;
     debit: number;
@@ -823,7 +832,7 @@ function BatchesPanel({
       });
       if (
         result.batch.book_id !== book.id ||
-        result.batch.idempotency_key !== grant.idempotency_key ||
+        (result.batch.idempotency_key !== grant.idempotency_key && !result.idempotent_replay) ||
         !result.content_available
       )
         throw new Error('交接版本已变化，请刷新核对');
@@ -908,7 +917,7 @@ function BatchesPanel({
       setDetail(result);
       setNotice(
         result.idempotent_replay
-          ? `幂等重放：返回已有导出批次（版本 v${result.batch.current_version}，状态「${result.batch.status_label}」），未重复创建批次。`
+          ? `已找到相同导出批次（版本 v${result.batch.current_version}，状态「${result.batch.status_label}」），未重复创建批次。`
           : `已创建导出批次（版本 v${result.batch.current_version}，状态「${result.batch.status_label}」）。导出成功不代表 T+ 已入账；请登记 T+ 回执逐项核对。`,
       );
       setIdempotencyKey(newTplusIdempotencyKey());
@@ -1028,9 +1037,9 @@ function BatchesPanel({
                 </select>
               </label>
               <label className="dw-field">
-                <span>幂等键（同一账套同幂等键同内容返回已有批次；同键不同内容拒绝）</span>
+                <span>申请编号（自动填写，重试时请保留原编号）</span>
                 <input
-                  aria-label="导出幂等键"
+                  aria-label="导出申请编号"
                   value={idempotencyKey}
                   disabled={!canExport || busy}
                   onChange={(event) => setIdempotencyKey(event.target.value)}
@@ -1071,7 +1080,7 @@ function BatchesPanel({
                 disabled={!canExport || busy}
                 onClick={() => setIdempotencyKey(newTplusIdempotencyKey())}
               >
-                生成新幂等键
+                生成新申请编号
               </button>
             </div>
           </div>
@@ -1089,6 +1098,15 @@ function BatchesPanel({
             {ready.contract.template_hash ? shortHash(ready.contract.template_hash) : '待核对'} ·
             本地样本不代表原生模板已适配
           </p>
+          {ready.contract.account_pairs && (
+            <p>
+              T+ 账套 {ready.contract.external_book_id} · 科目映射第{' '}
+              {ready.contract.mapping_version} 版 ·{' '}
+              {Object.entries(ready.contract.account_pairs)
+                .map(([a, b]) => a + ' → ' + b)
+                .join('、')}
+            </p>
+          )}
           <p className="tp-hint">{ready.contract.fields.join('、')}</p>
         </details>
       )}
@@ -1118,9 +1136,8 @@ function BatchesPanel({
         </div>
         {data ? (
           <p className="tp-hint">
-            当前账务权威：{data.ledger_authority.authority_label}（版本 v
-            {data.ledger_authority.version}）· 批次共 {data.pagination.total} 个 ·
-            批量文件导入导出，不承诺实时双向
+            当前主账：{data.ledger_authority.authority_label}（版本 v{data.ledger_authority.version}
+            ）· 批次共 {data.pagination.total} 个 · 批量文件导入导出，不承诺实时双向
           </p>
         ) : null}
         {error ? (
@@ -1222,11 +1239,11 @@ function BatchesPanel({
                 </strong>
               </div>
               <div>
-                <span>幂等键</span>
+                <span>申请编号</span>
                 <strong className="tp-mono">{detail.batch.idempotency_key}</strong>
               </div>
               <div>
-                <span>账务权威快照</span>
+                <span>导出时使用的主账</span>
                 <strong>{detail.batch.authority_label}</strong>
               </div>
               <div>
@@ -1435,7 +1452,7 @@ function ReceiptItemsTable({ items }: { items: TplusReceiptItem[] }) {
             <th>申报贷方</th>
             <th>申报期末余额</th>
             <th>回执状态</th>
-            <th>异常池</th>
+            <th>异常清单</th>
             <th>说明</th>
           </tr>
         </thead>
@@ -1625,9 +1642,9 @@ function ReceiptsPanel({
       const receipt = result.receipt;
       setNotice(
         result.idempotent_replay
-          ? `幂等重放：相同回执已登记，未重复写入（一致 ${receipt.matched_count} 项 / 差异 ${receipt.diff_count} 项）。`
+          ? `该回执已登记，未重复写入（一致 ${receipt.matched_count} 项 / 差异 ${receipt.diff_count} 项）。`
           : receipt.diff_count > 0
-            ? `回执已登记：一致 ${receipt.matched_count} 项，差异 ${receipt.diff_count} 项已进入异常池，不自动重推；请到异常池人工核对处理。`
+            ? `回执已登记：一致 ${receipt.matched_count} 项，差异 ${receipt.diff_count} 项已进入异常清单，不自动重推；请到异常清单人工核对处理。`
             : `回执已登记：全部 ${receipt.item_count} 项逐分一致，批次状态「${result.batch.status_label}」。`,
       );
       setReceiptRef('');
@@ -1735,7 +1752,7 @@ function ReceiptsPanel({
                 <strong>{detail.items.length} 项</strong>
               </div>
               <div>
-                <span>账务权威</span>
+                <span>主账设置</span>
                 <strong>{detail.ledger_authority.authority_label}</strong>
               </div>
             </div>
@@ -1788,7 +1805,7 @@ function ReceiptsPanel({
                 凭证成功行须有唯一外部凭证号。同版已匹配行自动沿用，可仅补交拒收行。结果未知请先人工查证。
                 标准表头：批次编号,批次版本,内容指纹,对象键,外部引用,借方金额,贷方金额,期末余额,回执状态,回执说明。
                 回执须与所选批次当前版本、内容指纹一致；凭证文件核对借方/贷方金额，余额表核对期末余额，逐分比较；
-                格式错误整单拒绝，差异入异常池但不自动重推、不自动调账，回执只登记 T+
+                格式错误整单拒绝，差异入异常清单但不自动重推、不自动调账，回执只登记 T+
                 已处理结果，不代表本系统重新入账。凭证状态可填已接收、已记账或失败。
               </p>
             </details>
@@ -1880,7 +1897,7 @@ function ReceiptsPanel({
             <div className="lw-section-head">
               <h3>回执与逐项结果</h3>
               <span className="tp-hint">
-                差异项进入异常池后需人工核对；本工作台不自动重试、不自动重推
+                差异项进入异常清单后需人工核对；本工作台不自动重试、不自动重推
               </span>
             </div>
             {detail.receipts.length === 0 ? (
@@ -2185,7 +2202,7 @@ function ReconPanel({
       );
       setNotice(
         run.diff_count === 0
-          ? `对账运行 v${run.version_no} 已完成：差异归零（${run.matched_count} 个科目逐分一致）${run.idempotent_replay ? '，幂等重放未重复生成版本' : ''}。差异归零后方可由独立复核人签认。`
+          ? `对账运行 v${run.version_no} 已完成：差异归零（${run.matched_count} 个科目逐分一致）${run.idempotent_replay ? '，已沿用原版本' : ''}。差异归零后方可由独立复核人签认。`
           : `对账运行 v${run.version_no} 已完成：发现 ${run.diff_count} 项差异（阻断 ${run.blocking_diff_count} 项），差异不自动抹平、不自动调账，请查看差异清单并下载差异报告追溯凭证。`,
       );
       setRunKey(newReconIdempotencyKey());
@@ -2551,9 +2568,9 @@ function ReconPanel({
                 <div className="lw-form">
                   <div className="lw-form-grid">
                     <label className="dw-field">
-                      <span>对账运行幂等键（同键重试不重复生成版本）</span>
+                      <span>对账申请编号（相同申请不重复生成版本）</span>
                       <input
-                        aria-label="对账运行幂等键"
+                        aria-label="对账申请编号"
                         value={runKey}
                         disabled={busy}
                         onChange={(event) => setRunKey(event.target.value)}

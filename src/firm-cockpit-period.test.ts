@@ -35,7 +35,7 @@ function button(node: ReactNode, label: string): (() => void) | undefined {
   }
 }
 
-describe('全所工作台跳转保留当前服务月份', () => {
+describe('各单位工作安排跳转保留当前服务月份', () => {
   it.each(['客户进度', '新增客户'])('%s 回调传递当前快照的月份', (label) => {
     const onMonthly = vi.fn(),
       onOnboarding = vi.fn();

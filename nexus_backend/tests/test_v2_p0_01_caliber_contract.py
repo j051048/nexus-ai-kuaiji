@@ -586,6 +586,9 @@ def test_external_t_primary_monthly_delivery_gate(ready_case):
         "independent_review_missing",
         "tplus_receipt_missing",
     } & {item["code"] for item in final_readiness["blockers"]}
+    assert "tplus_readback_missing" in {x["code"] for x in final_readiness["blockers"]}
+    from test_t18_delivery_integrity import six
+    six(c)
     package = freeze(c)
     assert package["status"] == "frozen"
 

@@ -154,7 +154,7 @@ describe('E2/E3/E5 只读比对与经营分析类型与边界文案', () => {
 });
 
 describe('E2/E3/E5 对账与经营分析挂载与渲染', () => {
-  it('单据工作台分区包含对账与经营分析，且挂载 AnalyticsWorkbench', () => {
+  it('业务单据分区包含对账与经营分析，且挂载 AnalyticsWorkbench', () => {
     const ids = ledgerSections.map((item) => item.id);
     expect(ids).toContain('analytics');
     expect(ledgerSections.find((item) => item.id === 'analytics')?.label).toBe('对账与经营分析');

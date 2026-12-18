@@ -466,7 +466,7 @@ export function FirmCockpit({
       <header className="cockpit-heading">
         <div>
           <p className="eyebrow">集团共享财务中心</p>
-          <h1>全所工作台</h1>
+          <h1>各单位工作安排</h1>
           <p>各子公司月结进度、待协调事项和分管会计安排，在这里一目了然。</p>
         </div>
         <div className="cockpit-actions">

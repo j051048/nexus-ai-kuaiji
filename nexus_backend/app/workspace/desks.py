@@ -29,7 +29,6 @@ DESKS = {
         "bridge_return",
     ),
     "archive": ("delivery", "export", "material", "case"),
-    "management": ("alert", "approval", "case", "delivery", "fee_variance", "bridge_return"),
 }
 DUTIES = {
     "funds_operator": "cashier",
@@ -47,7 +46,7 @@ def desk_books(conn, actor, role):
     if role in FIRM_MANAGERS:
         # Management may inspect other queues. Every row still comes from
         # the ordinary workspace projection, including maker/reviewer checks.
-        return dict.fromkeys(("management", "accountant", "cashier", "tax", "reviewer", "archive"))
+        return dict.fromkeys(("accountant", "cashier", "tax", "reviewer", "archive"))
     if role not in ("reviewer", "operator"):
         return {}
     rows = conn.execute(
@@ -86,7 +85,7 @@ def require_desk(conn, actor, role, desk):
     return grants[desk]
 
 
-def task_scope(conn, actor, role, desk, company_id, period):
+def task_scope(conn, actor, role, desk, company_id, period, book_id=None):
     clauses, params = [], []
     if desk:
         books = require_desk(conn, actor, role, desk)
@@ -107,6 +106,9 @@ def task_scope(conn, actor, role, desk, company_id, period):
         if company_id:
             clauses.append("company_id=?")
             params.append(company_id)
+    if book_id:
+        clauses.append("book_id=?")
+        params.append(book_id)
     if period:
         clauses.append("book_id IN (SELECT id FROM books WHERE firm_id=? AND period=?)")
         params.extend((actor.firm_id, period))

@@ -130,6 +130,7 @@ export interface JournalLine {
 }
 
 export interface Draft {
+  posting_preview?: import('./review-policy').FormalPosting | null;
   review_responsibility?: ReviewResponsibilityData;
   source_inactive?: boolean;
   id: string;

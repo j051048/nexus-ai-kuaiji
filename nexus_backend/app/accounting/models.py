@@ -98,6 +98,7 @@ class DraftUpdate(InputModel):
 
 
 class ApprovalRequest(InputModel):
+    expected_posting_fingerprint: StrictStr | None = Field(default=None, pattern="^[0-9a-f]{64}$")
     expected_version: int = Field(strict=True, ge=1)
     expected_policy_version: int | None = Field(default=None, strict=True, ge=0)
     review_reason: StrictStr = Field(default="", max_length=1000)

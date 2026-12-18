@@ -197,18 +197,67 @@
 }
 .catalog-editor-content {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 15px;
 }
 .catalog-editor-content label {
   display: grid;
   gap: 8px;
 }
-.catalog-editor-content textarea {
+.catalog-sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  gap: 10px;
+}
+.catalog-sheet-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.catalog-sheet-tools label {
+  min-width: 0;
+  font-weight: 600;
+}
+.catalog-sheet-fields {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+}
+.catalog-sheet input,
+.catalog-sheet select {
   width: 100%;
-  font-family: Consolas, 'Microsoft YaHei', monospace;
-  font-size: 12px;
-  line-height: 1.65;
-  background: #f7f9fc;
+  min-width: 0;
+  max-width: 100%;
+}
+.catalog-sheet-scroll {
+  overflow: auto;
+  max-height: 42vh;
+}
+.catalog-sheet table {
+  width: 100%;
+  text-align: left;
+  white-space: nowrap;
+}
+.catalog-sheet td,
+.catalog-sheet th {
+  padding: 4px;
+}
+.catalog-sheet th {
+  background: #f3f6fb;
+  position: sticky;
+  top: 0;
+}
+.catalog-sheet td input,
+.catalog-sheet td select {
+  min-width: 98px;
+}
+.catalog-sheet td input {
+  min-width: 130px;
 }
 .catalog-preview-note {
   display: flex;
@@ -258,8 +307,35 @@
   }
 }
 
-.catalog-areas{display:flex;flex-wrap:wrap;gap:2px;border-bottom:1px solid #ceddd8;margin-bottom:12px;background:white}
-.catalog-areas button{background:transparent;border:0;border-bottom:3px solid transparent;padding:10px 14px;color:#435853;font-size:14px;cursor:pointer}
-.catalog-areas button[aria-pressed=true]{border-color:#126b57;color:#095745;background:#eef7f3;font-weight:650}
-.catalog-areas button:hover{background:#f3f7f5}
-@media(max-width:620px){.catalog-areas button{padding:8px;font-size:13px}}
+.catalog-areas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  border-bottom: 1px solid #ceddd8;
+  margin-bottom: 12px;
+  background: white;
+}
+.catalog-areas button {
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  padding: 10px 14px;
+  color: #435853;
+  font-size: 14px;
+  cursor: pointer;
+}
+.catalog-areas button[aria-pressed='true'] {
+  border-color: #126b57;
+  color: #095745;
+  background: #eef7f3;
+  font-weight: 650;
+}
+.catalog-areas button:hover {
+  background: #f3f7f5;
+}
+@media (max-width: 620px) {
+  .catalog-areas button {
+    padding: 8px;
+    font-size: 13px;
+  }
+}

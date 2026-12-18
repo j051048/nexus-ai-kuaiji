@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { progress, groups, coverage } from './intake-progress';
+import { progress, groups, coverage, historyPage } from './intake-progress';
 
 it('核对进度只用真实分母，异常不混入重复', () => {
   expect(progress(180, 212)).toEqual({ percent: 85, left: 32 });
@@ -24,4 +24,12 @@ it('不把未知归为已匹配或已核销，笔数和金额各算各的', () =
     cents: 1920,
     matchedCents: 1856,
   });
+});
+
+it('全月分母、末页和权限变化不混用', () => {
+  expect(historyPage(0, 50, 52, 50)).toEqual({ first: 1, last: 50, previous: null, next: 50 });
+  expect(historyPage(50, 50, 52, 2)).toEqual({ first: 51, last: 52, previous: 0, next: null });
+  expect(historyPage(0, 50, 0, 0)).toEqual({ first: 0, last: 0, previous: null, next: null });
+  expect(() => historyPage(50, 50, 52, 1)).toThrow();
+  expect(() => historyPage(0, 0, 52, 0)).toThrow();
 });

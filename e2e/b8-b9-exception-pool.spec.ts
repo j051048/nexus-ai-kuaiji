@@ -25,9 +25,9 @@ function traceApi(page: Page) {
 async function openDocumentsSection(page: Page) {
   await page
     .getByRole('navigation', { name: '台账分区', exact: true })
-    .getByRole('button', { name: '单据链', exact: true })
+    .getByRole('button', { name: '业务单据', exact: true })
     .click();
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   const book = page.locator('.dw-book select');
@@ -36,7 +36,7 @@ async function openDocumentsSection(page: Page) {
 }
 
 async function waitDocuments(page: Page) {
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   const book = page.getByLabel('当前账套');
@@ -228,7 +228,7 @@ test('B8/B9 异常池：汇聚、分派、认领、处理、解决、重开与�
   await page.screenshot({ path: `${output}/02-pool-detail.png`, fullPage: true });
 
   await detail.getByRole('button', { name: '打开原单据', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await selectSeedBook(page, seedBook);

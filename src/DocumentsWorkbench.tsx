@@ -1867,11 +1867,11 @@ export function DocumentsWorkbench({
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <section className="dw" aria-label="单据工作台">
+    <section className="dw" aria-label="业务单据">
       <header className="dw-header">
         <div>
           <p className="dw-eyebrow">单据处理与台账</p>
-          <h1>单据工作台</h1>
+          <h1>业务单据</h1>
           <p className="dw-sub">
             收入、收款、计提、欠费与付款统一在此登记和流转；所有动作留痕，原始单据不删除。
           </p>

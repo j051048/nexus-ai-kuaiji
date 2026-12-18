@@ -1,4 +1,4 @@
-import { cny } from './value-baseline';
+import { boardCny as cny } from './finance-board-data';
 
 /** 法人口径与准则口径的展示片段：抽成纯组件，便于单测直接渲染核对文案。 */
 export type CoverageFinancial = {

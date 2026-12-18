@@ -104,7 +104,7 @@ describe('员工退回卡与企业财务待核验队列真实样本回归', () =
     );
   });
 
-  it('财务队列存在非空卡点汇总时不重复显示“需要我处理”，并将卡点融入单行队列表头', () => {
+  it('财务队列存在非空未完成事项汇总时不重复显示“需要我处理”，并将未完成事项融入单行队列表头', () => {
     const financeProfile: WorkspaceProfile = {
       role: 'finance',
       display_role: 'finance',
@@ -144,19 +144,19 @@ describe('员工退回卡与企业财务待核验队列真实样本回归', () =
       pagination: { total: 4, limit: 20, offset: 0, has_more: false },
     });
     expect(html.match(/需要我处理/g)).toHaveLength(1);
-    expect(html).toContain('当前页卡点：共享中心 4');
+    expect(html).toContain('当前页未完成事项：共享中心 4');
     expect(html).toContain('class="workspace-finance-backlog"');
   });
 
-  it('经营驾驶舱日常概览把首要风险与卡点放在趋势图之前', () => {
-    const insights = readFileSync(new URL('./FirmInsights.tsx', import.meta.url), 'utf8');
-    const riskLeadIdx = insights.indexOf('aria-label="首要风险与卡点"');
-    const chartsIdx = insights.indexOf('{chartsBlock}', riskLeadIdx);
+  it('数据看板日常概览把待处理事项放在趋势图之前', () => {
+    const insights = readFileSync(new URL('./FinanceBoard.tsx', import.meta.url), 'utf8');
+    const riskLeadIdx = insights.indexOf('fb-sheet');
+    const chartsIdx = insights.indexOf('fb-history', riskLeadIdx);
     expect(riskLeadIdx).toBeGreaterThan(0);
     expect(chartsIdx).toBeGreaterThan(riskLeadIdx);
   });
 
-  it('集团总览多账套与未开通两家企业按钮带有各自企业无障碍标识并保留高亮焦点类', () => {
+  it('各单位进度多账套与未开通两家企业按钮带有各自企业无障碍标识并保留高亮焦点类', () => {
     const snapshot: FirmSnapshot = {
       period: '2026-10',
       summary: {

@@ -184,6 +184,35 @@ export function workspaceRouteUrl(
   // arbitrary query strings, tokens, uploaded content or accounting facts.
   const previous = new URLSearchParams(existingSearch);
   const query = new URLSearchParams();
+  // Keep only known in-page destinations, never free text or a previous book's selection.
+  if (
+    previous.get('from') === 'insights' &&
+    route.bookId &&
+    route.bookId === previous.get('book') &&
+    ['accounting', 'closing', 'materials'].includes(route.view)
+  )
+    query.set('from', 'insights');
+  const desk = previous.get('desk');
+  const panels: Partial<Record<WorkspaceView, string[]>> = {
+    catalog: ['tree', 'aux', 'map', 'word', 'templates'],
+    workbench: ['import', 'stock'],
+    accounting: ['vouchers'],
+    review: ['review'],
+    'formal-books': ['cash', 'manual', 'periodic', 'reports', 'trial', 'detail', 'auxiliary'],
+    documents: ['tplus', 'documents', 'tax', 'analytics'],
+  };
+  if (desk && panels[route.view]?.includes(desk) && (previous.get('book') ?? '') === route.bookId) {
+    query.set('desk', desk);
+    if (route.view === 'formal-books') {
+      const statement = previous.get('statement');
+      if (desk === 'reports' && statement && ['profit', 'balance', 'cash'].includes(statement))
+        query.set('statement', statement);
+      if (desk === 'periodic' && previous.get('action') === 'closing')
+        query.set('action', 'closing');
+    }
+    const item = previous.get('item');
+    if (item && /^[0-7]-[0-9]{1,2}$/.test(item)) query.set('item', item);
+  }
   // A pending-source link is exact, not permission. Keep even invalid explicit
   // values for the source panel to reject; never silently open a newer item.
   if (

@@ -9,7 +9,7 @@ from ..accounting.domain import AccountingError
 from ..accounting.database import PostgresConnection
 from ..accounting.service import AccountingService, now
 from ..posting.service import PostingService
-from ..documents.month_end import month_check, reviewer_active
+from ..documents.month_end import reviewer_active
 from ..reports.models import ReportCommand
 from ..reports.service import ReportService
 from ..subledger.service import SubledgerService
@@ -101,25 +101,13 @@ class CloseService:
         bank = self.subledger.bank_reconciliation_in_transaction(
             conn, actor, book["id"], trial=trial
         )
-        unposted = conn.execute(
-            "SELECT COUNT(*) FROM periodic_drafts d JOIN periodic_runs r ON r.id=d.run_id "
-            "WHERE d.book_id=? AND d.period=? AND d.status<>'posted' AND r.status<>'void'",
-            (book["id"], period),
-        ).fetchone()[0]
-        from .period_end import period_end, review_queue
+        from .period_end import period_end, posting_check
         from ..periodic.authority import closing_plan, closing_stage
 
         plan = closing_plan(conn, book)
         end = period_end(conn, book, trial, self.db, plan)
         stage = end.get("stage") if end else None
-        unapproved = review_queue(conn, book["id"])
-        manual_pending = conn.execute(
-            "SELECT COUNT(*) FROM manual_review_requests m WHERE m.book_id=? "
-            "AND NOT EXISTS(SELECT 1 FROM manual_review_withdrawals w WHERE w.request_id=m.id) "
-            "AND NOT EXISTS(SELECT 1 FROM vouchers v WHERE v.review_request_id=m.id)",
-            (book["id"],),
-        ).fetchone()[0]
-
+        unposted, manual_pending, unapproved, evidence = posting_check(conn, book)
         report_content = json.loads(report["content_json"])
         checks = [
             {
@@ -172,9 +160,8 @@ class CloseService:
         ]
         from ..periodic.register import register_check
 
-        evidence = month_check(conn, book)
         missing_month = bool(evidence and evidence["status"] == "blocked")
-        records = register_check(conn, book, trial)
+        records = register_check(conn, book, trial, actor)
         if records:
             if not evidence:
                 evidence = {"status": "pass", "detail": {"pending": [], "total": 0}}
@@ -207,7 +194,7 @@ class CloseService:
             "unposted_periodic": ("复核会计", "复核期末草稿并完成记账，再重新预检。", "periodic"),
             "unapproved_drafts": (
                 "复核会计",
-                "逐项复核待审凭证，处理退回事项后重新预检。",
+                "核对未制单、待审核和未记账事项，完成记账后重新预检。",
                 "review",
             ),
             "unposted_manual": (

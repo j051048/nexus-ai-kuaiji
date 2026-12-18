@@ -48,6 +48,17 @@ def build_posting_router(actor_dependency):
     ):
         return posting.reverse_voucher(current, voucher_id, payload)
 
+    @router.get("/books/{book_id}/voucher-register")
+    def register(
+        book_id: str,
+        limit: int = Query(default=30, ge=1, le=100),
+        offset: int = Query(default=0, ge=0, le=1_000_000),
+        q: str = Query(default="", max_length=100),
+        current=Depends(actor_dependency),
+        posting=Depends(service),
+    ):
+        return posting.register(current, book_id, limit, offset, q)
+
     @router.get("/books/{book_id}/vouchers")
     def vouchers(
         book_id: str,
@@ -98,6 +109,10 @@ def build_posting_router(actor_dependency):
                 "scope": posting._read_scope(book),
                 "entries": posting.daily_journal_in_transaction(conn, current, book_id),
             }
+
+    @router.get("/books/{book_id}/aux-choices")
+    def aux_choices(book_id:str,current=Depends(actor_dependency),posting=Depends(service)):
+        return posting.aux_choices(current,book_id)
 
     @router.get("/books/{book_id}/aux-ledger")
     def aux_ledger(

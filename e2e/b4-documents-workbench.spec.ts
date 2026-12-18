@@ -20,15 +20,15 @@ function traceApi(page: Page) {
 async function openDocumentsFromNav(page: Page) {
   await page
     .getByRole('navigation', { name: '主导航', exact: true })
-    .getByRole('button', { name: '单据工作台', exact: true })
+    .getByRole('button', { name: '业务单据', exact: true })
     .click();
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
 }
 
 async function waitDocuments(page: Page) {
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   const book = page.getByLabel('当前账套');
@@ -77,7 +77,7 @@ async function selectRow(page: Page, summary: string) {
   await expect(page.locator('.dw-detail')).toBeVisible({ timeout: 20_000 });
 }
 
-test('B4 单据工作台：我的待办筛选、权限隔离与批量复核/退回部分失败回显', async ({
+test('B4 业务单据：我的待办筛选、权限隔离与批量复核/退回部分失败回显', async ({
   page,
   context,
   request,
@@ -230,7 +230,7 @@ test('B4 单据工作台：我的待办筛选、权限隔离与批量复核/退�
   await expect(todoRow(page, summaryC)).toBeVisible();
 });
 
-test('B4 单据工作台：异常原因审计、附件跳转、来源/凭证跳转与详情加载失败可见', async ({
+test('B4 业务单据：异常原因审计、附件跳转、来源/凭证跳转与详情加载失败可见', async ({
   page,
   request,
 }) => {
@@ -388,12 +388,12 @@ test('B4 单据工作台：异常原因审计、附件跳转、来源/凭证跳�
   const voucherCard = page.locator('.dw-vouchers');
   await expect(voucherCard).toContainText('记字E2E-0001号');
   await voucherCard.getByRole('button', { name: '在总账与凭证中查看凭证', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).not.toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).not.toBeVisible({
     timeout: 30_000,
   });
   await page.screenshot({ path: `${output}/07-voucher-jump.png`, fullPage: true });
 
-  // 回到单据工作台：来源台账跳转把用户带到付款台账分区。
+  // 回到业务单据：来源台账跳转把用户带到付款台账分区。
   await openDocumentsFromNav(page);
   await waitDocuments(page);
   await selectSeedBook(page, seedBook);

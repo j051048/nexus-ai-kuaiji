@@ -615,7 +615,7 @@ class DocumentService:
             ).fetchone()
             if document is None:
                 raise AccountingError("单据已不可用", 409)
-            self._check_receivable(conn, document)
+            self._check_receivable(conn, actor, document)
         updated = conn.execute(
             "UPDATE accounting_document_vouchers SET voucher_id=? "
             "WHERE id=? AND voucher_id IS NULL",
@@ -881,6 +881,7 @@ class DocumentService:
         self,
         actor,
         *,
+        book_id=None,
         company_id=None,
         period=None,
         status=None,
@@ -922,6 +923,9 @@ class DocumentService:
                 "c.status='active'",
             ]
             params = [actor.firm_id]
+            if book_id is not None:
+                clauses.append("b.id=?")
+                params.append(book_id)
             if company_id is not None:
                 clauses.append("b.company_id=?")
                 params.append(company_id)
@@ -1124,7 +1128,7 @@ class DocumentService:
             if row["document_type"] == "income_confirmation":
                 from ..connectors.income import verify_income
 
-                verify_income(conn, row, counterparty, document_date, total)
+                verify_income(conn, row, counterparty, document_date, total, actor=actor)
             if payload.lines is not None:
                 conn.execute(
                     "DELETE FROM accounting_document_lines "
@@ -1190,7 +1194,7 @@ class DocumentService:
                 "document metric telemetry %s failed and was ignored", event_type, exc_info=True
             )
 
-    def _check_receivable(self, conn, row):
+    def _check_receivable(self, conn, actor, row):
         kind = row["document_type"]
         if kind not in ("arrears_settlement", "income_confirmation"):
             return
@@ -1203,6 +1207,7 @@ class DocumentService:
                 row["counterparty"],
                 row["document_date"],
                 row["total_amount_cents"],
+                actor=actor,
                 ready=True,
             )
         # Legacy documents have no contract key. Overlapping credits for this
@@ -1320,7 +1325,7 @@ class DocumentService:
             ).fetchone()[0]
             if not count:
                 raise AccountingError("单据没有明细行，不能提交复核", 409)
-            self._check_receivable(conn, row)
+            self._check_receivable(conn, actor, row)
             at = now()
             previous = row["status"]
             conn.execute(
@@ -1369,7 +1374,7 @@ class DocumentService:
                 raise AccountingError("制单人或提交人不能复核自己的单据，请由独立复核人处理", 403)
             at = now()
             if approve:
-                self._check_receivable(conn, row)
+                self._check_receivable(conn, actor, row)
             status = "approved" if approve else "rejected"
             note = payload.note
             conn.execute(
@@ -1846,7 +1851,7 @@ class DocumentService:
                 return existing
             if row["status"] != "approved":
                 raise AccountingError("只有已批准单据可以生成凭证", 409)
-            self._check_receivable(conn, row)
+            self._check_receivable(conn, actor, row)
             link = self._voucher_link(conn, row["id"], "generation")
             attempt = 1 if link is None else int(link["attempt"]) + 1
             policy = self.review_policy.policy_in_transaction(conn, book_id)

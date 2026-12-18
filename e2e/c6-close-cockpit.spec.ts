@@ -10,11 +10,11 @@ async function openCockpit(page: Page) {
   await expect(page.getByRole('heading', { name: '客户月度工作', exact: true })).toBeVisible({
     timeout: 30_000,
   });
-  await page.getByRole('button', { name: '月结驾驶舱', exact: true }).click();
-  await expect(page.getByLabel('驾驶舱公司筛选')).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: '结账进度', exact: true }).click();
+  await expect(page.getByLabel('结账单位筛选')).toBeVisible({ timeout: 20_000 });
 }
 
-test('C6 月结驾驶舱：真实进度汇总、公司/状态筛选、只读与跳转', async ({ page, request }) => {
+test('C6 结账进度：真实进度汇总、公司/状态筛选、只读与跳转', async ({ page, request }) => {
   mkdirSync(output, { recursive: true });
   const headers = await identity(request, 'accountant');
   const tag = crypto.randomUUID().slice(0, 8);
@@ -54,7 +54,7 @@ test('C6 月结驾驶舱：真实进度汇总、公司/状态筛选、只读与�
   await choosePersona(page, 'accountant');
   await openCockpit(page);
 
-  const region = page.getByLabel('月结驾驶舱', { exact: true });
+  const region = page.getByLabel('结账进度', { exact: true });
   const bookCard = region.locator('article.close-cockpit-book').filter({ hasText: companyName });
   await expect(bookCard).toBeVisible({ timeout: 30_000 });
   await expect(region).toContainText('只读汇总');
@@ -90,7 +90,7 @@ test('C6 月结驾驶舱：真实进度汇总、公司/状态筛选、只读与�
         new URL(response.url()).searchParams.get('company_id') === company.id &&
         response.ok(),
     ),
-    page.getByLabel('驾驶舱公司筛选').selectOption(company.id),
+    page.getByLabel('结账单位筛选').selectOption(company.id),
   ]);
   await expect(region.locator('article.close-cockpit-book')).toHaveCount(1);
   await expect(bookCard).toBeVisible();
@@ -103,7 +103,7 @@ test('C6 月结驾驶舱：真实进度汇总、公司/状态筛选、只读与�
         new URL(response.url()).searchParams.get('status') === 'blocked' &&
         response.ok(),
     ),
-    page.getByLabel('驾驶舱状态筛选').selectOption('blocked'),
+    page.getByLabel('结账状态筛选').selectOption('blocked'),
   ]);
   await expect(region.locator('article.close-cockpit-book')).toHaveCount(0);
   await expect(region).toContainText('当前条件下没有可汇总的账套。');
@@ -114,7 +114,7 @@ test('C6 月结驾驶舱：真实进度汇总、公司/状态筛选、只读与�
         new URL(response.url()).searchParams.get('status') === 'in_progress' &&
         response.ok(),
     ),
-    page.getByLabel('驾驶舱状态筛选').selectOption('in_progress'),
+    page.getByLabel('结账状态筛选').selectOption('in_progress'),
   ]);
   await expect(bookCard).toBeVisible();
 
@@ -126,10 +126,10 @@ test('C6 月结驾驶舱：真实进度汇总、公司/状态筛选、只读与�
         new URL(response.url()).searchParams.get('period') === '2026-09' &&
         response.ok(),
     ),
-    page.getByLabel('驾驶舱期间').fill('2026-09'),
+    page.getByLabel('结账期间').fill('2026-09'),
   ]);
   await expect(region).toContainText('当前条件下没有可汇总的账套。');
-  await expect(page.getByLabel('驾驶舱期间')).toHaveValue('2026-09');
+  await expect(page.getByLabel('结账期间')).toHaveValue('2026-09');
   await Promise.all([
     page.waitForResponse(
       (response) =>
@@ -137,11 +137,11 @@ test('C6 月结驾驶舱：真实进度汇总、公司/状态筛选、只读与�
         new URL(response.url()).searchParams.get('period') === '2026-10' &&
         response.ok(),
     ),
-    page.getByLabel('驾驶舱期间').fill('2026-10'),
+    page.getByLabel('结账期间').fill('2026-10'),
   ]);
   await expect(bookCard).toBeVisible();
 
-  // 节点跳转：收入确认 → 单据工作台并预选收入确认单类型与对应账套。
+  // 节点跳转：收入确认 → 业务单据并预选收入确认单类型与对应账套。
   await Promise.all([
     page.waitForResponse(
       (response) =>
@@ -151,7 +151,7 @@ test('C6 月结驾驶舱：真实进度汇总、公司/状态筛选、只读与�
     ),
     bookCard.locator('li[data-node="income"] button').click(),
   ]);
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await expect(page.getByLabel('当前账套')).toHaveValue(book.id);
@@ -164,7 +164,7 @@ test('C6 月结驾驶舱：真实进度汇总、公司/状态筛选、只读与�
   await page.screenshot({ path: `${output}/02-income-jump.png`, fullPage: true });
   expect(writes).toEqual([]);
 
-  // 欠费台账跳转：定位到单据工作台的“欠费结算”分区。
+  // 欠费台账跳转：定位到业务单据的“欠费结算”分区。
   await page.goto('/workspace/monthly?period=2026-10', { waitUntil: 'domcontentloaded' });
   await openCockpit(page);
   await Promise.all([
@@ -174,10 +174,10 @@ test('C6 月结驾驶舱：真实进度汇总、公司/状态筛选、只读与�
         new URL(response.url()).searchParams.get('company_id') === company.id &&
         response.ok(),
     ),
-    page.getByLabel('驾驶舱公司筛选').selectOption(company.id),
+    page.getByLabel('结账单位筛选').selectOption(company.id),
   ]);
   await page.locator(`li[data-node="arrears"] button`).click();
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await expect(page.getByLabel('当前账套')).toHaveValue(book.id);

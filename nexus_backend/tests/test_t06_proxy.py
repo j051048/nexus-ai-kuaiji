@@ -20,7 +20,7 @@ from test_opt07_writeoff import (
 )  # noqa: F401
 
 
-def proof(c, path):
+def proof(c, path, *, structured=False):
     service = DocumentService(c.db)
     bid = c.book["id"]
     doc = service.create(
@@ -46,12 +46,13 @@ def proof(c, path):
         bid,
         doc["id"],
         DocumentApprove(
-            expected_version=sub["version"], note="车队补证原件核实 HT-06 合成代付方代付 CD-62"
+            expected_version=sub["version"],
+            note="已核对车队原件" if structured else "车队补证原件核实 HT-06 合成代付方代付 CD-62",
         ),
     )
 
 
-def scenario(c, tmp_path):
+def scenario(c, tmp_path, *, structured=False):
     bid = c.book["id"]
     item = c.item("合成客户甲", "receivable", "14400.00", 5, "1122")
 
@@ -125,7 +126,7 @@ def scenario(c, tmp_path):
     assert _remaining(c, item) == 720000
     with pytest.raises(AccountingError, match="代付"):
         create(proxy)
-    doc = proof(c, tmp_path)
+    doc = proof(c, tmp_path, structured=structured)
     from app.writeoff.proxy import Checks, Check
 
     checks = Checks(c.writeoff)
@@ -137,6 +138,21 @@ def scenario(c, tmp_path):
         attachment_id=doc["attachments"][0]["id"],
         reason="出纳已向车队核实代付依据",
     )
+    # Even an exact memo match cannot authorize a new confirmation.
+    with pytest.raises(AccountingError, match="关联"):
+        checks.confirm(c.viewer, bid, record)
+    if structured:
+        with pytest.raises(AccountingError):
+            checks.link(c.viewer, bid, record)
+        with pytest.raises(AccountingError):
+            checks.link(c.reviewer, bid, record.model_copy(update={"version": 1}))
+        assert checks.link(c.reviewer, bid, record)["replay"] is False
+        assert checks.link(c.reviewer, bid, record)["replay"] is True
+        link = checks.list(c.viewer, bid)["links"][0]
+        assert link["receipt_id"] == proxy and link["item_id"] == item["id"]
+        assert link["attachment_id"] == record.attachment_id and "HT-06" in link["summary"]
+    else:
+        assert checks.link(c.reviewer, bid, record)["replay"] is False
     with pytest.raises(AccountingError):
         checks.confirm(c.maker, bid, record)
     for change in ({"version": 1}, {"receipt_id": normal}, {"attachment_id": "wrong"}):
@@ -144,7 +160,23 @@ def scenario(c, tmp_path):
             checks.confirm(c.viewer, bid, record.model_copy(update=change))
     assert checks.confirm(c.viewer, bid, record)["replay"] is False
     assert checks.confirm(c.viewer, bid, record)["replay"] is True
-    assert any(r["receipt_id"] == proxy for r in checks.list(c.maker, bid)["confirmed"])
+    assert any(
+        r["receipt_id"] == proxy and r["active"] for r in checks.list(c.maker, bid)["confirmed"]
+    )
+    if structured:
+        from app.accounting.models import BookMemberGrant
+
+        c.directory.grant_book_member(
+            c.manager, bid, c.reviewer.user_id, BookMemberGrant(role="viewer")
+        )
+        with pytest.raises(AccountingError, match="审核权限"):
+            create(proxy)
+        assert not checks.list(c.maker, bid)["confirmed"][0]["active"]
+        assert not checks.list(c.viewer, bid)["links"]
+        assert checks.link(c.manager, bid, record)["replay"] is False
+        c.directory.grant_book_member(
+            c.manager, bid, c.reviewer.user_id, BookMemberGrant(role="reviewer")
+        )
     assert _remaining(c, item) == 720000
     duty.revoke(c.manager, bid, grant["id"], reason="出纳撤权后旧证明待重核")
     with pytest.raises(AccountingError):
@@ -243,6 +275,10 @@ def verify_trace(c, detail, doc):
 
 def test_two_same_amount_receipts_require_current_cashier_and_approved_attachment(case, tmp_path):
     scenario(case, tmp_path)
+
+
+def test_structured_proxy_handoff_without_memo_syntax(case, tmp_path):
+    scenario(case, tmp_path, structured=True)
 
 
 def test_t456_recovery_contract():

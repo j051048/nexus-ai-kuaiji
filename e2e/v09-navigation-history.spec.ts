@@ -450,12 +450,12 @@ for (const [device, viewport] of [
     });
     await page.setViewportSize(viewport);
     await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: '全所工作台', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '各单位工作安排', exact: true })).toBeVisible();
     await openNavigation(page);
     const nav = page.getByRole('navigation', { name: '主导航', exact: true });
     for (const name of ['子公司账套', '总账与凭证', '批量复核', '冲销与调整'])
       await expect(nav.getByRole('button', { name, exact: true })).toHaveCount(0);
-    await expect(nav.getByRole('button', { name: '集团总览', exact: true })).toBeVisible();
+    await expect(nav.getByRole('button', { name: '各单位进度', exact: true })).toBeVisible();
     await expect(nav.getByRole('button', { name: '报税与月结', exact: true })).toBeVisible();
     const settings = nav.locator('details[aria-label="设置"]');
     await settings.locator('summary').click();
@@ -463,7 +463,7 @@ for (const [device, viewport] of [
       settings.getByRole('button', { name: '子公司与人员', exact: true }),
     ).toBeVisible();
     await expect(
-      settings.getByRole('button', { name: '分管权限矩阵', exact: true }),
+      settings.getByRole('button', { name: '人员分工与权限', exact: true }),
     ).toBeVisible();
     await noOverflow(page);
     await page.screenshot({

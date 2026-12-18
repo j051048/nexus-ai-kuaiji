@@ -63,7 +63,7 @@ test('V07 事务所负责人复用原使用说明，先安排客户责任与期�
   await help.click();
   const dialog = page.getByRole('dialog', { name: '从可靠的第一笔账开始', exact: true });
   const instructions = dialog.locator('[aria-label="当前岗位入门说明"]');
-  await expect(instructions).toContainText('集团经营驾驶舱与集团总览');
+  await expect(instructions).toContainText('数据看板与各单位进度');
   await expect(instructions).toContainText('催办责任人');
   await expect(instructions).not.toContainText('选择报销');
   await dialog.screenshot({ path: 'tmp_test/v07/green/firm-help-desktop.png' });

@@ -283,6 +283,10 @@ class ChuguanContractAdapter(ConnectorAdapter):
         "end_date": "结束日期",
         "amount": "合同金额",
         "status": "合同状态",
+        "change_type": "变更类型",
+        "effective_date": "变更生效日期",
+        "vehicle": "车牌号",
+        "driver": "驾驶员",
     }
     required = ("contract_no", "customer_name", "amount")
     default_mapping = dict(fields)
@@ -302,9 +306,34 @@ class ChuguanContractAdapter(ConnectorAdapter):
         if amount <= 0:
             raise ValueError("合同金额须大于 0")
         status = _bounded(values, "status", "合同状态", max_length=20)
+        change = _text(values, "change_type")
+        effective = _date(values, "effective_date", "变更生效日期", options, optional=True)
+        vehicle = _bounded(values, "vehicle", "车牌号", max_length=32)
+        driver = _bounded(values, "driver", "驾驶员", max_length=80)
+        additions = {}
+        if re.search(r"@\d{4}-\d{2}-\d{2}$", contract_no):
+            raise ValueError("合同编号末尾的 @日期 保留给变更版本")
+        if change or effective:
+            if change not in ("续签", "换车", "换司机", "终止") or not effective:
+                raise ValueError("变更须填写续签、换车、换司机或终止及生效日期")
+            if not start or not end or not signed or signed > effective or effective < start:
+                raise ValueError("变更须填写整份合同起止、签订日期，签订日期不得迟于生效日期")
+            if change == "换车" and not vehicle or change == "换司机" and not driver:
+                raise ValueError("换车或换司机须填写对应的新车牌号或驾驶员")
+            if change == "终止":
+                if status != "终止":
+                    raise ValueError("终止合同须填写终止状态")
+            elif status not in ("有效", "生效", "active", "执行中") or effective > end:
+                raise ValueError("请核对变更后的有效状态及生效日期")
+            additions.update(change_type=change, effective_date=effective)
+        if vehicle:
+            additions["vehicle"] = vehicle
+        if driver:
+            additions["driver"] = driver
         return {
-            "external_key": contract_no,
+            "external_key": contract_no + "@" + effective if change else contract_no,
             "record": {
+                **additions,
                 "contract_no": contract_no,
                 "customer_name": customer,
                 "contract_name": name,

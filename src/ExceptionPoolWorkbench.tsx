@@ -47,7 +47,7 @@ function bookTitle(book: Book): string {
   return `${book.company_name ? `${book.company_name} · ` : ''}${book.name} · ${book.period}`;
 }
 
-/** 单据工作台内的异常池 / 自动化指标分区容器：共享当前账套选择，不新增独立路由。 */
+/** 业务单据内的异常池 / 自动化指标分区容器：共享当前账套选择，不新增独立路由。 */
 export function ExceptionPoolWorkbench({
   section,
   session,

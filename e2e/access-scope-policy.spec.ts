@@ -20,13 +20,13 @@ for (const width of [1440, 390]) {
     expect(grant.ok()).toBe(true);
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/workspace/firm');
-    await expect(page.getByRole('heading', { name: '全所工作台', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '各单位工作安排', exact: true })).toBeVisible();
     await openNavigation(page);
     const settings = page
       .getByRole('navigation', { name: '主导航', exact: true })
       .locator('details[aria-label="设置"]');
     await settings.locator('summary').click();
-    await settings.getByRole('button', { name: '分管权限矩阵', exact: true }).click();
+    await settings.getByRole('button', { name: '人员分工与权限', exact: true }).click();
     const panel = page.getByRole('region', { name: '岗位范围与期限' });
     await expect(panel).toBeVisible();
     const member = panel.getByLabel('岗位成员');

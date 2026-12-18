@@ -206,7 +206,7 @@ class ReportService:
             for row in conn.execute(sql, params)
         }, closing_vouchers
 
-    def _cash_flow(self, conn, book, cash_account_ids, accounts):
+    def _cash_source(self, conn, book):
         closing_vouchers = [
             row[0]
             for row in conn.execute(
@@ -216,7 +216,7 @@ class ReportService:
             )
         ]
         sql = (
-            "SELECT v.id AS voucher_id,v.voucher_no,v.voucher_date,l.account_id,l.debit_cents,"
+            "SELECT v.id AS voucher_id,v.voucher_type,v.voucher_no,v.voucher_date,v.description,l.code_snapshot,l.name_snapshot,l.account_id,l.debit_cents,"
             "l.credit_cents,l.line_no FROM voucher_lines l JOIN vouchers v ON v.id=l.voucher_id "
             "WHERE v.book_id=? AND v.voucher_date LIKE ? "
         )
@@ -229,6 +229,13 @@ class ReportService:
         by_voucher = {}
         for row in rows:
             by_voucher.setdefault(row["voucher_id"], []).append(row)
+        return by_voucher
+
+    def _cash_flow(self, conn, book, cash_account_ids, accounts):
+        from .cash_allocation import current_decisions, classify, validate, source_hash
+
+        by_voucher = self._cash_source(conn, book)
+        decisions = current_decisions(conn, book["id"])
         operating = investing = financing = unclassified = 0
         unclassified_count = 0
         unclassified_absolute = 0
@@ -238,6 +245,40 @@ class ReportService:
             if not cash:
                 continue
             noncash = [line for line in lines if line["account_id"] not in cash_account_ids]
+            decision = decisions.get(lines[0]["voucher_id"])
+            if decision:
+                source = source_hash(cash, noncash)
+                parts = json.loads(decision["parts_json"])
+                if decision["stage"] != "reviewed" or decision["source_hash"] != source:
+                    unclassified += sum(r["debit_cents"] - r["credit_cents"] for r in cash)
+                    unclassified_count += 1
+                    unclassified_absolute += sum(
+                        r["debit_cents"] + r["credit_cents"] for r in noncash
+                    )
+                    continue
+                validate(parts, noncash)
+                direction = {r["line_no"]: 1 if r["credit_cents"] else -1 for r in noncash}
+                for part in parts:
+                    amount = direction[part["line"]] * part["cents"]
+                    kind = part["category"]
+                    if kind == "operating":
+                        operating += amount
+                    elif kind == "investing":
+                        investing += amount
+                    else:
+                        financing += amount
+                    allocations.append(
+                        dict(
+                            voucher_id=decision["voucher_id"],
+                            line=part["line"],
+                            kind=kind,
+                            cash_lines=[r["line_no"] for r in cash],
+                            amount_cents=amount,
+                            decision_id=decision["id"],
+                            decision_revision=decision["revision"],
+                        )
+                    )
+                continue
             if len(cash) > 1 and not noncash:
                 continue
             if len(cash) != 1 or not noncash:
@@ -255,18 +296,13 @@ class ReportService:
                 continue
             for line, amount in zip(noncash, parts):
                 account = accounts.get(line["account_id"], {})
-                category = account.get("category")
-                if account.get("code", "").startswith(
-                    ("1122", "2202", "2203", "2204")
-                ) or category in {"income", "expense"}:
+                kind = classify(account)
+                if kind == "operating":
                     operating += amount
-                    kind = "operating"
-                elif category in {"asset", "cost"}:
+                elif kind == "investing":
                     investing += amount
-                    kind = "investing"
-                elif category in {"liability", "equity"}:
+                elif kind == "financing":
                     financing += amount
-                    kind = "financing"
                 else:
                     unclassified += amount
                     unclassified_count += 1
@@ -707,6 +743,9 @@ class ReportService:
             if not lock:
                 raise AccountingError("期间未内部锁期，不能发布正式报表", 409)
             if book is not None:
+                from ..b04_close.period_end import require_posted_sources
+
+                require_posted_sources(conn, dict(book))
                 gate = external_completion_gate(
                     conn, dict(book), report=dict(row), stage="report_publish"
                 )

@@ -52,7 +52,10 @@ export type AgentNavigationView =
   | 'portfolio'
   | 'briefing';
 
+import { FinanceRail } from './FinanceRail';
+import type { FinanceBridge } from './finance-items';
 export function AgentNavigation({
+  finance,
   session,
   current,
   capabilities,
@@ -68,6 +71,7 @@ export function AgentNavigation({
   onNavigate,
   onAccountingFilter,
 }: {
+  finance?: FinanceBridge;
   session: Session;
   current: NavigationId | null;
   presentationNav?: PresentationNavItem[];
@@ -239,76 +243,91 @@ export function AgentNavigation({
             <span>共享财务中台</span>
           </div>
         </div>
-        <button
-          type="button"
-          className={'workbench-entry' + (workbenchActive ? ' active' : '')}
-          aria-label="岗位工作台"
-          aria-current={workbenchActive ? 'page' : undefined}
-          disabled={locked}
-          onClick={() => {
-            if (locked) return;
-            onNavigate('workbench');
-            setMobileOpen(false);
-          }}
-        >
-          <LayoutDashboard size={18} />
-          <span>
-            岗位工作台
-            <small>{presentationLabel ?? '我的岗位任务'}</small>
-          </span>
-        </button>
-        <nav aria-label="主导航" className="agent-primary-nav">
-          {presentationLabel && (
-            <p className="agent-nav-context" aria-label="当前工作视角">
-              {presentationLabel}
-            </p>
-          )}
-          {mainItems.map((item) => renderEntry(item, true))}
-          {dailyItems.length > 0 && (
-            <details className="nav-group" open={dailyItems.some((item) => item.id === current)}>
-              <summary>更多日常单据与台账</summary>
-              {dailyItems.map((item) => renderEntry(item))}
-            </details>
-          )}
-          {capabilities.accounting && (
-            <details
-              className="nav-group"
-              open={current !== null && ['accounting', 'review', 'revision'].includes(current)}
-            >
-              <summary>总账与凭证快捷入口</summary>
-              {accountingItems.map((item) => renderEntry(item))}
-              <button className="nav-item" disabled={locked} onClick={() => filter('pending')}>
-                <CheckCheck size={16} />
-                <span>待审核凭证</span>
-              </button>
-              <button className="nav-item" disabled={locked} onClick={() => filter('approved')}>
-                <FileCheck2 size={16} />
-                <span>审核与导出</span>
-              </button>
-            </details>
-          )}
-          {settingsItems.length > 0 && (
-            <details
-              className="nav-group agent-management-group"
-              aria-label="设置"
-              open={settingsItems.some((item) => item.id === current)}
-            >
-              <summary>中心配置与运维</summary>
-              <nav aria-label="设置入口">
-                {settings.map((group) => (
-                  <section
-                    key={group.id}
-                    className="agent-settings-section"
-                    aria-label={group.label}
-                  >
-                    <p className="agent-nav-context">{group.label}</p>
-                    {group.items.map((item) => renderEntry(item))}
-                  </section>
-                ))}
-              </nav>
-            </details>
-          )}
-        </nav>
+        {finance && (
+          <FinanceRail
+            key={session.scope_key}
+            state={finance}
+            caps={capabilities}
+            session={session}
+            locked={locked}
+            onAccess={onAccess}
+            close={() => setMobileOpen(false)}
+            expand={() => setMobileOpen(true)}
+          />
+        )}
+        <details className={finance ? 'finance-more' : 'plain-nav'} open={!finance || undefined}>
+          <summary hidden={!finance}>更多功能</summary>
+          <button
+            type="button"
+            className={'workbench-entry' + (workbenchActive ? ' active' : '')}
+            aria-label="我的工作"
+            aria-current={workbenchActive ? 'page' : undefined}
+            disabled={locked}
+            onClick={() => {
+              if (locked) return;
+              onNavigate('workbench');
+              setMobileOpen(false);
+            }}
+          >
+            <LayoutDashboard size={18} />
+            <span>
+              我的工作
+              <small>{presentationLabel ?? '我的岗位任务'}</small>
+            </span>
+          </button>
+          <nav aria-label="主导航" className="agent-primary-nav">
+            {presentationLabel && (
+              <p className="agent-nav-context" aria-label="当前工作视角">
+                {presentationLabel}
+              </p>
+            )}
+            {mainItems.map((item) => renderEntry(item, true))}
+            {dailyItems.length > 0 && (
+              <details className="nav-group" open={dailyItems.some((item) => item.id === current)}>
+                <summary>更多日常单据与台账</summary>
+                {dailyItems.map((item) => renderEntry(item))}
+              </details>
+            )}
+            {capabilities.accounting && (
+              <details
+                className="nav-group"
+                open={current !== null && ['accounting', 'review', 'revision'].includes(current)}
+              >
+                <summary>总账与凭证快捷入口</summary>
+                {accountingItems.map((item) => renderEntry(item))}
+                <button className="nav-item" disabled={locked} onClick={() => filter('pending')}>
+                  <CheckCheck size={16} />
+                  <span>待审核凭证</span>
+                </button>
+                <button className="nav-item" disabled={locked} onClick={() => filter('approved')}>
+                  <FileCheck2 size={16} />
+                  <span>审核与导出</span>
+                </button>
+              </details>
+            )}
+            {settingsItems.length > 0 && (
+              <details
+                className="nav-group agent-management-group"
+                aria-label="设置"
+                open={settingsItems.some((item) => item.id === current)}
+              >
+                <summary>中心配置与运维</summary>
+                <nav aria-label="设置入口">
+                  {settings.map((group) => (
+                    <section
+                      key={group.id}
+                      className="agent-settings-section"
+                      aria-label={group.label}
+                    >
+                      <p className="agent-nav-context">{group.label}</p>
+                      {group.items.map((item) => renderEntry(item))}
+                    </section>
+                  ))}
+                </nav>
+              </details>
+            )}
+          </nav>
+        </details>
         {!isStandalonePwa() && (
           <button
             type="button"

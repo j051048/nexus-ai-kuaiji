@@ -32,7 +32,13 @@ def _age_days(value, today):
         return None
 
 
-def _contract_rows(conn, book, period, fees, costs, vehicles, drivers):
+def _source(group, evidence):
+    group["source_count"] = group.get("source_count", 0) + 1
+    if group["source_count"] <= 100:
+        group.setdefault("evidence", []).append(evidence)
+
+
+def _contract_rows(conn, book, period, fees, costs, vehicles, drivers, trace):
     """Group only proven service-day relationships. Never distribute a shared or undated cost."""
     try:
         first = date.fromisoformat(period + "-01")
@@ -76,6 +82,7 @@ def _contract_rows(conn, book, period, fees, costs, vehicles, drivers):
                 contract=contract,
                 vehicle=vehicles[vehicle]["external_id"],
                 driver=drivers[d]["external_id"],
+                evidence=[],
                 fee_cents=0,
                 cost_cents=0,
                 outstanding_cents=0,
@@ -103,6 +110,20 @@ def _contract_rows(conn, book, period, fees, costs, vehicles, drivers):
     for r in fees:
         day = dates.get(r["source_file_id"], {}).get(r["source_row_number"])
         target = match(r["vehicle_id"], r["driver_id"], day)
+        if trace:
+            evidence = trace(
+                "fee",
+                r,
+                r["source_file_id"],
+                r["net_cents"],
+                row_no=r["source_row_number"],
+                day=day,
+                outstanding=open_amounts.get(r["id"]),
+            )
+            if r["vehicle_id"] in vehicles:
+                _source(vehicles[r["vehicle_id"]], evidence)
+            if target:
+                _source(target, evidence)
         if not target:
             missing_fee += r["net_cents"]
             continue
@@ -117,6 +138,19 @@ def _contract_rows(conn, book, period, fees, costs, vehicles, drivers):
         payload = json.loads(r["payload_json"])
         vehicle = ids.get(payload.get("vehicle_external_id"))
         target = match(vehicle, None, str(payload.get("date") or ""))
+        if trace:
+            evidence = trace(
+                r["kind"],
+                r,
+                r["source_id"],
+                r["amount_cents"],
+                day=payload.get("date"),
+                original_ref=r["original_ref"],
+            )
+            if vehicle:
+                _source(vehicles[vehicle], evidence)
+            if target:
+                _source(target, evidence)
         if not target:
             missing_cost += r["amount_cents"]
         else:
@@ -142,6 +176,36 @@ class FleetMetricsService:
             raise AccountingError("期间格式应为 YYYY-MM", 422)
         with self.db.transaction(actor=actor) as conn:
             book = self._book(conn, actor, book_id)
+            if book["period"] != period:
+                raise AccountingError("账套与查询期间不一致", 409)
+            detailed = book["permissions"]["edit"] or book["permissions"]["review"]
+            posted = (
+                {
+                    r["source_id"]: dict(
+                        id=r["id"],
+                        word=r["voucher_type"],
+                        number=r["voucher_no"],
+                        status=r["status"],
+                    )
+                    for r in conn.execute(
+                        "SELECT id,source_id,voucher_type,voucher_no,status FROM vouchers WHERE firm_id=? AND company_id=? AND book_id=? AND period=? AND source_kind='draft'",
+                        (book["firm_id"], book["company_id"], book_id, period),
+                    ).fetchall()
+                }
+                if detailed
+                else {}
+            )
+
+            def trace(kind, r, source_id, amount, **fields):
+                return dict(
+                    kind=kind,
+                    source_id=source_id,
+                    amount_cents=amount,
+                    draft_id=r["draft_id"],
+                    voucher=posted.get(r["draft_id"]),
+                    **fields,
+                )
+
             vehicles = {
                 row["id"]: {
                     "id": row["id"],
@@ -151,6 +215,7 @@ class FleetMetricsService:
                     "revenue_cents": 0,
                     "assigned_cost_cents": 0,
                     "cost_kind_cents": {"repair": 0, "insurance": 0, "oa": 0},
+                    "evidence": [],
                     "fee_batch_ids": set(),
                     "lease_contract_ids": set(),
                     "cost_batch_ids": set(),
@@ -165,7 +230,7 @@ class FleetMetricsService:
             }
             by_external = {v["external_id"]: v for v in vehicles.values()}
             fee_rows = conn.execute(
-                "SELECT r.id,r.source_file_id,r.source_row_number,r.driver_id,r.vehicle_id,r.net_cents,b.id AS batch_id "
+                "SELECT b.draft_id,r.id,r.source_file_id,r.source_row_number,r.driver_id,r.vehicle_id,r.net_cents,b.id AS batch_id "
                 "FROM tax_fee_batch_rows r JOIN tax_fee_batches b ON b.id=r.batch_id "
                 "WHERE b.book_id=? AND b.period=? AND b.status='reviewed' AND r.status='adopted'",
                 (book_id, period),
@@ -176,7 +241,7 @@ class FleetMetricsService:
                     vehicle["revenue_cents"] += int(row["net_cents"])
                     vehicle["fee_batch_ids"].add(row["batch_id"])
             lease_rows = conn.execute(
-                "SELECT p.amount_cents,c.id AS contract_id,c.vehicle_external_id "
+                "SELECT p.draft_id,p.amount_cents,c.id AS contract_id,c.vehicle_external_id "
                 "FROM lease_plan_rows p JOIN lease_contracts c ON c.id=p.contract_id "
                 "WHERE c.book_id=? AND p.period=? AND p.status='recognized' "
                 "AND p.kind='revenue' AND c.status IN ('active','terminated')",
@@ -187,9 +252,13 @@ class FleetMetricsService:
                 if vehicle:
                     vehicle["revenue_cents"] += int(row["amount_cents"])
                     vehicle["lease_contract_ids"].add(row["contract_id"])
+                    if detailed:
+                        _source(
+                            vehicle, trace("lease", row, row["contract_id"], row["amount_cents"])
+                        )
             unallocated = 0
             cost_rows = conn.execute(
-                "SELECT r.amount_cents,b.id AS batch_id,b.kind,s.id AS source_id,s.payload_json "
+                "SELECT b.draft_id,r.amount_cents,b.id AS batch_id,b.kind,s.id AS source_id,s.payload_json,s.original_ref "
                 "FROM tax_cost_batch_rows r "
                 "JOIN tax_cost_batches b ON b.id=r.batch_id "
                 "JOIN tax_cost_sources s ON s.id=r.source_id "
@@ -320,10 +389,22 @@ class FleetMetricsService:
                     )
             total_driver_billed = sum(d["billed_cents"] for d in drivers.values())
             total_outstanding = sum(int(d["outstanding_cents"] or 0) for d in drivers.values())
+            contracts = _contract_rows(
+                conn,
+                book,
+                period,
+                fee_rows,
+                cost_rows,
+                vehicles,
+                drivers,
+                trace if detailed else None,
+            )
+            for line in lines:
+                line["source_count"] = vehicles[line["id"]].get("source_count", 0)
             return {
                 "book_id": book_id,
                 "period": period,
-                **_contract_rows(conn, book, period, fee_rows, cost_rows, vehicles, drivers),
+                **contracts,
                 "vehicles": lines,
                 "drivers": sorted(drivers.values(), key=lambda d: (d["name"], d["id"])),
                 "totals": {

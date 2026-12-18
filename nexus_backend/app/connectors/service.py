@@ -9,6 +9,7 @@ template data: they never claim a live connection to any external system.
 
 import hashlib
 import json
+
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -18,6 +19,7 @@ from ..accounting.service import now
 from ..import_wizard.parser import parse_file
 from ..subledger.models import BankMatch
 from ..subledger.service import SubledgerService
+from .contract_changes import check_change
 from .adapters import (
     ADAPTERS,
     BOOK_CHANNELS,
@@ -82,6 +84,40 @@ class ConnectorService:
         self._require_company(conn, actor, company_id)
         if not self._can_manage(conn, actor, company_id):
             raise AccountingError("需要连接器管理权限（企业财务/管理员）", 403)
+
+    def import_channels(self, conn, actor, company_id, book_id):
+        """Visible daily registration channels. Callers separately require book edit."""
+        duties = self.access.duty_roles(conn, actor, book_id) if book_id else ()
+        if not duties:
+            return set(CHANNELS) if self._can_manage(conn, actor, company_id) else set()
+        authorized = {
+            "accounting_operator": {
+                "chuguan_contract",
+                "chuguan_receivable",
+                "chuguan_settlement",
+                "tplus_opening",
+            },
+            "funds_operator": {
+                "chuguan_receipt",
+                "chuguan_payment",
+                "bank_statement",
+                "bank_receipt",
+                "weaver_oa_paid",
+                "weaver_oa_approval",
+            },
+            "tax_operator": {"tax_invoice_list"},
+        }
+        return set().union(*(authorized.get(duty, set()) for duty in duties))
+
+    def _require_import(self, conn, actor, company_id, book_id, channel):
+        if book_id and self.access.duty_roles(conn, actor, book_id):
+            book = self.access.book(conn, actor, book_id, "edit")
+            if book["company_id"] != company_id:
+                raise AccountingError("账套不属于该公司", 422)
+            if channel not in self.import_channels(conn, actor, company_id, book_id):
+                raise AccountingError("请交由该资料的授权岗位办理导入", 403)
+            return
+        self._require_manage(conn, actor, company_id)
 
     # ---------------------------------------------------------------- helpers
     @staticmethod
@@ -642,7 +678,7 @@ class ConnectorService:
 
     def preview_import(self, actor, payload):
         with self.db.transaction(actor=actor) as conn:
-            self._require_manage(conn, actor, payload.company_id)
+            self._require_import(conn, actor, payload.company_id, payload.book_id, payload.channel)
             book = self.access.book(conn, actor, payload.book_id, "edit")
             if book["company_id"] != payload.company_id:
                 raise AccountingError("账套不属于该公司", 422)
@@ -653,9 +689,10 @@ class ConnectorService:
 
         window = intake_range(book["period"], p)
         if not p.auto_run or (
-            not p.channel.startswith("chuguan_") and p.channel != "weaver_oa_paid"
+            not p.channel.startswith("chuguan_")
+            and p.channel not in ("weaver_oa_paid", "weaver_oa_approval")
         ):
-            raise AccountingError("当前仅支持出管资料与已付清单同步核对", 422)
+            raise AccountingError("当前仅支持出管资料与泛微 OA 清单同步核对", 422)
         if book["period_status"] != "open":
             raise AccountingError("当前期间未开放", 409)
         adapter = get_adapter(p.channel)
@@ -683,17 +720,28 @@ class ConnectorService:
             "chuguan_settlement": "settlement_date",
             "chuguan_payment": "payment_date",
             "weaver_oa_paid": "payment_date",
+            "weaver_oa_approval": "approved_date",
         }
         for i, cells in enumerate(parsed["rows"]):
             line = int(positions[i]) if i < len(positions) else i + 2
             raw = {k: cells[index[h]] if h in index else "" for k, h in mapping.items()}
             for field in adapter.fields:
-                raw.setdefault(field, "")
+                raw.setdefault(
+                    field,
+                    cells[index[adapter.fields[field]]]
+                    if p.channel == "chuguan_contract" and adapter.fields[field] in index
+                    else "",
+                )
             try:
                 result = adapter.parse_row(raw, options)
                 key = result["external_key"]
                 record = result["record"]
-                date = record.get(dates.get(p.channel, ""))
+                check_change(conn, actor, book, record)
+                date = (
+                    record.get("effective_date")
+                    or record.get(dates.get(p.channel, ""))
+                    or record.get("submit_date")
+                )
                 if window and not date:
                     raise ValueError("缺少业务日期，无法核对采集区间")
                 if window and not window[0] <= date <= window[1]:
@@ -785,7 +833,7 @@ class ConnectorService:
         with self.db.transaction(
             write=True, actor=actor, company_id=payload.company_id, write_scope="company"
         ) as conn:
-            self._require_manage(conn, actor, payload.company_id)
+            self._require_import(conn, actor, payload.company_id, payload.book_id, payload.channel)
             if payload.book_id:
                 book = self.access.book(conn, actor, payload.book_id, "edit")
                 if book["company_id"] != payload.company_id:
@@ -886,6 +934,7 @@ class ConnectorService:
         row = conn.execute("SELECT * FROM connector_imports WHERE id = ?", (import_id,)).fetchone()
         if row is None:
             raise AccountingError("导入任务不存在或无权访问", 404)
+        self._require_import(conn, actor, row["company_id"], row["book_id"], row["channel"])
         if row["state"] != "queued":
             raise AccountingError("该导入任务已结束，无需重复执行", 409)
         adapter = get_adapter(row["channel"])
@@ -931,7 +980,13 @@ class ConnectorService:
                     # Optional canonical fields keep their values even when the
                     # active template does not map them.
                     for field in adapter.fields:
-                        raw.setdefault(field, "")
+                        raw.setdefault(
+                            field,
+                            cells[index[adapter.fields[field]]]
+                            if row["channel"] == "chuguan_contract"
+                            and adapter.fields[field] in index
+                            else "",
+                        )
                 raw_json = json.dumps(
                     {key: _truncate(value) for key, value in raw.items()},
                     ensure_ascii=False,
@@ -942,6 +997,7 @@ class ConnectorService:
                     parsed_row = adapter.parse_row(raw, options)
                     external_key = parsed_row["external_key"]
                     record = parsed_row["record"]
+                    check_change(conn, actor, book, record)
                 except (ValueError, AccountingError) as error:
                     message = error.detail if isinstance(error, AccountingError) else str(error)
                     code = "invalid_value" if isinstance(error, AccountingError) else "invalid_row"
@@ -1263,7 +1319,6 @@ class ConnectorService:
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
-            self._require_manage(conn, actor, company_id)
             state = self._execute_import(conn, actor, import_id)
             at = now()
             self._audit(
@@ -1592,6 +1647,7 @@ class ConnectorService:
                 parsed_row = adapter.parse_row(raw, options)
                 external_key = parsed_row["external_key"]
                 record = parsed_row["record"]
+                check_change(conn, actor, book, record)
             except (ValueError, AccountingError) as error:
                 message = error.detail if isinstance(error, AccountingError) else str(error)
                 code = "invalid_value" if isinstance(error, AccountingError) else "invalid_row"

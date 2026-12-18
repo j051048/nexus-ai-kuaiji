@@ -15,6 +15,14 @@ def build_observability_router(actor_dependency):
     ):
         return request.app.state.closing_radar.radar(current, period)
 
+    @router.get("/review-progress")
+    def review_progress(
+        request: Request,
+        period: str = Query(min_length=7, max_length=7),
+        current=Depends(actor_dependency),
+    ):
+        return request.app.state.firm_insights.review_progress(current, period)
+
     @router.get("/insights")
     def insights(
         request: Request,

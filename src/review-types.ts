@@ -28,6 +28,7 @@ export interface ReviewList {
   risk_scope: string;
 }
 export interface ReviewSnapshot extends ReviewSelection {
+  posting_preview?: import('./review-policy').FormalPosting | null;
   review_responsibility?: ReviewResponsibilityData;
   company_id: string;
   company_name: string;

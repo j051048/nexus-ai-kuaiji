@@ -30,6 +30,12 @@ def build_writeoff_router(actor_dependency):
     def proxy_checks(book_id: str, current=Depends(actor_dependency), writeoff=Depends(service)):
         return Checks(writeoff).list(current, book_id)
 
+    @router.post("/proxy-checks/link")
+    def link_proxy(
+        book_id: str, payload: Check, current=Depends(actor_dependency), writeoff=Depends(service)
+    ):
+        return Checks(writeoff).link(current, book_id, payload)
+
     @router.post("/proxy-checks")
     def confirm_proxy(
         book_id: str, payload: Check, current=Depends(actor_dependency), writeoff=Depends(service)
@@ -57,8 +63,14 @@ def build_writeoff_router(actor_dependency):
         return Intake(writeoff).tasks(current, book_id)
 
     @router.get("/intake/history")
-    def history(book_id: str, current=Depends(actor_dependency), writeoff=Depends(service)):
-        return Intake(writeoff).history(current, book_id)
+    def history(
+        book_id: str,
+        limit: int = 50,
+        offset: int = 0,
+        current=Depends(actor_dependency),
+        writeoff=Depends(service),
+    ):
+        return Intake(writeoff).history(current, book_id, limit, offset)
 
     @router.get("/intake/{task}")
     def reread(

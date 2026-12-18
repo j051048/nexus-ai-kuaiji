@@ -41,7 +41,7 @@ describe('OPT09 会计工作台分区导航', () => {
     expect(managementSections).toEqual(['connectors', 'payroll', 'agent-eval']);
   });
 
-  it('每个岗位视角都能在今日工作看到单据链，且仅显示本岗位分区', () => {
+  it('每个岗位视角都能在今日工作看到业务单据，且仅显示本岗位分区', () => {
     for (const perspective of workPerspectives) {
       const areas = visibleLedgerAreas({
         perspective: perspective.id,
@@ -97,7 +97,7 @@ describe('OPT09 会计工作台分区导航', () => {
     ).toEqual(['connectors', 'payroll', 'agent-eval']);
   });
 
-  it('不可见分区回退到单据链，已授权分区原样保留', () => {
+  it('不可见分区回退到业务单据，已授权分区原样保留', () => {
     expect(
       resolveLedgerSection('payroll', { perspective: 'reviewer', canOpenOperations: true }),
     ).toBe('documents');

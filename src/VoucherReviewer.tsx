@@ -19,8 +19,9 @@ import { BankDuplicatePanel } from './BankDuplicatePanel';
 import { SourceHistoryPanel } from './SourceHistoryPanel';
 import { WorkflowGuide } from './WorkflowGuide';
 import { reviewGuidance } from './review-guidance';
+import { FormalEntries } from './FormalEntries';
 import { ClaimPreparation, ReviewResponsibility } from './ReviewResponsibility';
-import { canApproveResponsibility, parseReviewResponsibility } from './review-policy';
+import { canApproveResponsibility, canRecheck, parseReviewResponsibility } from './review-policy';
 import { parseOaRef } from './fsc-triage';
 import type { Session, Draft, BookDetail, JournalLine } from './types';
 const statusLabels: Record<Draft['status'], string> = {
@@ -181,6 +182,21 @@ export function Reviewer({
           {detail.book.period}
         </span>
       </div>
+      {!dirty && (
+        <FormalEntries
+          value={draft.posting_preview}
+          disabled={!!busy || externalBusy}
+          onRecheck={
+            !draft.source_inactive &&
+            detail.book.permissions.review &&
+            detail.book.period_status === 'open' &&
+            draft.issues.length === 1 &&
+            canRecheck(draft.posting_preview, review, session.user_id)
+              ? () => void onApprove(draft)
+              : undefined
+          }
+        />
+      )}
       <ReviewResponsibility
         value={draft.review_responsibility}
         version={draft.version}

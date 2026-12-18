@@ -159,7 +159,7 @@ function stateLabel(freshness: WorkpaperFreshness): string {
 }
 
 function formatCents(cents?: number | null): string {
-  if (cents === null || cents === undefined) return '—';
+  if (cents === null || cents === undefined || !Number.isSafeInteger(cents)) return '—';
   const negative = cents < 0;
   const absolute = Math.abs(cents);
   const yuan = Math.floor(absolute / 100);
@@ -313,39 +313,39 @@ export function GroupConsolidationWorkpaperView({
             <dl>
               <div>
                 <dt>资产合计</dt>
-                <dd>{formatCents(summary.assets_cents ?? 0)} 元</dd>
+                <dd>{formatCents(summary.assets_cents)} 元</dd>
               </div>
               <div>
                 <dt>负债合计</dt>
-                <dd>{formatCents(summary.liabilities_cents ?? 0)} 元</dd>
+                <dd>{formatCents(summary.liabilities_cents)} 元</dd>
               </div>
               <div>
                 <dt>所有者权益合计</dt>
-                <dd>{formatCents(summary.equity_cents ?? 0)} 元</dd>
+                <dd>{formatCents(summary.equity_cents)} 元</dd>
               </div>
               <div>
                 <dt>未分配利润</dt>
-                <dd>{formatCents(summary.unclosed_profit_cents ?? 0)} 元</dd>
+                <dd>{formatCents(summary.unclosed_profit_cents)} 元</dd>
               </div>
               <div>
                 <dt>收入合计</dt>
-                <dd>{formatCents(summary.revenue_cents ?? 0)} 元</dd>
+                <dd>{formatCents(summary.revenue_cents)} 元</dd>
               </div>
               <div>
                 <dt>费用合计</dt>
-                <dd>{formatCents(summary.expense_cents ?? 0)} 元</dd>
+                <dd>{formatCents(summary.expense_cents)} 元</dd>
               </div>
               <div>
                 <dt>净利润</dt>
-                <dd>{formatCents(summary.profit_cents ?? 0)} 元</dd>
+                <dd>{formatCents(summary.profit_cents)} 元</dd>
               </div>
               <div>
                 <dt>少数股东净资产</dt>
-                <dd>{formatCents(summary.minority_net_assets_cents ?? 0)} 元</dd>
+                <dd>{formatCents(summary.minority_net_assets_cents)} 元</dd>
               </div>
               <div>
                 <dt>少数股东损益</dt>
-                <dd>{formatCents(summary.minority_profit_cents ?? 0)} 元</dd>
+                <dd>{formatCents(summary.minority_profit_cents)} 元</dd>
               </div>
             </dl>
           )}

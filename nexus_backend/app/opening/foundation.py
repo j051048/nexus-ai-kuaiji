@@ -14,6 +14,7 @@ from ..accounting.service import now
 from ..periodic.authority import ClosingAuthorityService
 from ..subledger.auxiliary import DIMENSIONS, _entity_valid
 from ..tplus.authority import authority_summary
+from .effective import VERSION_AT_PERIOD
 from .service import _fingerprint
 
 Word = Literal["记", "收", "付", "转"]
@@ -98,11 +99,12 @@ def _facts(conn, book_id):
     accounts = [
         dict(x)
         for x in conn.execute(
-            "SELECT a.id,a.status,a.current_version,v.code,v.name,v.parent_account_id,v.is_leaf,"
+            "SELECT a.id,a.status,v.version AS current_version,v.code,v.name,v.parent_account_id,v.is_leaf,"
             "v.normal_balance,v.category,v.effective_from,v.effective_to,v.auxiliary_requirements FROM ledger_accounts a "
-            "JOIN ledger_account_versions v ON v.account_id=a.id AND v.version=a.current_version WHERE a.ledger_id=? "
-            "ORDER BY v.code,a.id",
-            (ledger,),
+            "JOIN ledger_account_versions v ON v.account_id=a.id AND v.version="
+            + VERSION_AT_PERIOD
+            + " WHERE a.ledger_id=? ORDER BY v.code,a.id",
+            (period, ledger),
         ).fetchall()
     ]
     maps = [
@@ -142,7 +144,8 @@ def _impact(conn, facts):
             "SELECT account_id,SUM(opening_cents) AS total FROM opening_lines WHERE package_version_id=? GROUP BY account_id",
             (facts["opening"]["package_version_id"],),
         ).fetchall():
-            result[r["account_id"]]["opening_cents"] = int(r["total"])
+            if r["account_id"] in result:
+                result[r["account_id"]]["opening_cents"] = int(r["total"])
     for key, sql in (
         (
             "drafts",
@@ -161,6 +164,19 @@ def _impact(conn, facts):
 
 def _issues(conn, facts, config):
     issues = []
+    if config.get("words"):
+        seen = set()
+        for row in conn.execute(
+            "SELECT voucher_type,voucher_no FROM vouchers WHERE book_id=?",
+            (facts["book"]["id"],),
+        ).fetchall():
+            key = (config["words"].get(row["voucher_type"], row["voucher_type"]), row["voucher_no"])
+            if key in seen:
+                issues.append(
+                    f"凭证字合并后 {key[0]}-{key[1]} 重号，请保留原凭证号并调整凭证字对照"
+                )
+                break
+            seen.add(key)
     policy = facts["policy"]
     if not policy or not policy["approved_by"]:
         issues.append("缺少经独立核准的本期核算政策，请先办理核算政策")

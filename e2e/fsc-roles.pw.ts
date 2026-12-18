@@ -7,10 +7,10 @@ for (const width of [1366, 390, 360, 1440]) {
   for (const [account, title, label] of [
     ['desk-cash', '出纳', '付款台账'],
     ['desk-tax', '税务会计', '税务工作台与政策库'],
-    ['desk-archive', '档案', '账务权威与 T+ 导出'],
-    ['reviewer', '复核主管', '单据链'],
-    ['accountant', '管理层', '对账与经营分析'],
-    ['desk-author', '核算会计', '单据链'],
+    ['desk-archive', '档案', '主账设置与 T+ 交接'],
+    ['reviewer', '财务主管', '业务单据'],
+    ['accountant', '财务主管', '业务单据'],
+    ['desk-author', '核算会计', '业务单据'],
   ]) {
     test(width + ' ' + title + ' 从根路径登录到本岗入口', async ({ page, request }, info) => {
       await page.setViewportSize({
@@ -43,8 +43,7 @@ for (const width of [1366, 390, 360, 1440]) {
       await expect(
         desk.getByRole('heading', { name: title + '工作台', exact: true }),
       ).toBeVisible();
-      if (account !== 'accountant')
-        await expect(desk.getByRole('button', { name: '管理层', exact: true })).toHaveCount(0);
+      await expect(desk.getByRole('button', { name: '管理层', exact: true })).toHaveCount(0);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
       ).toBeLessThanOrEqual(1);
@@ -106,7 +105,7 @@ test('岗位首页从指定期间经侧栏进入单据时，不能改选其他�
   await page.getByLabel('当前会计期间', { exact: true }).fill('2023-02');
   await page
     .getByRole('navigation', { name: '主导航', exact: true })
-    .getByRole('button', { name: '单据工作台', exact: true })
+    .getByRole('button', { name: '业务单据', exact: true })
     .click();
   await expect(page.getByText('指定账套或期间已不可用，请核对授权后重新选择。')).toBeVisible();
   await expect(page.getByLabel('当前账套', { exact: true })).toHaveValue('');

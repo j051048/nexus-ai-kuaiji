@@ -255,7 +255,7 @@ describe('C1 连接器类型与辅助函数', () => {
     expect(connectorErrorTone('resolved')).toBe('ok');
   });
 
-  it('单据工作台分区包含连接器', () => {
+  it('业务单据分区包含连接器', () => {
     const ids = ledgerSections.map((item) => item.id);
     expect(ids).toContain('connectors');
     expect(ledgerSections.find((item) => item.id === 'connectors')?.label).toBe('连接器');

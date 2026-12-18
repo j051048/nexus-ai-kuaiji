@@ -177,7 +177,7 @@ for (const viewport of [
       await route.fulfill({ response, json: data });
     });
     await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: '全所工作台', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '各单位工作安排', exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: '全所运营概览', exact: true })).toBeVisible({
       timeout: 30_000,
     });
@@ -206,7 +206,7 @@ for (const viewport of [
     await fontAtLeast(
       page
         .getByRole('navigation', { name: '主导航' })
-        .getByRole('button', { name: '集团总览', exact: true }),
+        .getByRole('button', { name: '各单位进度', exact: true }),
       13,
     );
     const work = page

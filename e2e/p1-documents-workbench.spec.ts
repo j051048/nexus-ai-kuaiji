@@ -28,19 +28,19 @@ async function selectDocument(page: Page, summary: string) {
 async function openDocumentsFromNav(page: Page) {
   await page
     .getByRole('navigation', { name: '主导航', exact: true })
-    .getByRole('button', { name: '单据工作台', exact: true })
+    .getByRole('button', { name: '业务单据', exact: true })
     .click();
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
 }
 
-test('P1 单据工作台：草稿编辑、提交、独立复核批准与驳回后作废', async ({ page, request }) => {
+test('P1 业务单据：草稿编辑、提交、独立复核批准与驳回后作废', async ({ page, request }) => {
   await page.setViewportSize({ width: 1366, height: 900 });
   mkdirSync(output, { recursive: true });
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'accountant');
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   const book = page.getByLabel('当前账套');
@@ -73,7 +73,7 @@ test('P1 单据工作台：草稿编辑、提交、独立复核批准与驳回�
 
   await choosePersona(page, 'reviewer');
   await openDocumentsFromNav(page);
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await selectSeedBook(page, seedBook);
@@ -90,7 +90,7 @@ test('P1 单据工作台：草稿编辑、提交、独立复核批准与驳回�
 
   await choosePersona(page, 'accountant');
   await openDocumentsFromNav(page);
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await selectSeedBook(page, seedBook);
@@ -102,7 +102,7 @@ test('P1 单据工作台：草稿编辑、提交、独立复核批准与驳回�
 
   await choosePersona(page, 'reviewer');
   await openDocumentsFromNav(page);
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await selectSeedBook(page, seedBook);
@@ -124,11 +124,11 @@ test('P0 六岗位视角：切换后导航与职责同步，默认可保留原�
   mkdirSync(output, { recursive: true });
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'accountant');
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await openNavigation(page);
-  await page.getByRole('button', { name: '岗位工作台', exact: true }).click();
+  await page.getByRole('button', { name: '我的工作', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: '管理层工作台', exact: true, level: 1 }),
   ).toBeVisible();
@@ -143,20 +143,20 @@ test('P0 六岗位视角：切换后导航与职责同步，默认可保留原�
   );
   await expect(
     page.getByRole('navigation', { name: '主导航', exact: true }).getByRole('button', {
-      name: '单据工作台',
+      name: '业务单据',
       exact: true,
     }),
   ).toBeVisible();
   await page.screenshot({ path: `${output}/perspective-tax.png`, fullPage: true });
 });
 
-test('P1 单据工作台：手机视口无横向溢出', async ({ page }) => {
+test('P1 业务单据：手机视口无横向溢出', async ({ page }) => {
   mkdirSync(output, { recursive: true });
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'accountant');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await expect(page.getByLabel('当前账套')).toBeEnabled({ timeout: 30_000 });
@@ -172,7 +172,7 @@ test('P1 单据证据附件：上传、展示、下载与封存', async ({ page 
   mkdirSync(output, { recursive: true });
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'accountant');
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   const book = page.getByLabel('当前账套');
@@ -212,7 +212,7 @@ test('P1 单据凭证岗位：授予与撤销记录保留', async ({ page, reque
   mkdirSync(output, { recursive: true });
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'accountant');
-  await expect(page.getByRole('heading', { name: '单据工作台', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '业务单据', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await expect(page.getByLabel('当前账套')).toBeEnabled({ timeout: 30_000 });

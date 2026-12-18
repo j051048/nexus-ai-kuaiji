@@ -60,7 +60,7 @@ describe('UX01 role presentation contract', () => {
     }
   });
   it('uses the same plain management labels in navigation and page breadcrumbs', () => {
-    expect(workspaceViewLabels.firm).toBe('集团总览');
+    expect(workspaceViewLabels.firm).toBe('各单位进度');
     expect(workspaceViewLabels.monthly).toBe('报税与月末结账');
     expect(workspaceViewLabels.ingestion).toBe('外部数据接入');
   });

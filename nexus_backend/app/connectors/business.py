@@ -320,13 +320,44 @@ def _apply_chuguan(conn, actor, *, company_id, book_id, channel, external_key, r
     label = CHANNEL_LABELS.get(channel, channel)
     links = []
     issues: list[tuple[str, str]] = []
+    scoped = channel != "chuguan_contract" and book_id and record.get("contract_no")
+    if scoped:
+        from .contract_changes import effective_version, contract_history
+
+        date = (
+            record.get("receivable_date")
+            or record.get("receipt_date")
+            or record.get("settlement_date")
+        )
+        versions = contract_history(
+            conn, actor, dict(company_id=company_id, id=book_id), record["contract_no"]
+        )
+        version_id, version = effective_version(versions, date)
+        if not version_id:
+            return _result(
+                [],
+                [("source_missing", "请核对本账套合同版本及访问权限")],
+                source_ref=external_key,
+                title=f"{label} 合同来源待核对",
+            )
+        if version["status"] == "终止":
+            return _result(
+                [],
+                [("other", "合同已终止，请核对业务日期")],
+                source_ref=external_key,
+                title=f"{label} 合同状态待核对",
+            )
     if channel == "chuguan_receivable" and record.get("contract_no"):
         contract_no = record["contract_no"]
-        contract = conn.execute(
-            "SELECT record_json FROM connector_records WHERE firm_id = ? AND company_id = ? "
-            "AND channel = 'chuguan_contract' AND external_key = ?",
-            (firm_id, company_id, contract_no),
-        ).fetchone()
+        contract = (
+            {"record_json": json.dumps(version)}
+            if scoped
+            else conn.execute(
+                "SELECT record_json FROM connector_records WHERE firm_id = ? AND company_id = ? "
+                "AND channel = 'chuguan_contract' AND external_key = ?",
+                (firm_id, company_id, contract_no),
+            ).fetchone()
+        )
         if contract is not None:
             try:
                 contract_amount = int(json.loads(contract["record_json"]).get("amount_cents", 0))
@@ -334,9 +365,13 @@ def _apply_chuguan(conn, actor, *, company_id, book_id, channel, external_key, r
                 contract_amount = 0
             existing_total = 0
             rows = conn.execute(
-                "SELECT record_json FROM connector_records WHERE firm_id = ? AND company_id = ? "
-                "AND channel = 'chuguan_receivable' AND id <> ? AND record_json IS NOT NULL",
-                (firm_id, company_id, record_id),
+                "SELECT r.record_json FROM connector_records r JOIN connector_imports i "
+                "ON i.id=r.first_import_id AND i.company_id=r.company_id AND i.firm_id=r.firm_id "
+                "LEFT JOIN ledger_periods s ON s.book_id=i.book_id AND s.company_id=r.company_id AND s.firm_id=r.firm_id "
+                "LEFT JOIN ledger_periods d ON d.book_id=? AND d.ledger_id=s.ledger_id AND d.company_id=s.company_id AND d.firm_id=s.firm_id "
+                "WHERE r.firm_id=? AND r.company_id=? AND r.channel='chuguan_receivable' AND r.id<>? "
+                "AND (i.book_id=? OR (d.ledger_id IS NOT NULL AND s.period<=d.period) OR (i.book_id IS NULL AND ?=1))",
+                (book_id, firm_id, company_id, record_id, book_id, int(not book_id)),
             ).fetchall()
             for row in rows:
                 try:
@@ -379,11 +414,15 @@ def _apply_chuguan(conn, actor, *, company_id, book_id, channel, external_key, r
         return _result(links, issues, source_ref=external_key, title="")
     contract_no = record.get("contract_no") or ""
     if contract_no:
-        contract = conn.execute(
-            "SELECT id FROM connector_records WHERE firm_id = ? AND company_id = ? "
-            "AND channel = 'chuguan_contract' AND external_key = ?",
-            (firm_id, company_id, contract_no),
-        ).fetchone()
+        contract = (
+            {"id": version_id}
+            if scoped
+            else conn.execute(
+                "SELECT id FROM connector_records WHERE firm_id = ? AND company_id = ? "
+                "AND channel = 'chuguan_contract' AND external_key = ?",
+                (firm_id, company_id, contract_no),
+            ).fetchone()
+        )
         if contract is None:
             issues.append(("source_missing", f"合同号 {contract_no} 未在已登记出管合同中找到"))
         else:

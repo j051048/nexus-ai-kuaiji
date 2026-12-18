@@ -213,7 +213,7 @@ for (const [device, viewport] of [
     await expect(page.getByText('待复核', { exact: false }).first()).toBeVisible();
 
     await choosePersona(page, 'reviewer');
-    // 切换验证身份会清空工作台并按新身份回到待办收件箱；此处不能再整页刷新，
+    // 切换验证身份会清空工作台并按新身份回到我的待办；此处不能再整页刷新，
     // 否则本地演示会话会恢复默认的制单身份，独立复核将被正确拒绝。
     await expect(page).toHaveURL(/\/workspace\/home(?:[?#]|$)/);
     await page.getByLabel('筛选待办类型').selectOption('writeoff');

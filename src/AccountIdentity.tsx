@@ -3,6 +3,10 @@ import { ChevronDown, UserRound } from 'lucide-react';
 import { accountIdentity, type AccountIdentityOptions } from './account-identity';
 import './account-identity.css';
 
+export function IdentityRole(props:AccountIdentityOptions) {
+  return <>{accountIdentity(props).role}</>
+}
+
 export function AccountIdentity(props: AccountIdentityOptions) {
   const { session, profile, me } = props;
   const [denied, setDenied] = useState<{

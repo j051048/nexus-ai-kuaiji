@@ -90,10 +90,10 @@ describe('第二批岗位主任务与设置归位', () => {
     });
     const group = (label: string) =>
       html.match(new RegExp(`<section[^>]*aria-label="${label}"[\\s\\S]*?<\\/section>`))?.[0] ?? '';
-    expect(group('子公司与分管授权')).toContain('子公司与人员');
-    expect(group('子公司与分管授权')).toContain('分管权限矩阵');
+    expect(group('单位与人员权限')).toContain('子公司与人员');
+    expect(group('单位与人员权限')).toContain('人员分工与权限');
     expect(group('人效与智能用量')).toContain('智能用量监控');
-    expect(group('人效与智能用量')).toContain('人员效率负荷');
+    expect(group('人效与智能用量')).toContain('工作量与工时');
     expect(group('票据识别与数据接入')).toContain('票据核对异常');
     expect(group('票据识别与数据接入')).toContain('票据识别队列');
     expect(group('高级运维工具')).toContain('系统运行诊断');
@@ -117,7 +117,7 @@ describe('第二批岗位主任务与设置归位', () => {
       onAccess: undefined,
     });
     expect(html).toMatch(/aria-label="子公司与人员"[^>]*disabled=""/);
-    expect(html).toMatch(/aria-label="分管权限矩阵"[^>]*disabled=""/);
+    expect(html).toMatch(/aria-label="人员分工与权限"[^>]*disabled=""/);
   });
   it('V04 业务能力撤销后主次菜单都不出现可办理事项入口', () => {
     const html = render('home', {
@@ -130,7 +130,7 @@ describe('第二批岗位主任务与设置归位', () => {
     });
     expect(html).not.toContain('aria-label="报销与收支"');
     expect(html).not.toContain('aria-label="总账与凭证"');
-    expect(html).not.toContain('aria-label="集团总览"');
+    expect(html).not.toContain('aria-label="各单位进度"');
     expect(html).toContain('资料清单');
   });
   it('共享中心负责人和管理员主导航聚焦经营与业务，不含技术和管理后台', () => {
@@ -138,7 +138,7 @@ describe('第二批岗位主任务与设置归位', () => {
     expect(primaryNav('firm_owner', capabilities).map((item) => item.id)).toEqual(ids);
     expect(primaryNav('admin', capabilities).map((item) => item.id)).toEqual(ids);
   });
-  it('只有具备全集团权限的管理员默认进入集团总览', () => {
+  it('只有具备全集团权限的管理员默认进入各单位进度', () => {
     expect(roleHome('admin', { ...profile, display_role: 'admin' }).defaultView).toBe('firm');
     expect(roleHome('admin', { ...profile, can_firm_operations: false }).defaultView).toBe('admin');
     expect(
@@ -193,7 +193,7 @@ describe('第二批岗位主任务与设置归位', () => {
       onAdmin: undefined,
     });
     for (const label of [
-      '集团总览',
+      '各单位进度',
       '外部数据接入',
       '系统运行诊断',
       '智能用量监控',
@@ -211,20 +211,20 @@ describe('第二批岗位主任务与设置归位', () => {
     expect(html).toMatch(/<button[^>]*aria-label="子公司与人员"[^>]*disabled=""/);
   });
   it('成员授权只投影统一能力，回调存在本身不能提升权限，锁定时禁用', () => {
-    expect(render('firm', { onAccess: () => {} })).not.toContain('分管权限矩阵');
-    expect(render()).not.toContain('分管权限矩阵');
+    expect(render('firm', { onAccess: () => {} })).not.toContain('人员分工与权限');
+    expect(render()).not.toContain('人员分工与权限');
     const enabled = render('firm', {
       capabilities: { ...capabilities, access: true },
       onAccess: () => {},
     });
     expect(enabled.match(/<details[^>]*aria-label="设置"[\s\S]*?<\/details>/)?.[0]).toContain(
-      '分管权限矩阵',
+      '人员分工与权限',
     );
     const locked = render('firm', {
       capabilities: { ...capabilities, access: true },
       onAccess: () => {},
       locked: true,
     });
-    expect(locked).toMatch(/<button[^>]*aria-label="分管权限矩阵"[^>]*disabled=""/);
+    expect(locked).toMatch(/<button[^>]*aria-label="人员分工与权限"[^>]*disabled=""/);
   });
 });

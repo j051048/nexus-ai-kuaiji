@@ -90,7 +90,7 @@ for (const [width, height] of [
     await expect(page.getByRole('heading', { name: '客户标准化开通', exact: true })).toBeVisible();
     await expect(page.getByText(/新增 1 个停用候选/)).toHaveCount(0);
     await page.goBack();
-    await expect(page.getByRole('heading', { name: '全所工作台', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '各单位工作安排', exact: true })).toBeVisible();
     for (const i of [1, 2]) {
       const result = await request.get('/api/books/' + books[i] + '/catalog', { headers });
       const templates = (await result.json()).templates;

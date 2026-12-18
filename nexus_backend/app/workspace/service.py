@@ -1305,6 +1305,7 @@ class WorkspaceService:
         use_projection=True,
         perspective=None,
         period=None,
+        book_id=None,
     ):
         with self.db.transaction(actor=actor) as conn:
             return self.list_in_connection(
@@ -1321,6 +1322,7 @@ class WorkspaceService:
                 use_projection,
                 perspective,
                 period,
+                book_id,
             )
 
     def list_in_connection(
@@ -1338,6 +1340,7 @@ class WorkspaceService:
         use_projection=True,
         perspective=None,
         period=None,
+        book_id=None,
     ):
         page_bounds(limit, offset)
         if (
@@ -1362,7 +1365,9 @@ class WorkspaceService:
             if projected
             else self._query(conn, actor, role_gates)
         )
-        scope, desk_params = task_scope(conn, actor, role_gates[0], perspective, company_id, period)
+        scope, desk_params = task_scope(
+            conn, actor, role_gates[0], perspective, company_id, period, book_id
+        )
         query += ", desk_tasks AS (SELECT * FROM tasks WHERE " + scope + ") "
         where, filters = ["1=1"], []
         if bucket == "due_soon":

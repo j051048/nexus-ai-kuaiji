@@ -67,7 +67,7 @@ export function BatchOperationsDialog({
           Math.max(1, item.attempt ?? 0) !== focusItem.version ||
           item.status !== 'failed'
         )
-          throw new Error('批量项已变化，请返回接手队列核对；不会自动重试。');
+          throw new Error('批量项已变化，请返回待人工处理核对；不会自动重试。');
         await assertHandoffDigest(focusItem.fingerprint, [
           'batch_item',
           item.id,
@@ -273,7 +273,7 @@ export function BatchOperationsDialog({
       {!denied && (
         <div className="batch-operations">
           {!batch && focusItem ? (
-            <p>请返回接手队列重新核对原记录。</p>
+            <p>请返回待人工处理重新核对原记录。</p>
           ) : !batch ? (
             <>
               <label>
@@ -533,7 +533,7 @@ export function BatchOperationsDialog({
                     setPlan(null);
                   }}
                 >
-                  {focusItem ? '返回接手队列' : '返回批量选择'}
+                  {focusItem ? '返回待人工处理' : '返回批量选择'}
                 </button>
               </div>
             </>

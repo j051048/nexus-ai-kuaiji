@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { cny } from './value-baseline';
+import { boardCny as cny } from './finance-board-data';
 import './executive-charts.css';
 
 export const CHART_PALETTE = [

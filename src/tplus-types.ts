@@ -1,6 +1,6 @@
 import { buildQueryString } from './ledgers-types';
 
-/** D1 公司级账务权威：默认 ours（本系统账簿）；external（外部 T+ 账簿）仅由管理者显式受控切换。 */
+/** D1 公司级主账：默认 ours（本系统账簿）；external（外部 T+ 账簿）仅由管理者显式受控切换。 */
 export const authorityModes = ['ours', 'external'] as const;
 export type AuthorityMode = (typeof authorityModes)[number];
 
@@ -18,7 +18,7 @@ export const authorityBoundaryText =
   'T+ 仅按批次文件导入导出与回执核对，不承诺实时双向；导出成功不等于 T+ 已入账，差异进入异常池后不自动重推，需人工核对处理。';
 
 export const authoritySwitchNote =
-  '账务权威切换需管理者权限、显式确认与原因说明；切换只影响报表、交付与导出等展示与确认口径，不改变既有凭证、复核和入账规则，也不绕过独立复核。';
+  '主账切换需管理者权限、显式确认与原因说明；切换后按主账核对报表和交接，不改变原凭证，不绕过独立复核。';
 
 export function authorityNextMode(current: AuthorityMode): AuthorityMode {
   return current === 'ours' ? 'external' : 'ours';
@@ -415,7 +415,7 @@ export function tplusQuery(
   return buildQueryString(params);
 }
 
-/** 幂等键：同一导出表单重复提交复用同一个键，避免重复建批次。 */
+/** 申请编号：同一导出表单重复提交复用同一个键，避免重复建批次。 */
 export function newTplusIdempotencyKey(): string {
   const random =
     typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -476,9 +476,8 @@ export function authoritySwitchErrors(
   confirmed: boolean,
 ): string[] {
   const errors: string[] = [];
-  if (!view.can_manage)
-    errors.push('仅管理者（事务所 owner/admin 或公司 owner/admin）可切换账务权威。');
-  if (target === view.authority) errors.push('目标模式与当前权威模式相同，无需切换。');
+  if (!view.can_manage) errors.push('仅管理者（共享中心或本单位管理员）可切换主账。');
+  if (target === view.authority) errors.push('目标模式与当前主账相同，无需切换。');
   if (reason.trim().length < 2) errors.push('请填写至少 2 个字符的切换原因。');
   if (!confirmed) errors.push('须勾选显式确认，禁止静默切换。');
   return errors;
@@ -503,7 +502,7 @@ export function tplusExportBlockedHint(reason?: string | null): string {
 }
 
 export function createBatchErrors(idempotencyKey: string): string[] {
-  if (idempotencyKey.trim().length < 1) return ['请填写导出幂等键。'];
+  if (idempotencyKey.trim().length < 1) return ['请填写导出申请编号。'];
   return [];
 }
 
@@ -582,7 +581,7 @@ export const RECON_DIFF_REPORT_HEADERS = [
 ] as const;
 
 export const reconBoundaryNote =
-  '双轨对账只读：只读取我方账簿与 T+ 报表/冻结期初快照并逐分比对，不写凭证、不调整余额、不自动抹平差异，也不伪造 T+ 回执或签认；差异未归零或未独立签认前，账务权威不得停用 T+ 记账。';
+  '双轨对账只读：只读取我方账簿与 T+ 报表/冻结期初快照并逐分比对，不写凭证、不调整余额、不自动抹平差异，也不伪造 T+ 回执或签认；差异未归零或未独立签认前，主账不得停用 T+ 记账。';
 
 export const reconSignIndependenceNote =
   '签认须由具备账套复核权限的独立复核人完成，且不能与本次对账运行创建人为同一人；签认后若产生新的对账运行，须重新签认。';
@@ -826,7 +825,7 @@ export function reconTaskErrors(
 }
 
 export function reconRunErrors(idempotencyKey: string): string[] {
-  if (idempotencyKey.trim().length < 1) return ['请填写对账运行幂等键。'];
+  if (idempotencyKey.trim().length < 1) return ['请填写对账运行申请编号。'];
   return [];
 }
 

@@ -52,15 +52,15 @@ export const workPerspectives: readonly WorkPerspective[] = [
   },
   {
     id: 'reviewer',
-    label: '复核主管',
-    title: '复核主管工作台',
+    label: '财务主管',
+    title: '财务主管工作台',
     focus: '独立复核、关账与交付把关。',
     duty: '对单据与高风险事项独立复核；同一人不得复核自己提交的单据。',
     nav: ['review', 'documents', 'cases', 'monthly', 'accounting'],
   },
   {
     id: 'archive',
-    label: '档案',
+    label: '档案员',
     title: '档案工作台',
     focus: '凭证归档、报表冻结与交付留痕。',
     duty: '核对归档完整性与版本，管理交付包的签收、下载与归档记录。',
@@ -90,7 +90,7 @@ export function perspectiveById(id: WorkPerspectiveId): WorkPerspective {
 export function defaultWorkPerspective(role: PresentationRole): WorkPerspectiveId | null {
   if (role === 'accountant') return 'accountant';
   if (role === 'reviewer') return 'reviewer';
-  if (role === 'firm_owner' || role === 'admin') return 'management';
+  if (role === 'firm_owner' || role === 'admin') return 'reviewer';
   return null;
 }
 
@@ -99,7 +99,7 @@ export function allowedPerspectives(role: PresentationRole, grants?: string[]) {
   const enabled =
     grants ??
     (role === 'firm_owner' || role === 'admin' ? workPerspectives.map((p) => p.id) : [fallback]);
-  return workPerspectives.filter((item) => enabled.includes(item.id));
+  return workPerspectives.filter((item) => item.id !== 'management' && enabled.includes(item.id));
 }
 
 export function activePerspectiveFor(

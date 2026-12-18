@@ -2,7 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { FormalBooksWorkbench } from './FormalBooksWorkbench';
+import { AuxiliaryBalances, FormalBooksWorkbench } from './FormalBooksWorkbench';
+import { formalBooksRead } from './formal-books-types';
 import type { Session } from './types';
 
 const session: Session = {
@@ -16,6 +17,42 @@ const session: Session = {
   scope_key: 'scope-a',
 };
 describe('formal book workspace presentation', () => {
+  it('loads the current book catalog before selection when opening detail directly', () => {
+    expect(formalBooksRead('account_ledger', 'book-a', {})).toMatchObject({
+      path: '/books/book-a/trial-balance',
+      readKind: 'trial_balance',
+      catalogOnly: true,
+    });
+    expect(formalBooksRead('account_ledger', 'book-a', { accountId: 'a1' })).toMatchObject({
+      path: '/books/book-a/ledger/a1',
+      readKind: 'account_ledger',
+      catalogOnly: false,
+    });
+  });
+  it('summarizes the selected auxiliary line by account exactly, without inventing empty results', () => {
+    const html = renderToStaticMarkup(
+      createElement(AuxiliaryBalances, {
+        opening: [
+          { account_id: 'a', code_snapshot: '2202', opening_cents: -300 },
+          { account_id: 'a', opening_cents: -50 },
+        ],
+        vouchers: [
+          { account_id: 'a', code_snapshot: '2202', debit_cents: 149, credit_cents: 0 },
+          { account_id: 'b', code_snapshot: '6001', debit_cents: 0, credit_cents: 143 },
+        ],
+        catalog: [],
+      }),
+    );
+    expect(html).toContain('辅助余额表');
+    expect(html).toContain('2.01');
+    expect(html).toContain('1.43');
+    expect(html).toContain('贷');
+    expect(
+      renderToStaticMarkup(
+        createElement(AuxiliaryBalances, { opening: [], vouchers: [], catalog: [] }),
+      ),
+    ).not.toContain('0.00');
+  });
   it('uses only existing visual tokens so lazy loading does not lose colors or typography', () => {
     const css = readFileSync(new URL('./formal-books.css', import.meta.url), 'utf8');
     const tokens = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');

@@ -128,11 +128,15 @@ class ManualReviewService:
                 "SELECT * FROM manual_review_requests WHERE book_id=? ORDER BY created_at DESC,id DESC LIMIT 100",
                 (book_id,),
             ).fetchall()
+            from ..opening.effective import VERSION_AT_PERIOD
+
             accounts = conn.execute(
                 "SELECT a.id,v.version,v.code,v.name FROM ledger_accounts a "
-                "JOIN ledger_account_versions v ON v.account_id=a.id AND v.version=a.current_version "
-                "WHERE a.ledger_id=? AND a.status='active' AND v.status='active' AND v.is_leaf=1 ORDER BY v.code",
-                (policy["ledger_id"],),
+                "JOIN ledger_account_versions v ON v.account_id=a.id AND v.version="
+                + VERSION_AT_PERIOD
+                + " WHERE a.ledger_id=? AND a.status='active' AND v.status='active' AND v.is_leaf=1 "
+                "AND (v.effective_to IS NULL OR v.effective_to>=?) ORDER BY v.code",
+                (book["period"], policy["ledger_id"], book["period"]),
             ).fetchall()
             return {
                 "scope": {key: book[key] for key in ("company_id", "firm_id", "period")}
@@ -172,7 +176,9 @@ class ManualReviewService:
 
         posting = PostingService(self.db)
         posting._binding(conn, book["id"])
-        lines, _ = posting._validate_lines(conn, [line.model_dump() for line in request.lines])
+        lines, _ = posting._validate_lines(
+            conn, [line.model_dump() for line in request.lines], period=book["period"]
+        )
         # Stable account IDs must belong to this ledger, not merely exist.
         policy = self.policy.policy_in_transaction(conn, book["id"])
         for line in lines:

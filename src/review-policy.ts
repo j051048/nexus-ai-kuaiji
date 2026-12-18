@@ -1,4 +1,20 @@
 /** Display/command contracts only. The server rechecks authorization and policy at write time. */
+export interface FormalPosting {
+  posted: boolean;
+  needs_review: boolean;
+  fingerprint: string;
+  evidence_ref: string;
+  lines: {
+    code: string;
+    name: string;
+    source_code: string;
+    mapped_by: string;
+    account_version: number;
+    debit_cents: number;
+    credit_cents: number;
+    archives: Record<string, { name?: string; code?: string } | null>;
+  }[];
+}
 export type ReviewPolicyMode = 'independent' | 'single_operator';
 export interface ReviewResponsibilityData {
   state: 'unattributed' | 'awaiting_review' | 'reviewed' | 'legacy_unverified';
@@ -106,8 +122,39 @@ export function canApproveResponsibility(
     (value.mode === 'single_operator' || value.maker_user_id !== userId)
   );
 }
-export function approvalBody(value: unknown, version: number, userId: string, reason: string) {
+export function canRecheck(
+  formal: FormalPosting | null | undefined,
+  review: ReviewResponsibilityData | null,
+  userId: string,
+) {
+  return !!(
+    userId &&
+    review?.state === 'reviewed' &&
+    review.maker_user_id &&
+    review.maker_user_id !== userId &&
+    formal?.needs_review &&
+    !formal.posted &&
+    formal.lines.length > 0 &&
+    /^[a-f0-9]{64}$/.test(formal.fingerprint) &&
+    formal.lines.every((line) => line.mapped_by && line.mapped_by !== userId)
+  );
+}
+export function approvalBody(
+  value: unknown,
+  version: number,
+  userId: string,
+  reason: string,
+  formal?: FormalPosting | null,
+) {
   const review = parseReviewResponsibility(value, version);
+  if (review && canRecheck(formal, review, userId)) {
+    return {
+      expected_version: version,
+      expected_policy_version: review.policy_version,
+      expected_posting_fingerprint: formal!.fingerprint,
+      review_reason: '已独立核对变更后的正式分录与依据',
+    };
+  }
   if (!canApproveResponsibility(review, userId) || !review)
     throw new Error('当前版本的制单责任或复核资格尚未通过。请重新读取，并交由符合政策的会计复核。');
   const explanation = reason.trim();
@@ -115,6 +162,7 @@ export function approvalBody(value: unknown, version: number, userId: string, re
     throw new Error('请填写至少 3 个字的单人办理说明；该办理不属于独立复核。');
   return {
     expected_version: version,
+    ...(formal && { expected_posting_fingerprint: formal.fingerprint }),
     expected_policy_version: review.policy_version,
     review_reason: explanation || '已核对原件、金额和会计处理',
   };

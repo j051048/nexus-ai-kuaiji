@@ -21,7 +21,7 @@ def _example():
                 entity=i,
                 period=p,
                 customer_acknowledged=True,
-                bank_closing_cents=973190 if p == "2026-12" else 946380,
+                bank_closing_cents=889971 if p == "2026-12" else 779942,
                 payable_remaining_cents=1000000,
                 strict_five_blocker="tplus_requires_joint_capabilities",
                 **{
@@ -33,6 +33,7 @@ def _example():
                         "event_id",
                         "voucher_id",
                         "payment_voucher_id",
+                        "workbook_voucher_id",
                         "report_id",
                         "bank_account_id",
                         "batch_id",

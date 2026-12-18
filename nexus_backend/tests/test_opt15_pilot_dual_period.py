@@ -499,6 +499,7 @@ def _run_flows(env, matrix, monkeypatch, *, independent=False):
                 "other_book": matrix.other_book["id"],
                 "users": {"reviewer": team["E"].id, "customer": data.customer.id},
             }
+            ids["shared"] = matrix.shared
             if matrix.shared and data.states:
                 ids["prior_close"] = data.states[-1]["bank_closing_cents"]
             try:
@@ -507,10 +508,6 @@ def _run_flows(env, matrix, monkeypatch, *, independent=False):
                 raise AssertionError(
                     f"company_index={index} period={spec['period']}: {error}"
                 ) from error
-            if matrix.shared:
-                from shared_month_fixture import prepare_month
-
-                prepare_month(env.client, headers, state)
             journey.complete_close_delivery(env.client, headers, ids, state)
             if matrix.shared:
                 from shared_month_fixture import after_delivery

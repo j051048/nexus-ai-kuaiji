@@ -12,26 +12,24 @@ test('第七阶段真实客户配置：科目预览导入、固定模板演算�
   expect(created.status()).toBe(201);
   const book = await created.json();
   await page.goto('/');
-  await openAccounting(page);
-  await page.getByLabel('搜索企业名称').fill('第七阶段配置验证');
-  await page.getByRole('listitem').filter({ hasText: book.name }).click();
-  await openBookSettings(page);
-  await page.getByRole('button', { name: '科目与模板', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '科目与记账模板', exact: true })).toBeVisible();
+  const selected = page.getByLabel('选择单位、账套和月份', { exact: true });
+  await selected.selectOption(book.id);
+  await expect(selected).toHaveValue(book.id);
+  await page
+    .getByRole('navigation', { name: '总账菜单' })
+    .getByRole('button', { name: '凭证模板', exact: true })
+    .click();
+  await expect(page.getByRole('navigation', { name: '核算设置栏目' })).toBeVisible();
   await page.getByRole('button', { name: '导入 / 维护科目', exact: true }).click();
   const chartDialog = page.getByRole('dialog', { name: '维护客户科目', exact: true });
-  await chartDialog.getByLabel('科目配置 JSON', { exact: true }).fill(
-    JSON.stringify([
-      {
-        code: '6401.01',
-        name: '试点企业服务成本',
-        category: 'cost',
-        normal_balance: 'debit',
-        active: true,
-        auxiliary_requirements: ['counterparty'],
-      },
-    ]),
-  );
+  await chartDialog.getByLabel('导入科目表格', { exact: true }).setInputFiles({
+    name: '科目.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      '科目编码,科目名称,科目类型,余额方向,状态,辅助核算\n6401.01,试点企业服务成本,成本,借方,启用,交易对方',
+    ),
+  });
+  await expect(chartDialog.getByLabel('第 1 行科目编码', { exact: true })).toHaveValue('6401.01');
   await expect(chartDialog.getByRole('button', { name: '保存配置', exact: true })).toBeDisabled();
   await chartDialog.getByRole('button', { name: '预览整批科目', exact: true }).click();
   await expect(
@@ -49,21 +47,19 @@ test('第七阶段真实客户配置：科目预览导入、固定模板演算�
 
   await page.getByRole('button', { name: '配置模板', exact: true }).click();
   const templateDialog = page.getByRole('dialog', { name: '配置固定记账模板', exact: true });
-  const definition = {
-    name: '试点企业采购服务费用',
-    business_type: 'procurement_expense',
-    direction: 'expense',
-    category: 'office',
-    payment_status: 'paid',
-    active: true,
-    lines: [
-      { account_code: '6401.01', side: 'debit', amount_field: 'gross' },
-      { account_code: '1002', side: 'credit', amount_field: 'gross' },
-    ],
-  };
-  await templateDialog
-    .getByLabel('模板配置 JSON', { exact: true })
-    .fill(JSON.stringify(definition));
+  await templateDialog.getByLabel('导入模板表格', { exact: true }).setInputFiles({
+    name: '模板.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      '模板名称,业务类型,收支方向,费用分类,付款状态,状态,科目编码,借贷方向,金额字段\n试点企业采购服务费用,采购 / 费用,支出,办公,已付款,启用,6401.01,借方,含税金额\n试点企业采购服务费用,采购 / 费用,支出,办公,已付款,启用,1002,贷方,含税金额',
+    ),
+  });
+  await expect(templateDialog.getByLabel('模板名称', { exact: true })).toHaveValue(
+    '试点企业采购服务费用',
+  );
+  await expect(
+    templateDialog.getByRole('button', { name: '保存配置', exact: true }),
+  ).toBeDisabled();
   await templateDialog.getByRole('button', { name: '演算示例', exact: true }).click();
   await expect(templateDialog.getByText('借 113.00 / 贷 0.00', { exact: true })).toBeVisible();
   await templateDialog.getByRole('button', { name: '保存配置', exact: true }).click();
@@ -71,8 +67,12 @@ test('第七阶段真实客户配置：科目预览导入、固定模板演算�
   await expect(page.getByText('试点企业采购服务费用', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '查看并修订模板', exact: true }).click();
   await templateDialog
-    .getByLabel('模板配置 JSON', { exact: true })
-    .fill(JSON.stringify({ ...definition, name: '试点企业采购服务费用（第二版）' }));
+    .getByLabel('模板名称', { exact: true })
+    .fill('试点企业采购服务费用（第二版）');
+  await expect(
+    templateDialog.getByRole('button', { name: '保存配置', exact: true }),
+  ).toBeDisabled();
+  await templateDialog.getByRole('button', { name: '演算示例', exact: true }).click();
   await templateDialog.getByRole('button', { name: '保存配置', exact: true }).click();
   await expect(templateDialog).toHaveCount(0);
   const saved = await (await request.get(`/api/books/${book.id}/catalog`, { headers })).json();
@@ -85,6 +85,15 @@ test('第七阶段真实客户配置：科目预览导入、固定模板演算�
   ).toBe(true);
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.screenshot({ path: 'artifacts/stage7-client-catalog.png', fullPage: true });
+  await page
+    .getByRole('navigation', { name: '核算设置栏目' })
+    .getByRole('button', { name: '辅助核算档案' })
+    .click();
+  await page.getByText('车辆、驾驶员与合同对照', { exact: true }).click();
+  const transport = page.getByRole('region', { name: '运输主数据' });
+  await expect(transport.getByText(/未核定/)).toBeVisible();
+  await expect(transport.getByLabel('生效日期', { exact: true }).first()).toHaveValue('2026-10-01');
+  await expect(transport.getByLabel('失效日期', { exact: true }).first()).toBeVisible();
 });
 
 test('第七阶段真实分页与辅助核算：二十五笔待办按需读取，缺辅助值阻断审核', async ({

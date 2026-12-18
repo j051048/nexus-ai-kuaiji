@@ -293,6 +293,20 @@ export function formalBooksPath(
   return `${base}${suffix}${kind !== 'daily_journal' && filters.asOf ? `?as_of=${validDate(filters.asOf)}` : ''}`;
 }
 
+/** A deep link to the ledger needs the same authorized catalog as the balance view. */
+export function formalBooksRead(kind: FormalBookKind, bookId: string, filters: FormalBookFilters) {
+  const catalogOnly =
+    (kind === 'account_ledger' && !filters.accountId) ||
+    (kind === 'aux_ledger' && !filters.key && !filters.value);
+  const readKind: FormalBookKind = catalogOnly ? 'trial_balance' : kind;
+  try {
+    const path = formalBooksPath(readKind, bookId, catalogOnly ? {} : filters);
+    return { path, issue: '', catalogOnly, readKind };
+  } catch {
+    return { path: '', issue: '查询条件无效，请检查日期、科目或辅助项目。', catalogOnly, readKind };
+  }
+}
+
 export interface FormalRequestTicket {
   scope: string;
   sequence: number;

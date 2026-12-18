@@ -9,7 +9,7 @@ const titles = {
   adjustment: '规费差异与后续调整',
   paid: '月初核对 OA 与出管已付清单',
   workbook: '月末底稿核对',
-  external: 'T+ 三表读回核对',
+  external: 'T+ 六表核对',
 };
 type Kind = keyof typeof titles;
 type Result = {
@@ -75,6 +75,7 @@ type State = Record<Kind, Result | null> & {
   can_review: boolean;
   can_export?: boolean;
   can_edit: boolean;
+  can_prepare_workbook: boolean;
   resubmit_paid: number[];
   policy: { version: number; required: string[] } | null;
   history: Pick<Result, 'kind' | 'revision' | 'step'>[];
@@ -492,6 +493,47 @@ function Panel({ session, bookId, kind, reviewOnly, onBusyChange }: Props) {
             {kind === 'workbook' && (
               <>
                 <p>签认后按凭证块生成待复核草稿。请在资产与期末草稿中独立复核、记账。</p>
+                <p>
+                  需辅助核算的分录，请在底稿 G
+                  列原依据后填写档案编码，例如“车001|项目=XM01|往来=DW01”。车号不代替项目。
+                  需核对运输关系时，另附“|车辆=V001|驾驶员=D001|合同=HT01|日期=2026-10-12”，日期填本期实际发生日。请先在辅助核算档案核定对应关系。
+                </p>
+                {s.can_review &&
+                r &&
+                s.drafts?.length &&
+                s.drafts.every((d) => d.status !== 'posted') ? (
+                  <details>
+                    <summary>退回未记账底稿</summary>
+                    <p>
+                      本次全部未记账草稿将作废，保留原件及审核记录。请制单人修正后重新上传、送审。
+                    </p>
+                    <label>
+                      退回原因
+                      <input
+                        value={reason}
+                        disabled={busy}
+                        maxLength={300}
+                        onChange={(e) => setReason(e.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={busy || reason.trim().length < 4}
+                      onClick={() =>
+                        void run(() =>
+                          post('/workbook/withdraw', {
+                            revision,
+                            digest: r.digest,
+                            reason: reason.trim(),
+                          }),
+                        )
+                      }
+                    >
+                      确认退回本版底稿
+                    </button>
+                  </details>
+                ) : null}
                 {s.drafts?.map((d) => (
                   <p key={d.id}>
                     {d.description} ·{' '}
@@ -505,6 +547,7 @@ function Panel({ session, bookId, kind, reviewOnly, onBusyChange }: Props) {
                 {!s.drafts?.length &&
                   r?.status === 'signed' &&
                   s.can_edit &&
+                  s.can_prepare_workbook &&
                   !reviewOnly &&
                   r.actor_id !== session.user_id && (
                     <button
@@ -699,16 +742,16 @@ function Panel({ session, bookId, kind, reviewOnly, onBusyChange }: Props) {
                 )}
                 <p>
                   {kind === 'external'
-                    ? '也可上传合成 CSV 摘要 · 企业、期间、表名、项目、单位、金额。仅核对外部文件与已发布内部快照，不能证明 T+ 记账或结账。'
+                    ? '请上传按模板整理的 CSV 或 XLSX。Excel 可用单页或按六个表名分成六页，公式请粘贴为数值。三表摘要只作参考，不能替代六表核对、T+ 记账或结账凭据。'
                     : '合成 XLSX · A1 摊销、B1 保单、C1 计提、D1 收入。金额单位为元，末期补差。请粘贴为数值上传，核对通过后另行制单。'}
                 </p>
-                {!reviewOnly && s.can_edit && (
+                {!reviewOnly && s.can_edit && (kind !== 'workbook' || s.can_prepare_workbook) && (
                   <div className="me-actions">
                     <input
                       type="file"
                       ref={file}
                       aria-label="选择核对文件"
-                      accept={kind === 'external' ? '.csv' : '.xlsx'}
+                      accept={kind === 'external' ? '.csv,.xlsx' : '.xlsx'}
                       disabled={busy}
                     />
                     <button

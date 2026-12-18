@@ -1,0 +1,174 @@
+import { modules } from './desk-collection';
+import {
+  navigationParents,
+  navigationItem,
+  navigationAllowed,
+  type NavigationCapabilities as Caps,
+} from './workspace-navigation';
+import { workspaceUsesBook, type WorkspaceView } from './workspace-route';
+import type { Book } from './types';
+
+export type FinanceItem = {
+  name: string;
+  module: string;
+  view: WorkspaceView;
+  panel?: string;
+  unavailable?: boolean;
+  note?: string;
+  aliases?: string;
+  book: boolean;
+  slot?: string;
+};
+type Row = [string, WorkspaceView, string?, string?, string?];
+const groups: Row[][] = [
+  [
+    ['会计科目', 'catalog', 'tree'],
+    ['辅助核算档案', 'catalog', 'aux'],
+    ['凭证字', 'catalog', 'word'],
+    ['科目映射', 'catalog', 'map'],
+    ['存货档案', 'workbench', 'stock', '原仓库系统维护物料，导入后核对编码'],
+    ['仓库档案', 'workbench', 'stock', '仓库由原系统维护'],
+  ],
+  [
+    ['填制凭证', 'formal-books', 'manual'],
+    ['凭证管理', 'accounting', 'vouchers', '查看凭证草稿、审核结果及导出记录'],
+    ['凭证审核', 'review', 'review', undefined, '复核收件箱'],
+    ['常用凭证', 'recurring'],
+    ['现金流量分配', 'formal-books', 'cash', '核对现金流量表及未分类项目'],
+    ['期初余额', 'balances'],
+    ['科目余额表', 'formal-books', 'trial'],
+    ['明细账', 'formal-books', 'detail'],
+    ['辅助余额表', 'formal-books', 'auxiliary'],
+    ['期间损益结转', 'formal-books', 'periodic', '先核对本期账务，再按主账设置办理结转'],
+    ['期末结账', 'closing'],
+    ['单据生凭证', 'documents', 'documents'],
+    ['凭证模板', 'catalog', 'templates'],
+  ],
+  [
+    ['收款单', 'writeoff'],
+    ['付款单', 'documents', 'documents', '核对原审批及实付依据'],
+    ['银行对账', 'reconciliation'],
+    ['收付款核销', 'settlement'],
+  ],
+  [
+    '资产类别',
+    '卡片管理',
+    '资产变动',
+    '资产处置',
+    '资产盘点',
+    '工作量录入',
+    '计提折旧与摊销',
+    '折旧统计表',
+    '与总账对账',
+  ].map((x): Row => [
+    x,
+    'formal-books',
+    'periodic',
+    x === '工作量录入'
+      ? '暂未启用工作量法，请先核定折旧政策'
+      : '进入固定资产，核对卡片、折旧和总账差异',
+  ]),
+  [
+    '存货期初',
+    '其他入库单',
+    '其他出库单',
+    '调拨单',
+    '盘点单',
+    '出库成本核算',
+    '存货期末处理',
+    '收发存汇总表',
+    '存货与总账对账',
+  ].map((x, i): Row => [
+    x,
+    'workbench',
+    'stock',
+    i < 5 ? '原仓库系统填单，在此导入核对' : '核对原仓库记录及复算结果',
+  ]),
+  [
+    ['资产负债表', 'formal-books', 'reports'],
+    ['利润表', 'formal-books', 'reports'],
+    ['现金流量表', 'formal-books', 'reports'],
+    ['经营报表', 'documents', 'analytics'],
+    ['报表复核', 'formal-books', 'reports'],
+  ],
+  [
+    ['选项', 'catalog', 'word', '核算政策与账套启用'],
+    ['用户与权限', 'workbench', 'access'],
+    ['自动处理记录', 'runs'],
+    ['消息通知', 'messages'],
+  ],
+];
+const common: Row[] = [
+  ['我的工作', 'workbench', undefined, undefined, '岗位工作台'],
+  ['数据看板', 'insights', undefined, undefined, '集团经营驾驶舱 经营驾驶舱'],
+  ['资料导入', 'workbench', 'import', undefined, '导入资料'],
+  ['本月进度', 'monthly', undefined, undefined, '月结驾驶舱'],
+  ['T+ 交接', 'documents', 'tplus'],
+  ['发票与税务', 'documents', 'tax'],
+  ['电子档案', 'archive'],
+];
+export function financeItems(caps: Caps): FinanceItem[] {
+  return [common, ...groups].flatMap((rows, i) =>
+    rows.flatMap(([name, view, panel, note, aliases], index) => {
+      if (
+        panel === 'access'
+          ? !caps.access
+          : panel === 'import' || panel === 'stock'
+            ? !caps.accounting
+            : !navigationAllowed(navigationItem(navigationParents[view]), caps)
+      )
+        return [];
+      return [
+        {
+          name,
+          unavailable: name === '工作量录入',
+          slot: i + '-' + index,
+          module: i === 0 ? '常用' : modules[i - 1].label,
+          view,
+          panel,
+          note,
+          aliases,
+          book:
+            workspaceUsesBook(view) ||
+            panel === 'stock' ||
+            panel === 'import' ||
+            view === 'documents',
+        },
+      ];
+    }),
+  );
+}
+export function financeUrl(entry: FinanceItem, b?: Book) {
+  const q = new URLSearchParams();
+  if (b) {
+    q.set('book', b.id);
+    if (b.company_id) q.set('company', b.company_id);
+    q.set('period', b.period);
+  }
+  if (entry.panel) {
+    if (entry.slot) q.set('item', entry.slot);
+    q.set('desk', entry.panel);
+    if (entry.view === 'documents') q.set('ledger_tab', entry.panel);
+    if (entry.panel === 'periodic') q.set('finance', 'periodic');
+    if (entry.name === '期间损益结转') q.set('action', 'closing');
+    const statement = new Map([
+      ['资产负债表', 'balance'],
+      ['利润表', 'profit'],
+      ['现金流量表', 'cash'],
+    ]).get(entry.name);
+    if (statement) q.set('statement', statement);
+  }
+  return (
+    '/workspace/' +
+    entry.view +
+    (q.size ? '?' + q.toString() : '') +
+    (entry.panel === 'reports' ? '#formal-close' : '')
+  );
+}
+export type FinanceBridge = {
+  company: string;
+  period: string;
+  book: string;
+  request?: FinanceItem;
+  clear: () => void;
+};

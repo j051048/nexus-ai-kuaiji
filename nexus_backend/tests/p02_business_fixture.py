@@ -97,15 +97,21 @@ def _resolve_originals(client, headers, event_id):
             )
 
 
-def opening_terms(period, prior_close):
+def opening_terms(period, prior_close, *, shared=False):
     # Independently fixed two-period exercise. Never substitute the SUT's balances.
-    if period != "2027-01" or prior_close != 973190:
+    if shared and period == "2027-01" and prior_close == 889971:
+        return {"1002": 889971, "2202": -1000000, "3104": 110029, "6602.02": 0}
+    if shared or period != "2027-01" or prior_close != 973190:
         raise ValueError("Previous closing bank balance differs from signed exercise terms")
     return {"1002": 973190, "2202": -1000000, "3104": 26810, "6602.02": 0}
 
 
 def _opening(client, h, ids, state):
-    carry = opening_terms(PERIOD, ids["prior_close"]) if "prior_close" in ids else None
+    carry = (
+        opening_terms(PERIOD, ids["prior_close"], shared=ids.get("shared", False))
+        if "prior_close" in ids
+        else None
+    )
     book = state["book_id"]
     ledger = "ledger_" + book
     call(
@@ -281,8 +287,8 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
     h = headers
     book, company = _id(ids["book"]), _id(ids["company"])
     state = {"book_id": book, "company_id": company, "period": PERIOD}
-    if h.get("independent"):
-        _opening(client, h, ids, state)
+    # Review binds the exact ledger mapping, including on the legacy journey.
+    _opening(client, h, ids, state)
     if not h.get("independent") or "prior_close" not in ids:
         call(
             client,
@@ -410,8 +416,6 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         h["reviewer"],
         {"expected_version": draft["version"]},
     ).json()
-    if not h.get("independent"):
-        _opening(client, h, ids, state)
     voucher = call(
         client,
         "POST",
@@ -576,9 +580,19 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         201,
     ).json()
     state["bank_account_id"] = bank["id"]
+    workbook_line = None
+    if ids.get("shared"):
+        from shared_month_fixture import prepare_month
+
+        workbook_line = prepare_month(client, h, state)
     csv = (
         "流水号,日期,摘要,交易对方,金额,方向,原件\n"
         f"P02-PAYMENT{SUFFIX},{DAY},P02实际支付当期采购,虚构供应商,268.10,expense,P02-payment-receipt\n"
+        + (
+            f"P02-MONTH{SUFFIX},{PERIOD}-31,底稿本月费用,虚构供应商,832.19,expense,P02-workbook-receipt\n"
+            if workbook_line
+            else ""
+        )
     ).encode()
     original = call(
         client,
@@ -651,6 +665,29 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         h["reviewer"] if h.get("independent") else h["owner"],
         {"voucher_line_id": bank_voucher_line["id"]},
     )
+    if workbook_line:
+        verifier = h["reviewer"]
+        monthly_line = call(
+            client,
+            "POST",
+            "/api/subledger/bank-lines",
+            verifier,
+            dict(
+                book_id=book,
+                bank_account_id=bank["id"],
+                line_date=PERIOD + "-31",
+                description="底稿本月费用",
+                amount="-832.19",
+            ),
+            201,
+        ).json()
+        call(
+            client,
+            "POST",
+            f"/api/subledger/bank-lines/{monthly_line['id']}/match",
+            verifier,
+            dict(voucher_line_id=workbook_line),
+        )
     coverage_payload = {
         "book_id": book,
         "account_id": bank["id"],
@@ -662,6 +699,11 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
         "source_sha256": original["sha256"],
         "reason": REASON,
     }
+    if workbook_line:
+        coverage_payload.update(
+            opening="8899.71" if "prior_close" in ids else "10000.00",
+            closing="7799.42" if "prior_close" in ids else "8899.71",
+        )
     # The rejected requests must not leave a pending declaration behind.
     negatives = [
         ({"period": "2026-09"}, 422),
@@ -737,6 +779,10 @@ def seed_nonzero_flow(client, headers, ids, *, stop_before_coverage_review=False
     expected = {"1002": 973190, "2202": -1000000, "6602.02": 26810}
     if "prior_close" in ids:
         expected.update({"1002": 946380, "3104": 26810})
+    if workbook_line:
+        expected = {"1002": 889971, "2202": -1000000, "6602.02": 110029}
+        if "prior_close" in ids:
+            expected.update({"1002": 779942, "3104": 110029})
     assert balances == expected, balances
     state.update(bank_closing_cents=balances["1002"], payable_remaining_cents=-balances["2202"])
     return state

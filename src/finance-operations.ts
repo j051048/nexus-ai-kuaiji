@@ -172,6 +172,7 @@ export function parsePeriodic(raw: unknown, e: FormalExpectedScope) {
       id,
       status,
       version: integer(d.version, 1),
+      closing: d.kind === 'closing',
       description: text(d.description),
       stale: r.stale === true,
       created_by: text(d.created_by),

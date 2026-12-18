@@ -212,3 +212,49 @@
     font-size: 16px;
   }
 }
+
+.fic-sources {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.fic-sources :is(td, th) {
+  padding: 5px 12px;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+}
+.fic-sources th:first-child {
+  text-align: left;
+}
+.fic-sources thead {
+  background: #f3f7fb;
+}
+.fic-sources button {
+  border: 0;
+  color: var(--blue);
+  background: transparent;
+  cursor: pointer;
+  padding: 4px 0;
+  font: inherit;
+}
+.fic-sources button:hover {
+  text-decoration: underline;
+}
+@media (max-width: 620px) {
+  .fic-sources {
+    table-layout: fixed;
+    font-size: 13px;
+  }
+  .fic-sources th:first-child {
+    width: 34%;
+  }
+  .fic-sources :is(td, th) {
+    padding: 5px 2px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .fic-sources button {
+    min-height: 38px;
+  }
+}

@@ -11,6 +11,10 @@ export interface CloseMatrixStep {
 
 export interface CloseMatrixRow {
   row_key: string;
+  review_pending?: number;
+  materials_pending?: number;
+  has_risk?: boolean;
+  has_report?: boolean;
   company_id: string;
   company_name: string;
   book_id: string | null;
@@ -59,7 +63,7 @@ export function buildCloseMatrixCsv(rows: CloseMatrixRow[], period: string): str
     '凭证复核',
     '报表/导出',
     '关账锁定',
-    '主卡点',
+    '主未完成事项',
     '到期日',
   ];
   const lines = [
@@ -77,7 +81,7 @@ export function buildCloseMatrixCsv(rows: CloseMatrixRow[], period: string): str
         row.steps.review.label,
         row.steps.report.label,
         row.steps.close.label,
-        row.top_blocker || '无卡点',
+        row.top_blocker || '无未完成事项',
         row.due_on || '待安排',
       ]
         .map(csvCell)
@@ -136,7 +140,7 @@ export function FirmCloseMatrix({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `月结行动矩阵-${period}.csv`;
+    link.download = `结账进度-${period}.csv`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -144,12 +148,12 @@ export function FirmCloseMatrix({
   }
 
   return (
-    <section className="firm-close-matrix" aria-label="子公司月结六步行动矩阵">
+    <section className="firm-close-matrix" aria-label="子公司结账进度">
       <div className="firm-close-matrix-head">
         <div>
-          <h2>子公司月结六步行动矩阵</h2>
+          <h2>子公司结账进度</h2>
           <p>
-            {period} 共 {summary.total} 行（已关账 {summary.closed} · 有卡点 {summary.blocked}
+            {period} 共 {summary.total} 行（已关账 {summary.closed} · 有未完成事项 {summary.blocked}
             {summary.unopened > 0 ? ` · 本期未建账 ${summary.unopened}` : ''}
             ），点击行内按钮直达对应账套。
           </p>
@@ -158,7 +162,7 @@ export function FirmCloseMatrix({
           <input
             type="search"
             className="firm-close-matrix-search"
-            placeholder="筛选子公司、分管会计或卡点…"
+            placeholder="筛选子公司、分管会计或未完成事项…"
             value={keyword}
             aria-label="筛选月结矩阵"
             onChange={(event) => setKeyword(event.target.value)}
@@ -170,7 +174,7 @@ export function FirmCloseMatrix({
             onClick={() => setOnlyBlocked((prev) => !prev)}
           >
             <Filter size={14} aria-hidden="true" />
-            只看卡点（{summary.blocked}）
+            只看未完成事项（{summary.blocked}）
           </button>
           <button
             type="button"
@@ -193,7 +197,7 @@ export function FirmCloseMatrix({
                 {STEP_COLUMNS.map((col) => (
                   <th key={col.key}>{col.title}</th>
                 ))}
-                <th>当前主卡点</th>
+                <th>未完成原因</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -259,7 +263,7 @@ export function FirmCloseMatrix({
       ) : (
         <p className="firm-insights-empty">
           {onlyBlocked
-            ? '当前筛选条件下没有卡点公司，全部月结节点正常。'
+            ? '当前筛选条件下没有未完成事项公司，全部月结节点正常。'
             : '当前期间暂无子公司记录。'}
         </p>
       )}

@@ -18,6 +18,15 @@ type Proof = {
 type Checks = {
   book_id: string;
   can_confirm: boolean;
+  can_link: boolean;
+  links: {
+    receipt_id: string;
+    item_id: string;
+    document_id: string;
+    version: number;
+    attachment_id: string;
+    summary: string;
+  }[];
   proofs: Proof[];
   confirmed: {
     receipt_id: string;
@@ -68,7 +77,23 @@ export default function ProxyChecks({
   const debt = receivables.find((i) => i.id === item);
   const proof = data?.proofs.find((p) => p.attachment_id === attachment);
   const check = data?.confirmed.find((c) => c.receipt_id === receipt);
-  const ready = !!row && !!debt && !!proof && reason.trim().length >= 4;
+  const association = data?.links?.find((c) => c.receipt_id === receipt);
+  const ready =
+    !!row &&
+    !!debt &&
+    !!proof &&
+    reason.trim().length >= 4 &&
+    !!(data?.can_link || data?.can_confirm) &&
+    debt.remaining_cents >= row.amount_cents &&
+    debt.counterparty_name !== row.counterparty_name &&
+    proof.counterparty === debt.counterparty_name &&
+    proof.total_amount_cents === debt.amount_cents &&
+    (!data?.can_confirm ||
+      (!!association &&
+        item === association.item_id &&
+        attachment === association.attachment_id &&
+        proof.version === association.version &&
+        proof.document_id === association.document_id));
   function clear() {
     setReason('');
     say('');
@@ -79,20 +104,29 @@ export default function ProxyChecks({
     if (!ready) return;
     say('');
     try {
-      await api(url, session, {
-        method: 'POST',
-        body: {
-          receipt_id: receipt,
-          item_id: item,
-          attachment_id: attachment,
-          document_id: proof.document_id,
-          version: proof.version,
-          reason: reason.trim(),
+      const linking = data?.can_link && !data?.can_confirm;
+      await api(
+        linking
+          ? '/writeoff/proxy-checks/link?book_id=' + encodeURIComponent(overview.book_id)
+          : url,
+        session,
+        {
+          method: 'POST',
+          body: {
+            receipt_id: receipt,
+            item_id: item,
+            attachment_id: attachment,
+            document_id: proof.document_id,
+            version: proof.version,
+            reason: reason.trim(),
+          },
         },
-      });
+      );
       if (mounted.current) {
         clear();
-        say('已核实，交核算会计办理。尚未核销。');
+        say(
+          linking ? '已关联回单、应收与原件，请出纳核实。' : '已核实，交核算会计办理。尚未核销。',
+        );
         reload();
       }
     } catch (e) {
@@ -124,7 +158,7 @@ export default function ProxyChecks({
   return (
     <section className="wo-proof">
       <p>
-        付款人和应收客户不同，请车队提供代付证明。出纳核实后由核算会计办理，复核过账后才扣减余额。
+        付款人和应收客户不同时，复核会计先关联回单、应收与已审核的代付原件。出纳核实后交核算会计办理，记账后扣减余额。
       </p>
       {note && <p role="status">{note}</p>}
       {loading ? (
@@ -154,6 +188,11 @@ export default function ProxyChecks({
                   onChange={(e) => {
                     clear();
                     setReceipt(e.target.value);
+                    const link = data.links?.find((c) => c.receipt_id === e.target.value);
+                    if (link && data.can_confirm) {
+                      setItem(link.item_id);
+                      setAttachment(link.attachment_id);
+                    }
                   }}
                 >
                   <option value="">请选择</option>
@@ -184,18 +223,23 @@ export default function ProxyChecks({
                     </button>
                   )}
                 </>
-              ) : row && data.can_confirm ? (
+              ) : row && (data.can_confirm || data.can_link) ? (
                 <>
                   <p>
-                    请车队补齐收入确认单的代付原件。将下列内容写入摘要或审核意见，另一人审核通过后再选择。
+                    {association?.summary || (
+                      <>
+                        合同 {row.contract_no} · {row.counterparty_name}代付 · 回单 {row.receipt_no}
+                      </>
+                    )}
                   </p>
-                  <strong>
-                    {row.contract_no} {row.counterparty_name}代付 {row.receipt_no}
-                  </strong>
+                  {data.can_confirm && !association && (
+                    <p>该回单尚未关联有效依据，请联系复核会计核对后再办理。</p>
+                  )}
                   <label>
                     对应应收
                     <select
                       value={item}
+                      disabled={data.can_confirm && !!association}
                       onChange={(e) => {
                         setItem(e.target.value);
                         setAttachment('');
@@ -204,7 +248,11 @@ export default function ProxyChecks({
                     >
                       <option value="">请选择</option>
                       {receivables
-                        .filter((i) => i.remaining_cents >= row.amount_cents)
+                        .filter(
+                          (i) =>
+                            i.remaining_cents >= row.amount_cents &&
+                            i.counterparty_name !== row.counterparty_name,
+                        )
                         .map((i) => (
                           <option key={i.id} value={i.id}>
                             {i.counterparty_name} · {i.original_date} · 余额 {i.remaining} 元 ·{' '}
@@ -217,6 +265,7 @@ export default function ProxyChecks({
                     已审核的代付依据
                     <select
                       value={attachment}
+                      disabled={data.can_confirm && !!association}
                       onChange={(e) => {
                         setAttachment(e.target.value);
                         setReason('');
@@ -250,7 +299,7 @@ export default function ProxyChecks({
                     </div>
                   )}
                   <label>
-                    核实说明
+                    {data.can_confirm ? '核实说明' : '关联依据'}
                     <input
                       maxLength={300}
                       value={reason}
@@ -264,7 +313,7 @@ export default function ProxyChecks({
                     disabled={!ready}
                     onClick={() => void run(submit)}
                   >
-                    确认代付依据
+                    {data.can_confirm ? '确认代付依据' : '审核关联并交出纳核实'}
                   </button>
                 </>
               ) : (

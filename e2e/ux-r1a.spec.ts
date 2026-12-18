@@ -27,12 +27,12 @@ test('R1A 导航唯一高亮、菜单目标与能力过滤', async ({ page }) =>
   await expect(nav.locator('[aria-current="page"]')).toHaveAccessibleName('高风险与补件');
 });
 
-test('R1A 负责人根入口落到岗位工作台，显式深链接不被吞掉', async ({ page }) => {
+test('R1A 负责人根入口落到我的工作，显式深链接不被吞掉', async ({ page }) => {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'accountant');
-  // 根入口默认落点：专业岗位按 OPT09/10 设计进入匹配视角的岗位工作台。
+  // 根入口默认落点：专业岗位按 OPT09/10 设计进入匹配视角的我的工作。
   await expect(page).toHaveURL(/\/workspace\/workbench/);
-  await expect(page.getByRole('main', { name: '岗位工作台' })).toBeVisible();
+  await expect(page.getByRole('main', { name: '我的工作' })).toBeVisible();
   // 本地 accountant 验证身份为共享中心负责人，默认岗位视角是管理层工作台。
   await expect(page.getByRole('heading', { name: '管理层工作台', level: 1 })).toBeVisible({
     timeout: 30_000,
@@ -41,7 +41,7 @@ test('R1A 负责人根入口落到岗位工作台，显式深链接不被吞掉'
   // 显式深链接直达全所概览：即便默认落点是工作台，也不吞掉用户要求的具体视图。
   await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/workspace\/firm/);
-  await expect(page.getByRole('heading', { name: '全所工作台' })).toBeVisible({
+  await expect(page.getByRole('heading', { name: '各单位工作安排' })).toBeVisible({
     timeout: 30_000,
   });
 

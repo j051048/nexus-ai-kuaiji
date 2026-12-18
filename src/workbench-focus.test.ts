@@ -139,7 +139,7 @@ describe('工作台 4–8 的信息层级', () => {
     expect(coordination).toContain('其余 3 家需协调客户');
     expect(coordination).not.toMatch(/<details[^>]*\bopen/);
   });
-  it('月度清单只露一个客户名、责任人和当前卡点，六组指标折叠', () => {
+  it('月度清单只露一个客户名、责任人和未完成原因，六组指标折叠', () => {
     const view = monthView();
     expect(view).toContain('class="monthly-row-details"');
     const collapsed = view.slice(view.indexOf('class="monthly-row-details"'));

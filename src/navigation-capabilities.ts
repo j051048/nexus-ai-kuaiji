@@ -21,6 +21,9 @@ export function projectNavigationCapabilities(
     monthly: context.accounting || !!profile?.can_manage,
     review: !!profile?.can_review,
     operations: context.operations,
+    ...(profile?.can_review && profile.work_perspectives?.includes('reviewer')
+      ? { reviewProgress: true }
+      : {}),
     quality: !!profile?.can_review && context.hasBook,
     processing: context.processing,
     business: !!(

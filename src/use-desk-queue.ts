@@ -17,8 +17,9 @@ export function useDeskQueue(
   period: string,
   revision: number,
   ready: boolean,
+  book?: string,
 ) {
-  const scope = JSON.stringify([session.scope_key, role, company, period]);
+  const scope = JSON.stringify([session.scope_key, role, company, period, book]);
   const [position, setPosition] = useState(() => positions.get(scope) ?? empty);
   const [search, setSearch] = useState(position.query);
   const [tick, setTick] = useState(0);
@@ -59,6 +60,7 @@ export function useDeskQueue(
     if (role) params.set('perspective', role);
     if (company) params.set('company_id', company);
     if (period) params.set('period', period);
+    if (book) params.set('book_id', book);
     if (query) params.set('q', query);
     const docsParams = new URLSearchParams(params);
     docsParams.set('offset', String(docTab ? offset : 0));
@@ -96,6 +98,7 @@ export function useDeskQueue(
     role,
     company,
     period,
+    book,
     revision,
     ready,
     offset,

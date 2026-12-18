@@ -5,6 +5,8 @@ export default {
   timeout: 75000,
   testMatch: [
     '**/fsc-roles.pw.ts',
+    '**/t24-desks.pw.ts',
+    '**/t19-finance-shell.spec.ts',
     '**/fsc-flow.pw.ts',
     '**/fsc-settle.pw.ts',
     '**/fsc-intake-counts.pw.ts',

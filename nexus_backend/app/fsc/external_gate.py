@@ -75,12 +75,22 @@ def external_completion_gate(conn, book: dict, *, report=None, stage: str) -> di
         "ORDER BY created_at DESC,id DESC LIMIT 1",
         (book["firm_id"], book["company_id"], book["id"], book["period"]),
     ).fetchone()
+    from ..accounting.domain import AccountingError
+
     receipt_row = None
-    if (
-        batch
-        and batch["status"] == "receipt_matched"
-        and TplusService.current_voucher_export_matches(conn, book, batch)
-    ):
+    try:
+        matches = (
+            batch
+            and batch["status"] == "receipt_matched"
+            and TplusService.current_voucher_export_matches(conn, book, batch)
+        )
+    except AccountingError as error:
+        # Keep listing the six-table discrepancies when the mapping has also changed.
+        matches = False
+        blockers.append(
+            _blocker("tplus_config_stale", str(error.detail), "财务主管", "主账设置与 T+ 交接")
+        )
+    if matches:
         receipt_row = conn.execute(
             "SELECT r.id,r.batch_id,r.batch_version,r.receipt_ref,r.result_status,"
             "r.matched_count,r.diff_count,r.received_at "
@@ -108,8 +118,40 @@ def external_completion_gate(conn, book: dict, *, report=None, stage: str) -> di
                 "T+ 导出批次 · 回执",
             )
         )
+    # The six sheets can only be reconciled after internal publication.
+    # A third-party upload or a successful receipt cannot replace this check.
+    readback = None
+    if stage == "monthly_delivery" and report is not None:
+        from ..documents.month_end import current, latest, report_matches
+
+        evidence = current(conn, book, latest(conn, book["id"], "external"))
+        if not (
+            evidence
+            and evidence.get("scope") == "ledger_v1"
+            and evidence["status"] == "signed"
+            and not evidence.get("errors")
+            and report_matches(evidence, report)
+        ):
+            blockers.append(
+                _blocker(
+                    "tplus_readback_missing",
+                    "外部主账六表尚未逐项核对并独立复核，或报表版本已变化。请处理差异后重新核对",
+                    "核算会计、财务主管",
+                    "T+ 交接 · 六表核对",
+                )
+            )
+        else:
+            readback = {
+                k: evidence[k]
+                for k in ("revision", "digest", "report_id", "report_version", "report_hash")
+            }
+    from ..tplus.handoff import bridge_mapping
+
+    mapping = bridge_mapping(conn, book)
     return {
+        "mapping": mapping["fingerprint"] if mapping else None,
         "required": True,
+        "readback": readback,
         "stage": stage,
         "authority": mode,
         "rule": {

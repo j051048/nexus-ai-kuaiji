@@ -29,6 +29,7 @@ import type {
   CatalogTemplatePreview,
 } from './catalog-types';
 import type { Session } from './types';
+import CatalogSheetEditor from './CatalogSheetEditor';
 import './catalog.css';
 
 const FoundationPanel = lazy(() => import('./FoundationPanel'));
@@ -52,7 +53,11 @@ export function CatalogWorkbench({
   onChanged?: () => void;
   embedded?: boolean;
 }) {
-  const [area, switchArea] = useState(areas[0]);
+  const panel =
+    typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('desk');
+  const startArea =
+    areas[({ tree: 1, aux: 2, map: 3, word: 4 } as Record<string, number>)[panel ?? ''] ?? 0];
+  const [area, switchArea] = useState(startArea);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -134,7 +139,7 @@ export function CatalogWorkbench({
   useEffect(() => {
     const controller = new AbortController();
     setCatalog(null);
-    switchArea(areas[0]);
+    switchArea(startArea);
     setSearch('');
     setEditor(null);
     setImportPreview(null);
@@ -177,6 +182,7 @@ export function CatalogWorkbench({
         }
       } else {
         const definition = parseTemplate(text);
+        if (save && !templatePreview) throw new Error('请先演算当前模板。');
         if (save)
           await api(
             `${path}/templates${editor.template ? `/${encoded(editor.template.id)}` : ''}`,
@@ -255,7 +261,7 @@ export function CatalogWorkbench({
         <section className="page-heading">
           <div>
             <p className="eyebrow">贴合企业业务的科目体系</p>
-            <h1>把企业的账，配置清楚。</h1>
+            <h1>会计科目与辅助核算</h1>
             <p className="page-description">
               客户科目、辅助核算与固定记账模板，由授权会计维护并保留版本。
             </p>
@@ -682,8 +688,8 @@ function CatalogEditor({
             {single
               ? '先设置科目，再勾选制单时必须填写的核算项目。'
               : kind === 'accounts'
-                ? 'JSON 数组整批校验；未列出的科目保持现状。'
-                : '只使用固定条件和 gross/net/tax 金额字段。'}
+                ? '整批预览确认后保存，未列出的科目保持现状。'
+                : '填写适用条件与分录，先演算再保存。'}
           </p>
         </div>
         <button className="icon-button" aria-label="关闭客户配置" disabled={busy} onClick={onClose}>
@@ -698,26 +704,7 @@ function CatalogEditor({
             onChange={(row) => onChange(JSON.stringify([row]))}
           />
         ) : (
-          <>
-            <label>
-              <span className="field-label">
-                {kind === 'accounts' ? '科目配置 JSON' : '模板配置 JSON'}
-              </span>
-              <textarea
-                aria-label={kind === 'accounts' ? '科目配置 JSON' : '模板配置 JSON'}
-                rows={16}
-                disabled={busy}
-                value={text}
-                spellCheck={false}
-                onChange={(event) => onChange(event.target.value)}
-              />
-            </label>
-            <p className="field-help">
-              {kind === 'accounts'
-                ? '新增科目省略 expected_version；更新科目保留最新版本。active:false 停用；代码不可改。辅助项支持 department、counterparty、employee、project。'
-                : '模板条件：business_type、direction，可加 category、payment_status。示例演算使用总额 113、不含税额 100、税额 13，仅验证公式，不构成客户业务的税额判断。'}
-            </p>
-          </>
+          <CatalogSheetEditor kind={kind} text={text} busy={busy} onChange={onChange} />
         )}
         {error && (
           <p className="form-error" role="alert">
@@ -765,7 +752,9 @@ function CatalogEditor({
         </button>
         <button
           className="button primary"
-          disabled={busy || !text.trim() || (kind === 'accounts' && !importPreview?.valid)}
+          disabled={
+            busy || !text.trim() || (kind === 'accounts' ? !importPreview?.valid : !templatePreview)
+          }
           onClick={() => void onSave()}
         >
           <CheckCircle2 size={15} />

@@ -50,7 +50,7 @@ const sampleRows: CloseMatrixRow[] = [
   },
 ];
 
-describe('集团子公司月结六步行动矩阵', () => {
+describe('集团子公司结账进度', () => {
   it('正确展示六步节点、未建账提示与去处理直达按钮', () => {
     const html = renderToStaticMarkup(
       createElement(FirmCloseMatrix, {
@@ -59,7 +59,7 @@ describe('集团子公司月结六步行动矩阵', () => {
         onOpenBook: () => {},
       }),
     );
-    expect(html).toContain('子公司月结六步行动矩阵');
+    expect(html).toContain('子公司结账进度');
     expect(html).toContain('宁波澄光精密科技有限公司');
     expect(html).toContain('已导 26 条');
     expect(html).toContain('待复核 1 笔');

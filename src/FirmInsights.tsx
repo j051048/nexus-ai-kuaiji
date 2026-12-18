@@ -26,7 +26,7 @@ import {
   formatCompactCny,
 } from './ExecutiveCharts';
 import type { Session } from './types';
-import { cny } from './value-baseline';
+import { boardCny as cny } from './finance-board-data';
 import ConsolidationWorksheetPanel, {
   worksheetCompanyIds,
   worksheetCompanyNames,
@@ -90,7 +90,8 @@ type ComparisonRow = SubsidiaryComparisonRow & {
   receivables_cents: number;
   payables_cents: number;
 };
-type Insights = {
+export type Insights = {
+  risk_total?: number;
   period: string;
   generated_on: string;
   stage_projection: true;
@@ -138,6 +139,11 @@ type Insights = {
     trial_books?: number;
     management_summary_notice?: string;
     included_companies?: {
+      book_id?: string;
+      revenue_cents?: number;
+      expenses_cents?: number;
+      profit_cents?: number;
+      cash_closing_cents?: number;
       company_id: string;
       company_name: string;
       period: string;
@@ -196,7 +202,103 @@ type PieDimension = 'revenue' | 'expenses' | 'profit' | 'exceptions';
 
 const STAGE_COLORS = ['#246b4f', '#3c8568', '#68a48c', '#98c3b3', '#c1dad0', '#ddebe5'];
 
-export function FirmInsights({
+import { FinanceBoard, emptyBoard, type BoardSelection } from './FinanceBoard';
+let lastBoard:
+  { scope: string; period: string; selection: BoardSelection; money: boolean } | undefined;
+import { useScopedQuery } from './useScopedQuery';
+
+type BoardProps = {
+  session: Session;
+  initialPeriod?: string;
+  onPeriodChange?: (period: string) => void;
+  onOpenBook?: (id: string) => void;
+  restricted?: boolean;
+};
+export function FirmInsights(props: BoardProps) {
+  return props.restricted ? <ReviewProgress {...props} /> : <ManagementBoard {...props} />;
+}
+
+function ReviewProgress({ session, initialPeriod, onPeriodChange }: BoardProps) {
+  const [period, setPeriod] = useState(initialPeriod || '');
+  const scope = 'review-progress:' + session.scope_key;
+  const [selection, select] = useState<BoardSelection>(
+    lastBoard?.scope === scope && lastBoard.period === period ? lastBoard.selection : emptyBoard,
+  );
+  const result = useScopedQuery(
+    async (signal) => {
+      let month = period;
+      if (!month) {
+        const work = await api<{ books: { period: string; permissions?: { review: boolean } }[] }>(
+          '/workbench',
+          session,
+          { signal, force: true },
+        );
+        month =
+          work.books
+            .filter((b) => b.permissions?.review)
+            .map((x) => x.period)
+            .sort()
+            .at(-1) ||
+          work.books
+            .map((x) => x.period)
+            .sort()
+            .at(-1) ||
+          new Date().toISOString().slice(0, 7);
+      }
+      return api<Pick<Insights, 'period' | 'generated_on' | 'close_matrix'>>(
+        '/firm/observability/review-progress?period=' + encodeURIComponent(month),
+        session,
+        { signal, force: true },
+      );
+    },
+    scope + ':' + period,
+  );
+  const data = result.data && (!period || result.data.period === period) ? result.data : null;
+  const current = period || data?.period || '';
+  return (
+    <main className="firm-insights" aria-label="数据看板">
+      <header className="firm-insights-head">
+        <div>
+          <h1>数据看板</h1>
+          <p>仅显示有审核权限的账套</p>
+        </div>
+        <div className="firm-insights-controls">
+          <input
+            type="month"
+            aria-label="会计期间"
+            value={current}
+            onChange={(e) => {
+              if (e.target.value) {
+                setPeriod(e.target.value);
+                select((old) => ({ ...old, row: '' }));
+                onPeriodChange?.(e.target.value);
+              }
+            }}
+          />
+          <button onClick={result.reload} disabled={result.loading}>
+            刷新
+          </button>
+        </div>
+      </header>
+      {result.error && <p role="alert">{result.error}</p>}
+      {result.loading && <p role="status">正在读取结账进度…</p>}
+      {data && (
+        <FinanceBoard
+          key={current}
+          data={{ ...data, trends: [] }}
+          money={false}
+          selection={selection}
+          change={(next) => {
+            select(next);
+            lastBoard = { scope, period: current, selection: next, money: false };
+          }}
+          onDetail={() => {}}
+        />
+      )}
+    </main>
+  );
+}
+function ManagementBoard({
   session,
   initialPeriod,
   onPeriodChange,
@@ -208,6 +310,15 @@ export function FirmInsights({
   onOpenBook?: (bookId: string) => void;
 }) {
   const [period, setPeriod] = useState(initialPeriod || '');
+  const restored =
+    lastBoard?.scope === session.scope_key && lastBoard.period === period ? lastBoard : undefined;
+  const [selection, setSelection] = useState<BoardSelection>(restored?.selection ?? emptyBoard);
+  const [money, setMoney] = useState(restored?.money ?? false);
+  function change(next: BoardSelection, finance = money) {
+    setSelection(next);
+    setMoney(finance);
+    lastBoard = { scope: session.scope_key, period, selection: next, money: finance };
+  }
   const [ready, setReady] = useState(Boolean(initialPeriod));
   const [data, setData] = useState<Insights | null>(null);
   const [companyRows, setCompanyRows] = useState<ComparisonRow[]>([]);
@@ -218,17 +329,22 @@ export function FirmInsights({
   const [view, setView] = useState<'overview' | 'matrix' | 'company' | 'compare' | 'timeline'>(
     'overview',
   );
-  const [books, setBooks] = useState<{ id: string; period: string; company_name: string }[]>([]);
+  const books = (data?.close_matrix ?? []).flatMap((r) =>
+    r.book_id && r.period === period
+      ? [{ id: r.book_id, period: r.period, company_name: r.company_name, name: r.book_name }]
+      : [],
+  );
   const [bookId, setBookId] = useState('');
+  const currentBook = (bookId ? books.find((b) => b.id === bookId) : books[0])?.id ?? '';
 
   // 图表交互状态
   const [trendMode, setTrendMode] = useState<'finance' | 'operations'>('finance');
   const [pieDimension, setPieDimension] = useState<PieDimension>('revenue');
   const [drilldown, setDrilldown] = useState<DrilldownTarget | null>(null);
 
-  // 一键投大屏与自动轮播状态
+  // 全屏展示与自动轮播状态
   const [wallMode, setWallMode] = useState(false);
-  const [autoRotate, setAutoRotate] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(false);
   const [wallSlide, setWallSlide] = useState(0);
   const rootRef = useRef<HTMLElement>(null);
 
@@ -252,13 +368,7 @@ export function FirmInsights({
           .map((book) => book.period)
           .sort()
           .at(-1);
-        const options = workbench.books.map((book) => ({
-          id: book.id,
-          period: book.period,
-          company_name: book.company_name ?? book.id,
-        }));
-        setBooks(options);
-        setBookId(options.find((book) => book.period === latest)?.id ?? options[0]?.id ?? '');
+
         setPeriod((prev) => prev || latest || new Date().toISOString().slice(0, 7));
       })
       .catch(() => {
@@ -383,9 +493,7 @@ export function FirmInsights({
       ? row.comparable && row.revenue_cents !== null && row.profit_cents !== null
       : row.reviewed_reports > 0 && row.revenue_cents !== null && row.profit_cents !== null;
 
-  const financeTrendKnown = (data?.trends ?? []).some((row) => trendComparable(row));
-  const effectiveTrendMode =
-    trendMode === 'finance' && !financeTrendKnown ? 'operations' : trendMode;
+  const effectiveTrendMode = trendMode;
 
   const trendSeries = useMemo(() => {
     const rows = data?.trends ?? [];
@@ -499,6 +607,12 @@ export function FirmInsights({
   );
 
   const handlePeriodChange = (next: string) => {
+    if (!next) return;
+    setData(null);
+    setBookId('');
+    setCompanyRows([]);
+    setDrilldown(null);
+    setSelection((old) => ({ ...old, row: '' }));
     setPeriod(next);
     onPeriodChange?.(next);
   };
@@ -529,7 +643,7 @@ export function FirmInsights({
 
       <article className="firm-insights-hero-card">
         <div className="firm-insights-hero-top">
-          <span>集团本月总支出</span>
+          <span>集团本月成本费用</span>
           <Activity size={17} aria-hidden="true" />
         </div>
         <strong>
@@ -596,7 +710,7 @@ export function FirmInsights({
     <section className="firm-insights-charts-grid" aria-label="集团经营可视化图表">
       <div className="firm-insights-chart-card wide">
         <div className="firm-insights-chart-head">
-          <h2>近 6 个月经营走势</h2>
+          <h2>{trendMode === 'finance' ? '近 6 个月收支' : '近 6 个月结账进度'}</h2>
           <div className="firm-insights-pill-group" role="group" aria-label="走势图口径切换">
             <button
               type="button"
@@ -837,7 +951,7 @@ export function FirmInsights({
                   </div>
                 ) : (
                   <p className="firm-insights-sub-pending-text">
-                    当前卡点：{item.pendingReason || '等待完成票据核对与凭证复核'}
+                    未完成原因：{item.pendingReason || '等待完成票据核对与凭证复核'}
                   </p>
                 )}
                 <div className="firm-insights-sub-foot">
@@ -859,23 +973,23 @@ export function FirmInsights({
 
   const wallSlideTitle =
     wallSlide === 0
-      ? '第 1 屏 · 全集团经营总览与三大核心图表'
+      ? '第 1 屏 · 集团财务汇总'
       : wallSlide === 1
-        ? '第 2 屏 · 各子公司红绿灯健康墙与共享中心人效'
-        : `第 ${wallSlide + 1} 屏 · ${wallFocusedSubsidiary?.companyName ?? '子公司'} 经营专屏`;
+        ? '第 2 屏 · 各单位进度与人员待办'
+        : `第 ${wallSlide + 1} 屏 · ${wallFocusedSubsidiary?.companyName ?? '子公司'} 财务明细`;
 
   return (
     <main
       ref={rootRef}
       className={'firm-insights' + (wallMode ? ' is-presentation-wall' : '')}
-      aria-label="集团经营驾驶舱"
+      aria-label="数据看板"
     >
       {wallMode ? (
-        <header className="wall-command-bar" aria-label="投屏大屏指挥栏">
+        <header className="wall-command-bar" aria-label="全屏展示控制">
           <div className="wall-brand-block">
             <span className="wall-live-dot" aria-hidden="true" />
             <div>
-              <h1>{session.firm_name || '集团共享财务中心'} · 经营数据大屏</h1>
+              <h1>{session.firm_name || '集团共享财务中心'} · 数据看板</h1>
               <span>
                 {period} 账期 · {wallSlideTitle} · 刷新于 {data?.generated_on || '实时'}
               </span>
@@ -931,7 +1045,7 @@ export function FirmInsights({
       ) : (
         <>
           <header className="firm-insights-head">
-            <h1>集团经营驾驶舱</h1>
+            <h1>数据看板</h1>
             <div className="firm-insights-controls">
               <input
                 type="month"
@@ -951,38 +1065,57 @@ export function FirmInsights({
               </button>
               <button type="button" className="firm-insights-wall-btn" onClick={enterWallMode}>
                 <Maximize2 size={15} />
-                一键投大屏
+                全屏展示
               </button>
             </div>
           </header>
 
-          <nav className="firm-insights-tabs" aria-label="经营驾驶舱视图">
+          <nav className="firm-insights-tabs" aria-label="数据看板视图">
+            <button
+              type="button"
+              aria-current={view === 'overview' && money ? 'page' : undefined}
+              className={view === 'overview' && money ? 'is-active' : ''}
+              onClick={() => {
+                change({ ...selection, filter: 'all' }, true);
+                setView('overview');
+              }}
+            >
+              财务汇总
+            </button>
             {(
               [
-                ['overview', '集团总览'],
-                ['matrix', '月结行动矩阵'],
-                ['company', '子公司画像'],
-                ['compare', '横向对比表'],
-                ['timeline', '月结时间线'],
+                ['overview', '结账进度'],
+                ['matrix', '结账检查表'],
+                ['company', '单位明细'],
+                ['compare', '单位对比'],
+                ['timeline', '结账记录'],
               ] as const
             ).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
-                className={view === key ? 'is-active' : ''}
-                aria-current={view === key ? 'page' : undefined}
-                onClick={() => setView(key)}
+                className={view === key && !(key === 'overview' && money) ? 'is-active' : ''}
+                aria-current={view === key && !(view === 'overview' && money) ? 'page' : undefined}
+                onClick={() => {
+                  if (key === 'overview') change({ ...selection, filter: 'all' }, false);
+                  setView(key);
+                }}
               >
                 {label}
               </button>
             ))}
             {view === 'company' ? (
               <label>
-                选择子公司
-                <select value={bookId} onChange={(event) => setBookId(event.target.value)}>
+                选择账套
+                <select value={currentBook} onChange={(event) => setBookId(event.target.value)}>
+                  {!currentBook && (
+                    <option value="" disabled>
+                      本期无可查看的账套
+                    </option>
+                  )}
                   {books.map((book) => (
                     <option key={book.id} value={book.id}>
-                      {book.company_name} · {book.period}
+                      {book.company_name} · {book.name} · {book.period}
                     </option>
                   ))}
                 </select>
@@ -1008,7 +1141,7 @@ export function FirmInsights({
         <>
           {wallSlide === 0 && (
             <>
-              {heroKpis}
+              {data.financial.known_books ? heroKpis : <p>本期暂无已复核报表</p>}
               {chartsBlock}
             </>
           )}
@@ -1070,7 +1203,7 @@ export function FirmInsights({
                 <div>
                   <h2>{wallFocusedSubsidiary.companyName}</h2>
                   <p>
-                    {period} 已复核经营专屏 ·{' '}
+                    {period} 已复核财务明细 ·{' '}
                     {wallFocusedSubsidiary.profitCents < 0 ? '本期亏损预警' : '本期经营稳健盈利'}
                   </p>
                 </div>
@@ -1134,313 +1267,285 @@ export function FirmInsights({
         </>
       ) : view === 'overview' && data ? (
         <>
-          {heroKpis}
-          {data.risk.length > 0 &&
-            (() => {
-              const lead = data.risk[0];
-              const leadReason = lead.blockers.length
-                ? lead.blockers.map((item) => `${item.label} ${item.count}`).join('、')
-                : lead.overdue
-                  ? '已逾期，请及时跟进'
-                  : '月结推进中';
-              return (
-                <section className="firm-insights-risk-lead" aria-label="首要风险与卡点">
-                  <div className="firm-insights-risk-lead-main">
-                    <span className="firm-insights-risk-lead-badge">
-                      <AlertTriangle size={14} aria-hidden="true" />
-                      风险与卡点 · {data.risk.length} 项
-                    </span>
-                    <strong>{lead.company_name}</strong>
-                    <span className="firm-insights-risk-lead-meta">
-                      {lead.period} · {lead.stage_label} · 分管 {lead.owner_name}
-                    </span>
-                    <span className="firm-insights-risk-lead-reason">{leadReason}</span>
-                  </div>
-                  <div className="firm-insights-risk-lead-actions">
+          <FinanceBoard
+            data={data}
+            selection={selection}
+            money={money}
+            change={change}
+            onDetail={(id) => {
+              setBookId(id);
+              setView('company');
+            }}
+          />
+          {!selection.company && (
+            <details className="fb-advanced">
+              <summary>查看集团报表依据、内部往来和人员待办</summary>
+
+              <section
+                className="firm-insights-finance"
+                aria-label="集团已复核财务汇总与内部往来抵销"
+              >
+                <div className="firm-insights-card-head">
+                  <h2>报表覆盖与内部往来</h2>
+                  <CoverageHead financial={data.financial} />
+                </div>
+                <CoverageCounts kpis={data.kpis} />
+                {data.financial.mixed_standards && data.financial.standards_breakdown?.length ? (
+                  <StandardBreakdown financial={data.financial} />
+                ) : (
+                  <details
+                    className="firm-insights-table-fallback"
+                    open={data.financial.known_books > 0}
+                  >
+                    <summary>
+                      资产负债与现金汇总（
+                      {data.financial.known_books
+                        ? `${data.financial.known_books} 套已出表`
+                        : '暂无已出表数据'}
+                      ）
+                    </summary>
+                    <dl>
+                      <div>
+                        <dt>总资产</dt>
+                        <dd>
+                          {data.financial.known_books ? cny(data.financial.assets_cents) : '未覆盖'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>总负债</dt>
+                        <dd>
+                          {data.financial.known_books
+                            ? cny(data.financial.liabilities_cents)
+                            : '未覆盖'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>净资产</dt>
+                        <dd>
+                          {data.financial.known_books ? cny(data.financial.equity_cents) : '未覆盖'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>本月收入</dt>
+                        <dd>
+                          {data.financial.known_books
+                            ? cny(data.financial.revenue_cents)
+                            : '未覆盖'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>本月支出</dt>
+                        <dd>
+                          {data.financial.known_books
+                            ? cny(data.financial.expenses_cents)
+                            : '未覆盖'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>本月净结余</dt>
+                        <dd>
+                          {data.financial.known_books ? cny(data.financial.profit_cents) : '未覆盖'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>期末资金</dt>
+                        <dd>
+                          {data.financial.known_books
+                            ? cny(data.financial.cash_closing_cents)
+                            : '未覆盖'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>待分类资金</dt>
+                        <dd>
+                          {data.financial.known_books
+                            ? cny(data.financial.unclassified_cash_cents)
+                            : '未覆盖'}
+                        </dd>
+                      </div>
+                    </dl>
+                  </details>
+                )}
+                <MissingCompanies financial={data.financial} />
+                <ConsolidationWorksheetPanel
+                  session={session}
+                  period={period}
+                  companyIds={worksheetCompanyIds(data.financial)}
+                  companyNames={worksheetCompanyNames(data.financial)}
+                />
+                <GroupConsolidationPanel session={session} period={period} />
+              </section>
+
+              <section className="firm-insights-grid">
+                <div className="firm-insights-card">
+                  <div className="firm-insights-card-head">
+                    <h2>月结阶段</h2>
                     <button
                       type="button"
-                      className="firm-insights-risk-lead-btn primary"
-                      onClick={() =>
-                        setDrilldown({
-                          companyName: lead.company_name,
-                          bookId: lead.book_id,
-                          ownerName: lead.owner_name,
-                          pendingReason: leadReason,
-                        })
-                      }
+                      className="firm-insights-matrix-jump"
+                      onClick={() => setView('matrix')}
                     >
-                      查看首要风险
+                      查看结账清单 · {stageTotal} 套
                       <ArrowUpRight size={13} aria-hidden="true" />
                     </button>
-                    {data.risk.length > 1 && (
-                      <button
-                        type="button"
-                        className="firm-insights-risk-lead-btn"
-                        onClick={() =>
-                          document
-                            .getElementById('firm-insights-risk-section')
-                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                        }
-                      >
-                        全部 {data.risk.length} 项
-                      </button>
-                    )}
                   </div>
-                </section>
-              );
-            })()}
-          {chartsBlock}
-          {subsidiariesWall}
-
-          <section className="firm-insights-finance" aria-label="集团已复核财务汇总与内部往来抵销">
-            <div className="firm-insights-card-head">
-              <h2>报表覆盖与内部往来</h2>
-              <CoverageHead financial={data.financial} />
-            </div>
-            <CoverageCounts kpis={data.kpis} />
-            {data.financial.mixed_standards && data.financial.standards_breakdown?.length ? (
-              <StandardBreakdown financial={data.financial} />
-            ) : (
-              <details
-                className="firm-insights-table-fallback"
-                open={data.financial.known_books > 0}
-              >
-                <summary>
-                  资产负债与现金汇总（
-                  {data.financial.known_books
-                    ? `${data.financial.known_books} 套已出表`
-                    : '暂无已出表数据'}
-                  ）
-                </summary>
-                <dl>
-                  <div>
-                    <dt>总资产</dt>
-                    <dd>
-                      {data.financial.known_books ? cny(data.financial.assets_cents) : '未覆盖'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>总负债</dt>
-                    <dd>
-                      {data.financial.known_books
-                        ? cny(data.financial.liabilities_cents)
-                        : '未覆盖'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>净资产</dt>
-                    <dd>
-                      {data.financial.known_books ? cny(data.financial.equity_cents) : '未覆盖'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>本月收入</dt>
-                    <dd>
-                      {data.financial.known_books ? cny(data.financial.revenue_cents) : '未覆盖'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>本月支出</dt>
-                    <dd>
-                      {data.financial.known_books ? cny(data.financial.expenses_cents) : '未覆盖'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>本月净结余</dt>
-                    <dd>
-                      {data.financial.known_books ? cny(data.financial.profit_cents) : '未覆盖'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>期末资金</dt>
-                    <dd>
-                      {data.financial.known_books
-                        ? cny(data.financial.cash_closing_cents)
-                        : '未覆盖'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>待分类资金</dt>
-                    <dd>
-                      {data.financial.known_books
-                        ? cny(data.financial.unclassified_cash_cents)
-                        : '未覆盖'}
-                    </dd>
-                  </div>
-                </dl>
-              </details>
-            )}
-            <MissingCompanies financial={data.financial} />
-            <ConsolidationWorksheetPanel
-              session={session}
-              period={period}
-              companyIds={worksheetCompanyIds(data.financial)}
-              companyNames={worksheetCompanyNames(data.financial)}
-            />
-            <GroupConsolidationPanel session={session} period={period} />
-          </section>
-
-          <section className="firm-insights-grid">
-            <div className="firm-insights-card">
-              <div className="firm-insights-card-head">
-                <h2>月结阶段</h2>
-                <button
-                  type="button"
-                  className="firm-insights-matrix-jump"
-                  onClick={() => setView('matrix')}
-                >
-                  查看行动矩阵 · {stageTotal} 套
-                  <ArrowUpRight size={13} aria-hidden="true" />
-                </button>
-              </div>
-              {stageTotal ? (
-                <>
-                  <div className="firm-insights-stacked" role="img" aria-label="月结阶段分布">
-                    {data.stages.map((stage, index) =>
-                      stage.count ? (
-                        <span
-                          key={stage.code}
-                          style={{
-                            width: `${(stage.count / stageTotal) * 100}%`,
-                            background: STAGE_COLORS[index % STAGE_COLORS.length],
-                          }}
-                          title={`${stage.label} ${stage.count}`}
-                        />
-                      ) : null,
-                    )}
-                  </div>
-                  <div className="firm-insights-stages">
-                    {data.stages.map((stage, index) => (
-                      <span key={stage.code}>
-                        <i style={{ background: STAGE_COLORS[index % STAGE_COLORS.length] }} />
-                        {stage.label}
-                        <strong>{stage.count}</strong>
-                      </span>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <p className="firm-insights-empty">本期没有在办账套。</p>
-              )}
-            </div>
-
-            <div className="firm-insights-card">
-              <div className="firm-insights-card-head">
-                <h2>人员负荷</h2>
-                <span>{data.staff.length} 组</span>
-              </div>
-              {data.staff.length ? (
-                <ul className="firm-insights-staff">
-                  {data.staff.map((row) => (
-                    <li key={row.user_id ?? row.name}>
-                      <div>
-                        <span>{row.name}</span>
-                        <strong>{row.books} 套</strong>
+                  {stageTotal ? (
+                    <>
+                      <div className="firm-insights-stacked" role="img" aria-label="月结阶段分布">
+                        {data.stages.map((stage, index) =>
+                          stage.count ? (
+                            <span
+                              key={stage.code}
+                              style={{
+                                width: `${(stage.count / stageTotal) * 100}%`,
+                                background: STAGE_COLORS[index % STAGE_COLORS.length],
+                              }}
+                              title={`${stage.label} ${stage.count}`}
+                            />
+                          ) : null,
+                        )}
                       </div>
-                      <div className="firm-insights-bar">
-                        <i style={{ width: `${(row.books / staffMax) * 100}%` }} />
-                      </div>
-                      <small>
-                        {row.blocked} 套阻断 · {row.overdue} 套逾期
-                      </small>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="firm-insights-empty">本期暂未分配分管会计。</p>
-              )}
-            </div>
-
-            <div id="firm-insights-risk-section" className="firm-insights-card firm-insights-wide">
-              <div className="firm-insights-card-head">
-                <h2>风险与卡点</h2>
-                <span>{data.risk.length} 项</span>
-              </div>
-              {data.risk.length ? (
-                <>
-                  <div className="firm-insights-table-scroll firm-insights-risk-table">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>子公司</th>
-                          <th>账期</th>
-                          <th>阶段</th>
-                          <th>分管</th>
-                          <th>卡点</th>
-                          <th>到期</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {data.risk.map((row) => (
-                          <tr key={row.book_id}>
-                            <td>
-                              <button
-                                type="button"
-                                className="firm-insights-risk-btn"
-                                onClick={() =>
-                                  setDrilldown({
-                                    companyName: row.company_name,
-                                    bookId: row.book_id,
-                                    ownerName: row.owner_name,
-                                    pendingReason: row.blockers.map((b) => b.label).join('、'),
-                                  })
-                                }
-                              >
-                                {row.company_name}
-                              </button>
-                            </td>
-                            <td>{row.period}</td>
-                            <td>{row.stage_label}</td>
-                            <td>{row.owner_name}</td>
-                            <td>
-                              {row.blockers.length
-                                ? row.blockers.map((item) => item.label).join('、')
-                                : '—'}
-                            </td>
-                            <td className={row.overdue ? 'is-overdue' : ''}>
-                              {row.due_on ?? '待安排'}
-                              {row.overdue ? ' · 逾期' : ''}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="firm-insights-risk-cards">
-                    {data.risk.map((row) => (
-                      <article key={row.book_id}>
-                        <header>
-                          <strong>{row.company_name}</strong>
-                          <span className={row.overdue ? 'is-overdue' : ''}>
-                            {row.overdue ? '已逾期' : '处理中'}
+                      <div className="firm-insights-stages">
+                        {data.stages.map((stage, index) => (
+                          <span key={stage.code}>
+                            <i style={{ background: STAGE_COLORS[index % STAGE_COLORS.length] }} />
+                            {stage.label}
+                            <strong>{stage.count}</strong>
                           </span>
-                        </header>
-                        <p>
-                          {row.period} · {row.stage_label} · 分管 {row.owner_name}
-                        </p>
-                        <p>
-                          {row.blockers.length
-                            ? row.blockers.map((item) => `${item.label} ${item.count}`).join('、')
-                            : '暂无阻断'}
-                        </p>
-                        <small>到期 {row.due_on ?? '待安排'}</small>
-                      </article>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <p className="firm-insights-empty">本期无风险卡点。</p>
-              )}
-            </div>
-          </section>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="firm-insights-empty">本期没有在办账套。</p>
+                  )}
+                </div>
 
-          <details className="firm-insights-footnote">
-            <summary>
-              数据口径说明 · {data.period}（更新于 {data.generated_on}）
-            </summary>
-            <p>{data.note}</p>
-            {data.financial.totals_notice && <p>{data.financial.totals_notice}</p>}
-          </details>
+                <div className="firm-insights-card">
+                  <div className="firm-insights-card-head">
+                    <h2>人员负荷</h2>
+                    <span>{data.staff.length} 组</span>
+                  </div>
+                  {data.staff.length ? (
+                    <ul className="firm-insights-staff">
+                      {data.staff.map((row) => (
+                        <li key={row.user_id ?? row.name}>
+                          <div>
+                            <span>{row.name}</span>
+                            <strong>{row.books} 套</strong>
+                          </div>
+                          <div className="firm-insights-bar">
+                            <i style={{ width: `${(row.books / staffMax) * 100}%` }} />
+                          </div>
+                          <small>
+                            {row.blocked} 套阻断 · {row.overdue} 套逾期
+                          </small>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="firm-insights-empty">本期暂未分配分管会计。</p>
+                  )}
+                </div>
+
+                <div
+                  id="firm-insights-risk-section"
+                  className="firm-insights-card firm-insights-wide"
+                >
+                  <div className="firm-insights-card-head">
+                    <h2>待处理事项</h2>
+                    <span>
+                      {data.risk.length} 套，共 {data.risk_total ?? data.risk.length} 套
+                    </span>
+                  </div>
+                  {data.risk.length ? (
+                    <>
+                      <div className="firm-insights-table-scroll firm-insights-risk-table">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>子公司</th>
+                              <th>账期</th>
+                              <th>阶段</th>
+                              <th>分管</th>
+                              <th>未完成事项</th>
+                              <th>到期</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {data.risk.map((row) => (
+                              <tr key={row.book_id}>
+                                <td>
+                                  <button
+                                    type="button"
+                                    className="firm-insights-risk-btn"
+                                    onClick={() =>
+                                      setDrilldown({
+                                        companyName: row.company_name,
+                                        bookId: row.book_id,
+                                        ownerName: row.owner_name,
+                                        pendingReason: row.blockers.map((b) => b.label).join('、'),
+                                      })
+                                    }
+                                  >
+                                    {row.company_name}
+                                  </button>
+                                </td>
+                                <td>{row.period}</td>
+                                <td>{row.stage_label}</td>
+                                <td>{row.owner_name}</td>
+                                <td>
+                                  {row.blockers.length
+                                    ? row.blockers.map((item) => item.label).join('、')
+                                    : '—'}
+                                </td>
+                                <td className={row.overdue ? 'is-overdue' : ''}>
+                                  {row.due_on ?? '待安排'}
+                                  {row.overdue ? ' · 逾期' : ''}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="firm-insights-risk-cards">
+                        {data.risk.map((row) => (
+                          <article key={row.book_id}>
+                            <header>
+                              <strong>{row.company_name}</strong>
+                              <span className={row.overdue ? 'is-overdue' : ''}>
+                                {row.overdue ? '已逾期' : '处理中'}
+                              </span>
+                            </header>
+                            <p>
+                              {row.period} · {row.stage_label} · 分管 {row.owner_name}
+                            </p>
+                            <p>
+                              {row.blockers.length
+                                ? row.blockers
+                                    .map((item) => `${item.label} ${item.count}`)
+                                    .join('、')
+                                : '暂无阻断'}
+                            </p>
+                            <small>到期 {row.due_on ?? '待安排'}</small>
+                          </article>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="firm-insights-empty">本期无未完成事项。</p>
+                  )}
+                </div>
+              </section>
+
+              <details className="firm-insights-footnote">
+                <summary>
+                  数据口径说明 · {data.period}（更新于 {data.generated_on}）
+                </summary>
+                <p>{data.note}</p>
+                {data.financial.totals_notice && <p>{data.financial.totals_notice}</p>}
+              </details>
+            </details>
+          )}
         </>
       ) : null}
 
@@ -1451,7 +1556,11 @@ export function FirmInsights({
       ) : null}
       {!wallMode && view === 'company' ? (
         <div className="firm-insights-view">
-          <CompanyProfile session={session} bookId={bookId} />
+          {currentBook ? (
+            <CompanyProfile session={session} bookId={currentBook} key={currentBook} />
+          ) : (
+            <p role="status">请核对月份及账套权限。</p>
+          )}
         </div>
       ) : null}
       {!wallMode && view === 'compare' ? (

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, Request
 
-from .register import Change, StockFile, Register
+from .register import Change, StockFile, Register, CountBatch
 from .links import AssetVehicleLinkRevoke, AssetVehicleLinkWrite
 from .models import (
     AccrualRule,
@@ -34,6 +34,10 @@ def build_periodic_router(actor_dependency):
         book_id: str, payload: Change, current=Depends(actor_dependency), periodic=Depends(service)
     ):
         return Register(periodic).propose(current, book_id, payload)
+
+    @router.post("/register/{book_id}/counts")
+    def count_assets(book_id: str, payload:CountBatch, current=Depends(actor_dependency),periodic=Depends(service)):
+        return Register(periodic).count(current,book_id,payload)
 
     @router.post("/register/{book_id}/stock")
     def stock(

@@ -178,7 +178,7 @@ describe('H1 工资与社保类型、边界文案与工具', () => {
 });
 
 describe('H1 工资与社保挂载与渲染', () => {
-  it('单据工作台分区包含工资与社保，且挂载 PayrollWorkbench', () => {
+  it('业务单据分区包含工资与社保，且挂载 PayrollWorkbench', () => {
     const ids = ledgerSections.map((item) => item.id);
     expect(ids).toContain('payroll');
     expect(ledgerSections.find((item) => item.id === 'payroll')?.label).toBe('工资与社保');

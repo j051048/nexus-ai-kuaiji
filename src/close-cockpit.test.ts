@@ -225,12 +225,12 @@ describe('CloseCockpit', () => {
         onOpen: () => {},
       }),
     );
-    expect(view).toContain('月结驾驶舱');
+    expect(view).toContain('结账进度');
     expect(view).toContain('2026-10 月结进度 · 全部公司');
     expect(view).toContain('只读汇总');
-    expect(view).toContain('驾驶舱公司筛选');
-    expect(view).toContain('驾驶舱期间');
-    expect(view).toContain('驾驶舱状态筛选');
+    expect(view).toContain('结账单位筛选');
+    expect(view).toContain('结账期间');
+    expect(view).toContain('结账状态筛选');
     expect(view).toContain('虚构客户');
     expect(view).toContain('账套');
     expect(view).toContain('逾期事项 1 项');
@@ -276,7 +276,7 @@ describe('CloseCockpit', () => {
         }),
       ),
     );
-    expect(view).toContain('月结驾驶舱');
+    expect(view).toContain('结账进度');
     expect(view).toContain('aria-pressed="true"');
     expect(view).toContain('2026-10 月结进度');
     expect(view).toContain('打开对应工作台');

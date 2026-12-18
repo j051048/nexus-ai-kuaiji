@@ -132,7 +132,7 @@ def register_case(c):
     def preflight():
         with c.db.transaction(actor=c.reviewer) as conn:
             trial = c.posting.trial_balance_in_transaction(conn, c.reviewer, b)
-            return register_check(conn, c.book, trial)
+            return register_check(conn, svc.accounting.access.book(conn, c.reviewer, b), trial)
 
     assert "待确认" in str(preflight()["pending"])
     with pytest.raises(AccountingError):
@@ -166,6 +166,42 @@ def register_case(c):
         r.decide(c.reviewer, b, r.propose(c.maker, b, request)["id"], True)
     with pytest.raises(AccountingError):
         svc.generate_asset(c.reviewer, second_id, b)
+    assert "CAR02" in str(preflight()["pending"]) and "处置凭证" in str(preflight()["pending"])
+    from review_policy_fixtures import post_reviewed_manual
+    from app.posting.models import ManualVoucher, ManualLine
+
+    def post(lines):
+        return post_reviewed_manual(
+            c.posting,
+            c.reviewer,
+            ManualVoucher(
+                command_key="case-register-" + lines[0][0],
+                book_id=b,
+                voucher_date="2026-10-18",
+                voucher_type="记",
+                description="合成试算账实核对",
+                reason="测试登记明细",
+                lines=[
+                    ManualLine(
+                        account_id=acc(code),
+                        account_version=1,
+                        debit=deb,
+                        credit=cr,
+                        source_ref=ref,
+                    )
+                    for code, deb, cr, ref in lines
+                ],
+            ),
+        )["voucher"]["id"]
+
+    post([("1601", "120000.00", "0.00", "购置"), ("1002", "0.00", "120000.00", "购置")])
+    linked = post(
+        [("1002", "120000.00", "0.00", "处置"), ("1601", "0.00", "120000.00", "资产处置:CAR02")]
+    )
+    assert not any("处置凭证" in issue for issue in preflight()["pending"])
+    assert any(
+        item.get("retirement_voucher_id") == linked for item in r.view(c.reviewer, b)["cards"]
+    )
     draft = svc.generate_asset(c.reviewer, a, b)
     assert draft["lines"][0]["debit_cents"] == 200000
     assert r.view(c.reviewer, b)["totals"][0]["pending"][0]["id"] == draft["draft"]["id"]
@@ -193,6 +229,18 @@ def register_case(c):
     ]
     req = stock.model_copy(
         update={"csv": "\n".join([",".join(HEADER)] + [",".join([company] + x) for x in zero])}
+    )
+    post(
+        [
+            ("1403", "1000.00", "0.00", "入库I1"),
+            ("1002", "0.00", "1000.00", "入库I1"),
+        ]
+    )
+    post(
+        [
+            ("6602", "1000.00", "0.00", "领用O3"),
+            ("1403", "0.00", "1000.00", "领用O3"),
+        ]
     )
     pre = r.preview(c.maker, b, req)
     p = r.submit(c.maker, b, req, pre["digest"])

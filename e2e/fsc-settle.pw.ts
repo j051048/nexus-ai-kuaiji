@@ -140,7 +140,7 @@ for (const width of [1366, 390])
                 headers: reviewer,
                 data: {
                   expected_version: submitted.version,
-                  note: '车队补证 HT-01 合成代付方代付 HX-03',
+                  note: '已核验车队提交的代付证明原件',
                 },
               }),
               200,
@@ -189,14 +189,22 @@ for (const width of [1366, 390])
           await author.getByText('去核销收款').first().click();
           const work = author.locator('.writeoff-workbench');
           if (proxy) {
+            await audit.getByRole('button', { name: '收款核销', exact: true }).click();
+            await audit.getByText('代付核实与补证').click({ timeout: 10000 });
+            const link = audit.locator('.wo-proof');
+            await link.getByLabel('收款回单').selectOption({ index: 1 }, { timeout: 10000 });
+            await link.getByLabel('对应应收').selectOption(item.id, { timeout: 8000 });
+            await link.getByLabel('已审核的代付依据').selectOption({ index: 1 }, { timeout: 8000 });
+            await link.getByLabel('关联依据').fill('原件与应收、回单三方一致');
+            await link.getByText('审核关联并交出纳核实').click();
+            await expect(link.getByText(/已关联回单、应收与原件/)).toBeVisible();
             await cash.getByRole('button', { name: '收款核销', exact: true }).click();
             await cash.getByText('代付核实与补证').click({ timeout: 10000 });
             const proof = cash.locator('.wo-proof');
             await proof.getByLabel('收款回单').selectOption({ index: 1 }, { timeout: 10000 });
-            await proof.getByLabel('对应应收').selectOption(item.id, { timeout: 8000 });
-            await proof
-              .getByLabel('已审核的代付依据')
-              .selectOption({ index: 1 }, { timeout: 8000 });
+            await expect(proof.getByLabel('对应应收')).toHaveValue(item.id);
+            await expect(proof.getByLabel('对应应收')).toBeDisabled();
+            await expect(proof.getByLabel('已审核的代付依据')).toBeDisabled();
             await proof.getByLabel('核实说明').fill('依据车队确认原件核实');
             const download = cash.page().waitForEvent('download', { timeout: 10000 });
             await proof.getByText('下载核对原件').click();
@@ -236,7 +244,16 @@ for (const width of [1366, 390])
           }
           await confirm(author.page(), '确认核销', '确认核销');
           expect(await balance()).toBe(1440000);
-          await audit.page().goto('/workspace/home');
+          // Keep the reviewer's authenticated workspace open through the handoff.
+          const reviewerPage = audit.page();
+          const reloads: string[] = [];
+          reviewerPage.on('request', (r) => {
+            if (r.isNavigationRequest() && r.frame() === reviewerPage.mainFrame()) reloads.push(r.url());
+          });
+          await audit.getByRole('button', { name: '我的工作', exact: true }).click({timeout:8000});
+          const allTasks = reviewerPage.getByRole('button', { name: '全部工作队列', exact: true });
+          await expect(allTasks).toBeVisible();
+          await allTasks.click({timeout:8000});
           await audit
             .page()
             .getByLabel('筛选待办类型')
@@ -246,6 +263,7 @@ for (const width of [1366, 390])
             .locator('[data-task-key="writeoff:' + order + '"]')
             .getByRole('button', { name: '办理回单核销' })
             .click({ timeout: 8000 });
+          expect(reloads).toEqual([]);
           await confirm(audit.page(), '凭证复核', '通过复核');
           expect(await balance()).toBe(1440000);
           await confirm(audit.page(), '过账并核销', '确认过账并核销');

@@ -27,7 +27,7 @@ const session = {
 };
 
 describe('D4 电子凭证档案中心接入', () => {
-  it('archive 视图登记为独立任务屏并归属单据工作台导航', () => {
+  it('archive 视图登记为独立任务屏并归属业务单据导航', () => {
     expect(workspaceViews).toContain('archive');
     expect(workspaceUsesBook('archive')).toBe(false);
     expect(navigationParents.archive).toBe('documents');
@@ -35,7 +35,7 @@ describe('D4 电子凭证档案中心接入', () => {
     expect(workspaceViewLabels.archive).toBe('电子凭证档案中心');
   });
 
-  it('单据工作台的电子凭证归档入口已改为真实实现并指向 archive 视图', () => {
+  it('业务单据的电子凭证归档入口已改为真实实现并指向 archive 视图', () => {
     const item = demoBusinessMenus.find((entry) => entry.id === 'voucher-archive');
     expect(item).toBeDefined();
     expect(item?.state).toBe('implemented');

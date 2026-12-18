@@ -156,7 +156,7 @@ describe('E1 税务工作台类型与边界文案', () => {
 });
 
 describe('E1/E4 税务工作台挂载与渲染', () => {
-  it('单据工作台分区包含税务工作台与政策库，且挂载 TaxWorkbench', () => {
+  it('业务单据分区包含税务工作台与政策库，且挂载 TaxWorkbench', () => {
     const ids = ledgerSections.map((item) => item.id);
     expect(ids).toContain('tax');
     expect(ledgerSections.find((item) => item.id === 'tax')?.label).toBe('税务工作台与政策库');

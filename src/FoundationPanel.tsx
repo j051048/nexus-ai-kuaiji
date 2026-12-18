@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useRef, useState, type FormEvent } from 'react';
 import { ChevronRight, Folder, FileText, Plus, Pencil, CheckCircle2 } from 'lucide-react';
 import { api, errorMessage } from './api';
 import { useScopedQuery } from './useScopedQuery';
@@ -10,6 +10,9 @@ import { chartRows, codeIssue } from './foundation-chart';
 import { formatCents } from './money';
 import './foundation.css';
 
+const TransportMasterPanel = lazy(() =>
+  import('./TransportMasterPanel').then((m) => ({ default: m.TransportMasterPanel })),
+);
 type Account = {
   id: string;
   code: string;
@@ -110,6 +113,7 @@ export default function FoundationPanel({ session, catalog, section, setBusy, on
     return s;
   }, scope);
   const [kind, choose] = useState('counterparty');
+  const [showTransport, expandTransport] = useState(false);
   const [notice, setNotice] = useState(''),
     [error, setError] = useState('');
   const locked = useRef(false);
@@ -150,7 +154,30 @@ export default function FoundationPanel({ session, catalog, section, setBusy, on
           {!data.can_write && <p role="status">当前期间已锁定或账号无维护权限，仅可查看。</p>}
           {section === '正式科目树' && <Chart {...props} />}
           {section === '科目映射' && <Mapping {...props} />}
-          {section === '辅助核算档案' && <Archives {...props} kind={kind} choose={choose} />}
+          {section === '辅助核算档案' && (
+            <>
+              <details onToggle={(e) => expandTransport(e.currentTarget.open)}>
+                <summary>车辆、驾驶员与合同对照</summary>
+                {showTransport && (
+                  <Suspense fallback={<p role="status">正在读取运输档案…</p>}>
+                    <TransportMasterPanel
+                      key={scope}
+                      session={session}
+                      bookId={catalog.book_id}
+                      period={catalog.period}
+                      canManage={data.can_write}
+                      entities={data.archives.flatMap((item) =>
+                        item.kind === 'counterparty' || item.kind === 'project'
+                          ? [{ ...item, kind: item.kind, active: !!item.active }]
+                          : [],
+                      )}
+                    />
+                  </Suspense>
+                )}
+              </details>
+              <Archives {...props} kind={kind} choose={choose} />
+            </>
+          )}
           {section === '凭证字与账套启用' && (
             <Setup {...props} session={session} setBusy={setBusy} />
           )}

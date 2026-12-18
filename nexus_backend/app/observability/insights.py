@@ -392,6 +392,7 @@ class FirmInsightsService:
                     checks.get("unclassified_cash_cents", cash.get("unclassified_cents"))
                 ),
             }
+            included_companies[-1].update(values)
             bucket = by_standard.setdefault(
                 std,
                 {
@@ -560,100 +561,8 @@ class FirmInsightsService:
         staff_rows = sorted(
             staff.values(), key=lambda row: (-row["blocked"], -row["books"], row["name"])
         )[:12]
-        close_matrix = []
-        for item in items:
-            bid = item["book_id"]
-            src_cnt = sources_by_book.get(bid, 0)
-            mat_cnt = material.get(bid, 0)
-            d_stat = draft_stats.get(bid, {"pending": 0, "total": 0, "exported": 0})
-            rep_status = item["report_status"]
-            rep_mode = item["report_mode"]
-            is_closed = item["period_status"] == "closed"
-
-            step_book = {"status": "done", "label": "已建账"}
-            step_sources = (
-                {"status": "done", "label": f"已导 {src_cnt} 条", "count": src_cnt}
-                if src_cnt > 0
-                else {"status": "missing", "label": "未导入", "count": 0}
-            )
-            step_materials = (
-                {"status": "blocked", "label": f"待补 {mat_cnt} 项", "count": mat_cnt}
-                if mat_cnt > 0
-                else {"status": "done", "label": "齐套", "count": 0}
-            )
-            if d_stat["total"] == 0:
-                step_review = {"status": "missing", "label": "暂无凭证", "count": 0}
-            elif d_stat["pending"] > 0:
-                step_review = {
-                    "status": "pending",
-                    "label": f"待复核 {d_stat['pending']} 笔",
-                    "count": d_stat["pending"],
-                }
-            else:
-                step_review = {
-                    "status": "done",
-                    "label": f"已齐 {d_stat['total']} 笔",
-                    "count": d_stat["total"],
-                }
-            if rep_status in {"reviewed", "published"}:
-                step_report = {
-                    "status": "done",
-                    "label": "已发布" if rep_status == "published" else "已复核",
-                }
-            elif rep_mode == "trial":
-                step_report = {"status": "pending", "label": "草稿待核"}
-            elif d_stat["exported"] > 0:
-                step_report = {
-                    "status": "pending",
-                    "label": f"已导 {d_stat['exported']} 笔",
-                    "count": d_stat["exported"],
-                }
-            else:
-                step_report = {"status": "missing", "label": "未出表"}
-            step_close = (
-                {"status": "done", "label": "已关账"}
-                if is_closed
-                else {"status": "pending", "label": "未关账"}
-            )
-            has_blocker = bool(
-                item["blockers"]
-                or item["overdue"]
-                or src_cnt == 0
-                or not is_closed
-                or rep_status not in {"reviewed", "published"}
-            )
-            top_blocker = item["top_blocker"]
-            if not top_blocker:
-                if src_cnt == 0:
-                    top_blocker = "尚未导入流水"
-                elif rep_status not in {"reviewed", "published"}:
-                    top_blocker = "报表尚未复核"
-                elif not is_closed:
-                    top_blocker = "待完成关账锁定"
-            close_matrix.append(
-                {
-                    "row_key": f"book:{bid}",
-                    "company_id": item["company_id"],
-                    "company_name": item["company_name"],
-                    "book_id": bid,
-                    "book_name": item["book_name"],
-                    "period": item["period"],
-                    "owner_name": item["owner_name"],
-                    "due_on": item["due_on"],
-                    "overdue": item["overdue"],
-                    "stage_label": item["stage_label"],
-                    "has_blocker": has_blocker,
-                    "top_blocker": top_blocker,
-                    "steps": {
-                        "book": step_book,
-                        "sources": step_sources,
-                        "materials": step_materials,
-                        "review": step_review,
-                        "report": step_report,
-                        "close": step_close,
-                    },
-                }
-            )
+        amounts = {row["book_id"]: row for row in included_companies}
+        close_matrix = self._book_rows(items, sources_by_book, material, draft_stats, amounts)
         for company_id, company_name in company_names.items():
             if company_id in opened_ids:
                 continue
@@ -694,7 +603,7 @@ class FirmInsightsService:
             "period": period,
             "generated_on": today,
             "stage_projection": True,
-            "note": "经营看板是只读投影；阶段按现有资料、草稿、复核和报表状态推断，不自动关账或复核。",
+            "note": "数据看板仅供查看；阶段按现有资料、草稿、复核和报表状态推断，不自动关账或复核。",
             "kpis": {
                 "companies": len(company_names),
                 "managed_companies": len(company_names),
@@ -747,9 +656,192 @@ class FirmInsightsService:
             ],
             "trends": trends,
             "risk": risk,
+            "risk_total": sum(1 for i in items if i["blockers"] or i["overdue"]),
             "staff": staff_rows,
             "close_matrix": close_matrix,
         }
+
+    def review_progress(self, actor, period: str):
+        """Only the supervisor's own books. Never request firm totals or report amounts."""
+        from ..workspace.desks import require_desk
+
+        period = _period(period)
+        today = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
+        with self.db.transaction(actor=actor) as conn:
+            role = self.access.firm_role(conn, actor)
+            grants = require_desk(conn, actor, role, "reviewer")
+            if not grants:
+                raise AccountingError("请使用已授权的财务主管账号查看分管进度", 403)
+            candidates = conn.execute(
+                "SELECT b.id FROM books b JOIN effective_book_access a ON a.book_id=b.id "
+                "AND a.firm_id=b.firm_id WHERE a.user_id=? AND b.firm_id=? AND b.period=?",
+                (actor.user_id, actor.firm_id, period),
+            ).fetchall()
+            allowed = []
+            for candidate in candidates:
+                bid = candidate["id"]
+                if bid in grants and self.access.book(conn, actor, bid)["permissions"]["review"]:
+                    allowed.append(bid)
+            items, sources, materials, drafts, reviewed = [], {}, {}, {}, set()
+            if allowed:
+                marks = ",".join("?" for _ in allowed)
+                rows = conn.execute(
+                    "SELECT b.id AS book_id,b.name AS book_name,b.company_id,c.name AS company_name,b.period,"
+                    "COALESCE(p.status,'open') AS period_status, "
+                    "(SELECT COUNT(*) FROM sources s WHERE s.book_id=b.id) AS sources, "
+                    "(SELECT COUNT(*) FROM material_requests r WHERE r.book_id=b.id AND r.firm_id=b.firm_id AND r.period=b.period AND r.required=1 "
+                    "AND NOT EXISTS (SELECT 1 FROM material_request_actions a WHERE a.request_id=r.id AND a.state='accepted')) AS materials, "
+                    "(SELECT COUNT(*) FROM drafts d WHERE d.book_id=b.id AND d.status='draft') AS pending, "
+                    "(SELECT COUNT(*) FROM drafts d WHERE d.book_id=b.id) AS total, "
+                    "(SELECT rr.status FROM report_runs rr WHERE rr.book_id=b.id AND rr.period=b.period "
+                    "AND rr.status IN ('reviewed','published') ORDER BY rr.version DESC LIMIT 1) AS report_status, "
+                    "sp.due_on,u.name AS lead_name "
+                    "FROM books b JOIN companies c ON c.id=b.company_id "
+                    "LEFT JOIN periods p ON p.book_id=b.id AND p.period=b.period "
+                    "LEFT JOIN service_plan_versions sp ON sp.book_id=b.id AND sp.firm_id=b.firm_id "
+                    "AND sp.version=(SELECT MAX(version) FROM service_plan_versions v WHERE v.book_id=b.id) "
+                    "LEFT JOIN users u ON u.id=sp.lead_user_id "
+                    f"WHERE b.firm_id=? AND b.period=? AND b.id IN ({marks}) ORDER BY c.name,b.id",
+                    (actor.firm_id, period, *allowed),
+                ).fetchall()
+                for row in rows:
+                    bid = row["book_id"]
+                    self.access.book(conn, actor, bid, "review")
+                    sources[bid], materials[bid] = row["sources"], row["materials"]
+                    drafts[bid] = dict(pending=row["pending"], total=row["total"], exported=0)
+                    if row["report_status"]:
+                        reviewed.add(bid)
+                    reason = (
+                        "有未审核草稿"
+                        if row["pending"]
+                        else "有资料待验收"
+                        if row["materials"]
+                        else ""
+                    )
+                    items.append(
+                        dict(row)
+                        | {
+                            "report_mode": None,
+                            "owner_name": row["lead_name"] or "待安排",
+                            "stage_label": "已结账"
+                            if row["period_status"] == "closed"
+                            else "未结账",
+                            "blockers": bool(reason),
+                            "overdue": bool(
+                                row["due_on"]
+                                and str(row["due_on"]) < today
+                                and row["period_status"] != "closed"
+                            ),
+                            "top_blocker": reason,
+                        }
+                    )
+        return {
+            "period": period,
+            "generated_on": today,
+            "close_matrix": self._book_rows(items, sources, materials, drafts, reviewed),
+        }
+
+    @staticmethod
+    def _book_rows(items, sources_by_book, material, draft_stats, amounts):
+        close_matrix = []
+        for item in items:
+            bid = item["book_id"]
+            src_cnt = sources_by_book.get(bid, 0)
+            mat_cnt = material.get(bid, 0)
+            d_stat = draft_stats.get(bid, {"pending": 0, "total": 0, "exported": 0})
+            rep_status = item["report_status"]
+            rep_mode = item["report_mode"]
+            is_closed = item["period_status"] == "closed"
+
+            step_book = {"status": "done", "label": "已建账"}
+            step_sources = (
+                {"status": "done", "label": f"已导 {src_cnt} 条", "count": src_cnt}
+                if src_cnt > 0
+                else {"status": "missing", "label": "未导入", "count": 0}
+            )
+            step_materials = (
+                {"status": "blocked", "label": f"待验收 {mat_cnt} 项", "count": mat_cnt}
+                if mat_cnt > 0
+                else {"status": "done", "label": "无待验收项", "count": 0}
+            )
+            if d_stat["total"] == 0:
+                step_review = {"status": "missing", "label": "暂无凭证", "count": 0}
+            elif d_stat["pending"] > 0:
+                step_review = {
+                    "status": "pending",
+                    "label": f"未审核草稿 {d_stat['pending']} 张",
+                    "count": d_stat["pending"],
+                }
+            else:
+                step_review = {
+                    "status": "done",
+                    "label": f"无未审核草稿",
+                    "count": d_stat["total"],
+                }
+            if rep_status in {"reviewed", "published"}:
+                step_report = {
+                    "status": "done",
+                    "label": "已发布" if rep_status == "published" else "已复核",
+                }
+            elif rep_mode == "trial":
+                step_report = {"status": "pending", "label": "草稿待核"}
+            elif d_stat["exported"] > 0:
+                step_report = {
+                    "status": "pending",
+                    "label": f"已导 {d_stat['exported']} 笔",
+                    "count": d_stat["exported"],
+                }
+            else:
+                step_report = {"status": "missing", "label": "未出表"}
+            step_close = (
+                {"status": "done", "label": "已关账"}
+                if is_closed
+                else {"status": "pending", "label": "未关账"}
+            )
+            has_blocker = bool(
+                item["blockers"]
+                or item["overdue"]
+                or src_cnt == 0
+                or not is_closed
+                or rep_status not in {"reviewed", "published"}
+            )
+            top_blocker = item["top_blocker"]
+            if not top_blocker:
+                if src_cnt == 0:
+                    top_blocker = "尚未导入流水"
+                elif rep_status not in {"reviewed", "published"}:
+                    top_blocker = "报表尚未复核"
+                elif not is_closed:
+                    top_blocker = "待完成关账锁定"
+            close_matrix.append(
+                {
+                    "row_key": f"book:{bid}",
+                    "has_report": bid in amounts,
+                    "review_pending": d_stat["pending"],
+                    "materials_pending": mat_cnt,
+                    "has_risk": bool(item["blockers"] or item["overdue"]),
+                    "company_id": item["company_id"],
+                    "company_name": item["company_name"],
+                    "book_id": bid,
+                    "book_name": item["book_name"],
+                    "period": item["period"],
+                    "owner_name": item["owner_name"],
+                    "due_on": item["due_on"],
+                    "overdue": item["overdue"],
+                    "stage_label": item["stage_label"],
+                    "has_blocker": has_blocker,
+                    "top_blocker": top_blocker,
+                    "steps": {
+                        "book": step_book,
+                        "sources": step_sources,
+                        "materials": step_materials,
+                        "review": step_review,
+                        "report": step_report,
+                        "close": step_close,
+                    },
+                }
+            )
+        return close_matrix
 
     @staticmethod
     def _latest_reports(conn, firm_id: str, period: str) -> dict[str, dict]:
@@ -874,6 +966,7 @@ class FirmInsightsService:
             "exceptions": [],
             "trends": [],
             "risk": [],
+            "risk_total": 0,
             "staff": [],
             "close_matrix": [
                 {

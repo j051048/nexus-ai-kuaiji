@@ -151,7 +151,7 @@ test('375×812 员工：提交入口与退回件都在首屏，退回原因可�
 
 test('1366×768 企业财务：首屏完整露出三条待核验单，金额与入口同屏', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  // 真实带非空卡点汇总的待核验队列：四条全部是财务本人待核验记录。
+  // 真实带非空未完成事项汇总的待核验队列：四条全部是财务本人待核验记录。
   await stubTasks(
     page,
     'finance',
@@ -179,7 +179,7 @@ test('1366×768 企业财务：首屏完整露出三条待核验单，金额与�
   await expect(page.locator('.workspace-heading h1')).toHaveText('待核验');
   await expect(page.locator('.workspace-primary-finance')).toHaveCount(0);
   await expect(page.getByText('需要我处理')).toHaveCount(1);
-  await expect(page.locator('.workspace-finance-backlog')).toContainText('当前页卡点：共享中心 4');
+  await expect(page.locator('.workspace-finance-backlog')).toContainText('当前页未完成事项：共享中心 4');
   const next = page.locator('.workspace-inbox').getByRole('button', { name: '核验下一项' });
   await expect(next).toBeVisible();
 

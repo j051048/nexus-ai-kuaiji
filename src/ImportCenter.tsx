@@ -5,7 +5,7 @@ import { api, ApiError, errorMessage } from './api';
 import type { Book, Session } from './types';
 import { deskBooks } from './desk-books';
 import type { DocumentsJumpTarget } from './documents-types';
-import { groups, progress, yuan } from './intake-progress';
+import { groups, progress, yuan, historyPage } from './intake-progress';
 import { checkCounts, monthBounds, periodHoles, sourceMenu } from './desk-collection';
 import './import-center.css';
 
@@ -25,6 +25,7 @@ const Connectors = lazy(() =>
   import('./ConnectorsWorkbench').then((m) => ({ default: m.ConnectorsWorkbench })),
 );
 type Props = {
+  initialBook?: string;
   stockBook?: string;
   session: Session;
   company: string;
@@ -92,7 +93,8 @@ export default function ImportCenter(props: Props) {
   const [active, setActive] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const { stockBook } = props;
+  const { stockBook, initialBook } = props;
+  const requested = stockBook || initialBook;
   const [tab, setTab] = useState(stockBook ? 8 : 0);
   const [loaded, setLoaded] = useState(false);
   const book = books.find((b) => b.id === active);
@@ -106,8 +108,8 @@ export default function ImportCenter(props: Props) {
       const options = await deskBooks(session, company, period, controller.signal, true);
       if (!controller.signal.aborted) {
         setBooks(options);
-        if (stockBook) {
-          if (options.some((o) => o.id === stockBook)) setActive(stockBook);
+        if (requested) {
+          if (options.some((o) => o.id === requested)) setActive(requested);
           else setError('该账套不在当前授权范围，请重新选择');
         } else if (options.length === 1) setActive(options[0].id);
         setLoaded(true);
@@ -117,7 +119,7 @@ export default function ImportCenter(props: Props) {
       if (!controller.signal.aborted) setError(errorMessage(e));
     });
     return () => controller.abort();
-  }, [company, period, session, stockBook]);
+  }, [company, period, session, requested]);
   const block = useCallback(
     (next: boolean) => {
       setBusy(next);
@@ -130,7 +132,7 @@ export default function ImportCenter(props: Props) {
       <header>
         <button className="rw-btn" disabled={busy} onClick={onClose}>
           <ArrowLeft size={15} />
-          岗位工作台
+          我的工作
         </button>
         <h1>导入资料</h1>
         <select
@@ -186,7 +188,9 @@ export default function ImportCenter(props: Props) {
           </nav>
           <Suspense fallback={<p role="status">正在读取资料…</p>}>
             <div key={[session.scope_key, active, tab].join(':')}>
-              {tab === 9 && <History book={book} session={session} onOpen={onDeskOpen} />}
+              {tab === 9 && (
+                <History book={book} session={session} onOpen={onDeskOpen} onSource={setTab} />
+              )}
               {(tab === 7 || tab === 8) && (
                 <section className="fic-form">
                   <h2>{tabs[tab]}</h2>
@@ -309,6 +313,7 @@ const channels = [
   ['chuguan_settlement', '出管结算'],
   ['chuguan_payment', '出管付款'],
   ['weaver_oa_paid', '已付清单'],
+  ['weaver_oa_approval', '审批结果'],
 ];
 type IncomeSource = {
   id: string;
@@ -316,6 +321,9 @@ type IncomeSource = {
   party: string;
   amount: number;
   contract: string;
+  contract_change: string;
+  vehicle: string;
+  driver: string;
   date: string;
   problem: string;
   document_id: string | null;
@@ -476,7 +484,7 @@ function BusinessImport({
             }}
           >
             {channels
-              .filter(([k]) => oa === (k === 'weaver_oa_paid'))
+              .filter(([k]) => oa === k.startsWith('weaver_oa_'))
               .map(([code, label]) => (
                 <option key={code} value={code}>
                   {label}
@@ -496,6 +504,14 @@ function BusinessImport({
             }}
           />
         </label>
+        {channel === 'chuguan_contract' && (
+          <details>
+            <summary>续签、换车、换司机和终止</summary>
+            <p>
+              保留原合同编号，按生效日期依次登记整份新合同。在文件中补充“变更类型”“变更生效日期”“车牌号”“驾驶员”列。合同金额填变更后的累计合同总额，终止时合同状态填写“终止”。
+            </p>
+          </details>
+        )}
         <label>
           {filename || '粘贴 CSV 数据'}
           <textarea
@@ -541,7 +557,9 @@ function BusinessImport({
                 >
                   <b>{r.number}</b>
                   <span>
-                    {r.party} · {r.contract} · {r.date}
+                    {[r.party, r.contract, r.date, r.contract_change, r.vehicle, r.driver]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </span>
                   <strong>{yuan(r.amount)}</strong>
                   {r.problem ? (
@@ -1129,7 +1147,28 @@ function Range({
     </div>
   );
 }
+const channelNames: Record<string, string> = {
+  ...Object.fromEntries(channels),
+  invoice: '发票清单',
+  tax_invoice_list: '税务发票',
+  asset: '固定资产',
+  stock: '存货',
+  workbook: '计提摊销',
+  bank_statement: '银行流水',
+  bank_receipt: '银行回单',
+};
+type IntakeCounts = {
+  exceptions: number;
+  batches: number;
+  rejected: number;
+  duplicates: number;
+  accepted: number;
+  pending: number;
+};
 type Batch = {
+  origin: string;
+  exception_rows: number;
+  source: string;
   id: string;
   filename: string;
   channel: string;
@@ -1146,6 +1185,7 @@ type Batch = {
   rejected_rows: number;
   rows: {
     row_number: number;
+    code?: string;
     record_id?: string;
     document_id?: string;
     date?: string;
@@ -1158,32 +1198,132 @@ function History({
   book,
   session,
   onOpen,
+  onSource,
 }: {
   book: Book;
   session: Session;
   onOpen?: Props['onDeskOpen'];
+  onSource: (tab: number) => void;
 }) {
-  const { data: items, error } = useScopedQuery(
+  const [offset, setOffset] = useState(0);
+  const { data, error, reload } = useScopedQuery(
     async (signal) => {
-      const r = await api<{ period: string; book_id: string; items: Batch[] }>(
-        route + '/history?book_id=' + encodeURIComponent(book.id),
+      const r = await api<{
+        period: string;
+        book_id: string;
+        items: Batch[];
+        limit: number;
+        offset: number;
+        total: number;
+        sources: Record<string, IntakeCounts | null>;
+      }>(
+        route + '/history?book_id=' + encodeURIComponent(book.id) + '&limit=50&offset=' + offset,
         session,
         { force: true, signal },
       );
-      if (r.period !== book.period || r.book_id !== book.id) throw new Error('范围已变');
-      return r.items;
+      if (
+        r.period !== book.period ||
+        r.book_id !== book.id ||
+        r.offset !== offset ||
+        r.limit !== 50 ||
+        sourceMenu.some(({ id }) => r.sources[id] === undefined) ||
+        sourceMenu.reduce((sum, { id }) => sum + (r.sources[id]?.batches ?? 0), 0) !== r.total
+      )
+        throw new Error('范围已变');
+      return { ...r, page: historyPage(offset, r.limit, r.total, r.items.length) };
     },
-    session.scope_key + ':' + book.id + ':' + book.period,
+    session.scope_key + ':' + book.id + ':' + book.period + ':' + offset,
   );
-  if (error) return <p role="alert">无法读取采集记录，请核对权限后重试。</p>;
-  if (!items) return <p role="status">正在读取本月进度…</p>;
+  const reset = () => (offset === 0 ? reload() : setOffset(0));
+  if (error)
+    return (
+      <p role="alert">
+        无法读取采集记录，请核对权限后重试。{' '}
+        <button type="button" className="rw-btn" onClick={reset}>
+          重新读取
+        </button>
+      </p>
+    );
+  if (!data || data.offset !== offset) return <p role="status">正在读取本月进度…</p>;
+  const { page, items, sources, total } = data;
   return (
     <section className="fic-form">
       <h2>{book.period} · 采集进度</h2>
-      <p>出管与 OA、银行各列最近 50 批。已接收的资料仍需核对、制单和复核。</p>
+      <p>本月权限范围内共 {total} 批。按上传或登记批次统计，已接收仍需核对、制单和复核。</p>
+      <table className="fic-sources" aria-label="本月资料汇总">
+        <thead>
+          <tr>
+            <th scope="col">资料来源</th>
+            <th scope="col">登记批数</th>
+            <th scope="col">待登记批数</th>
+            <th scope="col">有误或待核行数</th>
+            <th scope="col">重复行数</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sourceMenu.map(({ id, title, tab }) => {
+            const counts = sources[id];
+            const hasRows = id !== 'workbook' && id !== 'register';
+            return (
+              <tr key={id}>
+                <th scope="row">
+                  {counts ? (
+                    <button type="button" onClick={() => onSource(tab)}>
+                      {title}
+                    </button>
+                  ) : (
+                    title
+                  )}
+                </th>
+                {counts ? (
+                  <>
+                    <td>{counts.batches}</td>
+                    <td>{counts.pending}</td>
+                    <td>{hasRows ? counts.rejected + counts.exceptions : '—'}</td>
+                    <td>{hasRows ? counts.duplicates : '—'}</td>
+                  </>
+                ) : (
+                  <td colSpan={4}>不在当前权限范围</td>
+                )}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className="fic-actions">
+        <strong>批次记录</strong>
+        {page.first > 0 && (
+          <span>
+            第 {page.first}–{page.last} 批，共 {total} 批
+          </span>
+        )}
+        {total > 50 || offset > 0 ? (
+          <>
+            <button
+              type="button"
+              className="rw-btn"
+              disabled={page.previous === null}
+              onClick={() => setOffset(page.previous ?? 0)}
+            >
+              上一页
+            </button>
+            <button
+              type="button"
+              className="rw-btn"
+              disabled={page.next === null}
+              onClick={() => setOffset(page.next ?? 0)}
+            >
+              下一页
+            </button>
+          </>
+        ) : null}
+        <button type="button" className="rw-btn" onClick={reset}>
+          刷新
+        </button>
+      </div>
       {items.some((b) => b.state === 'completed' && b.finished_at && b.accepted_rows > 0) && (
         <details open>
-          <summary>最近成功登记（当前记录内）</summary>
+          <summary>最近成功登记（本页）</summary>
           {[...new Set(items.map((b) => b.channel))].map((channel) => {
             const latest = items
               .filter(
@@ -1197,7 +1337,7 @@ function History({
             return (
               latest && (
                 <p key={channel}>
-                  {channels.find(([k]) => k === channel)?.[1] || kindName(channel)} ·{' '}
+                  {channelNames[channel] || '其他资料'} ·{' '}
                   {latest.finished_at!.slice(0, 16).replace('T', ' ')} · {latest.accepted_rows} 行
                 </p>
               )
@@ -1205,10 +1345,11 @@ function History({
           })}
         </details>
       )}
-      {!items.length && <p>当前范围暂无登记记录，请选择上方资料来源。</p>}
+      {!items.length && (
+        <p>{offset ? '本页已无记录，请刷新。' : '当前范围暂无登记记录，请选择上方资料来源。'}</p>
+      )}
       {items.map((b) => {
-        const bank = b.channel.startsWith('bank_');
-        const name = channels.find(([k]) => k === b.channel)?.[1] || kindName(b.channel);
+        const name = channelNames[b.channel] || '其他资料';
         const gaps =
           b.date_from && b.date_to && b.rows.length === b.total_rows
             ? periodHoles(
@@ -1220,14 +1361,28 @@ function History({
         return (
           <details key={b.id}>
             <summary>
-              {name} · {b.filename} · 已接收 {b.accepted_rows} 行 · 异常 {b.rejected_rows} · 重复{' '}
-              {b.duplicate_rows} · 未处理{' '}
-              {Math.max(0, b.total_rows - b.accepted_rows - b.rejected_rows - b.duplicate_rows)}
+              {name} · {b.filename} ·{' '}
+              {b.origin === 'handoff' ? (
+                '待登记'
+              ) : b.state === 'recorded' ? (
+                '已登记'
+              ) : (
+                <>
+                  已接收 {b.accepted_rows} 行（其中待核 {b.exception_rows}） · 未通过{' '}
+                  {b.rejected_rows} · 重复 {b.duplicate_rows} · 未处理{' '}
+                  {Math.max(0, b.total_rows - b.accepted_rows - b.rejected_rows - b.duplicate_rows)}
+                </>
+              )}
             </summary>
             <p>
-              {bank ? '出纳' : '核算会计'} · 经办 {b.created_by_name || '暂无姓名'} ·{' '}
+              {sourceMenu.find((s) => s.id === b.source)?.title} · 经办{' '}
+              {b.created_by_name || '暂无姓名'} ·{' '}
               {(b.finished_at || b.created_at).slice(0, 16).replace('T', ' ')} ·{' '}
-              {b.state === 'completed' ? '已登记' : b.state === 'queued' ? '处理中' : '待核对'}{' '}
+              {b.state === 'completed' || b.state === 'recorded'
+                ? '已登记'
+                : b.state === 'queued' || b.state === 'running'
+                  ? '处理中'
+                  : '待核对'}{' '}
               {b.template_version ? ' · 模板 v' + b.template_version : ''}
             </p>
             {b.date_from && (
@@ -1260,7 +1415,13 @@ function History({
                 )}
                 {r.record_id && <span title={r.record_id}>记录 {r.record_id.slice(-8)} · </span>}第{' '}
                 {r.row_number} 行　{r.external_key} {r.date} ·{' '}
-                {r.state === 'accepted' ? '已接收' : r.state === 'duplicate' ? '重复' : '异常'}{' '}
+                {r.state === 'accepted'
+                  ? r.code === 'exception'
+                    ? '已接收，待核对'
+                    : '已接收'
+                  : r.state === 'duplicate'
+                    ? '重复'
+                    : '异常'}{' '}
                 {r.message}
               </p>
             ))}
