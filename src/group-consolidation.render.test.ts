@@ -208,4 +208,34 @@ describe('GroupConsolidationWorkpaperView', () => {
     expect(html).toContain('重新生成底稿');
     expect(html).toMatch(/<button type="button" disabled=""[^>]*>重新生成底稿<\/button>/);
   });
+
+  it('受限成员底稿展示裁剪提示并隐藏被权限屏蔽的汇总数', () => {
+    const redacted = baseWorkpaper({
+      summary: {
+        redacted: true,
+        available: false,
+        reason: '存在无权查看的成员企业，汇总数已按权限隐藏，避免反推无权成员金额',
+      },
+      manifest: null,
+      redaction: {
+        applied: true,
+        readable_entity_count: 1,
+        restricted_entity_count: 1,
+        aggregate_available: false,
+        notice:
+          '已按当前账号的成员企业账套读取权限裁剪底稿内容与来源清单；无权查看的成员企业信息不会展示',
+      },
+    });
+    const html = renderToStaticMarkup(
+      createElement(GroupConsolidationWorkpaperView, { workpaper: redacted }),
+    );
+    expect(html).toContain('已按当前账号的成员企业账套读取权限裁剪底稿内容与来源清单');
+    expect(html).toContain('可读成员 1 家');
+    expect(html).toContain('受限成员 1 家');
+    expect(html).toContain('汇总数已按权限隐藏');
+    expect(html).toContain('冻结来源清单已按当前账号权限裁剪或隐藏');
+    expect(html).not.toContain('未通过');
+    expect(html).not.toContain('123,456.78 元');
+    expect(html).not.toContain('来源凭证 1 张');
+  });
 });

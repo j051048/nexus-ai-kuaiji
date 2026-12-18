@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canApprove, canSubmit, orderStatus } from './CashierPaymentDesk';
+import { canApprove, canSubmit, orderStatus, payableSources } from './CashierPaymentDesk';
 import type { PaymentDesk } from './CashierPaymentDesk';
 
 const order = {
@@ -48,5 +48,46 @@ describe('cashier payment desk gates', () => {
   it('unknown status is shown verbatim rather than guessed', () => {
     expect(orderStatus({ ...order, status: 'frozen_by_bank' })).toBe('frozen_by_bank');
     expect(orderStatus(order)).toBe('待审批');
+  });
+
+  it('only approved, unblocked sources with remaining balance can start a payment', () => {
+    const base = {
+      id: 'src-1',
+      source_key: 'ref:SP-1',
+      source_type: 'oa_paid_list',
+      source_ref: 'SP-1',
+      supplier_name: '合成供应商甲',
+      payee_account_masked: '6222 **** **** 0009',
+      approval_status: 'approved',
+      source_status: 'payable',
+      settlement_status: 'unpaid',
+      approved_amount_cents: 30_000,
+      paid_amount_cents: 0,
+      reserved_cents: 0,
+      available_cents: 30_000,
+      review_reason: '',
+      blocked_reason: '',
+      payable: true,
+    };
+    const sources = [
+      base,
+      {
+        ...base,
+        id: 'src-2',
+        source_status: 'manual_review',
+        payable: false,
+        blocked_reason: '待核查',
+      },
+      {
+        ...base,
+        id: 'src-3',
+        source_status: 'already_paid',
+        payable: false,
+        blocked_reason: '已付',
+      },
+      { ...base, id: 'src-4', available_cents: 0, payable: false, blocked_reason: '余额为 0' },
+    ];
+    expect(payableSources(sources).map((source) => source.id)).toEqual(['src-1']);
+    expect(payableSources(undefined)).toEqual([]);
   });
 });

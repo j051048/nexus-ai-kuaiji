@@ -54,7 +54,8 @@ export function MemoryGovernancePanel({
   period: string;
   onChanged?: () => void;
 }) {
-  const [overview, setOverview] = useState<MemoryGovernanceOverview | null>(null);
+  const [storedOverview, setOverview] = useState<MemoryGovernanceOverview | null>(null);
+  const [overviewScope, setOverviewScope] = useState('');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -71,6 +72,7 @@ export function MemoryGovernancePanel({
   const scopeKey = `${session.scope_key}:${companyId}:${bookId}:${period}`;
   const scopeRef = useRef(scopeKey);
   scopeRef.current = scopeKey;
+  const overview = storedOverview && overviewScope === scopeKey ? storedOverview : null;
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -87,8 +89,14 @@ export function MemoryGovernancePanel({
           session,
           { signal },
         );
-        if (active.current && !signal?.aborted && current === sequence.current) {
+        if (
+          active.current &&
+          !signal?.aborted &&
+          current === sequence.current &&
+          currentScope === scopeRef.current
+        ) {
           setOverview(data);
+          setOverviewScope(currentScope);
           setError('');
         }
       } catch (failure) {
@@ -99,6 +107,7 @@ export function MemoryGovernancePanel({
           currentScope === scopeRef.current
         ) {
           setOverview(null);
+          setOverviewScope('');
           setError(message(failure));
         }
       } finally {
@@ -111,6 +120,7 @@ export function MemoryGovernancePanel({
   useEffect(() => {
     active.current = true;
     setOverview(null);
+    setOverviewScope('');
     setRuleForm(emptyRuleForm);
     setGrantForm(emptyGrantForm);
     setRetireId('');
@@ -348,6 +358,11 @@ export function MemoryGovernancePanel({
             {overview.period ? ` · 期间 ${overview.period}` : ' · 不限期间'} · 读取时间{' '}
             {overview.as_of}
           </p>
+          {overview.book_scope_notice && (
+            <p className="memory-readonly-note" role="note">
+              {overview.book_scope_notice}
+            </p>
+          )}
           {!overview.can_manage && (
             <p className="memory-readonly-note" role="note">
               当前账号仅可查看本企业记忆；提议、批准、授权、撤销与离线评测仅对有权管理者开放。

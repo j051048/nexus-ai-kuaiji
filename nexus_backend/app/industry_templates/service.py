@@ -234,7 +234,7 @@ class IndustryTemplateService:
         forbidden = self._forbidden_in(config)
         if forbidden:
             raise AccountingError("行业模板不能包含可执行字段：" + "、".join(forbidden), 422)
-        with self.db.transaction(write=True, actor=actor) as conn:
+        with self.db.transaction(write=True, actor=actor, write_scope="global") as conn:
             self.access.require_user(conn, actor.user_id)
             self.access.require_manager(conn, actor)
             latest = conn.execute(
@@ -298,7 +298,7 @@ class IndustryTemplateService:
             return self._pack_view(row, replayed=False)
 
     def submit_pack(self, actor: Actor, pack_id: str, payload: TemplatePackSubmit) -> dict:
-        with self.db.transaction(write=True, actor=actor) as conn:
+        with self.db.transaction(write=True, actor=actor, write_scope="global") as conn:
             self.access.require_user(conn, actor.user_id)
             self.access.require_manager(conn, actor)
             row = self._pack_row(conn, actor, pack_id)
@@ -328,7 +328,7 @@ class IndustryTemplateService:
             return self._pack_view(row)
 
     def review_pack(self, actor: Actor, pack_id: str, payload: TemplatePackReview) -> dict:
-        with self.db.transaction(write=True, actor=actor) as conn:
+        with self.db.transaction(write=True, actor=actor, write_scope="global") as conn:
             self.access.require_user(conn, actor.user_id)
             self.access.require_manager(conn, actor)
             row = self._pack_row(conn, actor, pack_id)

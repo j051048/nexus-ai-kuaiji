@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "nexus_backend" / "tests"))
 
 from taxi_golden_sample import run_golden  # noqa: E402
 
-DEFAULT_OUT = ROOT / "docs/pilot/templates/taxi_golden_2026-10.json"
+DEFAULT_OUT = ROOT / "docs/pilot/templates/taxi_golden_2026-10_v2.json"
 
 
 def main(argv: list[str] | None = None) -> int:

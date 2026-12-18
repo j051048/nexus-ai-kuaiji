@@ -640,7 +640,123 @@ class ConnectorService:
         _, latest = self._builtin_template(conn, actor, company_id, channel)
         return latest
 
-    def create_import(self, actor, payload):
+    def preview_import(self, actor, payload):
+        with self.db.transaction(actor=actor) as conn:
+            self._require_manage(conn, actor, payload.company_id)
+            book = self.access.book(conn, actor, payload.book_id, "edit")
+            if book["company_id"] != payload.company_id:
+                raise AccountingError("账套不属于该公司", 422)
+            return self._preview(conn, actor, book, payload)
+
+    def _preview(self, conn, actor, book, p):
+        if not p.auto_run or (
+            not p.channel.startswith("chuguan_") and p.channel != "weaver_oa_paid"
+        ):
+            raise AccountingError("当前仅支持出管资料与已付清单同步核对", 422)
+        if book["period_status"] != "open":
+            raise AccountingError("当前期间未开放", 409)
+        adapter = get_adapter(p.channel)
+        template = conn.execute(
+            "SELECT * FROM connector_templates WHERE firm_id=? AND company_id=? AND channel=? ORDER BY version DESC LIMIT 1",
+            (actor.firm_id, p.company_id, p.channel),
+        ).fetchone()
+        if p.template_id and (not template or template["id"] != p.template_id):
+            raise AccountingError("请使用最新模板重新核对", 409)
+        mapping = json.loads(template["mapping_json"]) if template else adapter.default_mapping
+        options = json.loads(template["options_json"]) if template else adapter.default_options
+        parsed = parse_file(p.filename, p.content.encode())
+        headers = parsed["headers"]
+        index = {h: i for i, h in enumerate(headers)}
+        missing = [mapping.get(k, k) for k in adapter.required if mapping.get(k) not in index]
+        if missing:
+            raise AccountingError("缺少必填列：" + "、".join(missing), 422)
+        items = []
+        seen = {}
+        positions = parsed.get("row_positions") or []
+        dates = {
+            "chuguan_receivable": "receivable_date",
+            "chuguan_receipt": "receipt_date",
+            "chuguan_settlement": "settlement_date",
+            "chuguan_payment": "payment_date",
+            "weaver_oa_paid": "payment_date",
+        }
+        for i, cells in enumerate(parsed["rows"]):
+            line = int(positions[i]) if i < len(positions) else i + 2
+            raw = {k: cells[index[h]] if h in index else "" for k, h in mapping.items()}
+            for field in adapter.fields:
+                raw.setdefault(field, "")
+            try:
+                result = adapter.parse_row(raw, options)
+                key = result["external_key"]
+                record = result["record"]
+                date = record.get(dates.get(p.channel, ""))
+                if date and date[:7] != book["period"]:
+                    raise ValueError("业务日期与办理期间不一致")
+                previous = seen.get(key)
+                if previous is not None and previous != record:
+                    raise ValueError("同一业务编号出现不同内容，请更正")
+                seen[key] = record
+                items.append(
+                    dict(
+                        line=line,
+                        number=key,
+                        amount=record.get("amount_cents"),
+                        party=record.get("customer_name") or record.get("supplier_name"),
+                        date=date,
+                        status="duplicate" if previous else "ready",
+                        reason="文件内重复" if previous else "待确认",
+                    )
+                )
+            except (ValueError, AccountingError) as exc:
+                items.append(
+                    dict(
+                        line=line,
+                        status="error",
+                        reason=exc.detail if isinstance(exc, AccountingError) else str(exc),
+                    )
+                )
+        for offset in range(0, len(seen), 400):
+            keys = list(seen)[offset : offset + 400]
+            marks = ",".join("?" for _ in keys)
+            prior = conn.execute(
+                "SELECT external_key,record_json FROM connector_records WHERE firm_id=? AND company_id=? AND channel=? "
+                f"AND external_key IN ({marks})",
+                [actor.firm_id, p.company_id, p.channel, *keys],
+            ).fetchall()
+            known = {row["external_key"]: json.loads(row["record_json"]) for row in prior}
+            for item in items:
+                key = item.get("number")
+                if key in known:
+                    if seen[key] == known[key]:
+                        item.update(status="duplicate", reason="已有相同来源登记")
+                    else:
+                        item.update(status="error", reason="已登记的来源内容变化，请走原单更正")
+        stamp = [
+            actor.firm_id,
+            actor.user_id,
+            p.company_id,
+            p.book_id,
+            book["period"],
+            p.channel,
+            p.sync_mode,
+            _sha256(p.content),
+            mapping,
+            options,
+            template["version"] if template else 1,
+            items,
+        ]
+        return dict(
+            book_id=book["id"],
+            period=book["period"],
+            fingerprint=_sha256(json.dumps(stamp, sort_keys=True, ensure_ascii=False)),
+            rows=items,
+            headers=headers,
+            unknown=[h for h in headers if h not in mapping.values()],
+            errors=sum(r["status"] == "error" for r in items),
+        )
+
+    def create_import(self, actor, payload, *, preview=None):
+        preview = preview or payload.preview_fingerprint
         if not payload.filename.lower().endswith(".csv"):
             raise AccountingError("登记通道当前仅接受 CSV 文件（.csv）", 422)
         filename = payload.filename.replace("\\", "/").split("/")[-1].strip()
@@ -667,9 +783,26 @@ class ConnectorService:
                 (actor.firm_id, payload.company_id, payload.channel, idempotency_key),
             ).fetchone()
             if existing is not None:
+                if (
+                    existing["file_sha256"] != file_sha
+                    or existing["book_id"] != payload.book_id
+                    or existing["sync_mode"] != payload.sync_mode
+                    or (payload.template_id and payload.template_id != existing["template_id"])
+                ):
+                    raise AccountingError("同一导入标识已用于其他内容或范围，请先核对原任务", 409)
                 detail = self._import_detail(conn, existing, include_content=False)
                 detail["idempotent"] = True
                 return detail
+            if preview:
+                if not payload.book_id:
+                    raise AccountingError("请选择办理账套", 422)
+                result = self._preview(conn, actor, book, payload)
+                if (
+                    result["errors"]
+                    or result["fingerprint"] != preview
+                    or not any(r["status"] == "ready" for r in result["rows"])
+                ):
+                    raise AccountingError("资料存在错误、全部重复或来源已变化，请重新核对", 409)
             template = self._resolve_template(
                 conn, actor, payload.company_id, payload.channel, payload.template_id
             )
@@ -724,6 +857,8 @@ class ConnectorService:
             row = conn.execute(
                 "SELECT * FROM connector_imports WHERE id = ?", (import_id,)
             ).fetchone()
+            if preview and (row["rejected_rows"] or row["state"] == "failed"):
+                raise AccountingError("登记校验失败，整批未写入，请重新检查", 409)
             detail = self._import_detail(conn, row, include_content=False)
             detail["idempotent"] = False
             return detail

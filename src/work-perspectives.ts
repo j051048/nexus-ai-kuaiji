@@ -94,6 +94,28 @@ export function defaultWorkPerspective(role: PresentationRole): WorkPerspectiveI
   return null;
 }
 
+export function allowedPerspectives(role: PresentationRole, grants?: string[]) {
+  const fallback = defaultWorkPerspective(role);
+  const enabled =
+    grants ??
+    (role === 'firm_owner' || role === 'admin' ? workPerspectives.map((p) => p.id) : [fallback]);
+  return workPerspectives.filter((item) => enabled.includes(item.id));
+}
+
+export function activePerspectiveFor(
+  role: PresentationRole,
+  grants?: string[],
+  selected?: string | null,
+): WorkPerspectiveId | null {
+  const allowed = allowedPerspectives(role, grants);
+  return (
+    allowed.find((p) => p.id === selected)?.id ??
+    allowed.find((p) => p.id === defaultWorkPerspective(role))?.id ??
+    allowed[0]?.id ??
+    null
+  );
+}
+
 export function perspectiveNav(
   id: WorkPerspectiveId,
   capabilities: NavigationCapabilities,

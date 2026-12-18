@@ -187,6 +187,38 @@ class AccessControl:
             funding_mode=book["_access_funding_mode"] or "legacy",
             funding_roles=funding_roles,
         )
+        # 统一计算当前有效能力下的职责冲突：历史遗留冲突保留可读与纠错通道，
+        # 但一切敏感写/审/付能力先锁定，且必须脱敏披露。撤销冲突岗位后即时恢复。
+        from .duty_roles import effective_conflicts
+
+        conflicts = effective_conflicts(
+            conn,
+            firm_id=book["firm_id"],
+            company_id=book["company_id"],
+            book_id=book["id"],
+            user_id=actor.user_id,
+        )
+        conflict_sensitive = {
+            "edit",
+            "review",
+            "export",
+            "pay",
+            "approve_payment",
+            "voucher_prepare",
+            "voucher_review",
+            "manage",
+        }
+        if conflicts and capability in conflict_sensitive:
+            raise AccountingError(
+                "当前账号在账套内存在职责冲突（"
+                + "；".join(conflicts)
+                + "），相关操作已锁定，请先由管理员纠正岗位或改由无冲突人员办理",
+                409,
+            )
+        if conflicts:
+            permissions = {
+                key: (value if key == "read" else False) for key, value in permissions.items()
+            }
         if not permissions[capability]:
             if not permissions["read"] and capability != "manage":
                 raise AccountingError("账套不存在或无权访问", 404)
@@ -203,6 +235,7 @@ class AccessControl:
         return {
             **{key: book[key] for key in book.keys() if not key.startswith("_access_")},
             "permissions": {k: v for k, v in permissions.items() if k != "read"},
+            "effective_conflicts": conflicts,
         }
 
     @staticmethod

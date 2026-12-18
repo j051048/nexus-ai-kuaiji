@@ -469,6 +469,7 @@ class PaymentLedgerService:
                     book,
                     actor,
                     source_key=source_key,
+                    period=row["period"],
                     source_type=payload.source_type,
                     source_ref=row["source_ref"],
                     approval_status=approval_status,

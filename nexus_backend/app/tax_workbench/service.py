@@ -2109,3 +2109,8 @@ class TaxWorkbenchService:
         from . import facts
 
         return facts.verify_fund(self, actor, payload)
+
+    def fund_source_lines(self, actor, book_id, receipt_id):
+        from . import facts
+
+        return facts.fund_source_lines(self, actor, book_id, receipt_id)

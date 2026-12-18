@@ -526,6 +526,17 @@ class AccountingService:
             "lines": public_lines,
         }
 
+    @staticmethod
+    def _intake_duties(row):
+        return tuple(
+            duty
+            for duty, flag in (
+                ("funds_operator", row["funds_duty"]),
+                ("accounting_operator", row["accounting_duty"]),
+            )
+            if flag
+        )
+
     def _summary_scope(self, actor, book_id=None):
         # SQLite and PostgreSQL both enforce current application permissions;
         # PostgreSQL additionally applies FORCE RLS before aggregation/paging.
@@ -536,14 +547,20 @@ class AccountingService:
                 AND r.state='active') AS voucher_maker,
             EXISTS(SELECT 1 FROM book_document_voucher_roles r WHERE r.book_id=b.id
                 AND r.firm_id=b.firm_id AND r.user_id=? AND r.role='voucher_reviewer'
-                AND r.state='active') AS voucher_reviewer
+                AND r.state='active') AS voucher_reviewer,
+            EXISTS(SELECT 1 FROM book_duty_roles d WHERE d.book_id=b.id
+                AND d.firm_id=b.firm_id AND d.user_id=? AND d.state='active'
+                AND d.role='funds_operator') AS funds_duty,
+            EXISTS(SELECT 1 FROM book_duty_roles d WHERE d.book_id=b.id
+                AND d.firm_id=b.firm_id AND d.user_id=? AND d.state='active'
+                AND d.role='accounting_operator') AS accounting_duty
             FROM books b JOIN companies c ON c.id=b.company_id
             JOIN firm_clients fc ON fc.company_id=b.company_id AND fc.firm_id=b.firm_id AND fc.status='active'
             JOIN periods p ON p.book_id=b.id AND p.period=b.period
             LEFT JOIN effective_book_access a ON a.book_id=b.id AND a.firm_id=b.firm_id AND a.user_id=?
             LEFT JOIN company_memberships cm ON cm.company_id=b.company_id AND cm.user_id=?
             WHERE b.firm_id=?"""
-        values = [actor.user_id, actor.user_id, actor.user_id, actor.user_id, actor.firm_id]
+        values = [actor.user_id] * 6 + [actor.firm_id]
         if book_id is not None:
             scope += " AND b.id=?"
             values.append(book_id)
@@ -631,6 +648,7 @@ class AccountingService:
                     row["company_role"],
                     management_review_separation=separation,
                     voucher_roles=voucher_roles,
+                    duty_roles=self._intake_duties(row),
                 )
                 result.append(
                     {
@@ -708,6 +726,7 @@ class AccountingService:
                             row["book_role"],
                             row["company_role"],
                             management_review_separation=separation,
+                            duty_roles=self._intake_duties(row),
                             voucher_roles=tuple(
                                 duty
                                 for duty, flag in (

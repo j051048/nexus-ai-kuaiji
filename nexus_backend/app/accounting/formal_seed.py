@@ -66,7 +66,7 @@ def _books(database: Database) -> list[dict]:
 
 def _ensure_reviewer(database: Database) -> None:
     """确保独立复核人（事务所 reviewer）存在；合成身份仅本地演示使用。"""
-    with database.transaction(write=True) as conn:
+    with database.transaction(write=True, write_scope="global") as conn:
         conn.execute(
             "INSERT OR IGNORE INTO users(id,name,email) VALUES(?,?,?)",
             (REVIEWER_ID, "吴倩", "local-reviewer@demo.example.invalid"),
@@ -81,7 +81,9 @@ def _ledger_for_book(database: Database, book: dict) -> str:
     ledger_id = book.get("ledger_id")
     if ledger_id:
         return str(ledger_id)
-    with database.transaction(write=True, actor=LOCAL_ACTOR) as conn:
+    with database.transaction(
+        write=True, actor=LOCAL_ACTOR, company_id=book["company_id"], write_scope="company"
+    ) as conn:
         row = conn.execute("SELECT * FROM books WHERE id=?", (book["id"],)).fetchone()
         return str(LedgersService(database).ensure_book_in_transaction(conn, LOCAL_ACTOR, row))
 

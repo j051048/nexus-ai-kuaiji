@@ -28,6 +28,11 @@ from ..accounting.access import AccessControl
 from ..accounting.domain import AccountingError
 from ..accounting.invariants import signed_cents_to_money
 from ..accounting.models import cents_to_money
+from ..accounting.purpose import (
+    book_has_payroll_lineage,
+    book_is_rehearsal,
+    require_formal_output_allowed,
+)
 from ..accounting.queries import page_bounds
 from ..accounting.service import fingerprint, now, safe_csv_text
 from ..exception_pool.models import POOL_STATUSES
@@ -240,6 +245,50 @@ class TplusService:
             book = self.access.book(conn, actor, book_id, capability)
             return _row_dict(book)
 
+    @staticmethod
+    def _export_restriction_reason(conn, book):
+        """返回账套用途/来源谱系对正式 T+ 导出的阻断说明；允许时返回 None。"""
+        if book_is_rehearsal(book):
+            return (
+                "演练账套仅用于合成工资演练与内部核对，不可导出、重建或登记回执；"
+                "演练输出均已标识，不能进入正式出表、导出、归档、交付或批量任务链路"
+            )
+        if book_has_payroll_lineage(conn, book["id"]):
+            return (
+                "账套包含合成工资来源记录，仅可只读盘点与人工纠错，不可导出、重建或登记回执；"
+                "历史已入账记录不自动改写"
+            )
+        return None
+
+    @staticmethod
+    def _owned_batch(row, book):
+        if (
+            row["firm_id"] != book["firm_id"]
+            or row["company_id"] != book["company_id"]
+            or row["period"] != book["period"]
+            or row["book_id"] != book["id"]
+        ):
+            raise AccountingError("导出批次不存在或无权访问", 404)
+
+    def _require_export_write(self, conn, book, action):
+        permissions = book["permissions"]
+        if not permissions.get("review"):
+            raise AccountingError("当前账号缺少复核权限，不能创建、重建或登记导出批次", 403)
+        if not permissions.get("export"):
+            raise AccountingError("当前账号缺少导出权限，不能创建、重建或登记导出批次", 403)
+        require_formal_output_allowed(conn, book, action=action)
+
+    def _batch_content_access(self, conn, book):
+        if not book["permissions"].get("export"):
+            return (
+                False,
+                "当前账号缺少导出权限，不能读取导出批次正文；仅可查看批次元数据",
+            )
+        restriction = self._export_restriction_reason(conn, book)
+        if restriction is not None:
+            return False, restriction
+        return True, None
+
     # ---------------------------------------------------------- D1 authority
     def get_authority(self, actor, company_id):
         with self.db.transaction(actor=actor) as conn:
@@ -434,7 +483,22 @@ class TplusService:
             }
         )
 
-    def _generate_vouchers(self, conn, book):
+    @staticmethod
+    def current_voucher_export_matches(conn, book, batch):
+        """Compare both the actual file and each frozen source including voucher identity."""
+        current = TplusService._generate_vouchers(conn, book)
+        if _sha256(current["content_text"]) != batch["content_sha256"]:
+            return False
+        frozen = conn.execute(
+            "SELECT item_key,content_hash FROM tplus_export_items WHERE batch_id=? AND batch_version=?",
+            (batch["id"], batch["current_version"]),
+        ).fetchall()
+        return sorted((r["item_key"], r["content_hash"]) for r in frozen) == sorted(
+            (r["item_key"], r["content_hash"]) for r in current["items"]
+        )
+
+    @staticmethod
+    def _generate_vouchers(conn, book):
         vouchers = conn.execute(
             "SELECT * FROM vouchers WHERE firm_id=? AND company_id=? AND book_id=? "
             "ORDER BY voucher_date, voucher_type, voucher_no, id",
@@ -717,7 +781,11 @@ class TplusService:
             data["differences"] = [view for view in views if view["result"] != "matched"]
         return data
 
-    def _batch_detail(self, conn, actor, row, version=None):
+    def _batch_detail(self, conn, actor, row, version=None, book=None):
+        if book is None:
+            book = self.access.book(conn, actor, row["book_id"], "read")
+        self._owned_batch(row, book)
+        content_available, content_restricted_reason = self._batch_content_access(conn, book)
         current_version = int(row["current_version"])
         items_version = current_version if version is None else int(version)
         version_row = conn.execute(
@@ -746,15 +814,17 @@ class TplusService:
             "batch": self._batch_view(conn, row),
             "versions": [self._version_view(version_row) for version_row in version_rows],
             "items_version": items_version,
-            "items": [self._item_view(item) for item in items],
+            "items": [self._item_view(item) for item in items] if content_available else [],
             "content": {
                 "version": items_version,
                 "filename": version_row["filename"],
                 "content_sha256": version_row["content_sha256"],
-                "content": version_row["content_text"],
+                "content": version_row["content_text"] if content_available else None,
             },
+            "content_available": content_available,
+            "content_restricted_reason": content_restricted_reason,
             "receipts": [
-                self._receipt_view(conn, receipt_row, include_items=True)
+                self._receipt_view(conn, receipt_row, include_items=content_available)
                 for receipt_row in receipt_rows
             ],
             "ledger_authority": authority_summary(conn, actor.firm_id, row["company_id"]),
@@ -806,8 +876,9 @@ class TplusService:
             ).fetchone()
             if row is None:
                 raise AccountingError("导出批次不存在或无权访问", 404)
-            self.access.book(conn, actor, row["book_id"], "read")
-            return self._batch_detail(conn, actor, row, version)
+            book = self.access.book(conn, actor, row["book_id"], "read")
+            self._owned_batch(row, book)
+            return self._batch_detail(conn, actor, row, version, book=book)
 
     def get_batch_content(self, actor, batch_id, version=None):
         with self.db.transaction(actor=actor) as conn:
@@ -816,7 +887,14 @@ class TplusService:
             ).fetchone()
             if row is None:
                 raise AccountingError("导出批次不存在或无权访问", 404)
-            self.access.book(conn, actor, row["book_id"], "read")
+            book = self.access.book(conn, actor, row["book_id"], "read")
+            self._owned_batch(row, book)
+            if not book["permissions"].get("export"):
+                raise AccountingError(
+                    "当前账号缺少导出权限，不能读取导出批次正文；仅可查看批次元数据",
+                    403,
+                )
+            require_formal_output_allowed(conn, book, action="读取导出批次正文")
             target = int(version) if version is not None else int(row["current_version"])
             version_row = conn.execute(
                 "SELECT * FROM tplus_export_versions WHERE batch_id=? AND version=?",
@@ -836,6 +914,15 @@ class TplusService:
     def overview(self, actor, book_id):
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, book_id, "read")
+            restriction = self._export_restriction_reason(conn, book)
+            blocked = []
+            if not book["permissions"].get("review"):
+                blocked.append("当前账号缺少复核权限，不能创建或重建导出批次")
+            if not book["permissions"].get("export"):
+                blocked.append("当前账号缺少导出权限，不能下载导出文件正文或创建、重建批次")
+            if restriction is not None:
+                blocked.append(restriction)
+            export_blocked_reason = "；".join(blocked) if blocked else None
             counts = {
                 "total": 0,
                 "exported": 0,
@@ -863,7 +950,8 @@ class TplusService:
                 "company_id": book["company_id"],
                 "company_name": book["company_name"],
                 "period": book["period"],
-                "can_export": bool(book["permissions"]["review"]),
+                "can_export": not blocked,
+                "export_blocked_reason": export_blocked_reason,
                 "can_manage_authority": self._can_manage(conn, actor, book["company_id"]),
                 "ledger_authority": authority_summary(conn, actor.firm_id, book["company_id"]),
                 "batches": counts,
@@ -900,11 +988,15 @@ class TplusService:
             )
 
     def create_batch(self, actor, payload: ExportBatchCreate):
-        pre = self._resolve_book(actor, payload.book_id, "review")
+        with self.db.transaction(actor=actor) as conn:
+            book = self.access.book(conn, actor, payload.book_id, "review")
+            self._require_export_write(conn, book, "创建 T+ 导出批次")
+            pre = _row_dict(book)
         with self.db.transaction(
             write=True, actor=actor, company_id=pre["company_id"], write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, payload.book_id, "review")
+            self._require_export_write(conn, book, "创建 T+ 导出批次")
             request_fp = self._request_fingerprint(book["id"], book["period"], payload.dataset)
             existing = conn.execute(
                 "SELECT * FROM tplus_export_batches WHERE firm_id=? AND company_id=? "
@@ -914,7 +1006,7 @@ class TplusService:
             if existing is not None:
                 if existing["request_fingerprint"] != request_fp:
                     raise AccountingError("导出幂等键已用于不同导出请求", 409)
-                detail = self._batch_detail(conn, actor, existing)
+                detail = self._batch_detail(conn, actor, existing, book=book)
                 detail["idempotent_replay"] = True
                 return detail
             build = self._build_export(conn, actor, book, payload.dataset)
@@ -1003,7 +1095,7 @@ class TplusService:
             row = conn.execute(
                 "SELECT * FROM tplus_export_batches WHERE id=?", (batch_id,)
             ).fetchone()
-            detail = self._batch_detail(conn, actor, row)
+            detail = self._batch_detail(conn, actor, row, book=book)
             detail["idempotent_replay"] = False
             return detail
 
@@ -1016,6 +1108,8 @@ class TplusService:
             if row is None:
                 raise AccountingError("导出批次不存在或无权访问", 404)
             book = self.access.book(conn, actor, row["book_id"], "review")
+            self._owned_batch(row, book)
+            self._require_export_write(conn, book, "重建 T+ 导出批次")
             pre = _row_dict(book)
         with self.db.transaction(
             write=True, actor=actor, company_id=pre["company_id"], write_scope="company"
@@ -1026,6 +1120,8 @@ class TplusService:
             if row is None:
                 raise AccountingError("导出批次不存在或无权访问", 404)
             book = self.access.book(conn, actor, row["book_id"], "review")
+            self._owned_batch(row, book)
+            self._require_export_write(conn, book, "重建 T+ 导出批次")
             if int(row["version"]) != int(payload.expected_version):
                 raise AccountingError("导出批次已被更新，请刷新后重试", 409)
             if row["status"] == "receipt_matched":
@@ -1043,7 +1139,7 @@ class TplusService:
                 and int(latest["total_debit_cents"]) == int(build["total_debit_cents"])
                 and int(latest["total_credit_cents"]) == int(build["total_credit_cents"])
             ):
-                detail = self._batch_detail(conn, actor, row)
+                detail = self._batch_detail(conn, actor, row, book=book)
                 detail["rebuilt"] = False
                 detail["unchanged"] = True
                 return detail
@@ -1116,7 +1212,7 @@ class TplusService:
                     "reason": payload.reason,
                 },
             )
-            detail = self._batch_detail(conn, actor, updated)
+            detail = self._batch_detail(conn, actor, updated, book=book)
             detail["rebuilt"] = True
             detail["unchanged"] = False
             return detail
@@ -1369,6 +1465,8 @@ class TplusService:
             if row is None:
                 raise AccountingError("导出批次不存在或无权访问", 404)
             book = self.access.book(conn, actor, row["book_id"], "review")
+            self._owned_batch(row, book)
+            self._require_export_write(conn, book, "登记 T+ 导出回执")
             pre_company = book["company_id"]
         with self.db.transaction(
             write=True, actor=actor, company_id=pre_company, write_scope="company"
@@ -1378,7 +1476,9 @@ class TplusService:
             ).fetchone()
             if row is None:
                 raise AccountingError("导出批次不存在或无权访问", 404)
-            self.access.book(conn, actor, row["book_id"], "review")
+            book = self.access.book(conn, actor, row["book_id"], "review")
+            self._owned_batch(row, book)
+            self._require_export_write(conn, book, "登记 T+ 导出回执")
             batch_version = int(row["current_version"])
             receipt_sha = _sha256(payload.content)
             existing_rows = conn.execute(
@@ -1627,7 +1727,10 @@ class TplusService:
             ).fetchone()
             if row is None:
                 raise AccountingError("导出批次不存在或无权访问", 404)
-            self.access.book(conn, actor, row["book_id"], "read")
+            book = self.access.book(conn, actor, row["book_id"], "read")
+            allowed, reason = self._batch_content_access(conn, book)
+            if not allowed:
+                raise AccountingError(reason, 403)
             rows = conn.execute(
                 "SELECT * FROM tplus_export_receipts WHERE batch_id=? "
                 "ORDER BY batch_version DESC, received_at DESC",

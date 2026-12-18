@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, apiBlob, errorMessage } from './api';
+import { downloadCsv } from './csv';
+import { currentEpoch, isCurrentScope } from './request-scope';
 import { poolTimeText } from './pool-types';
 import {
   authorityBoundaryText,
@@ -33,6 +35,7 @@ import {
   tplusDatasetLabels,
   tplusDatasets,
   tplusDiffTone,
+  tplusExportBlockedHint,
   tplusQuery,
   tplusReceiptResultLabels,
   type AuthorityEvent,
@@ -111,6 +114,7 @@ function Tag({
 }
 
 export function TplusWorkbench({
+  initialTab = 'authority',
   session,
   books,
   bookId,
@@ -120,6 +124,7 @@ export function TplusWorkbench({
   books: Book[];
   bookId: string;
   onBookChange: (bookId: string) => void;
+  initialTab?: TplusTab;
 }) {
   const book = books.find((item) => item.id === bookId);
   return (
@@ -151,15 +156,15 @@ export function TplusWorkbench({
       {!book || !book.company_id ? (
         <p className="dw-empty">尚未选择账套，请先在上方选择可访问的账套。</p>
       ) : (
-        <TplusPanel key={book.id} session={session} book={book} />
+        <TplusPanel key={book.id} session={session} book={book} initialTab={initialTab} />
       )}
     </div>
   );
 }
 
-function TplusPanel({ session, book }: { session: Session; book: Book }) {
+function TplusPanel({ session, book, initialTab }: { session: Session; book: Book; initialTab: TplusTab }) {
   const companyId = book.company_id ?? '';
-  const [tab, setTab] = useState<TplusTab>('authority');
+  const [tab, setTab] = useState<TplusTab>(initialTab);
   const [revision, setRevision] = useState(0);
   const [overview, setOverview] = useState<TplusOverview | null>(null);
   const [overviewError, setOverviewError] = useState('');
@@ -251,6 +256,7 @@ function TplusPanel({ session, book }: { session: Session; book: Book }) {
           session={session}
           book={book}
           canExport={canExport}
+          exportBlockedReason={overview?.export_blocked_reason ?? null}
           refreshKey={revision}
           onRefresh={refresh}
         />
@@ -260,6 +266,7 @@ function TplusPanel({ session, book }: { session: Session; book: Book }) {
           session={session}
           book={book}
           canExport={canExport}
+          exportBlockedReason={overview?.export_blocked_reason ?? null}
           refreshKey={revision}
           onRefresh={refresh}
         />
@@ -569,12 +576,14 @@ function BatchesPanel({
   session,
   book,
   canExport,
+  exportBlockedReason,
   refreshKey,
   onRefresh,
 }: {
   session: Session;
   book: Book;
   canExport: boolean;
+  exportBlockedReason?: string | null;
   refreshKey: number;
   onRefresh: () => void;
 }) {
@@ -594,6 +603,46 @@ function BatchesPanel({
   const [rebuildReason, setRebuildReason] = useState('');
   const [rebuildError, setRebuildError] = useState('');
   const [rebuildBusy, setRebuildBusy] = useState(false);
+  const downloadRef = useRef<AbortController | null>(null);
+  useEffect(() => () => downloadRef.current?.abort(), [book.id, session.scope_key]);
+
+  async function downloadVersion(batch: TplusBatchDetail, version: TplusBatchDetail['versions'][number]) {
+    if (downloadRef.current || !canExport || !batch.content_available) return;
+    const epoch = currentEpoch();
+    const controller = new AbortController();
+    downloadRef.current = controller;
+    setDetailLoading(true);
+    setDetailError('');
+    try {
+      const fresh = await api<TplusBatchDetail>(
+        `/tplus/export-batches/${encodeURIComponent(batch.batch.id)}?version=${version.version}`,
+        session,
+        { force: true, signal: controller.signal },
+      );
+      if (controller.signal.aborted || !isCurrentScope(epoch)) return;
+      const file = fresh.content;
+      if (
+        !fresh.content_available || !file.content ||
+        fresh.batch.book_id !== book.id || fresh.batch.company_id !== book.company_id ||
+        fresh.batch.id !== version.batch_id || file.version !== version.version ||
+        file.content_sha256 !== version.content_sha256 || file.filename !== version.filename
+      ) throw new Error(fresh.content_restricted_reason || '批次权限或版本已变化，请重新打开详情。');
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(file.content));
+      const sha = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+      if (controller.signal.aborted || !isCurrentScope(epoch)) return;
+      if (sha !== version.content_sha256 || !file.content.startsWith('\uFEFF')) {
+        throw new Error('导出文件与冻结快照不一致，请重新核对。');
+      }
+      downloadCsv(file.content, file.filename);
+    } catch (failure) {
+      if (controller.signal.aborted || !isCurrentScope(epoch)) return;
+      setDetail(null);
+      setDetailError(errorMessage(failure));
+    } finally {
+      downloadRef.current = null;
+      if (!controller.signal.aborted) setDetailLoading(false);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -720,9 +769,7 @@ function BatchesPanel({
           <Tag tone={canExport ? 'ok' : 'muted'}>{canExport ? '可导出（复核权限）' : '只读'}</Tag>
         </div>
         {!canExport ? (
-          <p className="tp-hint">
-            仅具备账套复核（review）权限的成员可创建、重建导出批次与登记回执。
-          </p>
+          <p className="tp-hint">{tplusExportBlockedHint(exportBlockedReason)}</p>
         ) : null}
         {createError ? (
           <div className="dw-alert" role="alert">
@@ -950,7 +997,19 @@ function BatchesPanel({
                 <tbody>
                   {detail.versions.map((version) => (
                     <tr key={version.id}>
-                      <td>v{version.version}</td>
+                      <td>
+                        {canExport && detail.content_available ? (
+                          <button
+                            type="button"
+                            disabled={detailLoading || rebuildBusy || busy}
+                            onClick={() => void downloadVersion(detail, version)}
+                          >
+                            下载 CSV v{version.version}
+                          </button>
+                        ) : (
+                          <>v{version.version}</>
+                        )}
+                      </td>
                       <td title={version.content_sha256}>{shortHash(version.content_sha256)}</td>
                       <td>{version.row_count}</td>
                       <td>{centsText(version.total_debit_cents)}</td>
@@ -971,10 +1030,20 @@ function BatchesPanel({
               </h3>
               <span className="tp-hint">静态标准格式快照 · 不代表 T+ 已入账</span>
             </div>
-            <pre className="tp-pre" aria-label="导出文件内容">
-              {detail.content.content}
-            </pre>
+            {detail.content.content !== null && detail.content_available !== false ? (
+              <pre className="tp-pre" aria-label="导出文件内容">
+                {detail.content.content}
+              </pre>
+            ) : (
+              <p className="tp-hint" role="status">
+                {detail.content_restricted_reason ||
+                  '当前账号无权读取导出文件正文；仅可查看批次元数据。'}
+              </p>
+            )}
             <h4>明细项（v{detail.items_version}，供逐项回执核对）</h4>
+            {detail.items.length === 0 && detail.content_available === false ? (
+              <p className="tp-hint">逐项明细仅对具备导出权限的成员开放。</p>
+            ) : null}
             <div className="lw-table-wrap">
               <table className="lw-table">
                 <thead>
@@ -1157,12 +1226,14 @@ function ReceiptsPanel({
   session,
   book,
   canExport,
+  exportBlockedReason,
   refreshKey,
   onRefresh,
 }: {
   session: Session;
   book: Book;
   canExport: boolean;
+  exportBlockedReason?: string | null;
   refreshKey: number;
   onRefresh: () => void;
 }) {
@@ -1355,7 +1426,7 @@ function ReceiptsPanel({
               </div>
             </div>
             {!canExport ? (
-              <p className="tp-hint">仅具备账套复核（review）权限的成员可登记回执。</p>
+              <p className="tp-hint">{tplusExportBlockedHint(exportBlockedReason)}</p>
             ) : null}
             <p className="tp-hint">
               回执 CSV

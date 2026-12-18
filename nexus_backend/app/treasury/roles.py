@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from ..accounting.access import DUTY_MAKERS, DUTY_REVIEWERS, AccessControl
+from ..accounting.duty_roles import effective_conflicts
 from ..accounting.domain import AccountingError, Actor
 from ..accounting.database import Database
 
@@ -101,6 +102,16 @@ class PaymentRoleService:
                 role,
                 target_permissions=target_book["permissions"],
             )
+            before_conflicts = set(
+                effective_conflicts(
+                    conn,
+                    firm_id=book["firm_id"],
+                    company_id=book["company_id"],
+                    book_id=book_id,
+                    user_id=user_id,
+                    include_scheduled=True,
+                )
+            )
             if existing is not None:
                 # 同一 (账套, 人, 岗位) 只能有一条：撤销后再授权是「恢复同一条」，
                 # 不是插入第二条，否则历史会出现两个互相矛盾的有效授权。
@@ -109,6 +120,7 @@ class PaymentRoleService:
                     "granted_at=?,revoked_by=NULL,revoked_at=NULL WHERE id=?",
                     (reason, actor.user_id, _now(), existing["id"]),
                 )
+                self._reject_new_conflicts(conn, book, book_id, user_id, before_conflicts)
                 self._audit(conn, actor, book, "payment_role.grant", existing["id"], role, reason)
                 return self._one(conn, existing["id"], replayed=False)
             identifier = uuid4().hex
@@ -127,8 +139,28 @@ class PaymentRoleService:
                     _now(),
                 ),
             )
+            self._reject_new_conflicts(conn, book, book_id, user_id, before_conflicts)
             self._audit(conn, actor, book, "payment_role.grant", identifier, role, reason)
             return self._one(conn, identifier, replayed=False)
+
+    @staticmethod
+    def _reject_new_conflicts(conn, book, book_id, user_id, before: set) -> None:
+        after = effective_conflicts(
+            conn,
+            firm_id=book["firm_id"],
+            company_id=book["company_id"],
+            book_id=book_id,
+            user_id=user_id,
+            include_scheduled=True,
+        )
+        added = [item for item in after if item not in before]
+        if added:
+            raise AccountingError(
+                "授予付款岗位后该账号在账套内形成职责冲突（"
+                + "；".join(added)
+                + "），请先撤销冲突岗位",
+                409,
+            )
 
     def _check_duty_conflicts(
         self,

@@ -778,7 +778,15 @@ def test_workpaper_consolidates_formal_reports_and_reviews(h4):
     assert "workpaper.review" in actions
 
 
+def _grant_adjustment_books(h4, *entities):
+    for entity in entities:
+        h4.directory.grant_book_member(
+            h4.manager, entity.book["id"], h4.preparer.user_id, BookMemberGrant(role="viewer")
+        )
+
+
 def test_adjustments_require_approval_evidence_and_separation(h4):
+    _grant_adjustment_books(h4, h4.parent, h4.sub_a, h4.sub_b)
     service = h4.service
     group, _scope = _group_with_scope(h4)
     voucher_id = _first_voucher(h4, h4.sub_a.company["id"])
@@ -1107,7 +1115,8 @@ def test_adjustments_require_approval_evidence_and_separation(h4):
     assert vouchers[0]["company_id"] == h4.sub_a.company["id"]
 
     listing = service.list_adjustments(h4.viewer, group["id"], period="2026-10", status="approved")
-    assert len(listing["adjustments"]) == 3
+    assert listing["adjustments"] == []
+    assert len(service.list_adjustments(h4.manager, group["id"], period="2026-10", status="approved")["adjustments"]) == 3
     assert listing["permissions"]["can_prepare"] is False
 
 
@@ -1254,6 +1263,7 @@ def test_cross_standard_mapping_required_and_versioned(h4):
 
 
 def test_permissions_isolation_readonly_and_no_statutory_writes(h4):
+    _grant_adjustment_books(h4, h4.sub_a)
     service = h4.service
     group, _scope = _group_with_scope(h4)
     voucher_id = _first_voucher(h4, h4.sub_a.company["id"])
@@ -1371,7 +1381,10 @@ def test_permissions_isolation_readonly_and_no_statutory_writes(h4):
         )
         >= 4
     )
-    assert service.get_adjustment(h4.viewer, adjustment["id"])["status"] == "draft"
+    with pytest.raises(AccountingError) as denied:
+        service.get_adjustment(h4.viewer, adjustment["id"])
+    assert denied.value.status == 404
+    assert service.get_adjustment(h4.manager, adjustment["id"])["status"] == "draft"
 
     with pytest.raises(AccountingError) as foreign_adjustment:
         service.get_adjustment(h4.outsider, adjustment["id"])
@@ -1999,6 +2012,7 @@ def test_opt06_stale_report_adjustment_and_source_voucher_changes(h4):
     assert second_reports[sub_a.company["id"]]["report_version"] == 2
 
     voucher_a = _first_voucher(h4, sub_a.company["id"])
+    _grant_adjustment_books(h4, h4.sub_a, h4.sub_b)
     adjustment = _opt06_approved_adjustment(
         h4,
         group,
@@ -2578,6 +2592,7 @@ def test_opt06_removed_member_historical_adjustment_is_excluded_and_old_workpape
     service = h4.service
     group, _scope = _group_with_scope(h4)
     voucher_b = _first_voucher(h4, h4.sub_b.company["id"])
+    _grant_adjustment_books(h4, h4.sub_a, h4.sub_b)
     adjustment = _opt06_approved_adjustment(
         h4,
         group,

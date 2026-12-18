@@ -180,7 +180,7 @@ def test_opt08_wrong_period_and_cross_book_isolation(case):
     _verify_receipt(case, payment)
 
     # 错误账套的银行流水同样不能核验（跨公司/跨账套）。
-    line_other = _bank_line(case, "bank-other-book-opt08", 3_000, book=case.other_book)
+    line_other = _bank_line(case, "bank-other-book-opt08", -3_000, book=case.other_book)
     with pytest.raises(AccountingError) as error:
         _verify_fund(case, payment, line_other)
     assert error.value.status == 409
@@ -453,14 +453,14 @@ def test_opt08_partial_payments_and_overpay_guards(case):
     assert verified_one["facts"]["summary"]["external_filing_verified"] is False
 
     # 资金核验只接受与缴款回执金额一致的流水（金额不符被拒）。
-    line_wrong = _bank_line(case, "bank-part-wrong", 1_999)
+    line_wrong = _bank_line(case, "bank-part-wrong", -1_999)
     with pytest.raises(AccountingError) as error:
         _verify_fund(case, payment_one, line_wrong)
     assert error.value.status == 409
     assert "金额" in error.value.detail
 
     # 首笔资金核验后仍为部分缴款。
-    line_one = _bank_line(case, "bank-part-1", 1_000)
+    line_one = _bank_line(case, "bank-part-1", -1_000)
     funded_one = _verify_fund(case, payment_one, line_one, note="首笔缴款流水一致")
     vat = funded_one["facts"]["kinds"]["vat"]
     assert vat["paid_state"] == "partial"
@@ -479,7 +479,7 @@ def test_opt08_partial_payments_and_overpay_guards(case):
     assert _stage_status(vat, "fund_verification") == "pending"
 
     # 第二笔资金核验后：完全覆盖 → paid_verified。
-    line_two = _bank_line(case, "bank-part-2", 2_000)
+    line_two = _bank_line(case, "bank-part-2", -2_000)
     funded_two = _verify_fund(case, payment_two, line_two, note="第二笔缴款流水一致")
     vat = funded_two["facts"]["kinds"]["vat"]
     assert vat["paid_state"] == "paid_verified"

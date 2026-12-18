@@ -165,6 +165,7 @@ from .fsc.advertising import AdvertisingRevenueService
 from .fsc.industry import HospitalSummaryDrafts, PropertyServiceDrafts, TradeInventoryDrafts
 from .fsc.imports import FscImportService
 from .fsc.evidence import FscEvidenceService
+from .fsc.caliber import FscCaliberService
 from .fsc.router import build_fsc_router
 from .scheduler.router import build_scheduler_router
 from .ingestion.middleware import IngestionBodyLimitMiddleware
@@ -662,6 +663,7 @@ def create_app(
             application.state.fsc_contracts = FscContractService(database)
             application.state.fsc_imports = FscImportService(database)
             application.state.fsc_evidence = FscEvidenceService(database)
+            application.state.fsc_caliber = FscCaliberService(database)
             application.state.fsc_advertising = AdvertisingRevenueService(database)
             application.state.fee_chain = FeeChainView(database)
             application.state.fsc_property = PropertyServiceDrafts(database)

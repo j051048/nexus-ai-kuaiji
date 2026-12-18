@@ -87,7 +87,7 @@ test('B02 旧期间延迟响应绝不覆盖新期间的锁期状态', async ({ p
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          closes: [{ id: 'stale-close', period: '2026-10', status: 'locked', version: 1 }],
+          runs: [{ id: 'stale-close', period: '2026-10', status: 'locked', version: 1 }],
         }),
       });
       return;
@@ -95,7 +95,7 @@ test('B02 旧期间延迟响应绝不覆盖新期间的锁期状态', async ({ p
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ closes: [] }),
+      body: JSON.stringify({ runs: [] }),
     });
   });
   await page.goto(

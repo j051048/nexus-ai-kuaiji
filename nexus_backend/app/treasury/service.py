@@ -12,10 +12,14 @@ from ..accounting.domain import AccountingError
 from ..accounting.domain import Actor
 from .funding import (
     active_funding_roles,
-    audit_funding,
+    apply_settlement_receipt,
+    mask_payee_account,
     policy_mode,
     require_account,
     reserved_cents,
+    source_approval_fingerprint,
+    source_block_reason,
+    source_view,
 )
 from .payments import PaymentRuleError, advance, check_separation, needs_escalation, same_payment
 
@@ -81,6 +85,10 @@ class PaymentService:
         amount_cents: int,
         *,
         exclude_order_id: str = "",
+        payee: str | None = None,
+        payee_account: str | None = None,
+        period: str | None = None,
+        expected_approval: str | None = None,
     ):
         """付款来源闸门：显式账套必须有来源；任何账套都不得复用已付或超额来源。"""
         mode = policy_mode(conn, book["id"])
@@ -99,6 +107,10 @@ class PaymentService:
             ).fetchone()
             if source is None:
                 raise AccountingError("付款来源不存在或不属于当前账套", status=404)
+            if source["approval_status"] != "approved":
+                raise AccountingError(
+                    "付款来源尚未取得原审批核准或核准已撤回，禁止付款", status=409
+                )
             if source["source_status"] == "already_paid":
                 raise AccountingError(
                     "该来源已付款，不得重新发起付款，只能关联回单、核销或记账", status=409
@@ -109,6 +121,30 @@ class PaymentService:
                 raise AccountingError("该来源当前不可付款", status=409)
             if source["settlement_status"] not in ("unpaid", "partial"):
                 raise AccountingError("该来源结算状态不允许继续付款", status=409)
+            if expected_approval and source_approval_fingerprint(source) != expected_approval:
+                raise AccountingError("付款来源核准信息已变更，需重新核准后再付款", status=409)
+            if payee is not None and (source["supplier_name"] or "").strip() != str(payee).strip():
+                raise AccountingError(
+                    "付款指令收款人与核准来源不一致，须按原核准信息付款或重新核准", status=409
+                )
+            if payee_account is not None:
+                source_account = (source["payee_account"] or "").strip()
+                if not source_account:
+                    raise AccountingError(
+                        "核准来源未登记收款账号，不得在付款指令中补入账号，请先重新核准来源",
+                        status=409,
+                    )
+                if source_account != str(payee_account).strip():
+                    raise AccountingError(
+                        "付款指令收款账号与核准来源不一致，须按原核准信息付款或重新核准",
+                        status=409,
+                    )
+            if (
+                not (source["approved_period"] or "").strip()
+                or source["approved_period"] != book["period"]
+                or source["approved_period"] != period
+            ):
+                raise AccountingError("付款期间与核准来源业务期间不一致，需重新核准", status=409)
             unknown = conn.execute(
                 "SELECT id FROM payment_orders WHERE funding_source_id=? AND status='bank_unknown' "
                 "AND id<>? LIMIT 1",
@@ -226,12 +262,38 @@ class PaymentService:
             existing_source = (
                 existing["funding_source_id"] if existing["funding_source_id"] is not None else None
             )
-            if existing_source != (funding_source_id or None) or int(
-                existing["amount_cents"]
-            ) != int(amount_cents):
+            if (
+                existing_source != (funding_source_id or None)
+                or int(existing["amount_cents"]) != int(amount_cents)
+                or (existing["payee"] or "") != payee
+                or (existing["payee_account"] or "") != payee_account
+                or (existing["period"] or "") != period
+            ):
                 raise AccountingError("幂等键已用于另一笔付款", status=409)
+            if existing_source and existing["funding_source_approval"] is not None:
+                current_source = conn.execute(
+                    "SELECT * FROM payment_sources WHERE id=? AND book_id=?",
+                    (existing_source, book["id"]),
+                ).fetchone()
+                if (
+                    current_source is None
+                    or source_approval_fingerprint(current_source)
+                    != existing["funding_source_approval"]
+                ):
+                    raise AccountingError(
+                        "幂等键对应的来源核准信息已变化，请重新发起付款", status=409
+                    )
             return dict(existing)
-        self._check_source(conn, book, funding_source_id, amount_cents)
+        source = self._check_source(
+            conn,
+            book,
+            funding_source_id,
+            amount_cents,
+            payee=payee,
+            payee_account=payee_account,
+            period=period,
+        )
+        approval_snapshot = source_approval_fingerprint(source) if source is not None else None
         if not funding_source_id:
             duplicate = self._legacy_paid_duplicate(
                 conn,
@@ -257,7 +319,8 @@ class PaymentService:
         conn.execute(
             "INSERT INTO payment_orders(id,firm_id,company_id,book_id,period,payee,payee_account,"
             "amount_cents,idempotency_key,status,maker_user_id,escalated,reason,created_at,"
-            "updated_at,funding_source_id) VALUES(?,?,?,?,?,?,?,?,?,'draft',?,?,?,?,?,?)",
+            "updated_at,funding_source_id,funding_source_approval) "
+            "VALUES(?,?,?,?,?,?,?,?,?,'draft',?,?,?,?,?,?,?)",
             (
                 order_id,
                 book["firm_id"],
@@ -269,11 +332,12 @@ class PaymentService:
                 amount_cents,
                 idempotency_key,
                 actor.user_id,
-                int(escalated),
+                bool(escalated),
                 "",
                 now,
                 now,
                 funding_source_id or None,
+                approval_snapshot,
             ),
         )
         order = dict(
@@ -288,8 +352,8 @@ class PaymentService:
     def submit_in_tx(self, conn, actor: Actor, order: dict) -> dict:
         """在调用方已打开的写事务内提交付款指令（台账制单同事务复用）。"""
         book = self._book(conn, actor, order["book_id"], write=True)
+        self._recheck_order_source(conn, book, order)
         updated = self._apply(conn, actor, order, "pending_approval", "")
-        _ = book
         return updated
 
     def approve(self, actor: Actor, order_id: str, *, voucher_reviewer: str = "") -> dict:
@@ -318,18 +382,61 @@ class PaymentService:
                     order["funding_source_id"],
                     int(order["amount_cents"]),
                     exclude_order_id=order["id"],
+                    payee=order["payee"],
+                    payee_account=order["payee_account"],
+                    period=order["period"],
+                    expected_approval=order.get("funding_source_approval"),
                 )
             elif policy_mode(conn, order["book_id"]) == "explicit":
                 raise AccountingError("显式资金授权账套的付款必须关联付款来源", status=409)
             return self._apply(conn, actor, order, "approved", "")
 
     def advance_external(
-        self, actor: Actor, order_id: str, target: str, *, reason: str = ""
+        self,
+        actor: Actor,
+        order_id: str,
+        target: str,
+        *,
+        reason: str = "",
+        receipt_key: str | None = None,
     ) -> dict:
-        return self._move(actor, order_id, target, reason)
+        if target not in {
+            "queued_for_bank",
+            "submitted",
+            "succeeded",
+            "failed",
+            "bounced",
+            "bank_unknown",
+        }:
+            raise AccountingError("请使用专用的付款提交或独立审批入口", status=409)
+        return self._move(actor, order_id, target, reason, receipt_key=receipt_key)
 
     # -- internals -------------------------------------------------------
-    def _move(self, actor: Actor, order_id: str, target: str, reason: str) -> dict:
+    def _recheck_order_source(self, conn, book: dict, order: dict) -> None:
+        if order.get("funding_source_id"):
+            self._check_source(
+                conn,
+                book,
+                order["funding_source_id"],
+                int(order["amount_cents"]),
+                exclude_order_id=order["id"],
+                payee=order["payee"],
+                payee_account=order["payee_account"],
+                period=order["period"],
+                expected_approval=order.get("funding_source_approval"),
+            )
+        elif policy_mode(conn, order["book_id"]) == "explicit":
+            raise AccountingError("显式资金授权账套的付款必须关联付款来源", status=409)
+
+    def _move(
+        self,
+        actor: Actor,
+        order_id: str,
+        target: str,
+        reason: str,
+        *,
+        receipt_key: str | None = None,
+    ) -> dict:
         company_id = self._company_for_order(actor, order_id)
         with self.db.transaction(
             actor=actor, company_id=company_id, write=True, write_scope="company"
@@ -337,18 +444,31 @@ class PaymentService:
             order = self._order(conn, actor, order_id)
             # 推进状态同样是付钱动作（提交、送银行、记退回），必须走付钱能力；
             # 只校验 read 会让被撤销的出纳继续推进别人的付款。
-            self.access.book(conn, actor, order["book_id"], "pay")
-            view = self._apply(conn, actor, order, target, reason)
+            book = self.access.book(conn, actor, order["book_id"], "pay")
+            if target in {"pending_approval", "queued_for_bank", "submitted"}:
+                self._recheck_order_source(conn, book, order)
+            view = self._apply(conn, actor, order, target, reason, receipt_key=receipt_key)
         metrics.payment_state(target)
         return view
 
-    def _apply(self, conn, actor: Actor, order: dict, target: str, reason: str) -> dict:
+    def _apply(
+        self,
+        conn,
+        actor: Actor,
+        order: dict,
+        target: str,
+        reason: str,
+        *,
+        receipt_key: str | None = None,
+    ) -> dict:
         try:
             advance(order["status"], target, reason=reason)
         except PaymentRuleError as error:
             raise AccountingError(str(error), status=409) from error
         if target == "succeeded" and order.get("funding_source_id"):
-            self._settle_source(conn, actor, order)
+            if receipt_key is not None and not receipt_key.strip():
+                raise AccountingError("确认付款成功须填写银行回单号", 422)
+            self._settle_source(conn, actor, order, receipt_key=receipt_key)
         sets = ["status=?", "updated_at=?"]
         params = [target, _now()]
         if target == "approved":
@@ -365,38 +485,30 @@ class PaymentService:
         )
 
     @staticmethod
-    def _settle_source(conn, actor: Actor, order: dict) -> None:
+    def _settle_source(conn, actor: Actor, order: dict, *, receipt_key: str | None = None) -> None:
         source = conn.execute(
             "SELECT * FROM payment_sources WHERE id=? AND book_id=?",
             (order["funding_source_id"], order["book_id"]),
         ).fetchone()
         if source is None:
             raise AccountingError("付款来源不存在，无法回写结算", status=409)
-        approved = int(source["approved_amount_cents"])
-        paid = int(source["paid_amount_cents"]) + int(order["amount_cents"])
-        if paid > approved:
-            raise AccountingError("回写已付金额超过来源核准金额，转人工核查", status=409)
-        settlement = "paid" if paid >= approved else "partial"
-        source_status = "closed" if settlement == "paid" else source["source_status"]
-        now = _now()
-        conn.execute(
-            "UPDATE payment_sources SET paid_amount_cents=?, settlement_status=?, "
-            "source_status=?, version=version+1, updated_by=?, updated_at=? WHERE id=?",
-            (paid, settlement, source_status, actor.user_id, now, source["id"]),
-        )
-        audit_funding(
+        book = {
+            "id": order["book_id"],
+            "firm_id": order["firm_id"],
+            "company_id": order["company_id"],
+        }
+        apply_settlement_receipt(
             conn,
+            book,
             actor,
-            {"id": order["book_id"]},
-            "funding.settlement_written_back",
-            source["id"],
-            {
-                "order_id": order["id"],
-                "amount_cents": int(order["amount_cents"]),
-                "paid_amount_cents": paid,
-                "settlement_status": settlement,
-                "source_status": source_status,
-            },
+            source,
+            kind="paid",
+            amount_cents=int(order["amount_cents"]),
+            request_key=f"order:{order['id']}:paid",
+            receipt_key=receipt_key.strip() if receipt_key else f"order:{order['id']}",
+            order_id=order["id"],
+            note="付款指令成功自动回写",
+            audit_action="funding.settlement_written_back",
         )
 
     def list_orders(self, actor: Actor, book_id: str, *, status: str | None = None) -> list[dict]:
@@ -421,23 +533,89 @@ class PaymentService:
             roles = sorted(self.access.payment_roles(conn, actor, book_id))
             funding_mode = policy_mode(conn, book_id)
             funding_roles = sorted(active_funding_roles(conn, actor, book_id))
-            orders = [
-                dict(row)
-                for row in conn.execute(
-                    "SELECT * FROM payment_orders WHERE book_id=? ORDER BY created_at DESC LIMIT 200",
-                    (book_id,),
-                ).fetchall()
-            ]
+            source_rows = conn.execute(
+                "SELECT * FROM payment_sources WHERE book_id=? AND firm_id=? AND company_id=? "
+                "ORDER BY created_at DESC LIMIT 200",
+                (book_id, book["firm_id"], book["company_id"]),
+            ).fetchall()
+            source_views = []
+            source_by_id = {}
+            for row in source_rows:
+                view = source_view(conn, row)
+                projected = {
+                    "id": view["id"],
+                    "source_key": view["source_key"],
+                    "source_type": view["source_type"],
+                    "source_ref": view["source_ref"],
+                    "supplier_name": view["supplier_name"],
+                    "payee_account_masked": mask_payee_account(view["payee_account"]),
+                    "approval_status": view["approval_status"],
+                    "source_status": view["source_status"],
+                    "settlement_status": view["settlement_status"],
+                    "approved_amount_cents": view["approved_amount_cents"],
+                    "paid_amount_cents": view["paid_amount_cents"],
+                    "reserved_cents": view["reserved_cents"],
+                    "available_cents": view["available_cents"],
+                    "review_reason": view["review_reason"],
+                    "blocked_reason": source_block_reason(view),
+                    "payable": view["payable"],
+                }
+                source_views.append(projected)
+                source_by_id[view["id"]] = projected
+            reviewer_ids = conn.execute(
+                "SELECT u.id, u.name FROM users u "
+                "LEFT JOIN memberships m ON m.user_id=u.id AND m.firm_id=? "
+                "LEFT JOIN effective_book_access a ON a.book_id=? AND a.firm_id=? AND a.user_id=u.id "
+                "LEFT JOIN company_memberships cm ON cm.company_id=? AND cm.user_id=u.id "
+                "WHERE u.active=1 AND (m.role IS NOT NULL OR a.user_id IS NOT NULL "
+                "OR cm.user_id IS NOT NULL) ORDER BY u.id",
+                (book["firm_id"], book_id, book["firm_id"], book["company_id"]),
+            ).fetchall()
+            independent_reviewers = []
+            for candidate in reviewer_ids:
+                try:
+                    candidate_book = self.access.book(
+                        conn,
+                        Actor(candidate["id"], book["firm_id"]),
+                        book_id,
+                        "read",
+                    )
+                except AccountingError:
+                    continue
+                if candidate_book["permissions"].get("review") and not candidate_book.get(
+                    "effective_conflicts"
+                ):
+                    independent_reviewers.append(
+                        {"user_id": candidate["id"], "name": candidate["name"]}
+                    )
+            orders = []
+            for row in conn.execute(
+                "SELECT * FROM payment_orders WHERE book_id=? ORDER BY created_at DESC LIMIT 200",
+                (book_id,),
+            ).fetchall():
+                order = dict(row)
+                order["payee_account"] = mask_payee_account(order.get("payee_account") or "")
+                source = source_by_id.get(order.get("funding_source_id") or "")
+                order["source"] = source
+                orders.append(order)
         return {
             "book_id": book["id"],
             "period": book["period"],
             "roles": roles,
             "funding_mode": funding_mode,
             "funding_roles": funding_roles,
+            "independent_reviewers": independent_reviewers,
+            "reviewer_hint": (
+                None
+                if independent_reviewers
+                else "当前账套没有合格复核员：请由事务所主管安排具备复核能力且无职责冲突的"
+                "人员，并重新检查岗位授权与复核委托后再办理。"
+            ),
             "permissions": {
                 "pay": bool(book["permissions"].get("pay")),
                 "approve_payment": bool(book["permissions"].get("approve_payment")),
             },
+            "sources": source_views,
             "orders": orders,
             "separation": "制单人与资金审批人必须是不同的人；出纳与资金审批人都不能代替独立复核。",
         }

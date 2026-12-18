@@ -361,7 +361,9 @@ test('B4 单据工作台：异常原因审计、附件跳转、来源/凭证跳�
   await selectSeedBook(page, seedBook);
   const listRow = page.locator('.dw-table tr').filter({ hasText: summaryE });
   await expect(listRow).toBeVisible({ timeout: 20_000 });
-  await listRow.getByRole('button', { name: '查看', exact: true }).click();
+  // 刷新会按网址中的单据和版本自动重取详情。失败时仍可重新选择该行。
+  await expect(listRow.getByRole('button', { name: '查看中', exact: true })).toBeVisible();
+  await listRow.getByRole('button', { name: '查看中', exact: true }).click();
   await expect(page.getByRole('heading', { name: '单据详情加载失败', exact: true })).toBeVisible({
     timeout: 20_000,
   });

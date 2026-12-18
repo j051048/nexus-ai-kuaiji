@@ -1,3 +1,5 @@
+import { formatTaskAmount } from './workspace-types';
+import './desk-density.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Ban,
@@ -869,7 +871,16 @@ export function DocumentsWorkbench({
   workPerspective = null,
   onOpenFormalBooks,
   initialTarget,
+  onDocumentScope,
+  onReturnDesk,
 }: {
+  onDocumentScope?: (
+    book: Book | undefined,
+    section: string,
+    documentId?: string,
+    version?: string,
+  ) => void;
+  onReturnDesk?: () => void;
   session: Session;
   onNavigate?: (view: AgentNavigationView) => void;
   canOpenAccounting?: boolean;
@@ -882,10 +893,18 @@ export function DocumentsWorkbench({
   /** One-shot navigation target from a monthly workflow entry. */
   initialTarget?: DocumentsJumpTarget;
 }) {
-  const jumpBookApplied = useRef(false);
+  const entry = useRef(initialTarget).current;
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const [scopeReady, setScopeReady] = useState(false);
+  const [entryError, setEntryError] = useState('');
+  const expected = useRef(entry?.version);
+  const [bookSearch, setBookSearch] = useState('');
   const [books, setBooks] = useState<Book[]>([]);
   const [bookId, setBookId] = useState('');
+  const [fleetJump, setFleetJump] = useState<{ book: string; id: string } | null>(null);
   const [requestedSection, setRequestedSection] = useState<LedgerSection>(() => {
+    if (initialTarget?.section && ledgerSections.some((s) => s.id === initialTarget.section))
+      return initialTarget.section as LedgerSection;
     if (initialTarget?.documentType === 'arrears_settlement') return 'arrears';
     if (initialTarget?.documentType === 'payment_ledger') return 'payment';
     return 'documents';
@@ -924,6 +943,28 @@ export function DocumentsWorkbench({
   const [notice, setNotice] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [detail, setDetail] = useState<DocumentDetail | null>(null);
+  const detailPanel = useRef<HTMLDivElement>(null);
+  const selectedTab = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const tab = selectedTab.current;
+    const strip = tab?.closest('.dw-tabs');
+    if (!tab || !strip) return;
+    const bounds = strip.getBoundingClientRect();
+    const item = tab.getBoundingClientRect();
+    if (item.right > bounds.right || item.left < bounds.left)
+      strip.scrollLeft += item.left - bounds.left - 10;
+  }, [section]);
+  useEffect(() => {
+    if (!detail?.id || section !== 'documents') return;
+    const frame = requestAnimationFrame(() => {
+      const panel = detailPanel.current;
+      if (!panel) return;
+      panel.focus({ preventScroll: true });
+      if (panel.getBoundingClientRect().top > window.innerHeight - 160)
+        panel.scrollIntoView({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [detail?.id, section]);
   const [detailRevision, setDetailRevision] = useState(0);
   const [detailLoading, setDetailLoading] = useState(false);
   const [editor, setEditor] = useState<EditorState | null>(null);
@@ -969,9 +1010,8 @@ export function DocumentsWorkbench({
   const [exceptionBusy, setExceptionBusy] = useState(false);
 
   const selectedBook = useMemo(() => books.find((book) => book.id === bookId), [books, bookId]);
-  const demoMenus = useMemo(
-    () => visibleDemoBusinessMenus({ canOpenAccounting, canOpenOperations }),
-    [canOpenAccounting, canOpenOperations],
+  const demoMenus = visibleDemoBusinessMenus({ canOpenAccounting, canOpenOperations }).filter(
+    ({ section: target }) => !target || visibleAreas.some((area) => area.sections.includes(target)),
   );
   const actions = availableDocumentActions(detail?.status ?? '');
   const stateVoucherActions = voucherActionsAvailable(detail ?? { status: '' });
@@ -1025,40 +1065,98 @@ export function DocumentsWorkbench({
     [list, voucherBatchIds],
   );
 
+  const currentBookId = useRef('');
+  currentBookId.current = bookId;
   useEffect(() => {
     const controller = new AbortController();
-    api<Workbench>('/workbench?limit=100&offset=0&filter=all', session, {
-      signal: controller.signal,
-    })
-      .then((data) => {
+    async function loadBooks() {
+      const result: Book[] = [];
+      try {
+        for (;;) {
+          const data = await api<Workbench>(
+            '/workbench?limit=100&offset=' + result.length + '&filter=all',
+            session,
+            { signal: controller.signal, force: true },
+          );
+          if (controller.signal.aborted) return;
+          if (data.books.some((b) => result.some((existing) => existing.id === b.id)))
+            throw new Error('账套清单发生变化，请刷新');
+          result.push(...data.books);
+          if (!data.pagination?.has_more || !data.books.length) break;
+        }
+        const wanted = currentBookId.current;
+        const found = wanted
+          ? result.find((b) => b.id === wanted)
+          : result.find(
+              (b) =>
+                (!entry?.bookId || entry.bookId === b.id) &&
+                (!entry?.companyId || entry.companyId === b.company_id) &&
+                (!entry?.period || entry.period === b.period),
+            );
+        setEntryError('');
+        setBooks(result);
+        setBookId(found?.id ?? '');
+        if (!found && (wanted || entry?.bookId || entry?.companyId || entry?.period)) {
+          setEntryError('指定账套或期间已不可用，请核对授权后重新选择。');
+          setSelectedId('');
+          setDetail(null);
+          setEditor(null);
+          setBatchIds([]);
+          setVoucherBatchIds([]);
+        } else if (!wanted && found && entry?.documentId && entry.bookId === found.id) {
+          setSelectedId(entry.documentId);
+        }
+        setScopeReady(true);
+      } catch (failure) {
         if (controller.signal.aborted) return;
-        setBooks(data.books);
-        setBookId((current) =>
-          data.books.some((book) => book.id === current) ? current : (data.books[0]?.id ?? ''),
-        );
-      })
-      .catch((failure) => {
-        if (!controller.signal.aborted) setError(errorMessage(failure));
-      });
+        setBooks([]);
+        setBookId('');
+        setDetail(null);
+        setSelectedId('');
+        setList(null);
+        setScopeReady(false);
+        setEditor(null);
+        setBatchIds([]);
+        setVoucherBatchIds([]);
+        setVoucherBatchResult(null);
+        setBatchResult(null);
+        setEntryError(errorMessage(failure));
+      }
+    }
+    void loadBooks();
     return () => controller.abort();
-  }, [session, revision]);
+  }, [entry, session, revision]);
 
   useEffect(() => {
-    if (jumpBookApplied.current || books.length === 0) return;
-    jumpBookApplied.current = true;
-    if (initialTarget?.bookId && books.some((book) => book.id === initialTarget.bookId)) {
-      setBookId(initialTarget.bookId);
-      return;
-    }
-    if (initialTarget?.companyId) {
-      const match = books.find(
-        (book) =>
-          book.company_id === initialTarget.companyId &&
-          (!initialTarget.period || book.period === initialTarget.period),
+    if (scopeReady && (selectedBook || !entryError))
+      onDocumentScope?.(
+        selectedBook,
+        section,
+        selectedId || undefined,
+        selectedId ? String(detail?.version ?? expected.current ?? '') : undefined,
       );
-      if (match) setBookId(match.id);
+  }, [scopeReady, selectedBook, section, selectedId, detail?.version, onDocumentScope, entryError]);
+  useEffect(() => {
+    if (!selectedId || editor) return;
+    function dismiss(event: KeyboardEvent) {
+      if (
+        event.key !== 'Escape' ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        document.querySelector('[role="dialog"]') ||
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLTextAreaElement
+      )
+        return;
+      setSelectedId('');
+      setDetail(null);
+      setActionError('');
+      expected.current = undefined;
+      opener.current?.focus();
     }
-  }, [books, initialTarget]);
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [selectedId, editor]);
 
   useEffect(() => {
     if (!bookId) {
@@ -1100,12 +1198,25 @@ export function DocumentsWorkbench({
     })
       .then((data) => {
         if (controller.signal.aborted) return;
+        if (
+          data.id !== selectedId ||
+          data.book_id !== bookId ||
+          (expected.current && String(data.version) !== expected.current)
+        ) {
+          setDetail(null);
+          setActionError('单据版本或账套已变化，请返回待办重新核对。');
+          return;
+        }
+        expected.current = undefined;
         setDetail(data);
         setActionError('');
         setVoucherError('');
       })
       .catch((failure) => {
-        if (!controller.signal.aborted) setActionError(errorMessage(failure));
+        if (!controller.signal.aborted) {
+          setDetail(null);
+          setActionError(errorMessage(failure));
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setDetailLoading(false);
@@ -1158,6 +1269,14 @@ export function DocumentsWorkbench({
   ]);
 
   const changeBook = useCallback((next: string) => {
+    setFleetJump(null);
+    expected.current = undefined;
+    setEntryError('');
+    setList(null);
+    setBatchIds([]);
+    setBatchResult(null);
+    setBatchBookId('');
+    setBookSearch('');
     setBookId(next);
     setOffset(0);
     setSelectedId('');
@@ -1179,6 +1298,8 @@ export function DocumentsWorkbench({
   }, []);
 
   function selectDocument(document: Pick<DocumentSummary, 'id'>) {
+    expected.current = undefined;
+    if (selectedId === document.id && !detail) setDetailRevision((value) => value + 1);
     setSelectedId(document.id);
     setEditor(null);
     setActionNote('');
@@ -1763,6 +1884,11 @@ export function DocumentsWorkbench({
           </details>
         </div>
         <div className="dw-header-actions">
+          {entry?.fromDesk && (
+            <button className="dw-button" type="button" onClick={onReturnDesk} disabled={!!editor}>
+              返回岗位队列
+            </button>
+          )}
           <button
             type="button"
             className="dw-button"
@@ -1776,7 +1902,7 @@ export function DocumentsWorkbench({
           <button
             type="button"
             className="dw-button dw-primary"
-            disabled={!bookId}
+            disabled={!canEditBook || section !== 'documents'}
             onClick={startCreate}
           >
             <FilePlus2 size={15} aria-hidden="true" /> 新建单据
@@ -1784,37 +1910,70 @@ export function DocumentsWorkbench({
         </div>
       </header>
 
-      <nav className="dw-tabs" aria-label="台账分区">
-        {visibleAreas.map((area) => (
-          <div
-            key={area.id}
-            className="dw-tab-group"
-            role="group"
-            aria-label={area.label}
-            data-area={area.id}
+      {entryError && (
+        <p role="alert" className="dw-alert">
+          {entryError}
+        </p>
+      )}
+      {requestedSection !== section && (
+        <p className="dw-alert" role="alert">
+          当前岗位无法办理所选业务，请切换到有权岗位。
+        </p>
+      )}
+      <div className="dw-switch">
+        <nav className="dw-tabs" aria-label="台账分区">
+          {visibleAreas.map((area) => (
+            <div
+              key={area.id}
+              className="dw-tab-group"
+              role="group"
+              aria-label={area.label}
+              data-area={area.id}
+            >
+              <span className="dw-tab-group-label" title={area.description}>
+                {area.label}
+              </span>
+              {area.sections.map((id) => {
+                const item = ledgerSections.find((entry) => entry.id === id);
+                if (!item) return null;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    ref={section === item.id ? selectedTab : undefined}
+                    aria-pressed={section === item.id}
+                    className={section === item.id ? 'dw-chip is-active' : 'dw-chip'}
+                    title={item.hint}
+                    disabled={!!editor}
+                    onClick={() => setRequestedSection(item.id)}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+        <label className="dw-jump">
+          全部分区
+          <select
+            aria-label="全部台账分区"
+            value={section}
+            disabled={!!editor}
+            onChange={(event) => setRequestedSection(event.target.value as LedgerSection)}
           >
-            <span className="dw-tab-group-label" title={area.description}>
-              {area.label}
-            </span>
-            {area.sections.map((id) => {
-              const item = ledgerSections.find((entry) => entry.id === id);
-              if (!item) return null;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={section === item.id}
-                  className={section === item.id ? 'dw-chip is-active' : 'dw-chip'}
-                  title={item.hint}
-                  onClick={() => setRequestedSection(item.id)}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </nav>
+            {visibleAreas.map((area) => (
+              <optgroup key={area.id} label={area.label}>
+                {area.sections.map((id) => (
+                  <option key={id} value={id}>
+                    {ledgerSections.find((item) => item.id === id)?.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+      </div>
 
       {section === 'documents' ? (
         <>
@@ -1856,20 +2015,38 @@ export function DocumentsWorkbench({
           </div>
 
           <div className="dw-toolbar">
+            {books.length > 1 && (
+              <input
+                type="search"
+                placeholder="查企业或账套"
+                aria-label="查找企业或账套"
+                value={bookSearch}
+                onChange={(e) => setBookSearch(e.target.value)}
+              />
+            )}
             <label className="dw-field dw-book">
               <span>当前账套</span>
               <select
                 aria-label="当前账套"
                 value={bookId}
                 onChange={(event) => changeBook(event.target.value)}
-                disabled={!books.length}
+                disabled={!books.length || !!editor}
               >
                 {books.length ? (
-                  books.map((book) => (
-                    <option key={book.id} value={book.id}>
-                      {bookLabel(book)}
-                    </option>
-                  ))
+                  <>
+                    {!bookId && <option value="">请选择账套</option>}
+                    {books
+                      .filter(
+                        (b) =>
+                          b.id === bookId ||
+                          (bookLabel(b) + ' ' + b.name).includes(bookSearch.trim()),
+                      )
+                      .map((book) => (
+                        <option key={book.id} value={book.id}>
+                          {bookLabel(book)}
+                        </option>
+                      ))}
+                  </>
                 ) : (
                   <option value="">暂无可用账套</option>
                 )}
@@ -1931,8 +2108,11 @@ export function DocumentsWorkbench({
                     <div>
                       <strong>我的待办</strong>
                       <span className="dw-count">
-                        共 {todos?.total ?? 0} 张 · 待我复核 {todos?.counts.review ?? 0} · 待我完善{' '}
-                        {todos?.counts.author ?? 0}
+                        {todoLoading
+                          ? '正在读取'
+                          : !todos
+                            ? '未读取'
+                            : `共 ${todos.total} 张 · 待我复核 ${todos.counts.review} · 待我完善 ${todos.counts.author}`}
                       </span>
                     </div>
                     <span className="dw-hint">仅展示当前账号有权处理的单据</span>
@@ -2022,71 +2202,73 @@ export function DocumentsWorkbench({
                       <CircleAlert size={16} aria-hidden="true" /> {todoError}
                     </div>
                   ) : null}
-                  <div className="dw-batch">
-                    <div className="dw-batch-head">
-                      <strong>批量复核 / 退回</strong>
-                      <span>
-                        已选 {selectedTodoItems.length} 张
-                        {selectedTodoItems.length && batchBookId
-                          ? ` · 账套 ${books.find((book) => book.id === batchBookId)?.name ?? batchBookId}`
-                          : ''}
-                      </span>
-                    </div>
-                    <p className="dw-hint">
-                      仅待我复核且服务端标记可复核的条目可勾选；每张单据逐项校验权限、版本与制单/复核分离，失败项会在结果中回显。
-                    </p>
-                    <label className="dw-field">
-                      <span>退回意见（批量退回必填，不少于 2 个字）</span>
-                      <textarea
-                        aria-label="批量退回意见"
-                        rows={2}
-                        maxLength={1000}
-                        value={batchNote}
-                        onChange={(event) => setBatchNote(event.target.value)}
-                      />
-                    </label>
-                    <div className="dw-batch-actions">
-                      <button
-                        type="button"
-                        className="dw-button dw-primary"
-                        disabled={batchBusy || !selectedTodoItems.length || !batchBookId}
-                        onClick={() => void runBatch(true)}
-                      >
-                        批量复核批准
-                      </button>
-                      <button
-                        type="button"
-                        className="dw-button"
-                        disabled={batchBusy || !selectedTodoItems.length || !batchBookId}
-                        onClick={() => void runBatch(false)}
-                      >
-                        批量退回
-                      </button>
-                      <button
-                        type="button"
-                        className="dw-button"
-                        disabled={batchBusy || !batchIds.length}
-                        onClick={clearBatchSelection}
-                      >
-                        清空选择
-                      </button>
-                    </div>
-                    {batchResult ? (
-                      <div className="dw-batch-result" role="status" aria-label="批量结果">
-                        <p>{batchResultSummary(batchResult)}</p>
-                        <ul>
-                          {batchResult.results.map((result) => (
-                            <li
-                              key={result.document_id}
-                              className={result.success ? 'is-ok' : 'is-fail'}
-                            >
-                              {batchResultLine(result, result.document_id)}
-                            </li>
-                          ))}
-                        </ul>
+                  {(batchIds.length > 0 || batchResult) && (
+                    <div className="dw-batch">
+                      <div className="dw-batch-head">
+                        <strong>批量复核 / 退回</strong>
+                        <span>
+                          已选 {selectedTodoItems.length} 张
+                          {selectedTodoItems.length && batchBookId
+                            ? ` · 账套 ${books.find((book) => book.id === batchBookId)?.name ?? batchBookId}`
+                            : ''}
+                        </span>
                       </div>
-                    ) : null}
-                  </div>
+                      <p className="dw-hint">
+                        仅待我复核且服务端标记可复核的条目可勾选；每张单据逐项校验权限、版本与制单/复核分离，失败项会在结果中回显。
+                      </p>
+                      <label className="dw-field">
+                        <span>退回意见（批量退回必填，不少于 2 个字）</span>
+                        <textarea
+                          aria-label="批量退回意见"
+                          rows={2}
+                          maxLength={1000}
+                          value={batchNote}
+                          onChange={(event) => setBatchNote(event.target.value)}
+                        />
+                      </label>
+                      <div className="dw-batch-actions">
+                        <button
+                          type="button"
+                          className="dw-button dw-primary"
+                          disabled={batchBusy || !selectedTodoItems.length || !batchBookId}
+                          onClick={() => void runBatch(true)}
+                        >
+                          批量复核批准
+                        </button>
+                        <button
+                          type="button"
+                          className="dw-button"
+                          disabled={batchBusy || !selectedTodoItems.length || !batchBookId}
+                          onClick={() => void runBatch(false)}
+                        >
+                          批量退回
+                        </button>
+                        <button
+                          type="button"
+                          className="dw-button"
+                          disabled={batchBusy || !batchIds.length}
+                          onClick={clearBatchSelection}
+                        >
+                          清空选择
+                        </button>
+                      </div>
+                      {batchResult ? (
+                        <div className="dw-batch-result" role="status" aria-label="批量结果">
+                          <p>{batchResultSummary(batchResult)}</p>
+                          <ul>
+                            {batchResult.results.map((result) => (
+                              <li
+                                key={result.document_id}
+                                className={result.success ? 'is-ok' : 'is-fail'}
+                              >
+                                {batchResultLine(result, result.document_id)}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
                   {todoLoading ? (
                     <div className="dw-empty">正在加载待办…</div>
                   ) : !todos || todos.items.length === 0 ? (
@@ -2195,9 +2377,13 @@ export function DocumentsWorkbench({
                       <ChevronLeft size={15} aria-hidden="true" /> 上一页
                     </button>
                     <span>
-                      {todos && todos.total
-                        ? `${todoOffset + 1}–${Math.min(todoOffset + PAGE_SIZE, todos.total)} / ${todos.total}`
-                        : '0 / 0'}
+                      {todoLoading
+                        ? '正在读取'
+                        : !todos
+                          ? '未读取'
+                          : todos.total
+                            ? `${todoOffset + 1}–${Math.min(todoOffset + PAGE_SIZE, todos.total)} / ${todos.total}`
+                            : '0 / 0'}
                     </span>
                     <button
                       type="button"
@@ -2222,139 +2408,149 @@ export function DocumentsWorkbench({
                 />
               ) : (
                 <>
-                  <div className="dw-batch dw-voucher-batch">
-                    <div className="dw-batch-head">
-                      <strong>批量凭证申请</strong>
-                      <span>
-                        当前账套已选 {selectedVoucherBatchItems.length} 张 · 仅从当前页“已批准 /
-                        已红冲”单据中勾选
-                      </span>
-                    </div>
-                    <p className="dw-hint">
-                      批量仅逐张提交凭证申请或红冲申请，不自动复核或入账；服务端逐项校验权限、单据状态、版本与复核分离。失败项会列出原因（含重复行、状态已变化等），可单独或全部重试。
-                    </p>
-                    <div className="dw-voucher-batch-kinds" role="group" aria-label="批量申请类型">
-                      <button
-                        type="button"
-                        aria-pressed={voucherBatchKind === 'generation'}
-                        className={
-                          voucherBatchKind === 'generation' ? 'dw-chip is-active' : 'dw-chip'
-                        }
-                        onClick={() => {
-                          setVoucherBatchKind('generation');
-                          setVoucherBatchError('');
-                        }}
-                      >
-                        批量类型：生成凭证
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={voucherBatchKind === 'reversal'}
-                        className={
-                          voucherBatchKind === 'reversal' ? 'dw-chip is-active' : 'dw-chip'
-                        }
-                        onClick={() => {
-                          setVoucherBatchKind('reversal');
-                          setVoucherBatchError('');
-                        }}
-                      >
-                        批量类型：红冲
-                      </button>
-                    </div>
-                    {voucherBatchKind === 'reversal' ? (
-                      <label className="dw-field">
-                        <span>批量红冲原因（不少于 3 个字）</span>
-                        <textarea
-                          aria-label="批量红冲原因"
-                          rows={2}
-                          maxLength={1000}
-                          value={voucherBatchReason}
-                          placeholder="请说明整批红冲原因"
-                          onChange={(event) => setVoucherBatchReason(event.target.value)}
-                        />
-                      </label>
-                    ) : null}
-                    {voucherBatchError ? (
-                      <p className="dw-form-error" role="alert">
-                        {voucherBatchError}
-                      </p>
-                    ) : null}
-                    <div className="dw-actions">
-                      <button
-                        type="button"
-                        className="dw-button dw-primary"
-                        disabled={voucherBatchBusy || !selectedVoucherBatchItems.length}
-                        onClick={() => void runVoucherBatch('generation')}
-                      >
-                        {voucherBatchBusy ? '正在提交…' : '批量申请生成凭证'}
-                      </button>
-                      <button
-                        type="button"
-                        className="dw-button"
-                        disabled={voucherBatchBusy || !selectedVoucherBatchItems.length}
-                        onClick={() => {
-                          setVoucherBatchKind('reversal');
-                          void runVoucherBatch('reversal');
-                        }}
-                      >
-                        批量申请红冲
-                      </button>
-                      <button
-                        type="button"
-                        className="dw-button"
-                        disabled={voucherBatchBusy || !voucherBatchIds.length}
-                        onClick={clearVoucherBatchSelection}
-                      >
-                        清空选择
-                      </button>
-                    </div>
-                    {voucherBatchResult ? (
-                      <div className="dw-batch-result" role="status" aria-label="批量凭证结果">
-                        <p>{voucherBatchSummary(voucherBatchResult)}</p>
-                        <ul>
-                          {voucherBatchResult.results.map((result, index) => (
-                            <li
-                              key={`${result.book_id ?? ''}:${result.document_id}:${index}`}
-                              className={result.success ? 'is-ok' : 'is-fail'}
-                            >
-                              <span>{voucherBatchResultLine(result, result.document_id)}</span>
-                              {!result.success ? (
-                                <button
-                                  type="button"
-                                  className="dw-row-button"
-                                  disabled={voucherBatchBusy}
-                                  onClick={() => void retryVoucherBatch([result])}
-                                >
-                                  重试该项
-                                </button>
-                              ) : null}
-                            </li>
-                          ))}
-                        </ul>
-                        {voucherBatchResult.failed > 0 ? (
-                          <button
-                            type="button"
-                            className="dw-button"
-                            disabled={voucherBatchBusy}
-                            onClick={() =>
-                              void retryVoucherBatch(
-                                voucherBatchResult.results.filter((result) => !result.success),
-                              )
-                            }
-                          >
-                            重试全部失败项
-                          </button>
-                        ) : null}
+                  {(voucherBatchIds.length > 0 || voucherBatchResult) && (
+                    <div className="dw-batch dw-voucher-batch">
+                      <div className="dw-batch-head">
+                        <strong>批量凭证申请</strong>
+                        <span>
+                          当前账套已选 {selectedVoucherBatchItems.length} 张 · 仅从当前页“已批准 /
+                          已红冲”单据中勾选
+                        </span>
                       </div>
-                    ) : null}
-                  </div>
+                      <p className="dw-hint">
+                        批量仅逐张提交凭证申请或红冲申请，不自动复核或入账；服务端逐项校验权限、单据状态、版本与复核分离。失败项会列出原因（含重复行、状态已变化等），可单独或全部重试。
+                      </p>
+                      <div
+                        className="dw-voucher-batch-kinds"
+                        role="group"
+                        aria-label="批量申请类型"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={voucherBatchKind === 'generation'}
+                          className={
+                            voucherBatchKind === 'generation' ? 'dw-chip is-active' : 'dw-chip'
+                          }
+                          onClick={() => {
+                            setVoucherBatchKind('generation');
+                            setVoucherBatchError('');
+                          }}
+                        >
+                          批量类型：生成凭证
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={voucherBatchKind === 'reversal'}
+                          className={
+                            voucherBatchKind === 'reversal' ? 'dw-chip is-active' : 'dw-chip'
+                          }
+                          onClick={() => {
+                            setVoucherBatchKind('reversal');
+                            setVoucherBatchError('');
+                          }}
+                        >
+                          批量类型：红冲
+                        </button>
+                      </div>
+                      {voucherBatchKind === 'reversal' ? (
+                        <label className="dw-field">
+                          <span>批量红冲原因（不少于 3 个字）</span>
+                          <textarea
+                            aria-label="批量红冲原因"
+                            rows={2}
+                            maxLength={1000}
+                            value={voucherBatchReason}
+                            placeholder="请说明整批红冲原因"
+                            onChange={(event) => setVoucherBatchReason(event.target.value)}
+                          />
+                        </label>
+                      ) : null}
+                      {voucherBatchError ? (
+                        <p className="dw-form-error" role="alert">
+                          {voucherBatchError}
+                        </p>
+                      ) : null}
+                      <div className="dw-actions">
+                        <button
+                          type="button"
+                          className="dw-button dw-primary"
+                          disabled={voucherBatchBusy || !selectedVoucherBatchItems.length}
+                          onClick={() => void runVoucherBatch('generation')}
+                        >
+                          {voucherBatchBusy ? '正在提交…' : '批量申请生成凭证'}
+                        </button>
+                        <button
+                          type="button"
+                          className="dw-button"
+                          disabled={voucherBatchBusy || !selectedVoucherBatchItems.length}
+                          onClick={() => {
+                            setVoucherBatchKind('reversal');
+                            void runVoucherBatch('reversal');
+                          }}
+                        >
+                          批量申请红冲
+                        </button>
+                        <button
+                          type="button"
+                          className="dw-button"
+                          disabled={voucherBatchBusy || !voucherBatchIds.length}
+                          onClick={clearVoucherBatchSelection}
+                        >
+                          清空选择
+                        </button>
+                      </div>
+                      {voucherBatchResult ? (
+                        <div className="dw-batch-result" role="status" aria-label="批量凭证结果">
+                          <p>{voucherBatchSummary(voucherBatchResult)}</p>
+                          <ul>
+                            {voucherBatchResult.results.map((result, index) => (
+                              <li
+                                key={`${result.book_id ?? ''}:${result.document_id}:${index}`}
+                                className={result.success ? 'is-ok' : 'is-fail'}
+                              >
+                                <span>{voucherBatchResultLine(result, result.document_id)}</span>
+                                {!result.success ? (
+                                  <button
+                                    type="button"
+                                    className="dw-row-button"
+                                    disabled={voucherBatchBusy}
+                                    onClick={() => void retryVoucherBatch([result])}
+                                  >
+                                    重试该项
+                                  </button>
+                                ) : null}
+                              </li>
+                            ))}
+                          </ul>
+                          {voucherBatchResult.failed > 0 ? (
+                            <button
+                              type="button"
+                              className="dw-button"
+                              disabled={voucherBatchBusy}
+                              onClick={() =>
+                                void retryVoucherBatch(
+                                  voucherBatchResult.results.filter((result) => !result.success),
+                                )
+                              }
+                            >
+                              重试全部失败项
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
                   <div className="dw-list-head">
                     <div>
                       <strong>
                         {typeFilter === 'all' ? '全部单据' : documentTypeLabel(typeFilter)}
                       </strong>
                       <span className="dw-count">
-                        共 {total} 张 · 第 {page} / {pageCount} 页
+                        {listLoading
+                          ? '正在读取'
+                          : !list
+                            ? '未读取'
+                            : `共 ${total} 张 · 第 ${page} / ${pageCount} 页`}
                       </span>
                     </div>
                     <span className="dw-hint">
@@ -2422,7 +2618,7 @@ export function DocumentsWorkbench({
                                 <small>{document.counterparty || '未填写往来单位'}</small>
                               </td>
                               <td data-label="金额" className="dw-amount">
-                                ¥{document.total_amount}
+                                {formatTaskAmount(document.total_amount)}
                               </td>
                               <td data-label="状态">
                                 <span
@@ -2435,7 +2631,10 @@ export function DocumentsWorkbench({
                                 <button
                                   type="button"
                                   className="dw-row-button"
-                                  onClick={() => selectDocument(document)}
+                                  onClick={(event) => {
+                                    opener.current = event.currentTarget;
+                                    selectDocument(document);
+                                  }}
                                 >
                                   {selectedId === document.id ? '查看中' : '查看'}
                                 </button>
@@ -2457,7 +2656,13 @@ export function DocumentsWorkbench({
                       <ChevronLeft size={15} aria-hidden="true" /> 上一页
                     </button>
                     <span>
-                      {offset + 1}–{Math.min(offset + PAGE_SIZE, total)} / {total}
+                      {listLoading
+                        ? '正在读取'
+                        : !list
+                          ? '未读取'
+                          : total
+                            ? `${offset + 1}–${Math.min(offset + PAGE_SIZE, total)} / ${total}`
+                            : '0 / 0'}
                     </span>
                     <button
                       type="button"
@@ -2469,12 +2674,10 @@ export function DocumentsWorkbench({
                     </button>
                   </div>
 
-                  <details className="dw-demo" open>
+                  <details className="dw-demo">
                     <summary>
-                      <span>Demo 业务菜单（11 项）</span>
-                      <small>
-                        对齐用友演示；按真实实现标注状态，当前岗位可见 {demoMenus.length} / 11 项
-                      </small>
+                      <span>更多业务入口</span>
+                      <small>共 {demoMenus.length} 项</small>
                     </summary>
                     <ul>
                       {demoMenus.map((item) => (
@@ -2698,7 +2901,13 @@ export function DocumentsWorkbench({
                   </div>
                 </form>
               ) : detail && detail.id === selectedId ? (
-                <div className="dw-panel dw-detail">
+                <div
+                  className="dw-panel dw-detail"
+                  tabIndex={-1}
+                  ref={detailPanel}
+                  aria-label="单据详情"
+                  role="region"
+                >
                   <div className="dw-panel-head">
                     <div>
                       <p className="dw-eyebrow">{documentTypeLabel(detail.document_type)}</p>
@@ -3251,7 +3460,12 @@ export function DocumentsWorkbench({
           books={books}
           bookId={bookId}
           onBookChange={changeBook}
-          onOpenDocument={(documentId) => {
+          onOpenDocument={(documentId, fleet) => {
+            if (fleet) {
+              setFleetJump({ book: bookId, id: documentId });
+              setRequestedSection('arrears');
+              return;
+            }
             setEditor(null);
             setActionNote('');
             setVoucherNote('');
@@ -3311,6 +3525,7 @@ export function DocumentsWorkbench({
         />
       ) : (
         <LedgersWorkbench
+          initialArrearsId={fleetJump?.book === bookId ? fleetJump.id : undefined}
           section={section}
           session={session}
           books={books}

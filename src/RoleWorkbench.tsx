@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -15,10 +15,13 @@ import {
   TriangleAlert,
   Workflow,
 } from 'lucide-react';
-import { api, errorMessage } from './api';
+import { useDeskQueue } from './use-desk-queue';
+import type { DocumentsJumpTarget } from './documents-types';
+import { formatTaskAmount } from './workspace-types';
+import './desk-density.css';
 import type { AgentNavigationView } from './AgentNavigation';
 import type { Session } from './types';
-import type { TaskKind, WorkspaceProfile, WorkspaceTask, WorkspaceTasks } from './workspace-types';
+import type { TaskKind, WorkspaceProfile, WorkspaceTask } from './workspace-types';
 import {
   presentationRole,
   primaryNav,
@@ -30,11 +33,13 @@ import { taskStateLabel } from './workspace-types';
 import {
   perspectiveById,
   perspectiveNav,
-  workPerspectives,
+  allowedPerspectives,
   type WorkPerspectiveId,
 } from './work-perspectives';
 import { projectNavigationCapabilities } from './navigation-capabilities';
 import './role-workbench.css';
+
+const ImportCenter=lazy(()=>import('./ImportCenter'));
 
 type WorkbenchTab = 'queue' | 'agent' | 'flow';
 
@@ -138,7 +143,17 @@ export function RoleWorkbench({
   paused = false,
   perspective = null,
   onPerspectiveChange,
+  companyId = '',
+  period = '',
+  onDeskOpen,
+  onPhoto,
+  onBusyChange,
 }: {
+  onBusyChange?: (busy: boolean) => void;
+  onPhoto?: (companyId: string, period: string) => void;
+  companyId?: string;
+  period?: string;
+  onDeskOpen?: (target: DocumentsJumpTarget) => void;
   session: Session;
   profile: WorkspaceProfile | null;
   profileError: string;
@@ -150,49 +165,19 @@ export function RoleWorkbench({
   perspective?: WorkPerspectiveId | null;
   onPerspectiveChange?: (id: WorkPerspectiveId) => void;
 }) {
-  const [tasks, setTasks] = useState<WorkspaceTask[]>([]);
-  const [counts, setCounts] = useState<Partial<Record<'action' | 'waiting', number>>>({});
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState('');
-  const [tick, setTick] = useState(0);
+  const [importing, setImporting] = useState(false);
   const [tab, setTab] = useState<WorkbenchTab>('queue');
-
-  const load = useCallback(
-    async (signal?: AbortSignal, manual = false) => {
-      if (manual) setRefreshing(true);
-      else setLoading(true);
-      setError('');
-      try {
-        const next = await api<WorkspaceTasks>(
-          '/workspace/tasks?bucket=action&sort=priority&limit=50',
-          session,
-          { signal },
-        );
-        if (signal?.aborted) return;
-        setTasks(next.tasks);
-        setCounts(next.counts);
-      } catch (cause) {
-        if (signal?.aborted || (cause instanceof DOMException && cause.name === 'AbortError'))
-          return;
-        setError(errorMessage(cause));
-      } finally {
-        if (!signal?.aborted) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      }
-    },
-    [session],
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [load, revision, tick]);
-
   const role = presentationRole(profile);
+  const roles = allowedPerspectives(role, profile?.work_perspectives);
+  const desk = useDeskQueue(
+    session,
+    perspective,
+    companyId,
+    period,
+    revision,
+    !!profile && !profileError,
+  );
+  const { tasks, counts, loading, error } = desk;
   const home = roleHome(role, profile);
   const roleName = roleNames[role] ?? home.name;
   const activePerspective = perspective;
@@ -224,40 +209,31 @@ export function RoleWorkbench({
     management: [],
   };
 
-  const actionCount = counts.action ?? (loading ? null : tasks.length);
-  const waitingCount = counts.waiting ?? (loading ? null : 0);
-  const overdueCount = tasks.filter((task) => task.overdue).length;
+  const actionCount =
+    counts && (!desk.docsEnabled || desk.docsCount != null)
+      ? (counts.action ?? 0) + (desk.docsCount ?? 0)
+      : null;
+  const waitingCount = counts ? (counts.waiting ?? 0) : null;
   const companyCount = profile?.companies.length ?? 0;
   const agentCount = (kind: TaskKind) => tasks.filter((task) => task.kind === kind).length;
+  const entry = activePerspective
+    ? {
+        cashier: ['payment', '付款台账', '核对收付款'],
+        tax: ['tax', '税务工作台与政策库', '核对税费'],
+        accountant: ['documents', '单据链', '处理单据'],
+        reviewer: ['documents', '单据链', '核对待审单据'],
+        archive: ['tplus', '账务权威与 T+ 导出', '查验归档依据'],
+        management: ['analytics', '对账与经营分析', '查看经营分析'],
+      }[activePerspective]
+    : null;
+  const kpis = [
+    ['action', '待我处理', actionCount],
+    ...(desk.docsEnabled ? [['documents', '业务单据', desk.docsCount]] : []),
+    ['waiting', '等待他人 / 系统', waitingCount],
+    ['due_soon', '临近或已过期', desk.due],
+  ] as const;
 
-  const kpis: { label: string; value: string; note: string; tone: string }[] = [
-    {
-      label: '待我处理',
-      value: actionCount == null ? '—' : String(actionCount),
-      note: '按风险与期限优先',
-      tone: 'primary',
-    },
-    {
-      label: '等待他人 / 系统',
-      value: waitingCount == null ? '—' : String(waitingCount),
-      note: '等待补件、审批或后台处理',
-      tone: 'plain',
-    },
-    {
-      label: '已超期',
-      value: loading ? '—' : String(overdueCount),
-      note: '按优先级前 50 项统计',
-      tone: overdueCount > 0 ? 'danger' : 'plain',
-    },
-    {
-      label: '服务企业',
-      value: loading && !profile ? '—' : String(companyCount),
-      note: '当前授权范围',
-      tone: 'plain',
-    },
-  ];
-
-  if (profileError && !profile) {
+  if (profileError) {
     return (
       <main className="role-workbench" aria-label="岗位工作台">
         <div className="rw-state rw-state-error">
@@ -285,6 +261,26 @@ export function RoleWorkbench({
     );
   }
 
+  const showImports = profile.can_accounting && !!perspective && ['cashier','accountant','reviewer','tax','management'].includes(perspective);
+  if (importing && showImports) return (
+    <main className="role-workbench" aria-label="岗位工作台">
+      <Suspense fallback={<p role="status">正在读取导入中心…</p>}>
+        <ImportCenter
+          key={JSON.stringify([companyId, period, perspective])}
+          session={session}
+          company={companyId}
+          period={period}
+          onPhoto={profile.can_submit ? onPhoto : undefined}
+          onClose={() => {
+            setImporting(false);
+            desk.refresh();
+          }}
+          onBusyChange={onBusyChange}
+          onDeskOpen={onDeskOpen}
+        />
+      </Suspense>
+    </main>
+  );
   return (
     <main className="role-workbench" aria-label="岗位工作台">
       <header className="rw-head">
@@ -294,22 +290,35 @@ export function RoleWorkbench({
           <p className="rw-subtitle">{headerFocus}</p>
         </div>
         <div className="rw-head-actions">
+          {showImports && <button type="button" className="rw-btn" disabled={paused} onClick={()=>setImporting(true)}>导入资料</button>}
           <button
             type="button"
             className="rw-btn"
-            disabled={refreshing}
-            onClick={() => setTick((value) => value + 1)}
+            disabled={loading}
+            aria-label="刷新岗位数据"
+            onClick={desk.refresh}
           >
-            <RefreshCw size={15} className={refreshing ? 'rw-spin' : undefined} />
-            刷新岗位数据
+            <RefreshCw size={15} />
+            刷新
           </button>
+          {entry && onDeskOpen && profile.can_accounting && (
+            <button
+              className="rw-action desk-primary"
+              type="button"
+              aria-label={'进入' + entry[1]}
+              disabled={paused}
+              onClick={() => onDeskOpen({ section: entry[0], companyId, period })}
+            >
+              {entry[2]} <ArrowRight size={15} />
+            </button>
+          )}
         </div>
       </header>
 
-      {onPerspectiveChange ? (
+      {onPerspectiveChange && roles.length > 1 ? (
         <div className="rw-perspectives" role="group" aria-label="切换岗位视角">
           <span className="rw-perspectives-label">岗位视角</span>
-          {workPerspectives.map((item) => (
+          {roles.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -324,18 +333,26 @@ export function RoleWorkbench({
           ))}
           <details className="rw-perspective-note">
             <summary>视角说明</summary>
-            <span>视角只切换导航与说明，不改变服务端权限。</span>
+            <span>只筛选已授权的工作，切换岗位不会增加权限。</span>
           </details>
         </div>
       ) : null}
 
       <div className="rw-kpis" aria-label="岗位指标">
-        {kpis.map((kpi) => (
-          <article key={kpi.label} className={`rw-kpi rw-kpi-${kpi.tone}`}>
-            <span>{kpi.label}</span>
-            <strong>{kpi.value}</strong>
-            <small>{kpi.note}</small>
-          </article>
+        {kpis.map(([id, label, value]) => (
+          <button
+            type="button"
+            key={String(id)}
+            aria-pressed={desk.queue === id}
+            className="rw-kpi"
+            onClick={() => {
+              setTab('queue');
+              desk.change({ queue: id as typeof desk.queue });
+            }}
+          >
+            <span>{label}</span>
+            <strong>{value ?? '—'}</strong>
+          </button>
         ))}
       </div>
 
@@ -346,7 +363,7 @@ export function RoleWorkbench({
             <strong>工作队列暂时无法读取</strong>
             <p>{error}</p>
           </div>
-          <button type="button" className="rw-btn" onClick={() => setTick((value) => value + 1)}>
+          <button type="button" className="rw-btn" onClick={desk.refresh}>
             重试
           </button>
         </div>
@@ -382,20 +399,117 @@ export function RoleWorkbench({
 
           {tab === 'queue' ? (
             <div className="rw-queue">
-              {loading ? (
+              <form
+                className="desk-search"
+                role="search"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  desk.change({ query: desk.search.trim() });
+                }}
+              >
+                <input
+                  type="search"
+                  aria-label="搜索本岗事项"
+                  placeholder="输入事项、单号或企业"
+                  value={desk.search}
+                  maxLength={200}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault();
+                  }}
+                  onChange={(e) => desk.setSearch(e.target.value)}
+                />
+                <button type="submit" className="rw-btn">
+                  查询
+                </button>
+                <button
+                  type="button"
+                  className="rw-link"
+                  onClick={() => {
+                    desk.setSearch('');
+                    desk.change({ query: '' });
+                  }}
+                >
+                  重置
+                </button>
+              </form>
+              {desk.queue === 'action' && (desk.docsCount ?? 0) > desk.docs.length && (
+                <button
+                  type="button"
+                  className="rw-link"
+                  onClick={() => desk.change({ queue: 'documents' })}
+                >
+                  查看全部 {desk.docsCount} 张待办单据
+                </button>
+              )}
+              {desk.docs.map((item) => (
+                <article key={item.id} className="rw-task">
+                  <div className="rw-task-main">
+                    <div className="rw-task-tags">
+                      <span className="rw-tag">{item.todo_kind_label}</span>
+                      {item.document_no} · {item.period}
+                    </div>
+                    <h3>{item.summary}</h3>
+                    <p>
+                      {item.company_name} ·{' '}
+                      {item.status === 'rejected'
+                        ? '已退回，修改后交复核'
+                        : item.can_review
+                          ? '待独立复核，核对后交制单岗'
+                          : '完善草稿后交复核'}
+                    </p>
+                  </div>
+                  <div className="rw-task-side">
+                    <b>{formatTaskAmount(item.total_amount)}</b>
+                    <button
+                      type="button"
+                      className="rw-action"
+                      data-desk-key={item.id}
+                      disabled={paused || !item.book_id || !onDeskOpen}
+                      aria-label={'办理 ' + item.summary}
+                      onClick={() => {
+                        desk.remember(item.id);
+                        onDeskOpen?.({
+                          section: 'documents',
+                          bookId: item.book_id,
+                          period: item.period,
+                          companyId: item.company_id,
+                          documentId: item.id,
+                          version: String(item.version),
+                        });
+                      }}
+                    >
+                      {item.can_review ? '去复核' : '去完善'}
+                      <ArrowRight size={14} />
+                    </button>
+                  </div>
+                </article>
+              ))}
+              {error ? null : loading ? (
                 <div className="rw-state">
                   <RefreshCw size={18} className="rw-spin" />
                   <span>正在读取岗位任务…</span>
                 </div>
-              ) : tasks.length === 0 ? (
+              ) : !tasks.length && !desk.docs.length ? (
                 <div className="rw-empty">
                   <CheckCircle2 size={22} />
-                  <strong>当前没有待处理事项</strong>
-                  <p>新的资料、票据与复核任务到达后会出现在这里。</p>
+                  <strong>
+                    {desk.search
+                      ? '没有匹配的事项'
+                      : desk.queue === 'waiting'
+                        ? '没有等待中的事项'
+                        : desk.queue === 'due_soon'
+                          ? '近期没有到期事项'
+                          : '当前没有待处理事项'}
+                  </strong>
+                  <p>
+                    {entry
+                      ? '可从上方“' + entry[2] + '”继续，也可以打开全部工作队列。'
+                      : '请到全部工作队列查看其他授权事项。'}
+                  </p>
                 </div>
               ) : (
                 <>
-                  {tasks.slice(0, 7).map((task) => (
+                  {tasks.map((task) => (
                     <article key={task.key} className="rw-task">
                       <div className="rw-task-main">
                         <div className="rw-task-tags">
@@ -408,10 +522,11 @@ export function RoleWorkbench({
                           <span className="rw-dot">·</span>
                           {taskStateLabel(task)}
                           <span className="rw-dot">·</span>
-                          {roleName}
+                          {task.period} · {task.responsible || perspectiveRole}
                         </p>
                       </div>
                       <div className="rw-task-side">
+                        {task.amount && <b>{formatTaskAmount(task.amount)}</b>}
                         <span className="rw-due">
                           <Clock3 size={13} />
                           {shortDate(task.due_on)}
@@ -420,7 +535,11 @@ export function RoleWorkbench({
                           type="button"
                           className="rw-action"
                           disabled={paused}
-                          onClick={() => onOpenTask(task)}
+                          data-desk-key={task.key}
+                          onClick={() => {
+                            desk.remember(task.key);
+                            onOpenTask(task);
+                          }}
                         >
                           {task.action_label}
                           <ArrowRight size={14} />
@@ -428,19 +547,40 @@ export function RoleWorkbench({
                       </div>
                     </article>
                   ))}
-                  <div className="rw-queue-foot">
-                    <span>
-                      按风险与期限排序，显示前 {Math.min(tasks.length, 7)} 项
-                      {actionCount != null && actionCount > tasks.length
-                        ? ` · 共 ${actionCount} 项`
-                        : ''}
-                    </span>
-                    <button type="button" className="rw-link" onClick={() => onNavigate('home')}>
-                      打开待办收件箱
-                      <ArrowUpRight size={14} />
-                    </button>
-                  </div>
                 </>
+              )}
+              {!loading && !error && (
+                <div className="rw-queue-foot">
+                  <button type="button" className="rw-link" onClick={() => onNavigate('home')}>
+                    打开待办收件箱
+                  </button>
+                  {!!desk.total && (
+                    <span>
+                      {desk.offset + 1}–{Math.min(desk.offset + desk.pageSize, desk.total)} /{' '}
+                      {desk.total}
+                    </span>
+                  )}
+                  {(desk.total ?? 0) > desk.pageSize && (
+                    <>
+                      <button
+                        className="rw-btn"
+                        type="button"
+                        disabled={!desk.offset}
+                        onClick={() => desk.change({ offset: desk.offset - desk.pageSize })}
+                      >
+                        上一页
+                      </button>
+                      <button
+                        type="button"
+                        className="rw-btn"
+                        disabled={desk.offset + desk.pageSize >= (desk.total ?? 0)}
+                        onClick={() => desk.change({ offset: desk.offset + desk.pageSize })}
+                      >
+                        下一页
+                      </button>
+                    </>
+                  )}
+                </div>
               )}
             </div>
           ) : null}
@@ -448,7 +588,7 @@ export function RoleWorkbench({
           {tab === 'agent' ? (
             <div className="rw-agent-list">
               <p className="rw-note">
-                智能体负责识别、校验与生成草稿；会计确认、复核与对外交付仍由授权岗位完成，每一步保留痕迹。
+                以下数量仅统计当前页。智能体负责识别、校验与生成草稿；会计确认、复核与对外交付仍由授权岗位完成，每一步保留痕迹。
               </p>
               <div className="rw-agent-grid">
                 {agentLanes.map((lane) => {
@@ -512,7 +652,7 @@ export function RoleWorkbench({
               <ShieldCheck size={14} />
               岗位职责
             </p>
-            <h2>{currentPerspective?.title ?? roleName}</h2>
+            <h2>常用业务</h2>
             <p>{currentPerspective?.duty ?? home.focus}</p>
             <dl>
               <div>
@@ -547,30 +687,10 @@ export function RoleWorkbench({
             </div>
           </div>
 
-          <div className="rw-card rw-agent-card">
-            <p className="rw-card-kicker">
-              <Bot size={14} />
-              智能体协作
-            </p>
-            <h2>{roleName === '复核主管' ? '让我先筛出需要你判断的事' : '把重复核对交给智能体'}</h2>
-            <p>
-              识别、查重、政策匹配与草稿生成由智能体完成；涉及确认、复核、对外发送与归档的关键动作，必须由有权限的人完成并留痕。
-            </p>
-            <ul>
-              <li>
-                <CheckCircle2 size={14} />
-                票据、发票与附件先由智能体识别并提示异常
-              </li>
-              <li>
-                <CheckCircle2 size={14} />
-                分录建议附带政策依据，可逐条追溯
-              </li>
-              <li>
-                <CheckCircle2 size={14} />
-                高风险事项不会自动入账或跳过复核
-              </li>
-            </ul>
-          </div>
+          <details className="rw-card rw-agent-card">
+            <summary>智能体协作</summary>
+            <p>可辅助识别、查重与生成草稿。记账、复核、对外发送与归档由授权人员确认。</p>
+          </details>
         </aside>
       </div>
     </main>

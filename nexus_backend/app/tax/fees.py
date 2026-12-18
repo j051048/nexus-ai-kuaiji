@@ -746,7 +746,8 @@ class TaxFeeService:
             "driver_name": row["driver_name"] if "driver_name" in row.keys() else None,
         }
 
-    def _net_collected(self, conn, receivable_id):
+    @staticmethod
+    def _net_collected(conn, receivable_id):
         allocated = conn.execute(
             "SELECT COALESCE(SUM(amount_cents),0) FROM fee_receivable_allocations "
             "WHERE receivable_id=? AND reversed_at IS NULL",

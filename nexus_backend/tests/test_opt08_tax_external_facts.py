@@ -523,7 +523,7 @@ def test_opt08_payment_registration_and_fund_verification(case):
     assert vat["registered_paid_cents"] == 0  # 缴款回执尚未核验，不计入已登记缴款
 
     # 缴款回执尚未核验时，不能核验缴款资金。
-    line_ok = _bank_line(case, "bank-ok-1", 3_000)
+    line_ok = _bank_line(case, "bank-ok-1", -3_000)
     with pytest.raises(AccountingError) as error:
         _verify_fund(case, payment, line_ok)
     assert _status(error) == 409
@@ -541,18 +541,18 @@ def test_opt08_payment_registration_and_fund_verification(case):
     assert paid_receipt["facts"]["summary"]["vat_external_verified"] is False
 
     # 资金核验：排除/跨公司/金额不符的流水都不能通过。
-    line_excluded = _bank_line(case, "bank-excluded-1", 3_000, status="excluded")
+    line_excluded = _bank_line(case, "bank-excluded-1", -3_000, status="excluded")
     with pytest.raises(AccountingError) as error:
         _verify_fund(case, payment, line_excluded)
     assert _status(error) == 409
     assert "排除" in _detail(error)
 
-    line_other = _bank_line(case, "bank-other-1", 3_000, book=case.other_book)
+    line_other = _bank_line(case, "bank-other-1", -3_000, book=case.other_book)
     with pytest.raises(AccountingError) as error:
         _verify_fund(case, payment, line_other)
     assert _status(error) == 409
 
-    line_wrong = _bank_line(case, "bank-wrong-1", 1_000)
+    line_wrong = _bank_line(case, "bank-wrong-1", -1_000)
     with pytest.raises(AccountingError) as error:
         _verify_fund(case, payment, line_wrong)
     assert _status(error) == 409
@@ -615,7 +615,7 @@ def test_opt08_surtax_verified_and_partial_payments(case):
     # 附加税缴款回执核验（金额 3.60）。
     surtax_payment = _register_receipt(case, surtax_ret, "payment", "SURTAX-PAY-0001", "3.60")
     _verify_receipt(case, surtax_payment)
-    line_surtax = _bank_line(case, "bank-surtax-1", 360)
+    line_surtax = _bank_line(case, "bank-surtax-1", -360)
     funded_surtax = _verify_fund(case, surtax_payment, line_surtax)
     assert funded_surtax["facts"]["kinds"]["surtax"]["paid_state"] == "paid_verified"
 
@@ -664,8 +664,8 @@ def test_opt08_surtax_verified_and_partial_payments(case):
     assert _stage_status(vat, "payment_registration") == "done"
 
     # 资金核验合计不得超过应纳税额：第一张 10.00 核验后，第二张用 20.00 流水核验成功。
-    line1 = _bank_line(case, "bank-part-1", 1_000)
-    line2 = _bank_line(case, "bank-part-2", 2_000)
+    line1 = _bank_line(case, "bank-part-1", -1_000)
+    line2 = _bank_line(case, "bank-part-2", -2_000)
     funded1 = _verify_fund(case, pay1, line1)
     vat = funded1["facts"]["kinds"]["vat"]
     assert vat["paid_state"] == "paid_unverified"

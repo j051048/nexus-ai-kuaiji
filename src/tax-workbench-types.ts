@@ -583,3 +583,52 @@ export interface PolicyQaResult {
   disclaimer: string;
   boundary: string;
 }
+
+export interface FundSourceLine {
+  id: string;
+  line_date: string;
+  description: string;
+  amount_cents: number;
+  amount: string;
+  absolute_amount_cents: number;
+  absolute_amount: string;
+  direction: 'out' | 'in' | 'unknown';
+  direction_label: string;
+  direction_ok: boolean;
+  direction_problem: 'inflow' | 'unknown' | 'inconsistent' | null;
+  status: string;
+  difference_cents: number;
+  difference: string;
+  matches_receipt: boolean;
+  occupied: boolean;
+  occupied_by_receipt_ids: string[];
+  usable: boolean;
+}
+
+export interface FundSourceLines {
+  book_id: string;
+  period: string;
+  receipt_id: string;
+  external_ref: string;
+  receipt_amount_cents: number;
+  receipt_amount: string;
+  lines: FundSourceLine[];
+  line_count: number;
+  matched_count: number;
+  note: string;
+}
+
+/** 原流水不可用于本次缴款核验时的原因；可用时返回空字符串。 */
+export function fundSourceBlockReason(line: FundSourceLine): string {
+  if (line.direction_problem === 'inflow')
+    return '收入方向（正数），不能证明缴款，禁止用绝对值充抵';
+  if (line.direction_problem === 'unknown') return '金额为 0，方向不明，不能作为缴款资金证据';
+  if (line.direction_problem === 'inconsistent') {
+    return '写回方向/金额与流水不一致，请人工核对原流水';
+  }
+  if (line.status === 'excluded') return '流水已排除，不能作为缴款资金证据';
+  if (!line.matches_receipt) return `与缴款回执金额差 ${line.difference} 元，金额不一致`;
+  if (line.occupied && !line.usable) return '已被其他缴款回执占用';
+  if (!line.usable) return '不可用于本次缴款核验';
+  return '';
+}

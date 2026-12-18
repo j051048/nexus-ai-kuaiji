@@ -1,0 +1,828 @@
+/* Shared center, limited to the desk and the document list. */
+.desk-strip {
+  display: contents;
+}
+@media (min-width: 1320px) {
+  .desk-shell .desk-strip {
+    display: flex;
+    align-items: stretch;
+  }
+  .desk-shell .desk-strip .workspace-context-bar {
+    flex: 1;
+    min-width: 0;
+    justify-content: center;
+    padding-inline: 12px;
+  }
+  .desk-shell .desk-strip .workspace-context-row {
+    gap: 7px;
+  }
+  .desk-shell .desk-strip .account-identity {
+    padding: 3px 12px;
+    max-width: 36%;
+    grid-template-columns: minmax(0, 1fr);
+    display: grid;
+    align-items: center;
+  }
+  .desk-shell .desk-strip .account-identity details {
+    min-width: 0;
+  }
+  .desk-shell .desk-strip .account-identity .account-identity-prefix {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .desk-shell .desk-strip:has(details[open]) {
+    display: contents;
+  }
+  .desk-shell .desk-strip:has(details[open]) .account-identity {
+    max-width: none;
+  }
+}
+.desk-shell .dw-switch {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+  grid-column: 1/-1;
+}
+.desk-shell .dw-switch nav.dw-tabs {
+  min-width: 0;
+  flex: 1;
+}
+.desk-shell .dw-jump {
+  color: var(--brand);
+  position: relative;
+  white-space: nowrap;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 6px;
+}
+.desk-shell .dw-jump:after {
+  content: '▾';
+  margin-left: 4px;
+}
+.desk-shell .dw-jump:focus-within {
+  outline: 2px solid var(--brand);
+}
+.desk-shell .dw-jump select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.desk-shell .dw-detail {
+  scroll-margin-top: 60px;
+}
+@media (max-width: 740px) {
+  .desk-shell .dw-jump {
+    min-height: 44px;
+  }
+}
+.desk-shell .role-workbench {
+  padding: 16px 20px;
+  min-width: 0;
+}
+.desk-shell .rw-head,
+.desk-shell .rw-head-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.desk-shell .rw-kicker,
+.desk-shell .rw-role-card dl {
+  display: none;
+}
+.desk-shell .rw-subtitle {
+  margin: 3px 0 0;
+  font-size: 14px;
+}
+.desk-shell .rw-perspectives {
+  margin: 10px 0;
+  padding: 6px;
+  flex-wrap: wrap;
+}
+.desk-shell .rw-kpis {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.desk-shell .rw-kpi {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: 1;
+  padding: 10px 14px;
+  min-height: 52px;
+  color: var(--text-primary);
+  box-shadow: none;
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.desk-shell .rw-kpi[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.desk-shell .rw-kpi strong {
+  font-size: 20px;
+  line-height: 1;
+}
+.desk-shell .rw-kpi span {
+  font-size: 14px;
+  white-space: nowrap;
+}
+.desk-shell .rw-task {
+  padding: 12px 14px;
+}
+.desk-shell .rw-task h3 {
+  margin: 4px 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.desk-shell .rw-task-side b {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.desk-shell .rw-task-tags {
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  flex-wrap: wrap;
+}
+.desk-shell .rw-queue-foot,
+.desk-shell .rw-tabs {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.desk-shell .rw-grid {
+  gap: 14px;
+  align-items: start;
+}
+.desk-shell .rw-role-card,
+.desk-shell .rw-agent-card {
+  padding: 16px;
+}
+.desk-shell .rw-agent-card summary {
+  cursor: pointer;
+}
+.desk-shell .rw-card {
+  border-radius: 9px;
+  box-shadow: none;
+}
+.desk-shell .rw-empty {
+  padding: 32px 14px;
+  min-height: 0;
+}
+.desk-search {
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.desk-search input {
+  min-width: 0;
+  flex: 1;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  padding: 7px 10px;
+  background: var(--surface);
+}
+.desk-shell .rw-queue {
+  min-height: 0;
+}
+@media (max-width: 960px) {
+  .desk-shell .rw-grid {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .desk-shell .rw-grid > * {
+    min-width: 0;
+  }
+}
+@media (max-width: 740px) {
+  .desk-shell .role-workbench {
+    padding: 10px;
+  }
+  .desk-shell .role-workbench .rw-head {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .desk-shell .role-workbench .rw-head h1 {
+    font-size: 18px;
+  }
+  .desk-shell .rw-head-actions .rw-btn {
+    font-size: 0;
+    padding: 5px;
+    min-width: 44px;
+  }
+  .desk-shell .rw-head-actions .rw-btn svg {
+    width: 18px;
+  }
+  .desk-shell .rw-subtitle,
+  .desk-shell .rw-perspectives-label,
+  .desk-shell .rw-tabs > .rw-link {
+    display: none;
+  }
+  .desk-shell .role-workbench .rw-head-actions {
+    width: auto;
+    display: flex;
+  }
+  .desk-shell .role-workbench button,
+  .desk-shell .desk-search input {
+    min-height: 44px;
+  }
+  .desk-shell .rw-kpis {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    margin: 8px 0;
+  }
+  .desk-shell .rw-kpi {
+    padding: 5px 9px;
+    gap: 3px;
+    min-height: 44px;
+  }
+  .desk-shell .rw-kpi span {
+    font-size: 13px;
+  }
+  .desk-shell .rw-kpi strong {
+    font-size: 16px;
+  }
+  .desk-shell .role-workbench .rw-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow: auto;
+    padding: 0 6px;
+    gap: 6px;
+  }
+  .desk-shell .rw-tab {
+    padding: 3px;
+    font-size: 13px;
+    flex: none;
+  }
+  .desk-shell .rw-tab svg {
+    display: none;
+  }
+  .desk-shell .rw-perspectives {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow: auto;
+    margin: 4px 0;
+    padding: 0 4px;
+  }
+  .desk-shell .rw-perspective {
+    flex: none;
+    padding: 4px 8px;
+    white-space: nowrap;
+  }
+  .desk-shell .desk-search {
+    padding: 6px 8px;
+  }
+  .desk-shell .rw-task {
+    display: block;
+    padding: 8px 10px;
+  }
+  .desk-shell .rw-task-side {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 4px;
+  }
+  .desk-shell .rw-task-side button {
+    width: auto;
+  }
+  .desk-shell .rw-task h3 {
+    font-size: 15px;
+  }
+  .desk-shell .rw-task p {
+    line-height: 1.5;
+  }
+  .desk-shell .rw-task-main {
+    min-width: 0;
+  }
+}
+.desk-shell .topbar {
+  height: 50px;
+  min-height: 50px;
+  padding: 0 16px;
+}
+.desk-shell .workspace-context-firm,
+.desk-shell .dw-sub,
+.desk-shell .dw-eyebrow,
+.desk-shell .agent-nav-context:first-child {
+  display: none;
+}
+.desk-shell .workspace-context-bar {
+  padding: 3px 16px;
+  min-height: 36px;
+}
+.desk-shell .workspace-context-row {
+  gap: 12px;
+}
+.desk-shell .workspace-context-company strong {
+  max-width: 22em;
+  overflow-wrap: anywhere;
+}
+.desk-shell .account-identity {
+  margin: 0;
+  min-height: 0;
+}
+.desk-shell .sidebar .nav-item.active * {
+  color: inherit;
+}
+.desk-shell .sidebar .nav-item {
+  padding-block: 8px;
+}
+.desk-shell .dw {
+  gap: 6px;
+  padding: 8px 16px 22px;
+  min-width: 0;
+  font-size: 14px;
+}
+.desk-shell .dw-header,
+.desk-shell .dw-header > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.desk-shell .dw-header h1,
+.desk-shell .rw-head h1 {
+  font-size: 21px;
+  margin: 0;
+  line-height: 1.35;
+}
+.desk-shell .dw-audit-note {
+  margin: 0;
+}
+.desk-shell .dw-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  gap: 10px;
+  max-width: 100%;
+  padding: 1px 0 3px;
+}
+.desk-shell .dw-tab-group {
+  flex-wrap: nowrap;
+  flex: none;
+  white-space: nowrap;
+  gap: 4px;
+}
+.desk-shell .dw-chip {
+  border-radius: 5px;
+  padding: 4px 8px;
+  min-height: 30px;
+}
+.desk-shell .dw-layout {
+  gap: 10px;
+}
+.desk-shell .dw-layout:has(.dw-panel-empty) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.desk-shell .dw-panel-empty:not(:has([role='alert'], button)) {
+  display: none;
+}
+.desk-shell .dw-list-panel {
+  padding: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  box-shadow: none;
+}
+.desk-shell .dw-list-head {
+  margin: 0;
+  padding: 5px 12px;
+}
+.desk-shell .dw-table-wrap {
+  max-width: 100%;
+  overflow: auto;
+}
+.desk-shell .dw-table th {
+  background: var(--surface-soft);
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.desk-shell .dw-table td {
+  padding: 4px 8px;
+  height: 38px;
+  font-size: 14px;
+}
+.desk-shell .dw-table td small {
+  font-size: 12px;
+}
+.desk-shell .dw-table .dw-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.desk-shell .dw-pager,
+.desk-shell .dw-demo,
+.desk-shell .dw-batch,
+.desk-shell .dw-empty {
+  margin: 8px;
+}
+.desk-shell .dw-roles {
+  order: 4;
+  padding: 5px 10px;
+  margin: 0;
+}
+.desk-shell .dw-mode-tabs {
+  margin: 0;
+  padding: 0;
+}
+.desk-shell .dw-toolbar {
+  gap: 6px;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  background: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.desk-shell .dw-toolbar input[type='search'] {
+  width: 120px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.desk-shell .dw-toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+}
+.desk-shell .dw-toolbar .dw-book {
+  flex: 1;
+  min-width: 0;
+}
+.desk-shell .dw-toolbar label > span {
+  flex: none;
+}
+.desk-shell .dw-toolbar select {
+  min-width: 0;
+  max-width: 100%;
+  height: 32px;
+  min-height: 32px;
+  padding-block: 3px;
+}
+@media (min-width: 1100px) {
+  .desk-shell {
+    grid-template-columns: 208px minmax(0, 1fr);
+  }
+  .desk-shell .agent-sidebar {
+    width: 208px;
+  }
+  .desk-shell .main-shell {
+    margin-left: 208px;
+    width: calc(100% - 208px);
+  }
+  .desk-shell .dw {
+    row-gap: 3px;
+    padding-top: 4px;
+  }
+  .desk-shell .dw .dw-mode-tabs .dw-chip {
+    height: 32px;
+    min-height: 32px;
+  }
+  .desk-shell .topbar .agent-topbar-workbench {
+    display: none;
+  }
+  .desk-shell .dw-table th {
+    padding-block: 5px;
+  }
+  .desk-shell .dw-table td strong,
+  .desk-shell .dw-table td small {
+    display: inline;
+    overflow-wrap: anywhere;
+  }
+  .desk-shell .dw-table td small {
+    margin-left: 8px;
+  }
+  .desk-shell .dw-table :is(th, td):last-child {
+    position: sticky;
+    right: 0;
+    background: var(--surface);
+    box-shadow: -1px 0 var(--line);
+  }
+  .desk-shell .dw-table .dw-no {
+    position: sticky;
+    left: 0;
+    background: var(--surface);
+  }
+  .desk-shell .dw-table .dw-row-button {
+    min-height: 29px;
+    padding-block: 2px;
+  }
+  .desk-shell .dw:has(.dw-mode-tabs) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
+  }
+  .desk-shell .dw:has(.dw-mode-tabs) > :not(.dw-mode-tabs, .dw-toolbar) {
+    grid-column: 1/-1;
+  }
+  .desk-shell .dw-mode-tabs,
+  .desk-shell .dw-types {
+    gap: 3px;
+    flex-wrap: nowrap;
+  }
+  .desk-shell .dw-toolbar .dw-book span,
+  .desk-shell .dw-toolbar .dw-field:not(.dw-book) span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .desk-shell .dw-toolbar label:not(.dw-book) {
+    min-width: 0;
+    width: 106px;
+  }
+  .desk-shell .dw-toolbar input[type='search'] {
+    width: 106px;
+  }
+  .desk-shell .dw-toolbar .dw-book select {
+    width: 100%;
+  }
+  .desk-shell .dw-toolbar .dw-book {
+    min-width: 114px;
+  }
+  .desk-shell .dw-header {
+    min-height: 34px;
+  }
+  .desk-shell .dw .dw-button {
+    min-height: 31px;
+    padding-block: 4px;
+  }
+  .desk-shell .dw-chip {
+    white-space: nowrap;
+  }
+  .desk-shell .dw-list-panel:has(.dw-table) .dw-list-head {
+    order: 1;
+  }
+  .desk-shell .dw-list-panel:has(.dw-table) {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .desk-shell .dw-list-panel {
+    position: relative;
+    overflow: visible;
+  }
+  .desk-shell .dw-layout {
+    margin-bottom: 28px;
+  }
+}
+@media (max-width: 1099px) {
+  .desk-shell .dw-layout {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .desk-shell .dw-layout > .dw-panel:not(.dw-panel-empty) {
+    order: -1;
+  }
+  .desk-shell .dw-toolbar .dw-book {
+    min-width: 160px;
+  }
+  .desk-shell .dw-toolbar .dw-book span {
+    display: none;
+  }
+  .desk-shell .dw-toolbar .dw-types {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 740px) {
+  .desk-shell .dw {
+    padding: 10px;
+    gap: 8px;
+  }
+  .desk-shell .dw-header {
+    gap: 4px;
+  }
+  .desk-shell .dw-header > div:first-child {
+    gap: 8px;
+  }
+  .desk-shell .dw .dw-button,
+  .desk-shell .dw .dw-row-button,
+  .desk-shell .dw .dw-chip,
+  .desk-shell .dw-toolbar select,
+  .desk-shell .dw-toolbar input[type='search'] {
+    min-height: 44px;
+  }
+  .desk-shell .dw .dw-header-actions {
+    flex-wrap: wrap;
+    width: auto;
+  }
+  .desk-shell .dw-tabs {
+    display: flex;
+    gap: 8px;
+  }
+  .desk-shell .dw-tab-group {
+    display: flex;
+    align-items: center;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+  .desk-shell .dw-toolbar .dw-types {
+    flex-wrap: nowrap;
+    overflow: auto;
+    max-width: 100%;
+  }
+  .desk-shell .dw-toolbar .dw-types button {
+    flex: none;
+  }
+  .desk-shell .dw-table tbody tr {
+    margin: 0;
+    padding: 9px;
+    gap: 2px;
+  }
+  .desk-shell .dw-table td {
+    height: auto;
+    min-height: 0;
+    overflow-wrap: anywhere;
+    padding: 4px;
+  }
+  .desk-shell .dw-table td[data-label='操作'] button {
+    min-width: 80px;
+  }
+  .desk-shell .workspace-context-bar {
+    padding: 4px 10px;
+  }
+  .desk-shell .workspace-context-row {
+    gap: 5px;
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .desk-shell .workspace-context-item {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .desk-shell .workspace-context-company strong {
+    max-width: 100%;
+  }
+  .desk-shell .dw .dw-tabs {
+    display: flex;
+    flex-flow: row nowrap;
+  }
+  .desk-shell .dw .dw-tab-group {
+    display: flex;
+    flex-flow: row wrap;
+    align-content: center;
+    min-width: 0;
+    width: max-content;
+    max-width: calc(100vw - 22px);
+  }
+  .desk-shell .dw .dw-tab-group-label {
+    display: none;
+  }
+  .desk-shell .dw .dw-tab-group button {
+    width: auto;
+    flex: none;
+  }
+  .desk-shell .dw .dw-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 116px;
+  }
+  .desk-shell .dw .dw-toolbar .dw-book {
+    grid-column: 1/-1;
+    grid-row: 1;
+  }
+  .desk-shell .dw .dw-toolbar .dw-types {
+    grid-column: 1/-1;
+    grid-row: 3;
+  }
+  .desk-shell .dw .dw-toolbar input[type='search'] {
+    width: 100%;
+  }
+  .desk-shell .dw .dw-toolbar label > span {
+    display: none;
+  }
+  .desk-shell .dw .dw-toolbar .dw-field {
+    min-width: 0;
+  }
+  .desk-shell .dw .dw-toolbar select {
+    width: 100%;
+  }
+  .desk-shell .dw .dw-header {
+    display: flex;
+    justify-content: space-between;
+  }
+  .desk-shell .dw .dw-header > div:first-child {
+    display: block;
+  }
+  .desk-shell .dw .dw-header h1 {
+    font-size: 18px;
+  }
+  .desk-shell .dw .dw-list-panel .dw-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    padding: 10px;
+    gap: 4px;
+  }
+  .desk-shell .dw .dw-list-panel .dw-table td {
+    display: block;
+    padding: 0;
+    min-width: 0;
+    text-align: left;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .desk-shell .dw .dw-list-panel .dw-table td::before {
+    display: none;
+  }
+  .desk-shell .dw .dw-table td[data-label='操作'] {
+    grid-column: 2;
+    grid-row: 3/5;
+    align-self: end;
+  }
+  .desk-shell .dw .dw-table td[data-label='金额'] {
+    grid-row: 2;
+    grid-column: 2;
+    font-size: 15px;
+    font-weight: 650;
+  }
+  .desk-shell .dw .dw-table td[data-label='选择'] {
+    grid-row: 1;
+    grid-column: 2;
+    text-align: right;
+  }
+  .desk-shell .dw .dw-table td[data-label='摘要'] {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .desk-shell .dw .dw-table td[data-label='单号'] {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .desk-shell .dw .dw-table td[data-label='日期'] {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .desk-shell .dw .dw-table td[data-label='类型'] {
+    grid-column: 1;
+    grid-row: 4;
+  }
+  .desk-shell .workspace-context-row .workspace-context-item {
+    width: auto;
+    flex: 0 1 auto;
+  }
+  .desk-shell .workspace-context-row .workspace-context-role {
+    display: none;
+  }
+  .desk-shell .workspace-context-row .workspace-context-period input {
+    width: 119px;
+  }
+  .desk-shell .workspace-context-row .workspace-context-status-group {
+    margin: 0;
+  }
+  .desk-shell .workspace-context-row .workspace-context-company:has(select) {
+    flex: 1 1 152px;
+  }
+  .desk-shell .workspace-context-row .workspace-context-company select {
+    min-width: 98px;
+  }
+  .desk-shell .dw .dw-header {
+    flex-direction: row;
+  }
+  .desk-shell .dw .dw-header-actions {
+    max-width: 100%;
+  }
+  .desk-shell .dw .dw-list-head .dw-hint {
+    display: none;
+  }
+  .desk-shell .dw .dw-header-actions {
+    display: flex;
+    gap: 4px;
+  }
+  .desk-shell .dw .dw-header-actions button {
+    width: auto;
+    flex: none;
+    padding-inline: 8px;
+  }
+  .desk-shell .dw .dw-header-actions .dw-primary svg {
+    display: none;
+  }
+  .desk-shell .dw .dw-mode-tabs button {
+    padding-inline: 6px;
+  }
+}

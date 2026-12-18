@@ -53,6 +53,7 @@ def _source(
             _book_ref(business),
             business.manager,
             source_key=key,
+            period=business.book["period"],
             source_type=source_type,
             source_ref=key,
             approval_status=approval_status,
@@ -529,6 +530,7 @@ def test_partial_payment_reservation_overpay_and_settlement_writeback(business):
         source,
         kind="refund",
         amount_cents=5_000,
+        request_key="refund-1", receipt_key="refund-bank-1",
         note="虚构银行退回部分款项",
     )
     assert refunded["paid_amount_cents"] == 25_000
@@ -540,7 +542,7 @@ def test_partial_payment_reservation_overpay_and_settlement_writeback(business):
     assert refund_blocked.value.status == 409
     with pytest.raises(AccountingError) as refund_over:
         funding.record_settlement(
-            maker, business.book["id"], source, kind="refund", amount_cents=99_999_999
+            maker, business.book["id"], source, kind="refund", amount_cents=99_999_999, request_key="refund-2", receipt_key="refund-bank-2"
         )
     assert refund_over.value.status == 422
 
@@ -844,21 +846,29 @@ def test_http_funding_policy_authorization_sources_and_payment_flow(business):
     assert approved.json()["status"] == "approved"
     current["actor"] = maker
     for target in ("queued_for_bank", "submitted", "succeeded"):
-        moved = client.post(
-            f"/api/treasury/payment-orders/{order['id']}/advance",
-            json={"target": target, "reason": ""},
-        )
+        advance = f"/api/treasury/payment-orders/{order['id']}/advance"
+        body = {"target": target, "reason": ""}
+        if target == "succeeded":
+            assert client.post(advance, json=body).status_code == 422
+            body["receipt_key"] = "bank-http-1"
+        moved = client.post(advance, json=body)
         assert moved.status_code == 200, moved.text
     settled = client.get("/api/treasury/funding/sources", params={"book_id": book_id}).json()
     after = next(row for row in settled["items"] if row["id"] == source)
     assert after["paid_amount_cents"] == 10_000
     assert after["settlement_status"] == "partial"
     assert after["reserved_cents"] == 0
+    duplicate = client.post(
+        f"/api/treasury/funding/sources/{source}/settlement",
+        params={"book_id": book_id},
+        json={"kind": "paid", "amount_cents": 10_000, "receipt_key": "bank-http-1", "request_key": "req-bank-duplicate"},
+    )
+    assert duplicate.status_code == 409
     # 结算登记经 HTTP：已付登记再付 20000 结清来源。
     recorded = client.post(
         f"/api/treasury/funding/sources/{source}/settlement",
         params={"book_id": book_id},
-        json={"kind": "paid", "amount_cents": 20_000, "note": "虚构银行回单补齐"},
+        json={"kind": "paid", "amount_cents": 20_000, "note": "虚构银行回单补齐", "receipt_key": "manual-1", "request_key":"req-1"},
     )
     assert recorded.status_code == 200, recorded.text
     assert recorded.json()["settlement_status"] == "paid"

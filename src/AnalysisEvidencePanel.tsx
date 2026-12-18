@@ -241,6 +241,7 @@ export function AnalysisEvidencePanel(props: {
       </div>
       {investigating ? (
         <BusinessInvestigationPanel
+          key={`${props.session.scope_key}:${props.bookId}:${props.period}`}
           session={props.session}
           bookId={props.bookId}
           period={props.period}

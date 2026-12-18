@@ -109,11 +109,14 @@ class WriteoffService:
     def _lock_items(self, conn, book_id, item_ids):
         if not self.db.is_postgres or not item_ids:
             return
-        marks = ",".join("?" for _ in item_ids)
-        conn.execute(
-            f"SELECT id FROM subledger_items WHERE book_id=? AND id IN ({marks}) FOR UPDATE",
-            (book_id, *item_ids),
-        ).fetchall()
+        # subledger_items 对运行角色仅授予 SELECT/INSERT（append-only，无 UPDATE），
+        # 不能使用 SELECT ... FOR UPDATE；改用按账套+事项固定排序的事务级咨询锁，
+        # 保证并发核销在同一事项上串行计算剩余可核销金额。
+        for item_id in sorted(set(item_ids)):
+            conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))",
+                (f"writeoff:{book_id}", f"item:{item_id}"),
+            ).fetchall()
 
     def _event(self, conn, actor, book, kind, *, order_id=None, file_id=None, detail=None):
         at = now()
@@ -224,7 +227,7 @@ class WriteoffService:
             "m.counterparty_name AS meta_name, m.counterparty_account AS meta_account, "
             "m.serial_no AS meta_serial, m.receipt_ref AS meta_receipt_ref, "
             "m.contract_no AS meta_contract, m.trade_date AS meta_trade_date, "
-            "m.source_file_id AS meta_file_id "
+            "m.source_file_id AS meta_file_id, m.our_account AS own_account "
             "FROM bank_statement_lines l LEFT JOIN writeoff_statement_meta m ON m.line_id=l.id "
             "WHERE l.book_id=? AND l.status='unmatched' ORDER BY l.line_date, l.id",
             (book_id,),
@@ -237,9 +240,26 @@ class WriteoffService:
             if line["line_id"] in ambiguous_lines:
                 # 已被判定为歧义的流水不能作为任何一张回单的唯一候选。
                 continue
-            if line["line_date"] and line["line_date"][:10] != receipt["trade_date"]:
-                # 跨日仍允许候选，仅作为排序权重降低；跨期在导入阶段已拒绝。
-                pass
+            if (
+                line["line_date"] != receipt["trade_date"]
+                or line["bank"] != receipt["bank"]
+                or line["own_account"] != receipt["our_account"]
+                or (line["meta_receipt_ref"] and line["meta_receipt_ref"] != receipt["receipt_no"])
+                or (
+                    line["meta_account"] and line["meta_account"] != receipt["counterparty_account"]
+                )
+                or (
+                    line["meta_name"]
+                    and self._normalize_name(line["meta_name"])
+                    != self._normalize_name(receipt["counterparty_name"])
+                )
+                or (
+                    line["meta_contract"]
+                    and receipt["contract_no"]
+                    and line["meta_contract"] != receipt["contract_no"]
+                )
+            ):
+                continue
             if int(line["amount_cents"]) != target:
                 continue
             reasons = []
@@ -305,6 +325,8 @@ class WriteoffService:
         ).fetchall()
         matched = []
         for receipt in receipts:
+            if self._pair_problem(receipt, line_row, meta):
+                continue
             if (
                 (
                     meta["counterparty_name"]
@@ -329,6 +351,10 @@ class WriteoffService:
             return "回单付款方向与流水借方方向不一致"
         if meta is None:
             return None
+        if meta["our_account"] != receipt["our_account"] or meta["bank"] != receipt["bank"]:
+            return "回单银行或本方账号与流水不一致"
+        if meta["trade_date"] != receipt["trade_date"]:
+            return "回单交易日期与流水不一致"
         receipt_name = self._normalize_name(receipt["counterparty_name"])
         meta_name = self._normalize_name(meta["counterparty_name"])
         if receipt_name and meta_name and receipt_name != meta_name:
@@ -356,7 +382,7 @@ class WriteoffService:
         item["kind_label"] = "银行回单" if row["kind"] == "bank_receipt" else "银行流水"
         return item
 
-    def import_file(self, actor, payload: WriteoffImportCreate):
+    def import_file(self, actor, payload: WriteoffImportCreate, *, intake=None):
         sha = hashlib.sha256(payload.content.encode("utf-8")).hexdigest()
         rows = parse_bank_file(
             payload.bank, payload.kind, payload.filename, payload.content.encode("utf-8")
@@ -367,8 +393,8 @@ class WriteoffService:
             if payload.bank_account_id:
                 account = conn.execute(
                     "SELECT id FROM bank_accounts WHERE id=? AND firm_id=? "
-                    "AND book_id=? AND active=1",
-                    (payload.bank_account_id, actor.firm_id, payload.book_id),
+                    "AND book_id=? AND active=?",
+                    (payload.bank_account_id, actor.firm_id, payload.book_id, True),
                 ).fetchone()
                 if not account:
                     raise AccountingError("银行账户不存在、已停用或不属于当前账套", 422)
@@ -393,6 +419,22 @@ class WriteoffService:
                 ):
                     return {"file": self._file_view(prior), "replay": True}
                 raise AccountingError("幂等键已用于不同内容的导入文件", 409)
+            if (
+                intake is None
+                and conn.execute(
+                    "SELECT 1 FROM writeoff_intakes WHERE book_id=? AND kind=? AND sha256=?",
+                    (book["id"], payload.kind, sha),
+                ).fetchone()
+            ):
+                raise AccountingError(
+                    "该资料已有交接任务，请从导入资料打开原任务，由另一位经办人核对登记", 409
+                )
+            if intake is not None:
+                from .intake import _may_register, validate_registration
+
+                if not _may_register(conn, actor, book):
+                    raise AccountingError("请交有账套编辑授权的核算岗登记", 403)
+                validate_registration(conn, book, *intake)
             same_file = conn.execute(
                 "SELECT * FROM writeoff_bank_files WHERE firm_id=? AND company_id=? "
                 "AND book_id=? AND kind=? AND sha256=?",
@@ -764,6 +806,24 @@ class WriteoffService:
             }
 
     # ---------------------------------------------------------------- overview
+    @staticmethod
+    def _origin(conn, item):
+        if item["original_date"][:7] == item["period"]:
+            return {}
+        if item["source_kind"] != "opening" or not item["source_id"]:
+            return None
+        trace = conn.execute(
+            "SELECT s.source_item_id, b.id AS bridge_id, b.source_lock_id "
+            "FROM subledger_bridge_items s JOIN subledger_period_bridges b ON b.id=s.bridge_id "
+            "JOIN internal_period_locks l ON l.id=b.source_lock_id AND l.book_id=b.source_book_id "
+            "JOIN ledger_periods src ON src.book_id=b.source_book_id AND src.ledger_id=b.ledger_id "
+            "JOIN ledger_periods dst ON dst.book_id=b.book_id AND dst.ledger_id=b.ledger_id "
+            "WHERE s.target_item_id=? AND s.book_id=? AND b.book_id=s.book_id AND b.id=? "
+            "AND s.remaining_cents=? AND s.company_id=b.company_id AND s.firm_id=b.firm_id",
+            (item["id"], item["book_id"], item["source_id"], item["amount_cents"]),
+        ).fetchone()
+        return dict(trace) if trace else None
+
     def _item_view(self, conn, item):
         allocated = self.subledger._remaining(conn, item["id"])
         remaining = int(item["amount_cents"]) - int(allocated)
@@ -939,7 +999,7 @@ class WriteoffService:
                 bank_lines = conn.execute(
                     "SELECT id, line_no, code_snapshot, name_snapshot, debit_cents, credit_cents "
                     "FROM voucher_lines WHERE voucher_id=? AND "
-                    "(code_snapshot LIKE '1001%' OR code_snapshot LIKE '1002%') ORDER BY line_no",
+                    "(substr(code_snapshot,1,4) IN ('1001','1002')) ORDER BY line_no",
                     (voucher["id"],),
                 ).fetchall()
                 if not bank_lines:
@@ -1063,7 +1123,13 @@ class WriteoffService:
                     for item in item_rows
                     if self._normalize_name(item["counterparty_name"])
                     == self._normalize_name(target_name)
+                    and self._normalize_name(target_name)
+                    == self._normalize_name(receipt["counterparty_name"])
+                    and item["kind"]
+                    == ("receivable" if receipt["direction"] == "in" else "payable")
                 ]
+                if len({(i["counterparty_id"], i["control_account_id"]) for i in relevant}) > 1:
+                    relevant = []
                 if query.contract_no:
                     with_contract = [
                         item
@@ -1081,6 +1147,9 @@ class WriteoffService:
                 for item in relevant:
                     if running <= 0:
                         break
+                    trace = self._origin(conn, item)
+                    if trace is None:
+                        break
                     view = self._item_view(conn, item)
                     take = min(running, view["remaining_cents"])
                     if take <= 0:
@@ -1092,6 +1161,8 @@ class WriteoffService:
                             "counterparty_id": item["counterparty_id"],
                             "counterparty_name": item["counterparty_name"],
                             "original_date": item["original_date"],
+                            "origin_period": item["original_date"][:7],
+                            **trace,
                             "due_date": item["due_date"],
                             "remaining_before_cents": view["remaining_cents"],
                             "remaining_before": view["remaining"],
@@ -1134,14 +1205,14 @@ class WriteoffService:
                         "unallocated_cents": running,
                         "unallocated": _money(running),
                         "voucher_draft": self._voucher_draft(
-                            conn, book, receipt, item_by_id, allocations
+                            conn, book, receipt, item_by_id, allocations, candidates[0]["line_id"]
                         )
-                        if running == 0
+                        if running == 0 and match_state == "unique"
                         else None,
                         "voucher_draft_hint": (
                             "回单金额已按候选分摊全部分配，可直接生成凭证草稿。"
-                            if running == 0
-                            else "回单仍有未分配金额，需先处理未分配部分后再生成凭证草稿。"
+                            if running == 0 and match_state == "unique"
+                            else "需先核对唯一流水和分配差额，再由核算岗制单。"
                         ),
                     }
                 )
@@ -1152,7 +1223,7 @@ class WriteoffService:
                 "note": "候选分摊为建议，逐分守恒；接受建议不改账，确认核销才占用余额。",
             }
 
-    def _voucher_draft(self, conn, book, receipt, item_by_id, allocations):
+    def _voucher_draft(self, conn, book, receipt, item_by_id, allocations, line_id):
         if not allocations:
             return None
         ledger_id = self._ledger_id(conn, book["id"])
@@ -1161,9 +1232,11 @@ class WriteoffService:
         bank = conn.execute(
             "SELECT a.id, a.current_version, v.code, v.name FROM ledger_accounts a "
             "JOIN ledger_account_versions v ON v.account_id=a.id AND v.version=a.current_version "
+            "JOIN bank_accounts ba ON ba.ledger_account_id=a.id AND ba.ledger_account_version=a.current_version "
+            "JOIN bank_statement_lines l ON l.bank_account_id=ba.id AND l.book_id=ba.book_id "
             "WHERE a.ledger_id=? AND a.status='active' AND v.status='active' AND v.is_leaf=1 "
-            "AND (v.code LIKE '1002%' OR v.code LIKE '1001%') ORDER BY v.code LIMIT 1",
-            (ledger_id,),
+            "AND substr(v.code,1,4) IN ('1002','1001') AND l.id=? AND l.book_id=? AND ba.active IS TRUE",
+            (ledger_id, line_id, book["id"]),
         ).fetchone()
         if not bank:
             return None
@@ -1298,7 +1371,7 @@ class WriteoffService:
     def _bank_voucher_line(self, conn, voucher_id, line_row):
         rows = conn.execute(
             "SELECT * FROM voucher_lines WHERE voucher_id=? "
-            "AND (code_snapshot LIKE '1001%' OR code_snapshot LIKE '1002%') ORDER BY line_no",
+            "AND (substr(code_snapshot,1,4) IN ('1001','1002')) ORDER BY line_no",
             (voucher_id,),
         ).fetchall()
         candidates = [
@@ -1433,6 +1506,8 @@ class WriteoffService:
                     raise AccountingError("未结事项不存在或不属于当前账套", 404)
                 if item["status"] not in ("open", "partial"):
                     raise AccountingError("未结事项已结清或已取消，不能继续核销", 409)
+                if self._origin(conn, item) is None:
+                    raise AccountingError("历史未清余额缺少锁期结转依据，请先复核跨期衔接", 409)
                 item_rows.append(item)
             if item_rows:
                 kinds = {item["kind"] for item in item_rows}
@@ -1481,6 +1556,14 @@ class WriteoffService:
                 raise AccountingError(
                     "有银行回单或流水来源的核销单必须全额分配，未分配金额需后续处理", 422
                 )
+            self._validate_collection(
+                conn,
+                receipt or line_meta,
+                item_rows,
+                total,
+                payload.voucher_spec.model_dump() if payload.voucher_spec else None,
+                payload.existing_voucher_id,
+            )
             if receipt is not None and payload.source_type != "receipt":
                 raise AccountingError("回单来源核销单必须声明 source_type=receipt", 422)
             if line_row is not None and payload.source_type not in ("statement_line", "receipt"):
@@ -1534,6 +1617,7 @@ class WriteoffService:
                         "item_id": a["item"]["id"],
                         "item_kind": a["item"]["kind"],
                         "item_status": a["item"]["status"],
+                        **(self._origin(conn, a["item"]) or {}),
                         "original_date": a["item"]["original_date"],
                         "due_date": a["item"]["due_date"],
                         "original_amount_cents": int(a["item"]["amount_cents"]),
@@ -2019,6 +2103,46 @@ class WriteoffService:
             fresh = conn.execute("SELECT * FROM writeoff_orders WHERE id=?", (order_id,)).fetchone()
             return self._order_view(conn, actor, book, fresh)
 
+    def _validate_collection(self, conn, source, items, total, spec, voucher_id):
+        if source is None:
+            return
+        party = conn.execute(
+            "SELECT name FROM company_master_entities WHERE id=? AND kind='counterparty'",
+            (items[0]["counterparty_id"],),
+        ).fetchone()
+        if not party or self._normalize_name(party["name"]) != self._normalize_name(
+            source["counterparty_name"]
+        ):
+            raise AccountingError("银行交易对象与往来单位不符，请先核实代付依据，不能直接核销", 409)
+        incoming = source["direction"] == "in"
+        expected = "receivable" if incoming else "payable"
+        if any(i["kind"] != expected for i in items):
+            raise AccountingError("收付款方向与往来类别不一致，请核对分配", 409)
+        control = items[0]["control_account_id"]
+        if voucher_id:
+            lines = conn.execute(
+                "SELECT account_id,debit_cents,credit_cents FROM voucher_lines WHERE voucher_id=?",
+                (voucher_id,),
+            ).fetchall()
+        else:
+            lines = [
+                dict(
+                    account_id=line["account_id"],
+                    debit_cents=money_to_cents(line["debit"]),
+                    credit_cents=money_to_cents(line["credit"]),
+                )
+                for line in spec["lines"]
+            ]
+        amount = sum(
+            int(l["credit_cents"]) - int(l["debit_cents"])
+            for l in lines
+            if l["account_id"] == control
+        )
+        if amount != (total if incoming else -total):
+            raise AccountingError(
+                "核销凭证须按实收实付金额冲减往来控制科目，不能重复确认收入或费用", 409
+            )
+
     def _live_parts(self, conn, order, *, lock=True):
         allocation_rows = conn.execute(
             "SELECT * FROM writeoff_allocations WHERE order_id=? AND status='planned' ORDER BY created_at, id",
@@ -2036,7 +2160,13 @@ class WriteoffService:
             ).fetchone()
             if not item:
                 raise AccountingError("未结事项不存在", 404)
+            if self._origin(conn, item) is None:
+                raise AccountingError("历史未清余额的锁期结转依据已失效", 409)
             remaining = int(item["amount_cents"]) - self.subledger._remaining(conn, item["id"])
+            if (order["receipt_id"] or order["bank_line_id"]) and int(
+                a["remaining_before_cents"]
+            ) != remaining:
+                raise AccountingError("本次分配所依据的应收应付余额已变化，请重新核对", 409)
             if a["amount_cents"] > remaining:
                 raise AccountingError(
                     "未结事项当前余额不足（可能已被其他核销占用），请刷新后重新确认", 409
@@ -2050,6 +2180,19 @@ class WriteoffService:
                     "remaining_after_cents": remaining - int(a["amount_cents"]),
                 }
             )
+        source = None
+        if order["receipt_id"]:
+            source = self._receipt(conn, order["book_id"], order["receipt_id"])
+        elif order["bank_line_id"]:
+            source = self._line_meta(conn, order["bank_line_id"])
+        self._validate_collection(
+            conn,
+            source,
+            [p["item"] for p in parts],
+            order["allocated_cents"],
+            json.loads(order["voucher_spec_json"] or "{}"),
+            order["existing_voucher_id"],
+        )
         if sum(p["amount_cents"] for p in parts) != int(order["allocated_cents"]):
             raise AccountingError("核销分摊金额与核销单不一致", 409)
         return parts
@@ -2320,6 +2463,8 @@ class WriteoffService:
                 raise AccountingError("核销单已更新，请刷新后重试", 409)
             if row["voucher_status"] != "pending_review" or not row["voucher_review_request_id"]:
                 raise AccountingError("当前凭证状态不能复核", 409)
+            if row["receipt_id"] or row["bank_line_id"]:
+                self._live_parts(conn, row)
             req = conn.execute(
                 "SELECT * FROM manual_review_requests WHERE id=?",
                 (row["voucher_review_request_id"],),

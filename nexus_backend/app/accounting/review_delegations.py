@@ -155,6 +155,33 @@ class ReviewDelegationService:
                 raise AccountingError("替补授权不在待批准状态", 409)
             if _parse(row["ends_at"]) <= datetime.now(timezone.utc):
                 raise AccountingError("替补授权已过期", 409)
+            from .duty_roles import effective_conflicts
+
+            before_conflicts = set(
+                effective_conflicts(
+                    conn,
+                    firm_id=row["firm_id"],
+                    company_id=row["company_id"],
+                    book_id=book_id,
+                    user_id=row["to_user_id"],
+                )
+            )
+            after_conflicts = effective_conflicts(
+                conn,
+                firm_id=row["firm_id"],
+                company_id=row["company_id"],
+                book_id=book_id,
+                user_id=row["to_user_id"],
+                force_delegated=True,
+            )
+            added = [item for item in after_conflicts if item not in before_conflicts]
+            if added:
+                raise AccountingError(
+                    "复核替补生效后该账号在账套内形成职责冲突（"
+                    + "；".join(added)
+                    + "），不能批准",
+                    409,
+                )
             conn.execute(
                 "UPDATE book_review_delegations SET status='active',approved_by=?,approved_at=? WHERE id=?",
                 (actor.user_id, now(), delegation_id),

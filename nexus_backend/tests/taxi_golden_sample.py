@@ -734,7 +734,7 @@ def run_golden(db_path) -> dict:
     )
     receipt = _post_chain(documents, maker, reviewer, book["id"], receipt, "C5 金样独立复核收款")
 
-    # ③ 欠费结算单 80.00：借 1122 / 贷 6001
+    # ③ 未收 80.00 只催收，不再确认收入
     arrears_document = arrears.create(
         maker,
         book["id"],
@@ -749,9 +749,18 @@ def run_golden(db_path) -> dict:
             summary="结算 2026-10 欠费 合成出租车客户甲",
         ),
     )
-    arrears_document = _post_chain(
-        documents, maker, reviewer, book["id"], arrears_document, "C5 金样独立复核欠费"
-    )
+    try:
+        documents.submit(
+            maker,
+            book["id"],
+            arrears_document["id"],
+            DocumentSubmit(expected_version=arrears_document["version"]),
+        )
+    except AccountingError as error:
+        assert error.status == 409 and "收入" in str(error)
+    else:
+        raise AssertionError("未收余额重复确认了收入")
+    followup = documents.detail(maker, book["id"], arrears_document["id"])
 
     # ④⑤ 付款台账（OA 已付款导入）→ 付款单据 → 付款指令 → 凭证
     payment_documents = []
@@ -873,14 +882,13 @@ def run_golden(db_path) -> dict:
     ordered_documents = [
         income,
         receipt,
-        arrears_document,
         payment_documents[0],
         payment_documents[1],
         accrual_document,
     ]
     doc_views = [_doc_projection(document) for document in ordered_documents]
     assert [item["voucher"]["voucher_no_label"] for item in doc_views] == [
-        f"记字{index}号" for index in range(1, 7)
+        f"记字{index}号" for index in range(1, 6)
     ]
 
     trial_balance = posting.trial_balance(manager, book["id"])
@@ -953,7 +961,12 @@ def run_golden(db_path) -> dict:
     )
 
     golden = {
-        "schema": "nexus.taxi.golden/1",
+        "schema": "nexus.taxi.golden/2",
+        "arrears_followup": {
+            "outstanding_cents": followup["total_amount_cents"],
+            "status": followup["status"],
+            "voucher": followup["vouchers"].get("generation"),
+        },
         "synthetic": True,
         "period": PERIOD,
         "company": COMPANY_NAME,

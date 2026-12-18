@@ -66,7 +66,7 @@ async function openPerspective(page: Page, label: string) {
   await expect(chip).toHaveAttribute('aria-pressed', 'true');
 }
 
-test('桌面：核算会计按五类入口进入台账办理并返回原工作台', async ({ page }) => {
+test('桌面：共享中心负责人按五类入口进入台账办理并返回原工作台', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 900 });
   await openAccounting(page, 'accountant');
   await expect(ledgerNav(page)).toBeVisible();
@@ -163,10 +163,11 @@ test('桌面：出纳视角只显示资金与单据办理区，不再展开集�
 test('桌面：复核主管只见复核业务分区与业务台账，不见集团管理后台', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 900 });
   await openAccounting(page, 'reviewer');
-  expect(await areaLabels(page)).toEqual(['今日工作', '资金与对账', '核算与月结']);
+  expect(await areaLabels(page)).toEqual(['今日工作', '单据处理', '资金与对账', '核算与月结']);
   expect(await tabLabels(page)).toEqual([
     '单据链',
     '异常池',
+    '欠费结算',
     '对账与经营分析',
     '自动化指标',
     '账务权威与 T+ 导出',
@@ -215,8 +216,10 @@ test('手机：核算会计台账分组换行且无横向溢出', async ({ page 
 test('手机：复核主管单据工作台按岗位收敛且可点开分区', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openAccounting(page, 'reviewer');
-  expect(await areaLabels(page)).toEqual(['今日工作', '资金与对账', '核算与月结']);
-  expect(await tabLabels(page)).toHaveLength(7);
+  expect(await areaLabels(page)).toEqual(['今日工作', '单据处理', '资金与对账', '核算与月结']);
+  expect(await tabLabels(page)).toHaveLength(8);
+  expect(await tabLabels(page)).toContain('欠费结算');
+  expect(await tabLabels(page)).not.toContain('付款台账');
   expect(await tabLabels(page)).not.toContain('工资与社保');
   await page.screenshot({ path: `${out}/mobile-reviewer-documents.png`, fullPage: true });
   await openTab(page, '印花税闭环');
@@ -279,10 +282,11 @@ test('桌面：五个岗位视角的分区权限与截图', async ({ page }) => 
       ],
     },
     复核主管: {
-      areas: ['今日工作', '资金与对账', '核算与月结'],
+      areas: ['今日工作', '单据处理', '资金与对账', '核算与月结'],
       tabs: [
         '单据链',
         '异常池',
+        '欠费结算',
         '对账与经营分析',
         '自动化指标',
         '账务权威与 T+ 导出',

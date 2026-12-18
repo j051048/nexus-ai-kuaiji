@@ -9,6 +9,9 @@ import {
   X,
 } from 'lucide-react';
 import { api, errorMessage } from './api';
+import { currentEpoch, isCurrentScope } from './request-scope';
+import { createReadGuard, type ReadTicket } from './scoped-read';
+import { investigationScopeKey, investigationSessionMatches } from './investigation-scope';
 import type { Session } from './types';
 import './business-investigation.css';
 
@@ -139,8 +142,16 @@ type AgentRunSummary = {
   task_type_label?: string;
   degraded_reason?: string;
   taken_over_by?: string | null;
+  taken_over_by_name?: string | null;
+  taken_over_at?: string | null;
+  takeover_reason?: string | null;
   created_at?: string;
   finished_at?: string | null;
+};
+
+type RunPermissions = {
+  can_takeover?: boolean;
+  can_confirm?: boolean;
 };
 
 type InvestigationRunResponse = {
@@ -153,6 +164,21 @@ type InvestigationRunResponse = {
   late_worker_discarded?: boolean;
   idempotent_replay?: boolean;
   policy?: unknown;
+  permissions?: RunPermissions;
+  takeover_verification?: Record<string, unknown>;
+};
+
+type ScopeSnapshot = {
+  session: Pick<Session, 'token' | 'scope_key' | 'user_id' | 'firm_id'>;
+  bookId: string;
+  period: string;
+  kind?: InvestigationKind;
+  targetId?: string;
+  expectedVersion?: string;
+  periodValue?: string;
+  findingId?: string;
+  actionId?: string;
+  fromForm?: boolean;
 };
 
 type ActionPreviewPayload = {
@@ -349,6 +375,12 @@ function newIdempotencyKey(prefix: string): string {
   return `${prefix}-${stamp}-${random}`.slice(0, 120);
 }
 
+function isAbortFailure(failure: unknown): boolean {
+  return (
+    (failure instanceof DOMException || failure instanceof Error) && failure.name === 'AbortError'
+  );
+}
+
 function shortVersion(value: string | undefined | null): string {
   if (!value) return '—';
   return value.length > 16 ? `${value.slice(0, 16)}…` : value;
@@ -366,21 +398,7 @@ function formatLines(lines: VoucherLinePreview[] | undefined): string[] {
   });
 }
 
-export function BusinessInvestigationPanel({
-  session,
-  bookId,
-  period,
-  initialKind = 'bank_unmatched',
-  initialTargetId = '',
-  initialExpectedVersion = '',
-  allowedKinds,
-  targetLabel = '',
-  autoStart = false,
-  embedded = false,
-  onClose,
-  onReturn,
-  onConfirmed,
-}: {
+type BusinessInvestigationPanelProps = {
   session: Session;
   bookId: string;
   period: string;
@@ -394,7 +412,51 @@ export function BusinessInvestigationPanel({
   onClose?: () => void;
   onReturn?: () => void;
   onConfirmed?: () => void;
-}) {
+};
+
+export function BusinessInvestigationPanel(props: BusinessInvestigationPanelProps) {
+  const {
+    session,
+    bookId,
+    period,
+    initialKind = 'bank_unmatched',
+    initialTargetId = '',
+    initialExpectedVersion = '',
+    allowedKinds,
+  } = props;
+  const scopeKey = investigationScopeKey({
+    sessionToken: session.token,
+    scopeKey: session.scope_key,
+    userId: session.user_id,
+    firmId: session.firm_id,
+    bookId,
+    period,
+    kind: initialKind,
+    targetId: initialTargetId,
+    expectedVersion: initialExpectedVersion,
+    allowedKinds,
+  });
+  // Keying the inner panel by the full investigation scope makes a company/book/period/
+  // target/session switch discard (not merely hide) all old results, evidence, previews,
+  // checkboxes, notes, receipts and errors in the same render that switches scope.
+  return <BusinessInvestigationPanelInner key={scopeKey} {...props} />;
+}
+
+function BusinessInvestigationPanelInner({
+  session,
+  bookId,
+  period,
+  initialKind = 'bank_unmatched',
+  initialTargetId = '',
+  initialExpectedVersion = '',
+  allowedKinds,
+  targetLabel = '',
+  autoStart = false,
+  embedded = false,
+  onClose,
+  onReturn,
+  onConfirmed,
+}: BusinessInvestigationPanelProps) {
   const kinds =
     allowedKinds && allowedKinds.length > 0
       ? allowedKinds
@@ -419,20 +481,114 @@ export function BusinessInvestigationPanel({
   const [needsPreview, setNeedsPreview] = useState(false);
   const [selectedEvidence, setSelectedEvidence] = useState<string>('');
   const [refreshing, setRefreshing] = useState(false);
+  const [takingOver, setTakingOver] = useState(false);
+  const [takeoverOpen, setTakeoverOpen] = useState(false);
+  const [takeoverReason, setTakeoverReason] = useState('');
+  const [takeoverError, setTakeoverError] = useState('');
   const startedRef = useRef('');
   const keyRef = useRef('');
   const aliveRef = useRef(true);
+  const guardRef = useRef<ReturnType<typeof createReadGuard> | null>(null);
+  if (guardRef.current === null) guardRef.current = createReadGuard();
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const scopeRef = useRef({ bookId, period });
+  scopeRef.current = { bookId, period };
+  const formRef = useRef({ kind, targetId, expectedVersion, periodValue });
+  formRef.current = { kind, targetId, expectedVersion, periodValue };
 
   useEffect(() => {
     aliveRef.current = true;
     return () => {
       aliveRef.current = false;
+      // 禁止无条件取消/重置：开发模式 StrictMode 会同步执行挂载→清理→重挂，
+      // 同步取消会把 autostart 请求一并中止并造成重复调查。延迟到下一个宏任务，
+      // 仅在确实仍处于卸载状态时取消请求并允许下次挂载重新启动。
+      const guard = guardRef.current;
+      const timer = window.setTimeout(() => {
+        if (!aliveRef.current) {
+          guard?.cancel();
+          startedRef.current = '';
+        }
+      }, 0);
+      void timer;
     };
   }, []);
+
+  const markBusy = useCallback(
+    (op: '' | 'run' | 'preview' | 'confirm' | 'refresh' | 'takeover') => {
+      setLoading(op === 'run');
+      setPreviewing(op === 'preview');
+      setConfirming(op === 'confirm');
+      setRefreshing(op === 'refresh');
+      setTakingOver(op === 'takeover');
+    },
+    [],
+  );
+
+  const beginOperation = useCallback(
+    (
+      extra: Partial<
+        Pick<
+          ScopeSnapshot,
+          | 'kind'
+          | 'targetId'
+          | 'expectedVersion'
+          | 'periodValue'
+          | 'findingId'
+          | 'actionId'
+          | 'fromForm'
+        >
+      > = {},
+    ) => {
+      const guard = guardRef.current;
+      if (!guard) throw new Error('调查面板尚未就绪');
+      const ticket = guard.begin();
+      const snapshot: ScopeSnapshot = {
+        session: {
+          token: session.token,
+          scope_key: session.scope_key,
+          user_id: session.user_id,
+          firm_id: session.firm_id,
+        },
+        bookId,
+        period,
+        ...extra,
+      };
+      return { ticket, epoch: currentEpoch(), snapshot };
+    },
+    [bookId, period, session],
+  );
+
+  const operationAccepted = useCallback(
+    (ticket: ReadTicket, epoch: number, snapshot: ScopeSnapshot) => {
+      const guard = guardRef.current;
+      const currentSession = sessionRef.current;
+      const currentScope = scopeRef.current;
+      const currentForm = formRef.current;
+      return Boolean(
+        guard &&
+        aliveRef.current &&
+        guard.accepts(ticket) &&
+        isCurrentScope(epoch) &&
+        investigationSessionMatches(snapshot.session, currentSession) &&
+        snapshot.bookId === currentScope.bookId &&
+        snapshot.period === currentScope.period &&
+        (!snapshot.fromForm ||
+          (currentForm.kind === snapshot.kind &&
+            currentForm.targetId.trim() === snapshot.targetId &&
+            currentForm.expectedVersion.trim() === (snapshot.expectedVersion ?? '') &&
+            currentForm.periodValue === (snapshot.periodValue ?? ''))),
+      );
+    },
+    [],
+  );
 
   const payload = finding?.payload?.investigation ?? null;
   const runId = run?.run?.id ?? '';
   const activeRunStatus = run?.run?.status ?? '';
+  const takenOver = activeRunStatus === 'taken_over';
+  const canConfirmByPermission = run?.permissions?.can_confirm !== false;
   const owner = payload?.owner;
   const entry = payload?.entry;
   const actionRecipe = payload?.action ?? null;
@@ -440,8 +596,35 @@ export function BusinessInvestigationPanel({
     finding &&
     finding.status === 'suggested' &&
     actionRecipe &&
-    finding.action_kind === 'create_draft',
+    finding.action_kind === 'create_draft' &&
+    !takenOver &&
+    canConfirmByPermission,
   );
+
+  const clearResult = useCallback(() => {
+    setError('');
+    setNotice('');
+    setAction(null);
+    setReceipt(null);
+    setWriteResult(null);
+    setConfirmError('');
+    setNeedsPreview(false);
+    setConfirmChecked(false);
+    setConfirmNote('');
+    setSelectedEvidence('');
+    setFinding(null);
+    setRun(null);
+    setTakeoverOpen(false);
+    setTakeoverReason('');
+    setTakeoverError('');
+  }, []);
+
+  function changeTarget() {
+    guardRef.current?.cancel();
+    keyRef.current = '';
+    markBusy('');
+    clearResult();
+  }
 
   const startInvestigation = useCallback(
     async (
@@ -449,27 +632,59 @@ export function BusinessInvestigationPanel({
       nextTarget: string,
       nextExpected: string,
       nextPeriod: string,
+      fromForm = true,
     ) => {
       const trimmed = nextTarget.trim();
       if (!trimmed) {
         setError('请填写调查目标 ID（原事项主键）。');
         return;
       }
-      setLoading(true);
-      setError('');
-      setNotice('');
-      setAction(null);
-      setReceipt(null);
-      setWriteResult(null);
-      setConfirmError('');
-      setNeedsPreview(false);
-      setConfirmChecked(false);
-      setConfirmNote('');
-      setSelectedEvidence('');
-      setFinding(null);
-      setRun(null);
+      const { ticket, epoch, snapshot } = beginOperation({
+        kind: nextKind,
+        targetId: trimmed,
+        expectedVersion: nextExpected.trim(),
+        periodValue: nextPeriod,
+        fromForm,
+      });
+      markBusy('run');
+      clearResult();
       if (!keyRef.current) keyRef.current = newIdempotencyKey('opt11-run');
       const built = buildRunInput(nextKind, trimmed, nextExpected, nextPeriod);
+      const requestKey = keyRef.current;
+      // The POST waits for the worker. Only show takeover after the server has
+      // committed this user's exact run and checked the current permissions.
+      let waiting = true;
+      let timer: ReturnType<typeof setTimeout>;
+      const pending = () => waiting && operationAccepted(ticket, epoch, snapshot);
+      const discover = async () => {
+        if (!pending()) return;
+        try {
+          const query = new URLSearchParams({ book_id: bookId, request_key: requestKey });
+          const page = await api<{ runs: AgentRunSummary[] }>(`/agent/runs?${query}`, session, {
+            signal: ticket.signal,
+          });
+          if (!pending()) return;
+          const active = page.runs.find(
+            (row) => row.task_type === built.taskType && row.status === 'running',
+          );
+          if (active) {
+            const detail = await api<InvestigationRunResponse>(
+              `/agent/runs/${encodeURIComponent(active.id)}`,
+              session,
+              { signal: ticket.signal },
+            );
+            if (pending() && detail.run.id === active.id && detail.run.status === 'running') {
+              setRun(detail);
+            }
+            return;
+          }
+        } catch {
+          // Discovery cannot grant permissions or resubmit the original request.
+          return;
+        }
+        if (pending()) timer = setTimeout(discover, 1000);
+      };
+      timer = setTimeout(discover, 450);
       try {
         const response = await api<InvestigationRunResponse>('/agent/runs', session, {
           method: 'POST',
@@ -479,10 +694,11 @@ export function BusinessInvestigationPanel({
             input: built.input,
             idempotency_key: keyRef.current,
           },
+          signal: ticket.signal,
         });
-        if (!aliveRef.current) return;
-        setRun(response);
-        setFinding(response.findings?.[0] ?? null);
+        if (!operationAccepted(ticket, epoch, snapshot)) return;
+        setRun(response.permission_revoked ? null : response);
+        setFinding(response.permission_revoked ? null : response.findings?.[0] ?? null);
         keyRef.current = '';
         if (response.late_worker_discarded || response.run?.status === 'taken_over') {
           setNotice(
@@ -494,13 +710,16 @@ export function BusinessInvestigationPanel({
           setNotice('该运行按幂等键重放，未重复执行调查。');
         }
       } catch (failure) {
-        if (!aliveRef.current) return;
+        if (!operationAccepted(ticket, epoch, snapshot) || isAbortFailure(failure)) return;
+        setRun(null);
         setError(errorMessage(failure));
       } finally {
-        if (aliveRef.current) setLoading(false);
+        waiting = false;
+        clearTimeout(timer);
+        if (operationAccepted(ticket, epoch, snapshot)) markBusy('');
       }
     },
-    [bookId, session],
+    [beginOperation, clearResult, markBusy, operationAccepted, bookId, session],
   );
 
   useEffect(() => {
@@ -528,12 +747,21 @@ export function BusinessInvestigationPanel({
       payload.target_id,
       payload.expected_version ?? '',
       payload.period ?? periodValue,
+      false,
     );
   }
 
   async function previewAction() {
-    if (!finding) return;
-    setPreviewing(true);
+    if (!finding || !canExecuteAction) return;
+    const { ticket, epoch, snapshot } = beginOperation({
+      kind: payload?.kind,
+      targetId: payload?.target_id,
+      expectedVersion: payload?.expected_version ?? '',
+      periodValue: payload?.period ?? periodValue,
+      findingId: finding.id,
+      actionId: action?.id,
+    });
+    markBusy('preview');
     setConfirmError('');
     setNotice('');
     setReceipt(null);
@@ -542,23 +770,31 @@ export function BusinessInvestigationPanel({
       const response = await api<AgentAction>(
         `/agent/findings/${encodeURIComponent(finding.id)}/actions/preview`,
         session,
-        { method: 'POST', body: { note: confirmNote.trim() || null } },
+        { method: 'POST', body: { note: confirmNote.trim() || null }, signal: ticket.signal },
       );
-      if (!aliveRef.current) return;
+      if (!operationAccepted(ticket, epoch, snapshot)) return;
       setAction(response);
       setConfirmChecked(false);
       setNeedsPreview(false);
     } catch (failure) {
-      if (!aliveRef.current) return;
+      if (!operationAccepted(ticket, epoch, snapshot) || isAbortFailure(failure)) return;
       setConfirmError(errorMessage(failure));
     } finally {
-      if (aliveRef.current) setPreviewing(false);
+      if (operationAccepted(ticket, epoch, snapshot)) markBusy('');
     }
   }
 
   async function confirmAction() {
-    if (!action || !confirmChecked) return;
-    setConfirming(true);
+    if (!action || !confirmChecked || !canExecuteAction) return;
+    const { ticket, epoch, snapshot } = beginOperation({
+      kind: payload?.kind,
+      targetId: payload?.target_id,
+      expectedVersion: payload?.expected_version ?? '',
+      periodValue: payload?.period ?? periodValue,
+      findingId: finding?.id,
+      actionId: action.id,
+    });
+    markBusy('confirm');
     setConfirmError('');
     setNotice('');
     try {
@@ -573,9 +809,10 @@ export function BusinessInvestigationPanel({
             idempotency_key: `opt11-confirm-${action.id}`.slice(0, 120),
             note: confirmNote.trim() || null,
           },
+          signal: ticket.signal,
         },
       );
-      if (!aliveRef.current) return;
+      if (!operationAccepted(ticket, epoch, snapshot)) return;
       setAction(response.action ?? action);
       if (response.receipt) setReceipt(response.receipt);
       if (response.finding) setFinding(response.finding);
@@ -590,43 +827,100 @@ export function BusinessInvestigationPanel({
       );
       onConfirmed?.();
     } catch (failure) {
-      if (!aliveRef.current) return;
+      if (!operationAccepted(ticket, epoch, snapshot) || isAbortFailure(failure)) return;
       setConfirmError(errorMessage(failure));
       setNeedsPreview(true);
       setConfirmChecked(false);
     } finally {
-      if (aliveRef.current) setConfirming(false);
+      if (operationAccepted(ticket, epoch, snapshot)) markBusy('');
     }
   }
 
   async function refreshRun() {
     if (!runId && !action) return;
-    setRefreshing(true);
+    const actionId = action?.id ?? '';
+    const { ticket, epoch, snapshot } = beginOperation({
+      kind: payload?.kind,
+      targetId: payload?.target_id,
+      expectedVersion: payload?.expected_version ?? '',
+      periodValue: payload?.period ?? periodValue,
+      findingId: finding?.id,
+      actionId,
+    });
+    markBusy('refresh');
     setError('');
     try {
       if (runId) {
         const detail = await api<InvestigationRunResponse>(
           `/agent/runs/${encodeURIComponent(runId)}`,
           session,
+          { signal: ticket.signal },
         );
-        if (!aliveRef.current) return;
+        if (!operationAccepted(ticket, epoch, snapshot)) return;
         setRun(detail);
-        if (detail.findings?.[0]) setFinding(detail.findings[0]);
+        setFinding(detail.findings?.[0] ?? null);
       }
-      if (action) {
+      if (actionId) {
         const latest = await api<AgentAction>(
-          `/agent/actions/${encodeURIComponent(action.id)}`,
+          `/agent/actions/${encodeURIComponent(actionId)}`,
           session,
+          { signal: ticket.signal },
         );
-        if (!aliveRef.current) return;
+        if (!operationAccepted(ticket, epoch, snapshot)) return;
         setAction(latest);
       }
       setNotice('已刷新运行、发现与动作状态（只读回查，不重发写动作）。');
     } catch (failure) {
-      if (!aliveRef.current) return;
+      if (!operationAccepted(ticket, epoch, snapshot) || isAbortFailure(failure)) return;
+      clearResult();
       setError(errorMessage(failure));
     } finally {
-      if (aliveRef.current) setRefreshing(false);
+      if (operationAccepted(ticket, epoch, snapshot)) markBusy('');
+    }
+  }
+
+  async function submitTakeover() {
+    if (!runId) return;
+    const reason = takeoverReason.trim();
+    if (reason.length < 2) {
+      setTakeoverError('请填写至少 2 个字的接管原因。');
+      return;
+    }
+    const { ticket, epoch, snapshot } = beginOperation({
+      kind: payload?.kind,
+      targetId: payload?.target_id,
+      expectedVersion: payload?.expected_version ?? '',
+      periodValue: payload?.period ?? periodValue,
+      findingId: finding?.id,
+      actionId: action?.id,
+    });
+    markBusy('takeover');
+    setTakeoverError('');
+    setError('');
+    setNotice('');
+    try {
+      const detail = await api<InvestigationRunResponse>(
+        `/agent/runs/${encodeURIComponent(runId)}/takeover`,
+        session,
+        { method: 'POST', body: { reason }, signal: ticket.signal },
+      );
+      if (!operationAccepted(ticket, epoch, snapshot)) return;
+      keyRef.current = '';
+      setRun(detail);
+      setFinding(detail.findings?.[0] ?? null);
+      setAction((current) => (current && current.status !== 'confirmed' ? null : current));
+      setNeedsPreview(false);
+      setConfirmChecked(false);
+      setConfirmError('');
+      setTakeoverOpen(false);
+      setTakeoverReason('');
+      setNotice('已人工接管：worker 迟到结果将被丢弃；接管不授予额外权限、不自动写账或确认动作。');
+    } catch (failure) {
+      if (!operationAccepted(ticket, epoch, snapshot) || isAbortFailure(failure)) return;
+      clearResult();
+      setError(errorMessage(failure));
+    } finally {
+      if (operationAccepted(ticket, epoch, snapshot)) markBusy('');
     }
   }
 
@@ -653,7 +947,7 @@ export function BusinessInvestigationPanel({
             type="button"
             className="icon-button"
             aria-label="关闭业务调查"
-            disabled={loading || confirming || previewing}
+            disabled={loading || confirming || previewing || refreshing || takingOver}
             onClick={onClose}
           >
             <X size={18} />
@@ -668,9 +962,12 @@ export function BusinessInvestigationPanel({
               <span>调查类型</span>
               <select
                 value={kind}
-                disabled={loading || kinds.length <= 1}
+                disabled={kinds.length <= 1}
                 aria-label="调查类型"
-                onChange={(event) => setKind(event.target.value as InvestigationKind)}
+                onChange={(event) => {
+                  changeTarget();
+                  setKind(event.target.value as InvestigationKind);
+                }}
               >
                 {INVESTIGATION_KINDS.filter((item) => kinds.includes(item.kind)).map((item) => (
                   <option key={item.kind} value={item.kind}>
@@ -683,9 +980,12 @@ export function BusinessInvestigationPanel({
               <span>目标事项 ID</span>
               <input
                 value={targetId}
-                disabled={loading || autoStart}
+                disabled={autoStart}
                 aria-label="目标事项 ID"
-                onChange={(event) => setTargetId(event.target.value)}
+                onChange={(event) => {
+                  changeTarget();
+                  setTargetId(event.target.value);
+                }}
                 placeholder="原事项主键（回单/异常池/月结/税款事实）"
               />
             </label>
@@ -693,9 +993,12 @@ export function BusinessInvestigationPanel({
               <span>期望来源版本（可选）</span>
               <input
                 value={expectedVersion}
-                disabled={loading || autoStart}
+                disabled={autoStart}
                 aria-label="期望来源版本"
-                onChange={(event) => setExpectedVersion(event.target.value)}
+                onChange={(event) => {
+                  changeTarget();
+                  setExpectedVersion(event.target.value);
+                }}
                 placeholder="填写后版本不符将拒绝调查"
               />
             </label>
@@ -703,9 +1006,12 @@ export function BusinessInvestigationPanel({
               <span>期间（YYYY-MM）</span>
               <input
                 value={periodValue}
-                disabled={loading || autoStart}
+                disabled={autoStart}
                 aria-label="期间"
-                onChange={(event) => setPeriodValue(event.target.value)}
+                onChange={(event) => {
+                  changeTarget();
+                  setPeriodValue(event.target.value);
+                }}
                 placeholder="2026-10"
               />
             </label>
@@ -790,7 +1096,19 @@ export function BusinessInvestigationPanel({
             <span className="bi-badge tone-warn">降级原因：{run.run.degraded_reason}</span>
           ) : null}
           {run.run?.taken_over_by ? (
-            <span className="bi-badge tone-warn">接管人 {run.run.taken_over_by}</span>
+            <span
+              className="bi-badge tone-warn"
+              title={
+                run.run.takeover_reason
+                  ? `原因：${run.run.takeover_reason}${run.run.taken_over_at ? ` · ${run.run.taken_over_at}` : ''}`
+                  : undefined
+              }
+            >
+              接管人 {run.run.taken_over_by_name ?? run.run.taken_over_by}
+              {run.run.taken_over_at
+                ? ` · ${run.run.taken_over_at.replace('T', ' ').slice(0, 19)}`
+                : ''}
+            </span>
           ) : null}
           {payload?.source_version ? (
             <span className="bi-badge tone-info" title={payload.source_version}>
@@ -800,7 +1118,7 @@ export function BusinessInvestigationPanel({
           <button
             type="button"
             className="button secondary small"
-            disabled={refreshing || loading}
+            disabled={refreshing || loading || takingOver}
             onClick={() => void refreshRun()}
           >
             <RefreshCw size={14} />
@@ -810,18 +1128,93 @@ export function BusinessInvestigationPanel({
             <button
               type="button"
               className="button secondary small"
-              disabled={loading}
+              disabled={loading || takingOver}
               onClick={runAgain}
             >
               重新调查
             </button>
           ) : null}
+          {activeRunStatus === 'running' && run.permissions?.can_takeover ? (
+            <button
+              type="button"
+              className="button secondary small"
+              disabled={refreshing || previewing || confirming || takingOver}
+              aria-expanded={takeoverOpen}
+              onClick={() => {
+                setTakeoverOpen((open) => !open);
+                setTakeoverError('');
+              }}
+            >
+              <ShieldAlert size={14} />
+              人工接管
+            </button>
+          ) : null}
           {onReturn ? (
-            <button type="button" className="button secondary small" onClick={handleReturn}>
+            <button
+              type="button"
+              className="button secondary small"
+              disabled={takingOver}
+              onClick={handleReturn}
+            >
               返回原事项
             </button>
           ) : null}
         </div>
+      ) : null}
+      {run && activeRunStatus === 'running' && run.permissions?.can_takeover && takeoverOpen ? (
+        <div className="bi-takeover-box" role="group" aria-label="人工接管运行">
+          <p className="bi-muted">
+            人工接管将停止自动处理，并使 worker
+            迟到结果失效；接管只按当前账号权限重查对象与版本，不授予额外权限、不自动写账或确认动作。
+          </p>
+          <label>
+            <span>接管原因（至少 2 字）</span>
+            <input
+              value={takeoverReason}
+              disabled={takingOver}
+              aria-label="接管原因"
+              onChange={(event) => setTakeoverReason(event.target.value)}
+              placeholder="例如：银行事项已线下核实，需停止自动处理"
+            />
+          </label>
+          <p className="bi-muted">接管处理人：当前登录账号（{session.user_name}）</p>
+          {takeoverError ? (
+            <p className="inline-error" role="alert">
+              <TriangleAlert size={16} />
+              {takeoverError}
+            </p>
+          ) : null}
+          <div className="bi-form-actions">
+            <button
+              type="button"
+              className="button primary small"
+              disabled={takingOver || takeoverReason.trim().length < 2}
+              onClick={() => void submitTakeover()}
+            >
+              {takingOver ? '接管中…' : '确认人工接管'}
+            </button>
+            <button
+              type="button"
+              className="button secondary small"
+              disabled={takingOver}
+              onClick={() => {
+                setTakeoverOpen(false);
+                setTakeoverReason('');
+                setTakeoverError('');
+              }}
+            >
+              取消接管
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {takenOver ? (
+        <p className="bi-warn-line" role="status">
+          <ShieldAlert size={15} />
+          运行已人工接管：接管人 {run?.run?.taken_over_by_name ?? run?.run?.taken_over_by ?? '—'}
+          {run?.run?.takeover_reason ? `，原因：${run.run.takeover_reason}` : ''}
+          ；worker 迟到结果作废，不自动重发写动作或确认。请返回原事项人工办理。
+        </p>
       ) : null}
 
       {run && !finding && activeRunStatus !== 'running' ? (
@@ -1017,7 +1410,19 @@ export function BusinessInvestigationPanel({
                 <span className="bi-badge tone-neutral">无可执行写动作 · 仅人工办理入口</span>
               )}
             </div>
-            {!actionRecipe ? (
+            {takenOver && !receipt ? (
+              <div className="bi-no-action">
+                <p className="bi-warn-line">
+                  <TriangleAlert size={15} />
+                  运行已人工接管，当前不提供写动作预览或确认；请返回原事项人工办理，不自动提交、不自动重试。
+                </p>
+                {!actionRecipe && onReturn ? (
+                  <button type="button" className="button secondary" onClick={handleReturn}>
+                    返回原事项
+                  </button>
+                ) : null}
+              </div>
+            ) : !actionRecipe ? (
               <div className="bi-no-action">
                 <p>
                   本调查没有可执行的写动作（不会伪造后端能力或自动改账）。请按上方责任人与下一步，
@@ -1046,7 +1451,7 @@ export function BusinessInvestigationPanel({
                       <span>预览备注（可选）</span>
                       <input
                         value={confirmNote}
-                        disabled={previewing || confirming}
+                        disabled={previewing || confirming || takingOver}
                         onChange={(event) => setConfirmNote(event.target.value)}
                         placeholder="填写预览说明，供审计留痕"
                       />
@@ -1054,7 +1459,7 @@ export function BusinessInvestigationPanel({
                     <button
                       type="button"
                       className="button primary"
-                      disabled={previewing || confirming || !canExecuteAction}
+                      disabled={previewing || confirming || takingOver || !canExecuteAction}
                       onClick={() => void previewAction()}
                     >
                       <Sparkles size={15} />
@@ -1066,7 +1471,7 @@ export function BusinessInvestigationPanel({
                   </div>
                 ) : null}
 
-                {action ? (
+                {action && !needsPreview ? (
                   <div className="bi-action-box">
                     <div className="bi-action-meta">
                       <span className="bi-badge tone-neutral">
@@ -1158,13 +1563,16 @@ export function BusinessInvestigationPanel({
                       </div>
                     ) : null}
 
-                    {action.status === 'prepared' && !action.expired ? (
+                    {action.status === 'prepared' &&
+                    !action.expired &&
+                    !needsPreview &&
+                    !takenOver ? (
                       <div className="bi-confirm-box">
                         <label className="bi-confirm-check">
                           <input
                             type="checkbox"
                             checked={confirmChecked}
-                            disabled={confirming || previewing}
+                            disabled={confirming || previewing || takingOver}
                             onChange={(event) => setConfirmChecked(event.target.checked)}
                           />
                           <span>
@@ -1176,7 +1584,7 @@ export function BusinessInvestigationPanel({
                           <button
                             type="button"
                             className="button primary"
-                            disabled={!confirmChecked || confirming || previewing}
+                            disabled={!confirmChecked || confirming || previewing || takingOver}
                             onClick={() => void confirmAction()}
                           >
                             <CheckCircle2 size={15} />
@@ -1185,7 +1593,7 @@ export function BusinessInvestigationPanel({
                           <button
                             type="button"
                             className="button secondary"
-                            disabled={confirming || previewing}
+                            disabled={confirming || previewing || takingOver}
                             onClick={() => void previewAction()}
                           >
                             重新预览

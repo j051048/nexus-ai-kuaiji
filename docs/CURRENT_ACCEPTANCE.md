@@ -150,3 +150,20 @@ CI 的 Accounting foundation 已接入 tasks PG16/17 矩阵和两个浏览器模
 - 归因边界：b4、b8-b9、opt15、p1、q04 在 dev/preview 完整分片内均失败、隔离通过，指向分片内顺序/共享 SQLite 状态/测试数据副作用依赖；stage20 为 preview 构建产物缺夹具。R3 证明剩余失败不能仅归因于四分片并发，不能以“环境噪声”一笔带过后再称全绿；后续须新候选修复并重新冻结、全量重跑所有门禁（不得跳过/放宽断言或拼接旧结果）。
 - 清理与边界：preview 期间临时 patch `node_modules/esbuild/lib/main.js`（`input.length > 1024 * 1024 && false`，基线 sha `61ec0ba1…`、补丁 sha `9c4bad1f…`），结束已还原并核对 sha；R3 端口 18100/18180…19500/19580 全部空闲、自有进程结束；旧 `.codex/e2e` 128 项/392,019,968 字节移动至 `tmp_test/fsc-opt/20261217-final-r3/quarantine-codex-e2e-pre-run`（move-manifest，未删除）；未提交/推送/部署/接真实服务；未改历史 SQL/checksum 与 `migration-review.json`；未启动新常驻服务。
 - 证据：`tmp_test/fsc-opt/20261217-final-r3/`（`final-evidence-summary.json`、`run_serial_all.sh`、`run_isolated_r3.sh`、`collect_r3.py`、`logs/`、`e2e-shards/`、`e2e-isolated/`）；失败明细 `logs/shards_failures_extracted.json`。captain 已指示 t30 如实收尾并将任务标 completed，不重跑 631×2、不代签 migration-review；最终 R4 统一全量验收待后续任务执行。
+
+## OPT01–OPT16 第四轮验收：R4 最终候选统一验收（t32，2026-12-17）— BLOCKED
+
+**本轮验收中止，不构成通过；发布门禁仍 blocked。** 候选冻结：HEAD `4c852abb035c17dddf7094a05e4f45d29947e7c9`，source 3104/`2843e056b3ffa74ca0ad529d21123c8c88702c3bf77baef20b998092e7c54327`，migration 626/`664fa05534c9c94fa7aaea42e4db1e046135cd45bb6ef75f3396dfbc37ce215e`；报告 `docs/FSC_OPT_FINAL_ACCEPTANCE_20261217_R4.md`，证据 `tmp_test/fsc-opt/20261217-final-r4/`。
+
+| 门槛 | 结果 | 说明 |
+|---|---|---|
+| 静态/迁移检查 | 通过（本轮） | 12 项全部 exit 0（候选指纹、git diff check、迁移幂等、Ruff check/format、Bandit、Python 3.11、env_doctor、public artifacts、secrets、pg_sql_hygiene、test env） |
+| 前端全量 | 通过（本轮） | format/lint/typecheck/Vitest 204 files 1761 tests/build/budget/vercel-build/e2e gate（111 pass）均 exit 0；生产 `dist` 不含 `auth-scope` harness |
+| PG16/17 fresh 库与 A1 | 准备通过；A1 通过 | prep PG16/17 exit 0；A1 升级校验 PG16 `160015`、PG17 `170011` 均 passed |
+| **后端完整回归** | **失败（阻断）** | `test_accounting.py::test_export_receipts_survive_close_and_remain_scoped` 在 `test_accounting.py:356` 失败：`get_export` 返回额外 `read_only`/`synthetic_lineage` 字段（`service.py:1633-1638`，HEAD `4c852abb` 引入），测试仅 pop `ledger_authority`；隔离复跑 1 failed 16.51s，CI 同命令同样失败。按指示停止其余门禁 |
+| PG16/17 门禁链、P01/P02、G2 容量/恢复、qa_mixed、five_entity、浏览器、QA、core/tasks、全量 E2E | **未完成/未运行** | 因后端失败中止；已建 P01 run `a67e6f376127418f9ad75653b1c4273c`（env `825ddd…`，pinned GoTrue）但门禁被终止；不得拼接 R2/R3 或本轮部分结果 |
+| 发布门禁/迁移复核 | **blocked/未完成** | `migration-review.json` 仍为旧快照 pending（612 文件 `39ebd12a…` vs 当前 626/`664fa055…`），不代签；无人工批准/远端 CI；发布 blocked |
+| 外部提交事件 | 已如实记录 | 14:19:30 `4c852abb` 出现、14:19:41 推送 `origin/main`；非本成员所为，本轮无 commit/push、不 reset/force-push；记入 R4 报告 §6 |
+
+- 清理：中止后停止本轮全部自有后台任务；P01 bridge 与四集群已停止（数据保留；`p01-env2` 因中止 gate 的 single-use claim 不得复用）；esbuild 已还原至基线 sha256 `61ec0ba1…`；目标端口空闲；`.codex/e2e` 66 项/280,313,357 字节移至 R4 隔离目录（未删除）；未提交、未推送、未部署、未接真实服务；未改历史 SQL/checksum/`migration-review.json`。
+- 解除阻断：需修复该后端回归（服务契约或测试同步处理只读字段，不得放宽其他断言）并排查完整回归其余结果，形成新候选后从零重跑全部门禁与发布条件；真实外部项仍 **NOT_RUN**。

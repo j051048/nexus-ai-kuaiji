@@ -227,6 +227,26 @@ class AgentOrchestratorService:
             except AccountingError:
                 raise error from None
 
+    def _run_permissions(self, conn, actor, book_id, status):
+        try:
+            self.access.book(conn, actor, book_id, "edit")
+            can_edit = True
+        except AccountingError:
+            can_edit = False
+        return {
+            "can_takeover": bool(can_edit and status != "taken_over"),
+            "can_confirm": bool(can_edit),
+        }
+
+    def _latest_finding_run_status(self, conn, finding_id):
+        row = conn.execute(
+            "SELECT r.status AS status FROM agent_run_findings rf "
+            "JOIN agent_runs r ON r.id=rf.run_id WHERE rf.finding_id=? "
+            "ORDER BY rf.created_at DESC, r.created_at DESC, r.id DESC LIMIT 1",
+            (finding_id,),
+        ).fetchone()
+        return row["status"] if row is not None else None
+
     # ---------------------------------------------------------------- views
     def _run_view(self, conn, row):
         by_status = {
@@ -239,6 +259,13 @@ class AgentOrchestratorService:
             ).fetchall()
         }
         total_findings = sum(by_status.values())
+        taken_over_by_name = None
+        if row["taken_over_by"]:
+            user_row = conn.execute(
+                "SELECT name FROM users WHERE id=?", (row["taken_over_by"],)
+            ).fetchone()
+            if user_row is not None:
+                taken_over_by_name = user_row["name"]
         return {
             "id": row["id"],
             "book_id": row["book_id"],
@@ -256,6 +283,7 @@ class AgentOrchestratorService:
             "created_at": row["created_at"],
             "finished_at": row["finished_at"],
             "taken_over_by": row["taken_over_by"],
+            "taken_over_by_name": taken_over_by_name,
             "taken_over_at": row["taken_over_at"],
             "takeover_reason": row["takeover_reason"],
             "findings_count": total_findings,
@@ -516,6 +544,9 @@ class AgentOrchestratorService:
                         raise AccountingError("该任务已结束但结果不可回放，请查看运行记录", 409)
                     response = dict(stored)
                     response["idempotent_replay"] = True
+                    response["permissions"] = self._run_permissions(
+                        conn, actor, payload.book_id, existing["status"]
+                    )
                     return response
             at = now()
             if run_key:
@@ -597,7 +628,7 @@ class AgentOrchestratorService:
             outcome = self._degraded_outcome(
                 task_type, "任务租约已失效，迟到结果已丢弃，不写入任何发现"
             )
-        return self._finalize_run_work(
+        response = self._finalize_run_work(
             actor,
             payload,
             task_type,
@@ -609,6 +640,12 @@ class AgentOrchestratorService:
             investigation_input,
             lease_lost=lease_lost,
         )
+        if isinstance(response, dict) and isinstance(response.get("run"), dict):
+            with self.db.transaction(actor=actor) as conn:
+                response["permissions"] = self._run_permissions(
+                    conn, actor, payload.book_id, response["run"].get("status")
+                )
+        return response
 
     def _finalize_run_work(
         self,
@@ -669,13 +706,26 @@ class AgentOrchestratorService:
             if (
                 investigation_input is not None
                 and current is not None
-                and current["status"] == "taken_over"
+                and current["status"] != "running"
             ):
-                detail = self._run_detail(conn, book, current)
+                detail = self._run_detail(conn, book, current, actor=actor)
                 detail["late_worker_discarded"] = True
                 detail["idempotent_replay"] = False
                 return detail
             at = now()
+            status = outcome["status"]
+            degraded_reason = str(outcome.get("degraded_reason") or "")[:1000]
+            claim = conn.execute(
+                "UPDATE agent_runs SET status=?, degraded_reason=?, finished_at=? "
+                "WHERE id=? AND status='running'",
+                (status, degraded_reason, at, run_id),
+            )
+            if claim.rowcount != 1:
+                fresh = conn.execute("SELECT * FROM agent_runs WHERE id=?", (run_id,)).fetchone()
+                detail = self._run_detail(conn, book, fresh, actor=actor)
+                detail["late_worker_discarded"] = True
+                detail["idempotent_replay"] = False
+                return detail
             sequence = 2
             for step in outcome["steps"]:
                 self._step(
@@ -703,12 +753,10 @@ class AgentOrchestratorService:
                 "findings_total": len(findings_views),
                 "model_used": False,
             }
-            status = outcome["status"]
-            degraded_reason = str(outcome.get("degraded_reason") or "")[:1000]
             conn.execute(
-                "UPDATE agent_runs SET status=?, summary_json=?, degraded_reason=?, "
-                "finished_at=? WHERE id=?",
-                (status, _json(summary), degraded_reason, at, run_id),
+                "UPDATE agent_runs SET summary_json=?, degraded_reason=?, finished_at=? "
+                "WHERE id=? AND status=?",
+                (_json(summary), degraded_reason, at, run_id, status),
             )
             run_row = conn.execute("SELECT * FROM agent_runs WHERE id=?", (run_id,)).fetchone()
             run_view = self._run_view(conn, run_row)
@@ -726,6 +774,7 @@ class AgentOrchestratorService:
                 "summary": summary,
                 "policy": policy,
                 "idempotent_replay": False,
+                "permissions": self._run_permissions(conn, actor, payload.book_id, status),
             }
             conn.execute(
                 "UPDATE agent_runs SET result_json=? WHERE id=?",
@@ -1789,19 +1838,21 @@ class AgentOrchestratorService:
                 )
         return row
 
-    def list_runs(self, actor, book_id, *, limit=20, offset=0):
+    def list_runs(self, actor, book_id, *, limit=20, offset=0, request_key=None):
         page_bounds(limit, offset)
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, book_id, "read")
             scope = (book["firm_id"], book["company_id"], book_id)
+            where = "firm_id=? AND company_id=? AND book_id=?"
+            if request_key is not None:
+                where += " AND created_by=? AND idempotency_key=?"
+                scope = (*scope, actor.user_id, request_key)
             total = conn.execute(
-                "SELECT COUNT(*) AS total FROM agent_runs WHERE firm_id=? AND "
-                "company_id=? AND book_id=?",
-                scope,
+                f"SELECT COUNT(*) AS total FROM agent_runs WHERE {where}", scope
             ).fetchone()["total"]
             rows = conn.execute(
-                "SELECT * FROM agent_runs WHERE firm_id=? AND company_id=? AND "
-                "book_id=? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+                f"SELECT * FROM agent_runs WHERE {where} "
+                "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
                 (*scope, limit, offset),
             ).fetchall()
             return {
@@ -1818,9 +1869,9 @@ class AgentOrchestratorService:
             if row is None:
                 raise AccountingError("运行记录不存在或无权访问", 404)
             book = self.access.book(conn, actor, row["book_id"], "read")
-            return self._run_detail(conn, book, row)
+            return self._run_detail(conn, book, row, actor=actor)
 
-    def _run_detail(self, conn, book, row):
+    def _run_detail(self, conn, book, row, actor=None):
         findings = []
         for finding in conn.execute(
             "SELECT f.* FROM agent_run_findings rf JOIN agent_findings f "
@@ -1843,6 +1894,11 @@ class AgentOrchestratorService:
             "steps": steps,
             "summary": json.loads(row["summary_json"]) if row["summary_json"] else {},
             "result": json.loads(row["result_json"]) if row["result_json"] else None,
+            **(
+                {"permissions": self._run_permissions(conn, actor, row["book_id"], row["status"])}
+                if actor is not None
+                else {}
+            ),
         }
 
     def list_findings(
@@ -1940,6 +1996,12 @@ class AgentOrchestratorService:
             if finding is None:
                 raise AccountingError("发现不存在或无权访问", 404)
             book = self.access.book(conn, actor, finding["book_id"], "edit")
+            latest_run_status = self._latest_finding_run_status(conn, finding["id"])
+        if latest_run_status == "taken_over":
+            raise AccountingError(
+                "该发现所属运行已由人工接管，不能生成或继续写动作；请人工办理或重新发起调查",
+                409,
+            )
         company_id = book["company_id"]
         suggestion_id = finding["automation_suggestion_id"]
         probe_payload = json.loads(finding["payload_json"]) if finding["payload_json"] else {}
@@ -1984,6 +2046,11 @@ class AgentOrchestratorService:
             if finding["status"] != "suggested" or not finding["action_kind"]:
                 raise AccountingError(
                     "当前发现不可预览写动作（仅待确认的自动建议可预览写动作）", 409
+                )
+            if self._latest_finding_run_status(conn, finding_id) == "taken_over":
+                raise AccountingError(
+                    "该发现所属运行已由人工接管，不能生成或继续写动作；请人工办理或重新发起调查",
+                    409,
                 )
             payload_data = json.loads(finding["payload_json"]) if finding["payload_json"] else {}
             action_kind = finding["action_kind"]
@@ -2183,7 +2250,9 @@ class AgentOrchestratorService:
             row = conn.execute("SELECT * FROM agent_actions WHERE id=?", (action_id,)).fetchone()
             return self._action_view(row)
 
-    def _expire_investigation_action(self, actor, action_id, book_id, error_text):
+    def _expire_investigation_action(
+        self, actor, action_id, book_id, error_text, reason="source_changed"
+    ):
         with self.db.transaction(actor=actor) as conn:
             action = conn.execute("SELECT * FROM agent_actions WHERE id=?", (action_id,)).fetchone()
             if action is None:
@@ -2208,8 +2277,12 @@ class AgentOrchestratorService:
                     "action_expired",
                     finding_id=action["finding_id"],
                     action_id=action_id,
-                    note="来源已变化，原写动作预览失效，未执行写动作",
-                    payload={"reason": "source_changed"},
+                    note=(
+                        "来源已变化，原写动作预览失效，未执行写动作"
+                        if reason == "source_changed"
+                        else "运行已由人工接管，原写动作失效，未执行写动作"
+                    ),
+                    payload={"reason": reason},
                 )
         raise AccountingError(error_text, 409)
 
@@ -2219,6 +2292,15 @@ class AgentOrchestratorService:
         try:
             with self.db.transaction(write=False, actor=actor) as conn:
                 book = self.access.book(conn, actor, action["book_id"], "edit")
+                latest_run_status = self._latest_finding_run_status(conn, finding["id"])
+            if latest_run_status == "taken_over":
+                self._expire_investigation_action(
+                    actor,
+                    action_id,
+                    action["book_id"],
+                    "运行已由人工接管，原写动作不可执行；请人工办理或重新发起调查",
+                    reason="run_taken_over",
+                )
             current = business_investigation.current_source_version(
                 self,
                 actor,
@@ -2335,7 +2417,28 @@ class AgentOrchestratorService:
             now_dt = _parse_dt(at)
             expires_dt = _parse_dt(action["expires_at"])
             pending_error = None
-            if action["status"] != "prepared" or (expires_dt and now_dt and now_dt > expires_dt):
+            run_taken_over = self._latest_finding_run_status(conn, finding["id"]) == "taken_over"
+            if run_taken_over:
+                if action["status"] == "prepared":
+                    conn.execute(
+                        "UPDATE agent_actions SET status='expired', error=?, "
+                        "version=version+1 WHERE id=?",
+                        ("运行已由人工接管，原写动作失效", action_id),
+                    )
+                    self._event(
+                        conn,
+                        actor,
+                        book,
+                        "action_expired",
+                        finding_id=action["finding_id"],
+                        action_id=action_id,
+                        note="运行已由人工接管，原写动作失效，未执行写动作",
+                        payload={"reason": "run_taken_over"},
+                    )
+                pending_error = AccountingError(
+                    "该发现所属运行已由人工接管，原写动作不可执行；请人工办理或重新发起调查", 409
+                )
+            elif action["status"] != "prepared" or (expires_dt and now_dt and now_dt > expires_dt):
                 conn.execute(
                     "UPDATE agent_actions SET status='expired', error=?, "
                     "version=version+1 WHERE id=?",
@@ -2729,34 +2832,82 @@ class AgentOrchestratorService:
             if run is None:
                 raise AccountingError("运行记录不存在或无权访问", 404)
             book = self.access.book(conn, actor, run["book_id"], "edit")
+            try:
+                request_data = json.loads(run["request_json"] or "{}")
+            except ValueError:
+                request_data = {}
+            request_input = request_data.get("input") if isinstance(request_data, dict) else None
+            investigation_input = (
+                request_input.get("investigation") if isinstance(request_input, dict) else None
+            )
+            if run["status"] == "running" and not isinstance(investigation_input, dict):
+                raise AccountingError("任务仍在执行中，无法接管", 409)
+            if run["status"] == "taken_over":
+                raise AccountingError("该运行已由人工接管，不能重复接管", 409)
+        verification = None
+        if isinstance(investigation_input, dict):
+            period = investigation_input.get("period") or book["period"]
+            expected = investigation_input.get("expected_version")
+            try:
+                current_source = business_investigation.current_source_version(
+                    self,
+                    actor,
+                    book,
+                    investigation_input.get("kind"),
+                    investigation_input.get("target_id"),
+                    period,
+                )
+                matches = (
+                    None
+                    if not expected
+                    else bool(current_source == expected or current_source[:16] == expected)
+                )
+                verification = {
+                    "book_id": book["id"],
+                    "kind": investigation_input.get("kind"),
+                    "target_id": investigation_input.get("target_id"),
+                    "period": period,
+                    "expected_version": expected,
+                    "current_source_version": current_source,
+                    "source_matches_expected": matches,
+                    "source_changed_since_expected": bool(matches is False),
+                }
+            except AccountingError as error:
+                verification = {
+                    "book_id": book["id"],
+                    "kind": investigation_input.get("kind"),
+                    "target_id": investigation_input.get("target_id"),
+                    "period": period,
+                    "expected_version": expected,
+                    "current_source_version": None,
+                    "source_matches_expected": None,
+                    "source_changed_since_expected": False,
+                    "source_error": str(error.detail),
+                }
         company_id = book["company_id"]
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, run["book_id"], "edit")
             row = conn.execute("SELECT * FROM agent_runs WHERE id=?", (run_id,)).fetchone()
-            if row["status"] == "running":
-                try:
-                    request_data = json.loads(row["request_json"] or "{}")
-                except ValueError:
-                    request_data = {}
-                request_input = (
-                    request_data.get("input") if isinstance(request_data, dict) else None
-                )
-                investigation_input = (
-                    request_input.get("investigation") if isinstance(request_input, dict) else None
-                )
-                if not isinstance(investigation_input, dict):
-                    raise AccountingError("任务仍在执行中，无法接管", 409)
+            if row is None:
+                raise AccountingError("运行记录不存在或无权访问", 404)
             if row["status"] == "taken_over":
                 raise AccountingError("该运行已由人工接管，不能重复接管", 409)
+            if row["status"] == "running" and not isinstance(investigation_input, dict):
+                raise AccountingError("任务仍在执行中，无法接管", 409)
             at = now()
-            conn.execute(
+            cursor = conn.execute(
                 "UPDATE agent_runs SET status='taken_over', taken_over_by=?, "
                 "taken_over_at=?, takeover_reason=?, finished_at=COALESCE(finished_at, ?) "
-                "WHERE id=?",
-                (actor.user_id, at, payload.reason, at, run_id),
+                "WHERE id=? AND status=? AND taken_over_by IS NULL",
+                (actor.user_id, at, payload.reason, at, run_id, row["status"]),
             )
+            if cursor.rowcount != 1:
+                fresh = conn.execute("SELECT * FROM agent_runs WHERE id=?", (run_id,)).fetchone()
+                if fresh is not None and fresh["status"] == "taken_over":
+                    raise AccountingError("该运行已由人工接管，不能重复接管", 409)
+                raise AccountingError("运行状态已变化，请刷新后重试", 409)
             self._event(
                 conn,
                 actor,
@@ -2764,7 +2915,11 @@ class AgentOrchestratorService:
                 "run_taken_over",
                 run_id=run_id,
                 note="人工接管运行",
-                payload={"reason": payload.reason, "previous_status": row["status"]},
+                payload={
+                    "reason": payload.reason,
+                    "previous_status": row["status"],
+                    "takeover_verification": verification,
+                },
             )
             self._audit(
                 conn,
@@ -2772,10 +2927,16 @@ class AgentOrchestratorService:
                 book,
                 "agent.run.takeover",
                 run_id,
-                {"reason": payload.reason, "previous_status": row["status"]},
+                {
+                    "reason": payload.reason,
+                    "previous_status": row["status"],
+                    "takeover_verification": verification,
+                },
             )
             fresh = conn.execute("SELECT * FROM agent_runs WHERE id=?", (run_id,)).fetchone()
-            return self._run_detail(conn, book, fresh)
+            detail = self._run_detail(conn, book, fresh, actor=actor)
+            detail["takeover_verification"] = verification
+            return detail
 
     # ------------------------------------------------------ evaluation/overview
     def evaluation(self, actor, book_id):

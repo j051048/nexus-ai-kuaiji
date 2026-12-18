@@ -320,6 +320,48 @@ def _apply_chuguan(conn, actor, *, company_id, book_id, channel, external_key, r
     label = CHANNEL_LABELS.get(channel, channel)
     links = []
     issues: list[tuple[str, str]] = []
+    if channel == "chuguan_receivable" and record.get("contract_no"):
+        contract_no = record["contract_no"]
+        contract = conn.execute(
+            "SELECT record_json FROM connector_records WHERE firm_id = ? AND company_id = ? "
+            "AND channel = 'chuguan_contract' AND external_key = ?",
+            (firm_id, company_id, contract_no),
+        ).fetchone()
+        if contract is not None:
+            try:
+                contract_amount = int(json.loads(contract["record_json"]).get("amount_cents", 0))
+            except (TypeError, ValueError, json.JSONDecodeError):
+                contract_amount = 0
+            existing_total = 0
+            rows = conn.execute(
+                "SELECT record_json FROM connector_records WHERE firm_id = ? AND company_id = ? "
+                "AND channel = 'chuguan_receivable' AND id <> ? AND record_json IS NOT NULL",
+                (firm_id, company_id, record_id),
+            ).fetchall()
+            for row in rows:
+                try:
+                    item = json.loads(row["record_json"])
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                if str(item.get("contract_no") or "") == contract_no:
+                    existing_total += int(item.get("amount_cents") or 0)
+            amount = int(record.get("amount_cents") or 0)
+            if contract_amount > 0 and existing_total + amount > contract_amount:
+                issues.append(
+                    (
+                        "other",
+                        f"出管合同 {contract_no} 已有应收清单 {existing_total / 100:.2f} 元，"
+                        f"加上本行 {amount / 100:.2f} 元超过合同金额 "
+                        f"{contract_amount / 100:.2f} 元，疑似合同推算与应收清单重复计入，"
+                        "已阻断业务联动",
+                    )
+                )
+                return _result(
+                    [],
+                    issues,
+                    source_ref=external_key,
+                    title=f"{label} {external_key} 重复计入阻断",
+                )
     if channel == "chuguan_contract":
         links.append(
             {
@@ -423,6 +465,46 @@ def _apply_payment(
         record.get("invoice_amount_cents", 0)
     ) not in (0, amount):
         issues.append(("amount_mismatch", "已核验发票金额与付款金额不一致"))
+    if channel == "weaver_oa_paid":
+        oa_approval_no = str(record.get("approval_no") or "").strip()
+        prior_rows = conn.execute(
+            "SELECT id, auxiliary_json, supplier_name, amount_cents, invoice_no "
+            "FROM payment_ledger_entries WHERE firm_id = ? AND company_id = ? "
+            "AND book_id = ? AND source_type = 'oa_paid_list' AND status = 'imported'",
+            (firm_id, company_id, book_id),
+        ).fetchall()
+        prior_duplicate_id = ""
+        for prior in prior_rows:
+            try:
+                aux = json.loads(prior["auxiliary_json"] or "{}")
+            except (TypeError, ValueError, json.JSONDecodeError):
+                aux = {}
+            prior_approval = str(aux.get("approval_no") or "").strip()
+            if oa_approval_no and prior_approval == oa_approval_no:
+                prior_duplicate_id = prior["id"]
+                break
+            if (
+                invoice_no
+                and prior["invoice_no"] == invoice_no
+                and prior["supplier_name"] == supplier[:160]
+                and int(prior["amount_cents"]) == amount
+            ):
+                prior_duplicate_id = prior["id"]
+                break
+        if prior_duplicate_id:
+            issues.append(
+                (
+                    "other",
+                    f"该 OA 已付清单对应的审批单 {oa_approval_no or '-'} 或发票 {invoice_no or '-'} "
+                    f"已在付款台账入账（{prior_duplicate_id}），不得再次触发付款；已阻断付款台账落账",
+                )
+            )
+            return _result(
+                [],
+                issues,
+                source_ref=source_ref,
+                title=f"{label} {external_key} 重复已付阻断",
+            )
     if not record.get("account_code") or not record.get("counter_account_code"):
         issues.append(("incomplete", "缺少核算科目映射（核算科目/对方科目）"))
     approval_verified = False
@@ -481,6 +563,7 @@ def _apply_payment(
         book,
         actor,
         source_key=source_key,
+        period=record["payment_date"][:7],
         source_type="oa_paid_list",
         source_ref=source_ref,
         approval_status="approved" if approval_verified else "unknown",

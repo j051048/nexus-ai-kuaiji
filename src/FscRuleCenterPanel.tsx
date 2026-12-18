@@ -16,12 +16,34 @@ import {
   type FscTriagePolicy,
 } from './fsc-triage';
 import type { Session } from './types';
+import {
+  FORMAL_RULE_STATEMENT,
+  LOCAL_INDUSTRY_NOTICE,
+  LOCAL_POLICY_NOTICE,
+  LOCAL_POLICY_RESET_NOTICE,
+  LOCAL_PREFERENCE_DISCLAIMER,
+  formalRuleEndpoint,
+  formalRuleStatusLabel,
+  formalRuleVersionLabel,
+} from './fsc-rule-center';
 import './fsc-rule-center.css';
 
 interface CompanyRow {
   id: string;
   name: string;
   status?: string;
+}
+
+interface FormalRuleRow {
+  id: string;
+  subject: string;
+  version: number;
+  status: string;
+  period_from: string;
+  period_to: string;
+  authority_source: string;
+  authority_ref: string;
+  updated_at?: string;
 }
 
 export default function FscRuleCenterPanel({ session }: { session: Session }) {
@@ -33,6 +55,10 @@ export default function FscRuleCenterPanel({ session }: { session: Session }) {
   );
   const [policy, setPolicy] = useState<FscTriagePolicy>(() => readTriagePolicy());
   const [savedNotice, setSavedNotice] = useState('');
+  const [selectedCompanyId, setSelectedCompanyId] = useState('');
+  const [formalRules, setFormalRules] = useState<FormalRuleRow[]>([]);
+  const [formalLoading, setFormalLoading] = useState(false);
+  const [formalError, setFormalError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -40,7 +66,11 @@ export default function FscRuleCenterPanel({ session }: { session: Session }) {
     setError('');
     void api<{ companies: CompanyRow[] }>('/companies', session, { signal: controller.signal })
       .then((res) => {
-        if (!controller.signal.aborted) setCompanies(res.companies ?? []);
+        if (!controller.signal.aborted) {
+          const rows = res.companies ?? [];
+          setCompanies(rows);
+          setSelectedCompanyId((current) => current || rows[0]?.id || '');
+        }
       })
       .catch((failure) => {
         if (!controller.signal.aborted) setError(errorMessage(failure));
@@ -51,22 +81,45 @@ export default function FscRuleCenterPanel({ session }: { session: Session }) {
     return () => controller.abort();
   }, [session]);
 
+  useEffect(() => {
+    if (!selectedCompanyId) {
+      setFormalRules([]);
+      return;
+    }
+    const controller = new AbortController();
+    setFormalLoading(true);
+    setFormalError('');
+    void api<{ rules: FormalRuleRow[] }>(formalRuleEndpoint(selectedCompanyId), session, {
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!controller.signal.aborted) setFormalRules(res.rules ?? []);
+      })
+      .catch((failure) => {
+        if (!controller.signal.aborted) setFormalError(errorMessage(failure));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setFormalLoading(false);
+      });
+    return () => controller.abort();
+  }, [selectedCompanyId, session]);
+
   function handleIndustryChange(companyId: string, kind: FscIndustryKind) {
     saveCompanyIndustry(companyId, kind);
     setIndustryMap((prev) => ({ ...prev, [companyId]: kind }));
-    setSavedNotice('子公司业态插件配置已保存，打开该公司总账与报税页即刻生效。');
+    setSavedNotice(LOCAL_INDUSTRY_NOTICE);
   }
 
   function handleSavePolicy(next: FscTriagePolicy) {
     saveTriagePolicy(next);
     setPolicy(next);
-    setSavedNotice('绿通合规包与高风险红线规则已保存，待办收件箱与批量复核台即刻生效。');
+    setSavedNotice(LOCAL_POLICY_NOTICE);
   }
 
   function handleResetPolicy() {
     saveTriagePolicy(DEFAULT_TRIAGE_POLICY);
     setPolicy(DEFAULT_TRIAGE_POLICY);
-    setSavedNotice('已恢复集团共享中心默认绿通与红线拦截规则。');
+    setSavedNotice(LOCAL_POLICY_RESET_NOTICE);
   }
 
   return (
@@ -83,13 +136,17 @@ export default function FscRuleCenterPanel({ session }: { session: Session }) {
         </p>
       )}
 
+      <p className="field-help" role="note">
+        {LOCAL_PREFERENCE_DISCLAIMER}
+      </p>
+
       <section className="fsc-rule-card" aria-label="子公司业态插件配置矩阵">
         <header className="fsc-rule-card-head">
           <Building2 size={18} aria-hidden="true" />
           <div>
-            <h2>子公司业态档案配置（90% 通用主干 + 10% 业态动态插件）</h2>
+            <h2>子公司业态展示偏好（个人本机，不改变正式口径）</h2>
             <p>
-              为集团旗下各子公司指定对应行业业态；打开对应公司账套时自动加载该业态专属核算与涉税指引，切换其他公司自动隐藏、绝不串台。
+              为当前浏览器指定各子公司的展示业态；仅影响本机展示摘要，不修改正式科目、金额、复核路径或服务端口径规则，切换其他公司自动隐藏、绝不串台。
             </p>
           </div>
         </header>
@@ -149,9 +206,9 @@ export default function FscRuleCenterPanel({ session }: { session: Session }) {
         <header className="fsc-rule-card-head">
           <ShieldCheck size={18} aria-hidden="true" />
           <div>
-            <h2>绿通合规包阈值与高风险红线拦截规则</h2>
+            <h2>绿通与红线展示偏好（仅个人本机，不构成正式规则）</h2>
             <p>
-              满足绿通条件的小额真票单据自动进入“绿通合规包”供主管一键批量放行；命中下方任一红线则强制标红拦截、须人工逐笔严审。
+              以下阈值与开关仅影响当前浏览器中的待办分流展示，不修改正式科目、金额、复核路径、审批边界或服务端规则状态。正式规则须通过服务端版本化配置，经试算、差异预览、另一授权人确认并在有效期内启用。
             </p>
           </div>
         </header>
@@ -225,9 +282,81 @@ export default function FscRuleCenterPanel({ session }: { session: Session }) {
           </span>
           <button type="button" className="button secondary small" onClick={handleResetPolicy}>
             <RotateCcw size={14} aria-hidden="true" />
-            恢复默认规则
+            恢复默认个人展示偏好
           </button>
         </footer>
+      </section>
+
+      <section className="fsc-rule-card" aria-label="正式口径规则服务端版本化">
+        <header className="fsc-rule-card-head">
+          <ShieldCheck size={18} aria-hidden="true" />
+          <div>
+            <h2>正式口径规则（服务端版本化，只读）</h2>
+            <p>{FORMAL_RULE_STATEMENT}</p>
+          </div>
+        </header>
+        {companies.length > 0 && (
+          <label className="field">
+            <span>查看公司的正式口径规则</span>
+            <select
+              aria-label="正式口径规则公司"
+              value={selectedCompanyId}
+              onChange={(event) => setSelectedCompanyId(event.target.value)}
+            >
+              {companies.map((company) => (
+                <option key={company.id} value={company.id}>
+                  {company.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {formalLoading ? (
+          <div className="loading-block" role="status">
+            <Spinner />
+            正在读取服务端版本化口径规则…
+          </div>
+        ) : formalError ? (
+          <p className="form-error" role="alert">
+            {formalError}
+          </p>
+        ) : formalRules.length === 0 ? (
+          <p className="field-help">
+            当前公司暂无服务端版本化口径规则；本地展示偏好无法新增、试算或启用正式规则。
+          </p>
+        ) : (
+          <div className="fsc-industry-table-wrap">
+            <table className="fsc-industry-table">
+              <thead>
+                <tr>
+                  <th>事项</th>
+                  <th>版本</th>
+                  <th>状态</th>
+                  <th>有效期</th>
+                  <th>权威来源 / 来源引用</th>
+                  <th>更新时间</th>
+                </tr>
+              </thead>
+              <tbody>
+                {formalRules.map((rule) => (
+                  <tr key={rule.id}>
+                    <td>{rule.subject}</td>
+                    <td>{formalRuleVersionLabel(rule.version)}</td>
+                    <td>{formalRuleStatusLabel(rule.status)}</td>
+                    <td>
+                      {rule.period_from} 至 {rule.period_to}
+                    </td>
+                    <td>
+                      {rule.authority_source}
+                      {rule.authority_ref ? ` / ${rule.authority_ref}` : ''}
+                    </td>
+                    <td>{rule.updated_at ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

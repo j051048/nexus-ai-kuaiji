@@ -187,6 +187,13 @@ interface WorkspaceRouteApp {
   queueTarget: string;
   queueJobTarget: string;
   documentsTarget?: DocumentsJumpTarget;
+  onDeskOpen: (target: DocumentsJumpTarget) => void;
+  onDocumentScope: (
+    book: import('./types').Book | undefined,
+    section: string,
+    documentId?: string,
+    version?: string,
+  ) => void;
   initialCaseId: string;
   setInitialCaseId: (value: string) => void;
   caseTarget?: CaseTarget;
@@ -339,6 +346,8 @@ export function WorkspaceRouteContent({
     queueTarget,
     queueJobTarget,
     documentsTarget,
+    onDeskOpen,
+    onDocumentScope,
     initialCaseId,
     setInitialCaseId,
     caseTarget,
@@ -577,6 +586,17 @@ export function WorkspaceRouteContent({
         />
       ) : routeView === 'workbench' ? (
         <RoleWorkbench
+          key={[session.scope_key, workCompany, workPeriod, workPerspective].join(':')}
+          companyId={workCompany}
+          period={workPeriod}
+          onDeskOpen={onDeskOpen}
+          onPhoto={(companyId, period) => {
+            setWorkCompany(companyId);
+            setWorkPeriod(period);
+            setWorkBook('');
+            openNewIntake('reimbursement');
+          }}
+          onBusyChange={changeBusinessBusy}
           session={session}
           profile={profile}
           profileError={profileError}
@@ -590,6 +610,11 @@ export function WorkspaceRouteContent({
         />
       ) : routeView === 'documents' ? (
         <DocumentsWorkbench
+          key={session.scope_key}
+          onDocumentScope={onDocumentScope}
+          onReturnDesk={() =>
+            progress.origin?.route.view === 'workbench' ? returnToWork() : navigate('workbench')
+          }
           session={session}
           onNavigate={navigate}
           canOpenAccounting={canSeeAccounting}

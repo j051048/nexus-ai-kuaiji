@@ -25,9 +25,9 @@ describe('B10 Demo 业务菜单状态与权限入口', () => {
     const byId = new Map(demoBusinessMenus.map((item) => [item.id, item]));
     expect(demoBusinessMenus).toHaveLength(11);
     expect(demoBusinessStateLabels).toEqual({
-      implemented: '已实现',
-      partial: '部分实现',
-      planned: '规划中',
+      implemented: '可办理',
+      partial: '限部分业务',
+      planned: '暂未开放',
     });
     expect(
       demoBusinessMenus.filter((item) => item.state === 'implemented').map((item) => item.label),
@@ -102,10 +102,10 @@ describe('B10 Demo 业务菜单状态与权限入口', () => {
         onOpenFormalBooks: () => {},
       }),
     );
-    expect(all).toContain('Demo 业务菜单（11 项）');
-    expect(all).toContain('当前岗位可见 11 / 11 项');
-    expect(all).toContain('已实现');
-    expect(all).toContain('部分实现');
+    expect(all).toContain('更多业务入口');
+    expect(all).toContain('共 11 项');
+    expect(all).toContain('可办理');
+    expect(all).toContain('限部分业务');
     expect(all).toContain('电子凭证归档');
     expect(all).toContain('经营报表');
 
@@ -115,7 +115,7 @@ describe('B10 Demo 业务菜单状态与权限入口', () => {
         onNavigate: () => {},
       }),
     );
-    expect(restricted).toContain('当前岗位可见 6 / 11 项');
+    expect(restricted).toContain('共 6 项');
     expect(restricted).not.toContain('经营报表');
     expect(restricted).not.toContain('科目余额表');
     expect(restricted).not.toContain('电子凭证归档');

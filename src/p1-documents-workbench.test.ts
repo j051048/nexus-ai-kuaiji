@@ -130,7 +130,7 @@ describe('P0 六岗位视角与单据入口', () => {
     expect(html).toContain('岗位工作台 · 复核主管');
     expect(html).toContain('复核主管工作台');
     expect(html).toContain('切换岗位视角');
-    expect(html).toContain('视角只切换导航与说明，不改变服务端权限');
+    expect(html).toContain('只筛选已授权的工作，切换岗位不会增加权限。');
     const plain = renderToStaticMarkup(
       createElement(RoleWorkbench, {
         session: session as never,
@@ -382,6 +382,7 @@ describe('P1 前端单据工作台（纯函数与首屏）', () => {
     );
     expect(html).toContain('单据工作台');
     expect(html).toContain('收入确认单');
-    expect(html).toContain('Demo 业务菜单');
+    expect(html).toContain('更多业务入口');
+    expect(html).not.toContain('Demo 业务菜单');
   });
 });

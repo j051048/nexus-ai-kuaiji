@@ -39,6 +39,10 @@ TABLE_FIELDS = {
         "receipt_amount_cents amount_cents return_total_cents decision checks_json "
         "failed_json note supersedes_id verified_by verified_at"
     ),
+    "writeoff_intakes": (
+        "id firm_id company_id book_id period kind bank filename content bank_account_id "
+        "account fingerprint sha256 created_by created_at"
+    ),
     "writeoff_bank_files": (
         "id firm_id company_id book_id bank kind filename sha256 idempotency_key "
         "total_rows imported_rows duplicate_rows rejected_rows exception_count "
@@ -124,6 +128,7 @@ HASHED_FIELDS = {
         "failed_json",
         "note",
     ),
+    "writeoff_intakes": ("filename", "content", "account", "fingerprint", "sha256"),
     "writeoff_bank_files": ("filename", "sha256", "idempotency_key", "reason"),
     "writeoff_receipts": (
         "external_key",

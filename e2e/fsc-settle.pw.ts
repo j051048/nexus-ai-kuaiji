@@ -1,0 +1,193 @@
+import { test, expect, type Page } from '@playwright/test';
+import { pinPersona } from './n04-tax-fixtures';
+import { checked, formalFixture, reviewedManual } from './formal-fixtures';
+
+for (const width of [1366, 390]) {
+  test(
+    width + ' 同一笔 14400 元从出纳交接、核算确认到独立复核过账',
+    async ({ request, browser, baseURL }, info) => {
+      test.setTimeout(150000);
+      const { book, company, headers, accounts, ledger, reviewer } = await formalFixture(
+        request,
+        true,
+        '核销交接',
+      );
+      const id = book.id;
+      const post = async (path: string, data: Record<string, unknown>) =>
+        checked(await request.post('/api/' + path, { headers, data }));
+      const ar = await post('opening/accounts', {
+        ledger_id: ledger.id,
+        code: '1122',
+        name: '应收账款',
+        category: 'asset',
+        normal_balance: 'debit',
+        effective_from: '2026-01',
+        effective_to: '2026-12',
+        reason: '合成应收核销',
+      });
+      await reviewedManual(request, headers, reviewer, {
+        book_id: id,
+        command_key: crypto.randomUUID(),
+        voucher_date: '2026-10-01',
+        description: '合成应收往来',
+        reason: '独立确认虚构往来',
+        lines: [
+          { account_id: ar.id, account_version: 1, debit: '14400.00' },
+          { account_id: accounts[1].id, account_version: 1, credit: '14400.00' },
+        ],
+      });
+      const control = {
+        book_id: id,
+        kind: 'receivable',
+        control_account_id: ar.id,
+        control_account_version: 1,
+        reason: '合成应收核销',
+      };
+      await post('subledger/control-accounts', { ...control, effective_from: '2026-10' });
+      const customer = await post('books/' + id + '/ledger/entities', {
+        kind: 'counterparty',
+        code: 'CUST01',
+        name: '合成客户甲',
+      });
+      const bank = await post('subledger/bank-accounts', {
+        book_id: id,
+        name: '收款户',
+        ledger_account_id: accounts[0].id,
+        ledger_account_version: 1,
+        reason: '合成银行账户',
+      });
+      const item = await post('subledger/items', {
+        ...control,
+        counterparty_id: customer.id,
+        original_date: '2026-10-01',
+        due_date: '2026-10-28',
+        amount: '14400.00',
+      });
+      const balance = async () =>
+        (
+          await checked(
+            await request.get('/api/subledger/items/' + item.id + '/workspace?book_id=' + id, {
+              headers,
+            }),
+            200,
+          )
+        ).item.remaining_cents;
+      for (const [user, role, duty] of [
+        ['desk-cash', 'viewer', 'funds_operator'],
+        ['desk-registrar', 'editor', 'accounting_operator'],
+      ]) {
+        await checked(
+          await request.put('/api/books/' + id + '/members/' + user, { headers, data: { role } }),
+          200,
+        );
+        await checked(
+          await request.put('/api/books/' + id + '/duty-roles/' + user, {
+            headers,
+            data: { role: duty, reason: '合成岗位验收' },
+          }),
+          200,
+        );
+      }
+      const pages: Page[] = [];
+      async function enter(persona: string) {
+        const page = await browser.newPage({
+          baseURL,
+          viewport: { width, height: width === 390 ? 844 : 768 },
+        });
+        pages.push(page);
+        await pinPersona(page, persona);
+        await page.goto('/');
+        await page.getByRole('button', { name: '导入资料', exact: true }).click({ timeout: 20000 });
+        const work = page.getByRole('region', { name: '资料导入中心' });
+        await work.getByLabel('办理账套').selectOption(id, { timeout: 8000 });
+        return work;
+      }
+      try {
+        const cash = await enter('desk-cash');
+        for (const [kind, content] of [
+          [
+            'bank_statement',
+            '交易流水号,交易日期,账户名称,账号,对方户名,对方账号,借贷标志,发生额,账户余额,摘要,附言,关联合同号,关联回单号\nLS-01,2026-10-15,' +
+              company.name +
+              ',622200009999,合成客户甲,622200001111,贷,14400.00,14400.00,规费,规费,HT-01,HX-03',
+          ],
+          [
+            'bank_receipt',
+            '回单编号,交易日期,回单类型,付款人名称,付款人账号,收款人名称,收款人账号,金额,用途,摘要,关联合同号\nHX-03,2026-10-15,收款,合成客户甲,622200001111,' +
+              company.name +
+              ',622200009999,14400.00,规费,规费,HT-01',
+          ],
+        ]) {
+          await cash.getByRole('combobox', { name: '资料类型' }).selectOption(kind, { timeout: 8000 });
+          if (kind === 'bank_statement') await cash.getByLabel('银行账户').selectOption(bank.id);
+          await cash.getByLabel('本方账号').fill('622200009999');
+          await cash
+            .getByLabel('选择银行文件')
+            .setInputFiles({
+              name: kind + '.csv',
+              mimeType: 'text/csv',
+              buffer: Buffer.from(content),
+            });
+          await cash.getByText('一键匹配收款').click();
+          await cash.getByText('确认并交接').click({ timeout: 5000 });
+          await expect(cash.getByText(/已交接，待/)).toBeVisible();
+          if (kind === 'bank_statement') await cash.getByText('继续上传').click();
+        }
+        const audit = await enter('reviewer');
+        const author = await enter('desk-registrar');
+        for (const [work, name] of [
+          [audit, 'bank_statement.csv'],
+          [author, 'bank_receipt.csv'],
+        ] as const) {
+          await work.getByText(name, { exact: true }).click({ timeout: 5000 });
+          await work.getByText('确认登记', { exact: true }).click({ timeout: 5000 });
+          await expect(work.getByText(/已登记，尚未核销/)).toBeVisible();
+        }
+        await author.getByText('去核销收款').first().click();
+        const work = author.locator('.writeoff-workbench');
+        await work.getByText('读取系统匹配建议').click({ timeout: 10000 });
+        await work.getByText('按建议建单').first().click({ timeout: 5000 });
+        const created = author
+          .page()
+          .waitForResponse(
+            (r) => r.url().endsWith('/writeoff/orders') && r.request().method() === 'POST',
+            { timeout: 8000 },
+          );
+        await author.getByText('创建核销单草稿', { exact: true }).click({ timeout: 5000 });
+        const response = await created;
+        expect(response.ok(), await response.text()).toBeTruthy();
+        const order = (await response.json()).order.id;
+        await work.getByText('接受建议', { exact: true }).click({ timeout: 5000 });
+        await expect(work.getByText('已接受建议').first()).toBeVisible();
+        async function confirm(page: Page, action: string, submit: string) {
+          await page.getByRole('button', { name: action, exact: true }).click({ timeout: 8000 });
+          const dlg = page.getByRole('dialog', { name: action, exact: true });
+          if (action !== '过账并核销')
+            await dlg.locator('textarea').fill('核对虚构应收、回单流水、分配与分录');
+          await dlg.getByRole('button', { name: submit, exact: true }).click();
+          await expect(dlg).toHaveCount(0);
+        }
+        await confirm(author.page(), '确认核销', '确认核销');
+        expect(await balance()).toBe(1440000);
+        await audit.page().goto('/workspace/home');
+        await audit.page().getByLabel('筛选待办类型').selectOption('writeoff', { timeout: 10000 });
+        await audit
+          .page()
+          .locator('[data-task-key="writeoff:' + order + '"]')
+          .getByRole('button', { name: '办理回单核销' })
+          .click({ timeout: 8000 });
+        await confirm(audit.page(), '凭证复核', '通过复核');
+        expect(await balance()).toBe(1440000);
+        await confirm(audit.page(), '过账并核销', '确认过账并核销');
+        expect(await balance()).toBe(0);
+        await expect(audit.page().getByText('已过账').first()).toBeVisible();
+        await audit.page().screenshot({ path: info.outputPath('posted.png'), fullPage: true });
+        expect(
+          await audit.page().evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+      } finally {
+        await Promise.all(pages.map((p) => p.close()));
+      }
+    },
+  );
+}

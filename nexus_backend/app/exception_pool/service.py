@@ -49,7 +49,7 @@ class ExceptionPoolService:
     def __init__(self, db, intelligence=None):
         self.db = db
         self.access = AccessControl()
-        self.intelligence = intelligence or IntelligenceService(db)
+        self.intelligence = intelligence
 
     # ------------------------------------------------------------ permissions
     def _visible_company_ids(self, conn, actor):
@@ -539,6 +539,16 @@ class ExceptionPoolService:
             "can_reopen": item["status"] == "resolved" and manageable and not merged_into,
             "can_merge": manageable and item["status"] != "resolved" and not merged_into,
         }
+        if item["dedup_key"].startswith("fleet:"):
+            for flag in (
+                "can_assign",
+                "can_claim",
+                "can_start",
+                "can_resolve",
+                "can_reopen",
+                "can_merge",
+            ):
+                detail["permissions"][flag] = False
         if merged_into:
             target = self._fetch_item(conn, merged_into)
             if target is not None:
@@ -783,7 +793,7 @@ class ExceptionPoolService:
             offset = 0
             total = 0
             while offset < 1000:
-                page = self.intelligence.exceptions(
+                page = (self.intelligence or IntelligenceService(self.db, storage=None)).exceptions(
                     actor, company_id=company_id, limit=100, offset=offset
                 )
                 batch = page.get("findings") or []
@@ -1197,6 +1207,11 @@ class ExceptionPoolService:
         return detail
 
     # ----------------------------------------------------------------- actions
+    @staticmethod
+    def _check_manual_item(row):
+        if row["dedup_key"].startswith("fleet:"):
+            raise AccountingError("车队退补须回欠费结算原单复检和收回回执", 409)
+
     def assign(self, actor, item_id, payload):
         company_id = self._item_company(actor, item_id)
         at = now()
@@ -1208,6 +1223,7 @@ class ExceptionPoolService:
             self._require_manage(conn, actor, company_id)
             row = self._require_item(conn, item_id, for_update=True)
             self._check_version(row, payload.expected_version)
+            self._check_manual_item(row)
             if row["status"] == "resolved":
                 raise AccountingError("已解决的异常不能分派，请先重新打开", 409)
             if not self._assignee_allowed(conn, actor, company_id, payload.assignee_id):
@@ -1256,6 +1272,7 @@ class ExceptionPoolService:
             self.access.company(conn, actor, company_id)
             row = self._require_item(conn, item_id, for_update=True)
             self._check_version(row, payload.expected_version)
+            self._check_manual_item(row)
             if row["status"] != "open":
                 raise AccountingError("只有待处理异常可以认领", 409)
             if row["assignee_id"] and row["assignee_id"] != actor.user_id:
@@ -1298,6 +1315,7 @@ class ExceptionPoolService:
             self.access.company(conn, actor, company_id)
             row = self._require_item(conn, item_id, for_update=True)
             self._check_version(row, payload.expected_version)
+            self._check_manual_item(row)
             if row["status"] not in ("open", "acknowledged"):
                 raise AccountingError("当前状态不能开始处理", 409)
             manageable = self._can_manage(conn, actor, company_id)
@@ -1365,6 +1383,7 @@ class ExceptionPoolService:
             self.access.company(conn, actor, company_id)
             row = self._require_item(conn, item_id, for_update=True)
             self._check_version(row, payload.expected_version)
+            self._check_manual_item(row)
             if row["status"] == "resolved":
                 raise AccountingError("该异常已解决，不能重复解决", 409)
             manageable = self._can_manage(conn, actor, company_id)
@@ -1423,6 +1442,7 @@ class ExceptionPoolService:
             self._require_manage(conn, actor, company_id)
             row = self._require_item(conn, item_id, for_update=True)
             self._check_version(row, payload.expected_version)
+            self._check_manual_item(row)
             if row["status"] != "resolved":
                 raise AccountingError("只有已解决的异常可以重新打开", 409)
             if row["merged_into"]:
@@ -1474,6 +1494,7 @@ class ExceptionPoolService:
             self._require_manage(conn, actor, company_id)
             target = self._require_item(conn, item_id, for_update=True)
             self._check_version(target, payload.expected_version)
+            self._check_manual_item(target)
             if target["merged_into"]:
                 raise AccountingError("该异常已被合并到其他异常，不能作为合并目标", 409)
             if target["status"] == "resolved":
@@ -1481,6 +1502,8 @@ class ExceptionPoolService:
             if payload.duplicate_item_id == item_id:
                 raise AccountingError("不能将异常合并到自身", 422)
             duplicate = self._fetch_item(conn, payload.duplicate_item_id, for_update=True)
+            if duplicate is not None:
+                self._check_manual_item(duplicate)
             if (
                 duplicate is None
                 or duplicate["firm_id"] != target["firm_id"]

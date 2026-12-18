@@ -1043,3 +1043,51 @@
 - esbuild：preview 前临时 patch `node_modules/esbuild/lib/main.js` 大输入阈值（`input.length > 1024 * 1024 && false`），探针 build exit 0；补丁 sha `9c4bad1f48bc577bcbe16fc23abf186817079452a230718b8780fc6670f31240`，结束由 EXIT trap 还原为基线 sha `61ec0ba144ff93f4bf0e96ad6fab6f430ede0aa13e27ace8063ed63ba416b3cd`（`logs/esbuild_restore.log`、`final-evidence-summary.json` esbuild.restored_to_original=true）；`node_modules` 不在候选指纹内。
 - 清理与边界：R3 端口（18100/18180…19500/19580）全部空闲，自有 runner/Playwright 进程均结束；未停止共享/他人服务或清理他人证据；旧 `.codex/e2e` 128 项（41 个 `accounting-*.db` 等，392,019,968 字节）移动至 `tmp_test/fsc-opt/20261217-final-r3/quarantine-codex-e2e-pre-run/`（`move-manifest.json`，未删除），R3 新 DB 保留在 `.codex/e2e`；未提交、未推送、未部署、未接真实服务、未改历史 SQL/checksum；未启动新常驻服务；`collect_r3.py` 复核 `fingerprint_matches_start=true`、`git_diff_check_exit=0`。
 - 后续：captain 已指示 t30 如实收尾并标 completed（不再重跑 631×2、不代签 migration-review、不改产品/测试）；t31 将据 R3 结果补全范围，t32 在 t31 完成复核后执行最终 R4 统一全量验收（须新候选修复后重新冻结并执行全部门禁，不得拼接旧结果）。
+
+---
+
+## 最终验收后确定性 E2E 修复（R3 修复轮 t31，2026-12-17）
+
+- 执行人：workflow-engineer（attempt `cb9225e5-2fa6-4fcd-9657-eb672328757c`）；任务：修复 t17 R3 最终验收报告的 6 类确定性 E2E 失败（b4、b8-b9、opt15×2、p1×2、q04×2、stage20 preview 1 例）；未改产品源码、未改历史 SQL/checksum、未放宽断言/跳过测试。证据根：`tmp_test/fsc-opt/20261217-r3-fixes/`。
+- 红证据（复用 R3 串行全量）：dev-shard1（b4、b8-b9）、dev-shard2（opt15 选项 1→0、p1 行不可见/90s 超时、q04 `toBeTruthy` 得 undefined）、preview-shard3（stage20 夹具页等待超时）；明细见 `docs/FSC_OPT_FINAL_ACCEPTANCE_20261217_R3.md` 与 `tmp_test/fsc-opt/20261217-final-r3/e2e-shards/*/report.json`。
+- 根因定位：共享 E2E 库中前置用例（如 `opt09-annual-matrix.spec.ts` 创建的 `000 OPT09 年度矩阵…` 等名称更靠前的账套）使各页面默认第一本账套与复核/经办初始账套不一致，导致草稿/待办/异常/职责矩阵落到不同账套；`q04` 的 `/api/delivery/followups?limit=50` 在共享库中超出首页条数；`stage20` preview 因 `vite.config.ts` 的 `E2E_LOCAL_ISOLATION=1` 构建输入缺少 `e2e/fixtures/auth-scope-harness.html`（源码存在、`dist/e2e/fixtures/` 缺失）。
+- 修复内容：
+  - 新增 `e2e/seed-book.ts`：`seedBookId(request)` 分页遍历 `/api/workbench?limit=100` 精确定位种子账套 `宁波澄光精密科技有限公司 · 2026-10`；`selectSeedBook(page, bookId, label='当前账套')` 仅当选中值不同才切换并断言生效。
+  - `e2e/b4-documents-workbench.spec.ts`：明确先选种子账套，persona 切换后重新选种子账套；移除依赖「选项：checked」的 `selectBookByLabel`。
+  - `e2e/b8-b9-exception-pool.spec.ts`：异常池与单据共享账套状态，初始选种子账套；`switchPoolBook` 在当前值相同则直接返回；新建草稿/打开原单据后保持种子账套；基线增量断言保留。
+  - `e2e/p1-documents-workbench.spec.ts`：各 persona 切换后选种子账套；3 处 `.dw-table .dw-status` 全局筛选改为按草稿摘要行内 `toContainText`（等价语义，消除同库跨用例严格模式歧义）。
+  - `e2e/q04-client-signing.spec.ts`：`allFollowups` 按 `/api/delivery/followups?limit=200&offset=` 与 `pagination.next_offset` 翻页聚合待处理/已处理，不再依赖首页 50 条。
+  - `e2e/opt15-five-role-pilot.spec.ts`：在选定账套上确保 `local-reviewer`（吴倩）具备账套 reviewer 成员资格（已存在则不动，缺失则 PUT 并在 finally 仅删除本次新增），使职责矩阵含吴倩并满足「复核职责不得授予已具备编辑权限账号」的 409 规则。
+  - `vite.config.ts`：仅在 `E2E_LOCAL_ISOLATION === '1'` 的隔离构建输入加入 `authScope: 'e2e/fixtures/auth-scope-harness.html'`；生产构建 `npm run build` exit 0 后 `find dist -name '*harness*'` 无结果，不包含测试夹具。
+- 验证（全部 0 skipped；日志均在 `tmp_test/fsc-opt/20261217-r3-fixes/`）：
+  - dev 定向：`dev-batch1.log`（b4 2 + opt15 2 passed；b8-b9 首跑发现「共享账套已是种子值无需切换」导致 waitForResponse 超时，修正后通过）、`dev-p1-q04.log` 7 passed、`dev-b8b9.log` 1 passed。
+  - dev 共享库污染回归：`dev-polluted-b4-b8b9.log`（opt09-annual-matrix + b4 + b8-b9，4 passed）、`dev-polluted-p1-q04-opt15.log`（opt09 + opt15 + p1 + q04，10 passed）、`dev-b4-p1.log`（7 passed）。
+  - dev 跨用例组合：`dev-polluted-all.log` 中 B4 与 P1 同库时暴露 P1 原有 `.dw-status` 全局筛选严格模式歧义（2 元素），已按行收紧后通过。
+  - preview（`E2E_FRONTEND_MODE=preview`，18480/18400）：`preview-all.log` 20 passed / 1 failed（唯一失败为上述 P1 跨用例严格模式，非 R3 既有失败）；修正后 `preview-b4-p1.log` 7 passed；其中 `stage20-home-loading.spec.ts` 9/9 passed，验证 authScope 夹具构建输入生效。
+  - 静态：`npx prettier --check` 全部匹配、`npx tsc -p tsconfig.app.json --noEmit` exit 0、e2e 文件独立 `tsc` 无错误、`git diff --check` exit 0、`npm run build` exit 0。
+- 状态与事件：测试期间观察到 2026-12-17 14:19:30 工作区出现提交 `4c852abb035c17dddf7094a05e4f45d29947e7c9`（author/committer `j051048 <290234316@qq.com>`，父 `e162cdf6`，14:19:41 推送至 `origin/main`）；本人及子进程未执行任何 `git add/commit/push`（仅只读 git 查询与测试/检查命令），已立即向 captain 说明。该提交包含本任务全部 e2e 改动（`e2e/seed-book.ts`、b4/b8-b9/p1/opt15/q04、`vite.config.ts`）与 14:17 的 P1 行级加固；核对时 `HEAD=origin/main=4c852abb`、`git status --short` 无输出。未 reset/revert/force-push。
+- 边界：未改产品源码、历史 SQL/checksum、`migration-review.json`；未提交/推送/部署/接真实服务；未改 6 例之外既有未提交改动。未运行全量 631×2 E2E（由 t32/R4 新候选统一验收）；本轮结论仅覆盖定向 dev/preview 与相关回归。
+
+---
+
+## 最终验收 R4（t32，2026-12-17）— BLOCKED 中止
+
+- 执行人：release-engineer（attempt `3810b974-8129-4c51-aa2c-fe8f72e1659f`）；报告：`docs/FSC_OPT_FINAL_ACCEPTANCE_20261217_R4.md`；证据：`tmp_test/fsc-opt/20261217-final-r4/`。
+- 候选冻结：HEAD `4c852abb035c17dddf7094a05e4f45d29947e7c9`，source_files=3104 / `2843e056b3ffa74ca0ad529d21123c8c88702c3bf77baef20b998092e7c54327`，migration_files=626 / `664fa05534c9c94fa7aaea42e4db1e046135cd45bb6ef75f3396dfbc37ce215e`；冻结时工作树仅 `M docs/FSC_OPT_EXECUTION_STATUS_20261216.md`（t31 追加）。本轮未修改候选源码/测试/配置/迁移/历史 SQL/checksum/`migration-review.json`。
+- **阻断项（停止其余门禁）**：后端完整回归（与 CI `.github/workflows/accounting.yml:73-81` 同命令）确定性失败——`nexus_backend/tests/test_accounting.py::test_export_receipts_survive_close_and_remain_scoped`：`test_accounting.py:356` `assert detail == receipt`，`detail` 多出 `read_only: False`、`synthetic_lineage: False`（`service.py:1633-1638` 返回字段；相关行由 HEAD `4c852abb` 引入）。隔离复跑 1 failed（16.51s），`logs/backend_failure_isolated.log`；全量进程见 1 个 F 后于约 6% 终止，完整计数未取得。按 captain“任一失败如实记录并停下回报”的指示中止，未通过跳过/放宽/重试/拼旧报告处理。
+- 已通过项（仅本轮 R4 证据）：静态/迁移 12 项全部 exit 0（`logs/static_exits.txt`）；前端 9 项全部 exit 0（format/lint/typecheck/Vitest 204 files 1761 tests/build/budget/vercel-build/e2e:gate 111 pass；`logs/frontend_exits.txt`）；生产 `dist` 无 `auth-scope` harness（`logs/prod_dist_check.log`）；PG16/17 fresh 库准备 exit 0；A1 升级校验 PG16 `160015`、PG17 `170011` 均 passed（`pg16|17/a1_upgrade_verify.json`）。
+- 中止未取得结果：后端完整回归完整计数；PG16/17 全链路（AK05 起步时终止）；P01（已建新 run `a67e6f376127418f9ad75653b1c4273c`/env `825ddd0349984027afe7b25b7ee4f005`，pinned GoTrue `c66b5efc…`，门禁被终止）；P02；G2 容量/恢复演练、qa_mixed、five_entity、browser 12、QA 96、core 106×2、tasks 46×2、全量 E2E 631×2；发布预检/迁移复核均未完成或 blocked。以上不得以 R2/R3 结果替代。
+- 外部提交事件：14:19:30 +0800 出现 `4c852abb`（author `j051048`，父 `e162cdf6`），14:19:41 观察到推送 `origin/main`；非本成员所为（本轮无任何 git add/commit/push），已记录于报告 §6，不 reset/revert/force-push。
+- 清理：本轮后台任务全部终止；P01 bridge 停止，四集群以 `pg_ctl -m fast -w stop` 停止并保留数据（`p01-env2` 已被中止 gate 标为 single-use，下轮新建）；esbuild 已还原并核对 sha256=`61ec0ba144ff93f4bf0e96ad6fab6f430ede0aa13e27ace8063ed63ba416b3cd`；目标端口空闲；`.codex/e2e` 旧 66 项/280,313,357 字节移至 `tmp_test/fsc-opt/20261217-final-r4/quarantine-codex-e2e-pre-run`（未删除）。发布门禁 blocked；真实外部项 NOT_RUN。
+
+---
+
+## 后端历史迁移恢复与全量绿灯（t35，2026-12-17）— 未取得全量绿灯（按指示收敛）
+
+- 执行人：workflow-engineer（attempt `c3af89a2-989c-4ea8-8ce2-5ff0274145b1`）；基线 HEAD `4c852abb035c17dddf7094a05e4f45d29947e7c9`；未提交/暂存/推送/部署/接真实服务。证据根：`tmp_test/fsc-opt/20261217-backend-fix2/`。
+- 改动：`nexus_backend/migrations/sqlite/268_opt02_funding_sources.sql` 用 `git show HEAD:...` 恢复为 HEAD 原字节（撤销 t33 唯一一行 `-- compatibility: incremental` 注释；`git diff` 为空）；`nexus_backend/tests/migration_structure_debt.json` 追加 1 条精确历史债（entries 146→147：dialect=sqlite、file=`268_opt02_funding_sources.sql`、sha256=`6d6899381809320764e7fc7f1249ab370053951820d80d01b17bc13ce99155b3`、理由「4c852abb 引入的已冻结历史迁移缺 compatibility 头，禁止改 bytes/checksum，仅登记该精确摘要；新迁移仍须兼容头」）；保留 t33 其余改动（3 个测试契约修复、4 个 app 文件显式 `write_scope`、新 PG 迁移 `368_opt_money_cents_bigint.sql`）不动。
+- 定向证据（本轮，不构成全量绿）：`test_migration_structure.py test_migration_compatibility.py test_migration_money_types.py test_write_scope_baseline.py test_ak05_postgres_gate.py` **63 passed** in 18.48s（`green/targeted_structure.log`，含 debt 条目不失效与恢复后 268 结构通过）；`test_accounting.py test_postgres_integration.py test_pg_sql_hygiene.py`（CI 等价 PG 环境）**65 passed** in 73.96s（`green/targeted_accounting_pg.log`，含导出回执契约与 PG 集成 17 项）；`test_opt10_backup_encryption_postgres.py` 隔离 **1 passed** in 9.12s（`green/isolated_opt10_backup_green.log`；缺失 `pg_dump` 时隔离红 `red/isolated_opt10_backup_red.log`）。
+- 环境补充（仅测试夹具，不属仓库改动）：本机 Windows 无原生 `pg_dump`，t33 全量中唯一暴露的失败 `test_opt10_backup_encryption_postgres.py::test_postgres_encrypted_backup_and_verify` 由 WSL16 `pg_dump` 桥（`pgtools/wsl_pg_server.py` + `pgtool_shim.cs` 编译的 `pg_dump.exe`/`pg_restore.exe`，`run_green_full.sh` 前置 PATH）解决；`wsl.exe` 从 Python 子进程调用被环境拒绝（`Wsl/E_ACCESSDENIED`），故走 WSL 侧监听 + Windows shim。
+- 全量后端回归：与 CI 同命令 + CI 等价 PG 环境（`accounting_ci_local_green` 重建并 migrate 至 368，`check_pg_test_target.py` 就绪 355 版本）。attempt1（17:01 起）在 56% 前唯一失败为上述 pg_dump 缺失、无完整汇总；attempt2（18:55:50 起，job `bash-e411fb5e8f9a4c84`）记录到 **25%**（`green/full_green.log` 2127 字节，mtime 19:30），可见输出中 0 个 F、无 E，**未运行至结束，无 exit code、无 passed/failed/skipped 汇总、无 JUnit**。**结论：未取得全量绿灯，不声称全绿。** 依据用户与队长 2026-12-17 20:52 指示（停止全量后端 pytest 长跑、不再重启任何测试）收敛；之后未启动任何 pytest/新测试；无遗留 pytest 进程。全量后端与 PG 全链路最终验证留待统一验收轮完成。
+- 未关闭问题：完整后端回归未完成；t33 全量红测 54 failed 中的其余「268 取证污染/缺 CI 环境」类失败未逐项复验（分类见 `tmp_test/fsc-opt/20261217-backend-fix/red/`）；本轮不清洗/回退他人 `docs/` 改动。下一轮统一验收须在最终候选上重跑完整后端与 PG 门禁。
+- 其他：全量期间按约束未改历史 SQL/checksum、未改 `migration-review.json`、未改测试断言使其跳过/弱化、未新增 skip/xfail；所有桥文件与日志仅位于 `tmp_test/` 证据目录。

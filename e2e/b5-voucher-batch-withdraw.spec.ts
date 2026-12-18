@@ -285,6 +285,16 @@ test('B5 凭证申请撤回入口：真实浏览器全链路（申请→非制�
   await enterDocumentsAsFinance(page);
   await selectDocument(page, summary);
   await expect(detailStatus(page)).toHaveText('已批准');
+  const pick=page.locator('.dw-table tbody tr').filter({hasText:summary}).getByRole('checkbox');
+  const batch=page.locator('.dw-voucher-batch');
+  await expect(batch).toHaveCount(0);
+  await pick.check();
+  await expect(batch).toBeVisible();
+  for(const label of ['批量凭证申请','批量申请生成凭证','批量类型：生成凭证','批量类型：红冲','批量申请红冲','不自动复核或入账']){
+    await expect(batch).toContainText(label);
+  }
+  await pick.uncheck();
+  await expect(batch).toHaveCount(0);
   await page.getByRole('button', { name: '申请生成凭证', exact: true }).click();
   await expect(notice).toContainText('已提交生成凭证申请，等待另一位有复核权限的会计复核并入账。');
   const generationCard = page.locator('.dw-voucher-card').filter({ hasText: '生成凭证' });

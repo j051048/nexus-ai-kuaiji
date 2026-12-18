@@ -362,6 +362,8 @@ def build_document_todos_router(actor_dependency):
         period: str | None = Query(default=None, pattern=r"^20\d{2}-(0[1-9]|1[0-2])$"),
         status: DocumentStatus | None = Query(default=None),
         kind: TodoKind | None = Query(default=None),
+        perspective: str | None = Query(default=None, min_length=1, max_length=20),
+        q: str = Query(default="", max_length=200),
         limit: int = Query(default=20, ge=1, le=100),
         offset: int = Query(default=0, ge=0),
         current=Depends(actor_dependency),
@@ -372,6 +374,8 @@ def build_document_todos_router(actor_dependency):
             period=period,
             status=status,
             kind=kind,
+            perspective=perspective,
+            q=q,
             limit=limit,
             offset=offset,
         )

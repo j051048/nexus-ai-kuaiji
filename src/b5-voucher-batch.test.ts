@@ -301,15 +301,15 @@ describe('B5 对账表与工作台渲染', () => {
     expect(html).toContain('is-attention');
   });
 
-  it('工作台首屏包含凭证对账模式与批量凭证申请入口', () => {
+  it('工作台保留凭证对账，零选中时收起批量凭证申请', () => {
     const html = renderToStaticMarkup(createElement(DocumentsWorkbench, { session }));
     expect(html).toContain('凭证对账');
     expect(html).toContain('我的待办');
-    expect(html).toContain('批量凭证申请');
-    expect(html).toContain('批量申请生成凭证');
-    expect(html).toContain('批量类型：生成凭证');
-    expect(html).toContain('批量类型：红冲');
-    expect(html).toContain('批量申请红冲');
-    expect(html).toContain('不自动复核或入账');
+    expect(html).not.toContain('批量凭证申请');
+    expect(html).not.toContain('批量申请生成凭证');
+    expect(html).not.toContain('批量类型：生成凭证');
+    expect(html).not.toContain('批量类型：红冲');
+    expect(html).not.toContain('批量申请红冲');
+    expect(html).not.toContain('不自动复核或入账');
   });
 });

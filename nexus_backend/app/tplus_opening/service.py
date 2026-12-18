@@ -82,6 +82,11 @@ class TplusOpeningService:
             raise AccountingError("账套当前期间非开放状态，不能进行 T+ 期初迁移", 409)
 
     @staticmethod
+    def _ensure_company_scope(company_id, target):
+        if target["company_id"] != company_id:
+            raise AccountingError("账套所属企业已变化，请刷新后重试", 409)
+
+    @staticmethod
     def _ensure_unfrozen(row):
         if row["status"] == "frozen":
             raise AccountingError("迁移批次已冻结，回执不可修改；如需更正请新建批次", 409)
@@ -430,8 +435,13 @@ class TplusOpeningService:
 
     # ---------------------------------------------------------------- mutations
     def create_batch(self, actor, payload):
-        with self.db.transaction(write=True, actor=actor) as conn:
+        with self.db.transaction(actor=actor) as conn:
+            company_id = self._scope(conn, actor, payload.book_id, "edit")["company_id"]
+        with self.db.transaction(
+            write=True, actor=actor, company_id=company_id, write_scope="company"
+        ) as conn:
             target = self._scope(conn, actor, payload.book_id, "edit")
+            self._ensure_company_scope(company_id, target)
             self._ensure_period_open(target)
             if payload.cutover_period != target["period"]:
                 raise AccountingError(
@@ -557,6 +567,7 @@ class TplusOpeningService:
         digest = hashlib.sha256(data).hexdigest() if isinstance(data, bytes) else ""
         with self.db.transaction(actor=actor) as conn:
             row, target = self._batch_row(conn, actor, batch_id, "edit")
+            company_id = target["company_id"]
             prior = conn.execute(
                 "SELECT * FROM tplus_opening_uploads WHERE batch_id=? AND upload_key=?",
                 (batch_id, upload_key),
@@ -578,8 +589,11 @@ class TplusOpeningService:
 
         metadata = self.storage.clone(LegacyOriginalStore).put(filename, data)
         try:
-            with self.db.transaction(write=True, actor=actor) as conn:
+            with self.db.transaction(
+                write=True, actor=actor, company_id=company_id, write_scope="company"
+            ) as conn:
                 row, target = self._batch_row(conn, actor, batch_id, "edit")
+                self._ensure_company_scope(company_id, target)
                 prior = conn.execute(
                     "SELECT * FROM tplus_opening_uploads WHERE batch_id=? AND upload_key=?",
                     (batch_id, upload_key),
@@ -1331,8 +1345,14 @@ class TplusOpeningService:
         request_fp = fingerprint(
             {"batch_id": batch_id, "build_key": payload.build_key, "reason": payload.reason}
         )
-        with self.db.transaction(write=True, actor=actor) as conn:
+        with self.db.transaction(actor=actor) as conn:
+            _row, target = self._batch_row(conn, actor, batch_id, "edit")
+            company_id = target["company_id"]
+        with self.db.transaction(
+            write=True, actor=actor, company_id=company_id, write_scope="company"
+        ) as conn:
             row, target = self._batch_row(conn, actor, batch_id, "edit")
+            self._ensure_company_scope(company_id, target)
             prior_rows = conn.execute(
                 "SELECT * FROM tplus_opening_versions WHERE batch_id=? ORDER BY version DESC",
                 (batch_id,),
@@ -1549,8 +1569,14 @@ class TplusOpeningService:
             return detail
 
     def freeze(self, actor, batch_id, payload):
-        with self.db.transaction(write=True, actor=actor) as conn:
+        with self.db.transaction(actor=actor) as conn:
+            _row, target = self._batch_row(conn, actor, batch_id, "review")
+            company_id = target["company_id"]
+        with self.db.transaction(
+            write=True, actor=actor, company_id=company_id, write_scope="company"
+        ) as conn:
             row, target = self._batch_row(conn, actor, batch_id, "review")
+            self._ensure_company_scope(company_id, target)
             if not payload.confirmed:
                 raise AccountingError("冻结期初迁移批次须显式确认已完成核对，禁止静默冻结", 422)
             self._ensure_unfrozen(row)

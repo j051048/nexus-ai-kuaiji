@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -127,6 +128,7 @@ def source_view(conn, row) -> dict:
         "settlement_status": data["settlement_status"],
         "approved_amount_cents": int(data["approved_amount_cents"]),
         "paid_amount_cents": int(data["paid_amount_cents"]),
+        "approved_period": data.get("approved_period") or "",
         "reserved_cents": reserved,
         "available_cents": available,
         "supplier_name": data["supplier_name"],
@@ -143,6 +145,37 @@ def source_view(conn, row) -> dict:
             and available > 0
         ),
     }
+
+
+def mask_payee_account(account: str) -> str:
+    """展示用脱敏收款账号：只保留首尾少量字符，不改变原始存储值。"""
+    cleaned = "".join(ch for ch in str(account or "") if ch.isalnum())
+    if not cleaned:
+        return ""
+    if len(cleaned) >= 8:
+        return f"{cleaned[:4]} **** **** {cleaned[-4:]}"
+    if len(cleaned) >= 4:
+        return f"{cleaned[:2]}****{cleaned[-2:]}"
+    return "****"
+
+
+def source_block_reason(view: dict) -> str:
+    """当前来源为何不可继续付款（给收银台脱敏展示，不泄露内部凭证细节）。"""
+    if view.get("approval_status") != "approved":
+        return "付款来源尚未取得原审批核准或核准已撤回，禁止付款。"
+    if view.get("source_status") == "already_paid":
+        return "该来源已付款，不得重新发起付款，只能关联回单、核销或记账。"
+    if view.get("source_status") == "manual_review":
+        return view.get("review_reason") or "该来源处于人工核查状态，核实前禁止付款。"
+    if view.get("source_status") == "closed":
+        return "该来源已关闭，不得付款。"
+    if view.get("settlement_status") not in ("unpaid", "partial"):
+        return "该来源结算状态不允许继续付款。"
+    if not (view.get("payee_account") or "").strip():
+        return "核准来源未登记收款账号，不得在付款指令中补入账号，请先重新核准来源。"
+    if int(view.get("available_cents") or 0) <= 0:
+        return "该来源已无可付余额。"
+    return ""
 
 
 def audit_funding(
@@ -171,6 +204,185 @@ def _append_reason(existing: str, addition: str) -> str:
     return f"{existing}；{addition}" if existing else addition
 
 
+def source_approval_fingerprint(row) -> str:
+    """来源核准信息指纹：核准状态、金额、收款方、账号、期间任一变化即失效。"""
+    data = dict(row)
+    payload = {
+        "approval_status": data.get("approval_status") or "",
+        "approved_amount_cents": int(data.get("approved_amount_cents") or 0),
+        "supplier_name": (data.get("supplier_name") or "").strip(),
+        "payee_account": (data.get("payee_account") or "").strip(),
+        "approved_period": (data.get("approved_period") or "").strip(),
+    }
+    return hashlib.sha256(
+        json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+
+
+def apply_settlement_receipt(
+    conn,
+    book: dict,
+    actor: Actor,
+    source_row,
+    *,
+    kind: str,
+    amount_cents: int,
+    request_key: str,
+    receipt_key: str,
+    order_id: str = "",
+    note: str = "",
+    audit_action: str = "funding.settlement_recorded",
+) -> dict:
+    """人工登记与自动回写共用的唯一入账判据：回执幂等、请求键防覆盖、原子累计。"""
+    source_id = source_row["id"]
+    request_hash = hashlib.sha256(
+        json.dumps(
+            {
+                "source_id": source_id,
+                "kind": kind,
+                "amount_cents": int(amount_cents),
+                "order_id": order_id or "",
+                "receipt_key": receipt_key,
+                "note": note or "",
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()
+    existing_request = conn.execute(
+        "SELECT * FROM payment_settlement_receipts WHERE book_id=? AND request_key=?",
+        (book["id"], request_key),
+    ).fetchone()
+    if existing_request is not None:
+        if existing_request["request_hash"] != request_hash:
+            raise AccountingError(
+                "结算请求键已用于另一笔不同载荷的结算，禁止覆盖原回执", status=409
+            )
+        result = json.loads(existing_request["result_json"])
+        result["replayed"] = True
+        return result
+    existing_receipt = conn.execute(
+        "SELECT * FROM payment_settlement_receipts WHERE book_id=? AND kind=? AND receipt_key=?",
+        (book["id"], kind, receipt_key),
+    ).fetchone()
+    if existing_receipt is not None:
+        same = (
+            existing_receipt["source_id"] == source_id
+            and existing_receipt["kind"] == kind
+            and int(existing_receipt["amount_cents"]) == int(amount_cents)
+            and (existing_receipt["order_id"] or "") == (order_id or "")
+        )
+        if not same:
+            raise AccountingError("同一业务回执不可变更为不同金额或付款方向", status=409)
+        result = json.loads(existing_receipt["result_json"])
+        result["replayed"] = True
+        return result
+    row = conn.execute(
+        "SELECT * FROM payment_sources WHERE id=? AND book_id=?", (source_id, book["id"])
+    ).fetchone()
+    if row is None:
+        raise AccountingError("付款来源不存在，无法回写结算", status=409)
+    approved = int(row["approved_amount_cents"])
+    paid = int(row["paid_amount_cents"])
+    now = _now()
+    if kind == "paid":
+        if row["source_status"] in {"already_paid", "closed"}:
+            raise AccountingError("已付清/已关闭来源不能重复登记付款", status=409)
+        if paid + amount_cents > approved:
+            if order_id:
+                raise AccountingError("回写已付金额超过来源核准金额，转人工核查", status=409)
+            raise AccountingError("登记已付金额超过来源核准金额", status=422)
+        if not order_id:
+            if conn.execute(
+                "SELECT id FROM payment_orders WHERE funding_source_id=? "
+                "AND status IN ('queued_for_bank','submitted','bank_unknown') LIMIT 1",
+                (source_id,),
+            ).fetchone():
+                raise AccountingError("银行在途或结果未知，先核查原指令再登记付款", 409)
+            if paid + amount_cents + reserved_cents(conn, source_id) > approved:
+                raise AccountingError("手工登记不能占用未完成付款指令的预留金额", 409)
+        new_paid = paid + amount_cents
+        settlement = "paid" if new_paid >= approved else "partial"
+        source_status = row["source_status"]
+        if settlement == "paid" and source_status == "payable":
+            source_status = "closed"
+        conn.execute(
+            "UPDATE payment_sources SET paid_amount_cents=?, settlement_status=?, "
+            "source_status=?, version=version+1, updated_by=?, updated_at=? WHERE id=?",
+            (new_paid, settlement, source_status, actor.user_id, now, source_id),
+        )
+    else:
+        if amount_cents > paid:
+            raise AccountingError("退款金额超过已登记付款金额", status=422)
+        new_paid = paid - amount_cents
+        settlement = "refunded" if new_paid == 0 else "partial"
+        source_status = (
+            "manual_review"
+            if row["source_status"] in {"payable", "closed", "already_paid"}
+            else row["source_status"]
+        )
+        review_reason = _append_reason(
+            row["review_reason"], "发生退款，须人工复核后再决定是否重新付款"
+        )
+        conn.execute(
+            "UPDATE payment_sources SET paid_amount_cents=?, settlement_status=?, "
+            "source_status=?, review_reason=?, version=version+1, updated_by=?, "
+            "updated_at=? WHERE id=?",
+            (
+                new_paid,
+                settlement,
+                source_status,
+                review_reason,
+                actor.user_id,
+                now,
+                source_id,
+            ),
+        )
+    audit_funding(
+        conn,
+        actor,
+        book,
+        audit_action,
+        source_id,
+        {
+            "kind": kind,
+            "amount_cents": int(amount_cents),
+            "order_id": order_id or "",
+            "note": note,
+            "request_key": request_key,
+            "receipt_key": receipt_key,
+            "paid_amount_cents": new_paid,
+            "settlement_status": settlement,
+            "source_status": source_status,
+        },
+    )
+    fresh = conn.execute("SELECT * FROM payment_sources WHERE id=?", (source_id,)).fetchone()
+    result = source_view(conn, fresh)
+    conn.execute(
+        "INSERT INTO payment_settlement_receipts(id,firm_id,company_id,book_id,source_id,"
+        "order_id,kind,request_key,receipt_key,request_hash,amount_cents,result_json,"
+        "created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            f"pr-{uuid4().hex[:12]}",
+            book["firm_id"],
+            book["company_id"],
+            book["id"],
+            source_id,
+            order_id or None,
+            kind,
+            request_key,
+            receipt_key,
+            request_hash,
+            int(amount_cents),
+            json.dumps(result, ensure_ascii=False),
+            actor.user_id,
+            now,
+        ),
+    )
+    result["replayed"] = False
+    return result
+
+
 def apply_ledger_source(
     conn,
     book: dict,
@@ -189,6 +401,7 @@ def apply_ledger_source(
     oa_event_id: str = "",
     oa_snapshot_id: str | None = None,
     review_reason: str = "",
+    period: str = "",
 ) -> str:
     """按稳定来源键登记/归并付款来源，矛盾或缺失状态转人工，不静默放行。"""
     now = _now()
@@ -236,11 +449,22 @@ def apply_ledger_source(
                 updates["review_reason"] = _append_reason(
                     existing["review_reason"], "同一来源金额矛盾，转人工核查"
                 )
+            elif (
+                period
+                and (existing["approved_period"] or "")
+                and existing["approved_period"] != period
+            ):
+                updates["source_status"] = "manual_review"
+                updates["review_reason"] = _append_reason(
+                    existing["review_reason"], "同一来源业务期间矛盾，转人工核查"
+                )
             else:
                 if payee_account and not existing["payee_account"]:
                     updates["payee_account"] = payee_account
                 if oa_snapshot_id and not existing["oa_snapshot_id"]:
                     updates["oa_snapshot_id"] = oa_snapshot_id
+                if period and not (existing["approved_period"] or ""):
+                    updates["approved_period"] = period
         if conflict_reason:
             updates["review_reason"] = _append_reason(
                 updates.get("review_reason", existing["review_reason"]), conflict_reason
@@ -290,7 +514,7 @@ def apply_ledger_source(
         "INSERT INTO payment_sources(id,firm_id,company_id,book_id,source_key,source_type,source_ref,"
         "approval_status,source_status,settlement_status,approved_amount_cents,paid_amount_cents,"
         "supplier_name,payee_account,oa_event_id,oa_snapshot_id,review_reason,version,created_by,"
-        "created_at,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)",
+        "created_at,updated_by,updated_at,approved_period) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?)",
         (
             source_id,
             book["firm_id"],
@@ -313,6 +537,7 @@ def apply_ledger_source(
             now,
             actor.user_id,
             now,
+            period or "",
         ),
     )
     audit_funding(
@@ -680,6 +905,11 @@ class FundingService:
                 raise AccountingError("只有人工核查状态的付款来源可以处理", status=409)
             now = _now()
             if action == "payable":
+                if row["approval_status"] != "approved":
+                    raise AccountingError(
+                        "付款来源尚未取得原审批核准，人工核查不能替代原审批，禁止开放付款",
+                        status=409,
+                    )
                 if int(row["approved_amount_cents"]) <= 0:
                     raise AccountingError("核准金额必须大于零才能开放付款", status=409)
                 if int(row["paid_amount_cents"]) >= int(row["approved_amount_cents"]):
@@ -715,6 +945,8 @@ class FundingService:
         kind: str,
         amount_cents: int,
         note: str = "",
+        request_key: str = "",
+        receipt_key: str = "",
     ) -> dict:
         if kind not in {"paid", "refund"}:
             raise AccountingError("结算登记类型只能为 paid 或 refund", status=422)
@@ -732,60 +964,22 @@ class FundingService:
             if not (permissions.get("pay") or permissions.get("edit")):
                 raise AccountingError("需要付款制单或台账编辑权限才能登记结算", status=403)
             row = self._source_row(conn, book, source_id)
-            approved = int(row["approved_amount_cents"])
-            paid = int(row["paid_amount_cents"])
-            now = _now()
-            if kind == "paid":
-                if row["source_status"] in {"already_paid", "closed"}:
-                    raise AccountingError("已付清/已关闭来源不能重复登记付款", status=409)
-                if paid + amount_cents > approved:
-                    raise AccountingError("登记已付金额超过来源核准金额", status=422)
-                new_paid = paid + amount_cents
-                settlement = "paid" if new_paid >= approved else "partial"
-                source_status = row["source_status"]
-                if settlement == "paid" and source_status == "payable":
-                    source_status = "closed"
-                conn.execute(
-                    "UPDATE payment_sources SET paid_amount_cents=?, settlement_status=?, "
-                    "source_status=?, version=version+1, updated_by=?, updated_at=? WHERE id=?",
-                    (new_paid, settlement, source_status, actor.user_id, now, source_id),
-                )
-            else:
-                if amount_cents > paid:
-                    raise AccountingError("退款金额超过已登记付款金额", status=422)
-                new_paid = paid - amount_cents
-                settlement = "refunded" if new_paid == 0 else "partial"
-                source_status = (
-                    "manual_review"
-                    if row["source_status"] in {"payable", "closed", "already_paid"}
-                    else row["source_status"]
-                )
-                review_reason = _append_reason(
-                    row["review_reason"], "发生退款，须人工复核后再决定是否重新付款"
-                )
-                conn.execute(
-                    "UPDATE payment_sources SET paid_amount_cents=?, settlement_status=?, "
-                    "source_status=?, review_reason=?, version=version+1, updated_by=?, "
-                    "updated_at=? WHERE id=?",
-                    (
-                        new_paid,
-                        settlement,
-                        source_status,
-                        review_reason,
-                        actor.user_id,
-                        now,
-                        source_id,
-                    ),
-                )
-            audit_funding(
+            request_key = request_key.strip()
+            receipt_key = receipt_key.strip()
+            if not request_key or not receipt_key:
+                raise AccountingError("登记结算必须提供请求标识和业务回单号", status=422)
+            return apply_settlement_receipt(
                 conn,
-                actor,
                 book,
-                "funding.settlement_recorded",
-                source_id,
-                {"kind": kind, "amount_cents": int(amount_cents), "note": note},
+                actor,
+                row,
+                kind=kind,
+                amount_cents=amount_cents,
+                request_key=request_key,
+                receipt_key=receipt_key,
+                note=note,
+                audit_action="funding.settlement_recorded",
             )
-            return source_view(conn, self._source_row(conn, book, source_id))
 
     # -- impact inventory (read only) -----------------------------------
     def impact(

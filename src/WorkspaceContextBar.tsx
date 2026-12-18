@@ -42,6 +42,8 @@ export function WorkspaceContextBar({
   onPeriodChange,
   onCompanyChange,
   onOpenBooks,
+  fixedBook = false,
+  perspectiveLabel,
 }: {
   session: Session;
   companyName?: string;
@@ -59,6 +61,8 @@ export function WorkspaceContextBar({
   onPeriodChange: (period: string) => void;
   onCompanyChange?: (companyId: string) => void;
   onOpenBooks: () => void;
+  fixedBook?: boolean;
+  perspectiveLabel?: string;
 }) {
   const [close, setClose] = useState<CloseRow | null>(null);
   const [error, setError] = useState('');
@@ -76,16 +80,18 @@ export function WorkspaceContextBar({
       setClose(null);
       return;
     }
+    setClose(null);
+    setError('锁期核对中');
     let active = true;
     const scope = scopedController();
     const query = new URLSearchParams({ book_id: bookId, period });
-    void api<{ closes: CloseRow[] }>(`/b04-close?${query}`, session, {
+    void api<{ runs: CloseRow[] }>(`/b04-close?${query}`, session, {
       signal: scope.signal,
     })
       .then((data) => {
         if (!active || !isCurrentScope(scope.epoch)) return;
         setError('');
-        setClose(data.closes.find((row) => row.period === period) ?? null);
+        setClose(data.runs.find((row) => row.period === period) ?? null);
       })
       .catch(() => {
         if (!active || !isCurrentScope(scope.epoch)) return;
@@ -102,12 +108,12 @@ export function WorkspaceContextBar({
   const lockLabel = !bookId
     ? '未选择账套'
     : error
-      ? '锁期状态待核实'
+      ? error
       : close?.status === 'locked' || close?.status === 'published'
         ? '已锁期'
         : '未锁期';
 
-  const hasMultiCompanies = !!companies && companies.length > 0 && !!onCompanyChange;
+  const hasMultiCompanies = !fixedBook && !!companies && companies.length > 0 && !!onCompanyChange;
 
   return (
     <section className="workspace-context-bar" aria-label="当前子公司、岗位与会计期间">
@@ -171,7 +177,9 @@ export function WorkspaceContextBar({
         </div>
         <div className="workspace-context-item workspace-context-role">
           <span className="workspace-context-label">岗位</span>
-          <strong>{roleLabels[session.role ?? ''] ?? session.role ?? '未载入'}</strong>
+          <strong>
+            {perspectiveLabel ?? roleLabels[session.role ?? ''] ?? session.role ?? '未载入'}
+          </strong>
         </div>
         <label className="workspace-context-item workspace-context-period">
           <span className="workspace-context-label">期间</span>
@@ -180,6 +188,7 @@ export function WorkspaceContextBar({
             aria-label="当前会计期间"
             min="2000-01"
             max="2099-12"
+            readOnly={fixedBook}
             value={period}
             onChange={(event) => {
               const next = event.target.value;

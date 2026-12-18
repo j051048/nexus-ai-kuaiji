@@ -109,10 +109,11 @@ export function ConnectorsWorkbench({
       <div className="ep-head">
         <div>
           <h2>连接器</h2>
-          <p className="dw-sub">
-            统一适配器契约下的模板登记与业务联动通道（税务发票清单、T+ 期初、出管合同/应收/实收/
-            结算/付款台账、银行流水/回单、泛微 OA 已付款清单/审批结果）：登记模板版本、导入 CSV、
-            查重登记、业务登记与银行回单精确匹配、错误接管/更正重试/人工忽略全程审计。
+          <details>
+            <summary>支持的业务与文件</summary>
+            统一适配器契约下的模板登记与业务联动通道，支持出管、已付清单、银行回单等 CSV 文件。
+          </details>
+          <p className="cn-mode">
             当前为模板登记模式，不连接外部系统，不虚构接口回执，不自动审批或过账。
           </p>
         </div>

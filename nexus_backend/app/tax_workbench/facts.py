@@ -291,6 +291,58 @@ def _verified_payment_receipts(conn, ret, exclude_receipt_id=None):
     return valid
 
 
+def _bank_line_with_book(conn, line_id):
+    return conn.execute(
+        "SELECT l.*, b.firm_id AS book_firm_id, b.company_id AS book_company_id, "
+        "b.period AS book_period FROM bank_statement_lines l "
+        "JOIN books b ON b.id=l.book_id WHERE l.id=?",
+        (line_id,),
+    ).fetchone()
+
+
+def _bank_line_direction_problem(conn, line):
+    """按统一带符号口径校验银行流水真实收支方向。
+
+    银行流水 amount_cents 正数为收入（流入）、负数为支出（流出）。缴款资金证据
+    只接受支出方向；若存在写回元数据（writeoff_statement_meta），其方向、带符号
+    金额与正数量级必须与流水一致。返回 None 表示可确认是支出（流出），否则返回
+    inflow / unknown / inconsistent。任何情况下都不对两方向取绝对值猜测。
+    """
+    amount = int(line["amount_cents"])
+    if amount == 0:
+        return "unknown"
+    if amount > 0:
+        return "inflow"
+    meta = conn.execute(
+        "SELECT * FROM writeoff_statement_meta WHERE line_id=?", (line["id"],)
+    ).fetchone()
+    if meta is None:
+        return None
+    if (
+        meta["firm_id"] != line["book_firm_id"]
+        or meta["company_id"] != line["book_company_id"]
+        or meta["book_id"] != line["book_id"]
+        or meta["direction"] != "out"
+        or int(meta["signed_cents"]) != amount
+        or int(meta["amount_cents"]) != -amount
+    ):
+        return "inconsistent"
+    return None
+
+
+def _payment_fund_line_problem(conn, line, receipt):
+    """写侧与读侧统一口径：方向、金额量级与有效缴款回执必须一致。"""
+    problem = _bank_line_direction_problem(conn, line)
+    if problem is not None:
+        return problem
+    if receipt is None or receipt["receipt_type"] != "payment":
+        return "receipt_type"
+    amount = int(receipt["amount_cents"])
+    if amount <= 0 or -int(line["amount_cents"]) != amount:
+        return "amount"
+    return None
+
+
 def _verified_payment_funds(conn, ret, valid_receipt_ids):
     rows = conn.execute(
         "SELECT * FROM tax_external_verifications WHERE return_id=? AND target_kind='payment_fund'",
@@ -306,10 +358,21 @@ def _verified_payment_funds(conn, ret, valid_receipt_ids):
             continue
         if row["return_fingerprint"] != ret["fingerprint"]:
             continue
-        line = conn.execute(
-            "SELECT * FROM bank_statement_lines WHERE id=?", (row["bank_line_id"],)
-        ).fetchone()
+        line = _bank_line_with_book(conn, row["bank_line_id"])
         if line is None or line["status"] == "excluded":
+            continue
+        if line["book_id"] != ret["book_id"] or line["book_period"] != ret["period"]:
+            continue
+        receipt = conn.execute(
+            "SELECT * FROM tax_filing_receipts WHERE id=?", (receipt_id,)
+        ).fetchone()
+        if _payment_fund_line_problem(conn, line, receipt) is not None:
+            continue
+        # 余额约束 amount_cents>=0 统一存回执金额量级（正值）；与流水符号/回执不一致的
+        # 历史错误核验行保留原记录，但不计入有效累计，避免错误结论继续驱动已缴款口径。
+        if int(row["amount_cents"]) <= 0 or int(row["amount_cents"]) != int(
+            receipt["amount_cents"]
+        ):
             continue
         valid.append((row, line))
     return valid
@@ -1613,12 +1676,7 @@ def verify_fund(service, actor, payload) -> dict:
         ).fetchone()
         if ret is None:
             raise AccountingError("回执对应的申报表不存在", 404)
-        line = conn.execute(
-            "SELECT l.*, b.firm_id AS book_firm_id, b.company_id AS book_company_id, "
-            "b.period AS book_period FROM bank_statement_lines l "
-            "JOIN books b ON b.id=l.book_id WHERE l.id=?",
-            (bank_line_id,),
-        ).fetchone()
+        line = _bank_line_with_book(conn, bank_line_id)
         if line is None:
             raise AccountingError("银行流水不存在或无权访问", 404)
         existing = _effective_for(_verified_rows_for(conn, receipt_id, "payment_fund"))
@@ -1656,7 +1714,7 @@ def verify_fund(service, actor, payload) -> dict:
                 )
             fund_checks(conn, book, receipt, ret, line, existing)
             total = int(ret["total_cents"])
-            if int(line["amount_cents"]) > total:
+            if -int(line["amount_cents"]) > total:
                 raise AccountingError("银行流水金额超过应纳税额，不能用于核验", 409)
             row_id = _insert_verification(
                 conn,
@@ -1671,7 +1729,7 @@ def verify_fund(service, actor, payload) -> dict:
                 note=note,
                 bank_line_id=line["id"],
                 supersedes_id=existing["id"] if existing is not None else None,
-                amount_cents=int(line["amount_cents"]),
+                amount_cents=-int(line["amount_cents"]),
             )
             action = "tax.fund.verify"
         elif decision == "rejected":
@@ -1692,12 +1750,14 @@ def verify_fund(service, actor, payload) -> dict:
                 note=note,
                 bank_line_id=line["id"],
                 supersedes_id=existing["id"] if existing is not None else None,
-                amount_cents=int(line["amount_cents"]),
+                amount_cents=abs(int(line["amount_cents"])),
             )
             action = "tax.fund.verify"
         else:
             if existing is None or existing["decision"] != "verified":
                 raise AccountingError("仅已核验通过的缴款资金可以撤销核验", 409)
+            if existing["bank_line_id"] != bank_line_id:
+                raise AccountingError("待撤销核验绑定的流水已变化，请重新核对", 409)
             row_id = _insert_verification(
                 conn,
                 actor,
@@ -1734,18 +1794,105 @@ def verify_fund(service, actor, payload) -> dict:
 
 
 def fund_checks_payload(line, receipt, total):
-    amount = int(line["amount_cents"])
+    signed = int(line["amount_cents"])
+    amount = abs(signed)
+    direction = "支出（流出）" if signed < 0 else ("收入（流入）" if signed > 0 else "方向不明")
     return [
         {
             "code": "bank_line",
-            "label": "银行流水与缴款回执同公司、同期间、金额一致且未被占用",
+            "label": "银行流水与缴款回执同公司、同期间、支出方向、金额一致且未被占用",
             "passed": True,
             "detail": (
-                f"流水 {line['id']} 金额 {cents_to_money(amount)}，"
+                f"流水 {line['id']} 方向 {direction}，金额 {cents_to_money(amount)}，"
                 f"回执金额 {cents_to_money(int(receipt['amount_cents']))}，应纳税额 {cents_to_money(total)}"
             ),
         }
     ]
+
+
+def fund_source_lines(service, actor, book_id, receipt_id) -> dict:
+    """从缴款回执差异直达本期银行原流水；只读核对，不自动改流水或核验。"""
+
+    def signed_money(cents: int) -> str:
+        value = int(cents)
+        return f"-{cents_to_money(-value)}" if value < 0 else cents_to_money(value)
+
+    with service.db.transaction(actor=actor) as conn:
+        book = service.access.book(conn, actor, book_id, "read")
+        receipt = conn.execute(
+            "SELECT * FROM tax_filing_receipts WHERE id=? AND book_id=? AND firm_id=? AND company_id=?",
+            (receipt_id, book["id"], actor.firm_id, book["company_id"]),
+        ).fetchone()
+        if receipt is None:
+            raise AccountingError("缴款回执不存在或不属于当前账套", 404)
+        if receipt["receipt_type"] != "payment":
+            raise AccountingError("资金核验仅适用于缴款回执", 422)
+        lines = conn.execute(
+            "SELECT * FROM bank_statement_lines WHERE book_id=? AND period=? "
+            "ORDER BY line_date, id",
+            (book["id"], book["period"]),
+        ).fetchall()
+        receipt_amount = int(receipt["amount_cents"])
+        items = []
+        for line in lines:
+            signed = int(line["amount_cents"])
+            problem = _bank_line_direction_problem(conn, line)
+            rows = conn.execute(
+                "SELECT * FROM tax_external_verifications WHERE target_kind='payment_fund' "
+                "AND bank_line_id=?",
+                (line["id"],),
+            ).fetchall()
+            occupied_by = sorted(
+                {
+                    row["receipt_id"]
+                    for row in _effective_groups(rows).values()
+                    if row is not None and row["decision"] == "verified"
+                }
+            )
+            difference = abs(signed) - receipt_amount
+            matches = problem is None and line["status"] != "excluded" and difference == 0
+            usable = matches and (not occupied_by or occupied_by == [receipt["id"]])
+            items.append(
+                {
+                    "id": line["id"],
+                    "line_date": line["line_date"],
+                    "description": line["description"],
+                    "amount_cents": signed,
+                    "amount": signed_money(signed),
+                    "absolute_amount_cents": abs(signed),
+                    "absolute_amount": cents_to_money(abs(signed)),
+                    "direction": ("out" if signed < 0 else ("in" if signed > 0 else "unknown")),
+                    "direction_label": (
+                        "支出（流出）"
+                        if signed < 0
+                        else ("收入（流入）" if signed > 0 else "方向不明")
+                    ),
+                    "direction_ok": problem is None,
+                    "direction_problem": problem,
+                    "status": line["status"],
+                    "difference_cents": difference,
+                    "difference": signed_money(difference),
+                    "matches_receipt": matches,
+                    "occupied": bool(occupied_by),
+                    "occupied_by_receipt_ids": occupied_by,
+                    "usable": usable,
+                }
+            )
+    return {
+        "book_id": book["id"],
+        "period": book["period"],
+        "receipt_id": receipt["id"],
+        "external_ref": receipt["external_ref"],
+        "receipt_amount_cents": receipt_amount,
+        "receipt_amount": cents_to_money(receipt_amount),
+        "lines": items,
+        "line_count": len(items),
+        "matched_count": sum(1 for item in items if item["usable"]),
+        "note": (
+            "仅列出当前账套本期银行原流水供人工核对；正数收入方向不得证明缴款，"
+            "不自动改流水、不自动核验、不访问银行或税局。"
+        ),
+    }
 
 
 def fund_checks(conn, book, receipt, ret, line, existing):
@@ -1760,7 +1907,25 @@ def fund_checks(conn, book, receipt, ret, line, existing):
         raise AccountingError("银行流水属于其他账套，不能用于核验缴款资金", 409)
     if line["book_period"] != book["period"]:
         raise AccountingError("银行流水期间与申报期间不一致，不能用于核验缴款资金", 409)
-    if int(line["amount_cents"]) != int(receipt["amount_cents"]):
+    direction_problem = _bank_line_direction_problem(conn, line)
+    if direction_problem == "inflow":
+        raise AccountingError(
+            "银行流水为收入方向（正数），不能作为缴款资金证据；缴款核验只接受支出方向（负数）流水，"
+            "退税或退款资金请单独核对，禁止以收入流水或绝对值充抵缴款",
+            409,
+        )
+    if direction_problem == "inconsistent":
+        raise AccountingError(
+            "银行流水写回元数据的方向、符号或金额与流水本身不一致，无法确认真实支出方向，"
+            "不能作为缴款资金证据，请人工核对原流水",
+            409,
+        )
+    if direction_problem == "unknown":
+        raise AccountingError(
+            "银行流水金额为 0，无法判断收支方向，不能作为缴款资金证据，请人工核对原流水",
+            409,
+        )
+    if -int(line["amount_cents"]) != int(receipt["amount_cents"]):
         raise AccountingError("银行流水金额与缴款回执金额不一致，不能用于核验缴款资金", 409)
     rows = conn.execute(
         "SELECT * FROM tax_external_verifications WHERE target_kind='payment_fund' AND bank_line_id=?",
@@ -1775,5 +1940,5 @@ def fund_checks(conn, book, receipt, ret, line, existing):
     valid_ids = {row["receipt_id"] for row, _ in valid_pay}
     funds = _verified_payment_funds(conn, ret, valid_ids)
     other_sum = sum(int(row["amount_cents"]) for row, _ in funds)
-    if other_sum + int(line["amount_cents"]) > int(ret["total_cents"]):
+    if other_sum + (-int(line["amount_cents"])) > int(ret["total_cents"]):
         raise AccountingError("缴款资金核验合计将超过应纳税额，不能核验", 409)

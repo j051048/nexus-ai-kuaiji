@@ -1,0 +1,174 @@
+{
+  "dataset_id": "v2-p0-01-synthetic-baseline-v1",
+  "data_classification": "synthetic_fictional_not_real_customer",
+  "note": "固定合成基线；金额、行数与分录预期均由人工在编写测试前独立计算，不由被测函数生成。",
+  "roles": ["A", "B", "C", "D", "E"],
+  "outsider": "O",
+  "periods": ["2026-11", "2026-12", "2027-01"],
+  "companies": [
+    {
+      "company_key": "SYN-A",
+      "name": "合成甲客户（虚构）",
+      "bank_account": "62220001",
+      "counterparty": "同名虚构供应商",
+      "contract_no": "HT-2026-001",
+      "receivable_no_1": "YS-2026-011",
+      "receivable_no_2": "YS-2026-012",
+      "opening_receivable": {
+        "period": "2026-11",
+        "doc_no": "YS-2026-010",
+        "amount": "1200.00",
+        "status": "历史欠款（合成）"
+      }
+    },
+    {
+      "company_key": "SYN-B",
+      "name": "合成乙客户（虚构）",
+      "bank_account": "62220002",
+      "counterparty": "同名虚构供应商",
+      "contract_no": "HT-2026-001",
+      "receivable_no_1": "YS-2026-011",
+      "receivable_no_2": "YS-2026-012",
+      "opening_receivable": {
+        "period": "2026-11",
+        "doc_no": "YS-2026-010",
+        "amount": "1200.00",
+        "status": "历史欠款（合成）"
+      }
+    }
+  ],
+  "channel_rows": [
+    {
+      "channel": "chuguan_contract",
+      "external_key": "HT-2026-001",
+      "amount_cents": 300000,
+      "cells": {
+        "合同编号": "HT-2026-001",
+        "客户名称": "同名虚构供应商",
+        "合同名称": "合成合同",
+        "签订日期": "2026-12-01",
+        "开始日期": "2026-12-01",
+        "结束日期": "2027-01-31",
+        "合同金额": "3000.00",
+        "合同状态": "有效"
+      }
+    },
+    {
+      "channel": "chuguan_receivable",
+      "external_key": "YS-2026-011",
+      "amount_cents": 180000,
+      "cells": {
+        "应收单号": "YS-2026-011",
+        "合同编号": "HT-2026-001",
+        "客户名称": "同名虚构供应商",
+        "应收日期": "2026-12-05",
+        "到期日期": "2027-01-05",
+        "应收金额": "1800.00",
+        "收款状态": "未收"
+      }
+    },
+    {
+      "channel": "chuguan_receivable",
+      "external_key": "YS-2026-012",
+      "amount_cents": 120000,
+      "cells": {
+        "应收单号": "YS-2026-012",
+        "合同编号": "HT-2026-001",
+        "客户名称": "同名虚构供应商",
+        "应收日期": "2027-01-05",
+        "到期日期": "2027-02-05",
+        "应收金额": "1200.00",
+        "收款状态": "未收"
+      }
+    },
+    {
+      "channel": "chuguan_receipt",
+      "external_key": "SK-2026-001",
+      "amount_cents": 60000,
+      "cells": {
+        "收款单号": "SK-2026-001",
+        "应收单号": "YS-2026-011",
+        "合同编号": "HT-2026-001",
+        "客户名称": "同名虚构供应商",
+        "收款日期": "2026-12-10",
+        "收款金额": "600.00",
+        "银行流水号": "BANK-2026-001",
+        "收款方式": "转账"
+      }
+    },
+    {
+      "channel": "chuguan_settlement",
+      "external_key": "JS-2026-001",
+      "amount_cents": 60000,
+      "cells": {
+        "结算单号": "JS-2026-001",
+        "合同编号": "HT-2026-001",
+        "客户名称": "同名虚构供应商",
+        "结算日期": "2026-12-12",
+        "结算金额": "600.00",
+        "发票号码": "FP-2026-001",
+        "备注": "月结合同"
+      }
+    },
+    {
+      "channel": "weaver_oa_approval",
+      "external_key": "SP-2026-001",
+      "amount_cents": 50000,
+      "cells": {
+        "审批单号": "SP-2026-001",
+        "申请人": "合成经办人",
+        "部门": "综合部",
+        "审批金额": "500.00",
+        "提交日期": "2026-12-01",
+        "审批日期": "2026-12-02",
+        "审批状态": "已通过",
+        "事由": "虚构付款审批"
+      }
+    },
+    {
+      "channel": "weaver_oa_paid",
+      "external_key": "FK-2026-001",
+      "amount_cents": 50000,
+      "cells": {
+        "付款单号": "FK-2026-001",
+        "审批单号": "SP-2026-001",
+        "供应商名称": "同名虚构供应商",
+        "供应商编码": "SUP-SYN-001",
+        "收款账户": "62220001",
+        "付款金额": "500.00",
+        "付款日期": "2026-12-15",
+        "发票状态": "none",
+        "发票号码": "INV-2026-001",
+        "发票金额": "",
+        "预算编码": "YS-01",
+        "预算金额": "100.00",
+        "核算科目编码": "6602",
+        "对方科目编码": "1002",
+        "来源链接": "https://example.test/synthetic/paid/1"
+      }
+    }
+  ],
+  "headers": {
+    "chuguan_contract": ["合同编号", "客户名称", "合同名称", "签订日期", "开始日期", "结束日期", "合同金额", "合同状态"],
+    "chuguan_receivable": ["应收单号", "合同编号", "客户名称", "应收日期", "到期日期", "应收金额", "收款状态"],
+    "chuguan_receipt": ["收款单号", "应收单号", "合同编号", "客户名称", "收款日期", "收款金额", "银行流水号", "收款方式"],
+    "chuguan_settlement": ["结算单号", "合同编号", "客户名称", "结算日期", "结算金额", "发票号码", "备注"],
+    "weaver_oa_approval": ["审批单号", "申请人", "部门", "审批金额", "提交日期", "审批日期", "审批状态", "事由"],
+    "weaver_oa_paid": ["付款单号", "审批单号", "供应商名称", "供应商编码", "收款账户", "付款金额", "付款日期", "发票状态", "发票号码", "发票金额", "预算编码", "预算金额", "核算科目编码", "对方科目编码", "来源链接"]
+  },
+  "manual_expected": {
+    "rows_total": 14,
+    "rows_per_company": 7,
+    "contract_total_cents": 600000,
+    "receivable_total_cents": 600000,
+    "receipt_total_cents": 120000,
+    "settlement_total_cents": 120000,
+    "oa_paid_total_cents": 100000,
+    "prior_debt_2026_11_total_cents": 240000,
+    "voucher_count": 0,
+    "journal_line_count": 0,
+    "exception_count": 0,
+    "differences": 0,
+    "cross_company_merge_suppression": 0
+  }
+}

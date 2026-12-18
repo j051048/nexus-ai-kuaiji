@@ -61,7 +61,7 @@ export function ExceptionPoolWorkbench({
   books: Book[];
   bookId: string;
   onBookChange: (bookId: string) => void;
-  onOpenDocument: (documentId: string) => void;
+  onOpenDocument: (documentId: string, fleet?: boolean) => void;
 }) {
   const book = books.find((item) => item.id === bookId);
   return (
@@ -114,7 +114,7 @@ function ExceptionPoolPanel({
 }: {
   session: Session;
   book: Book;
-  onOpenDocument: (documentId: string) => void;
+  onOpenDocument: (documentId: string, fleet?: boolean) => void;
 }) {
   const companyId = book.company_id ?? '';
   const [revision, setRevision] = useState(0);
@@ -764,9 +764,13 @@ function ExceptionPoolPanel({
                         <button
                           type="button"
                           className="dw-button ep-link"
-                          onClick={() => onOpenDocument(documentId)}
+                          onClick={() =>
+                            onOpenDocument(documentId, detail.dedup_key === 'fleet:' + documentId)
+                          }
                         >
-                          打开原单据
+                          {detail.dedup_key === 'fleet:' + documentId
+                            ? '去原单补件复检'
+                            : '打开原单据'}
                         </button>
                       ) : null}
                     </li>
@@ -859,6 +863,7 @@ function ExceptionPoolPanel({
 
               {investigating ? (
                 <BusinessInvestigationPanel
+                  key={`${session.scope_key}:${book.id}:${book.period}:${detail.id}`}
                   session={session}
                   bookId={book.id}
                   period={book.period}
@@ -981,7 +986,11 @@ function ExceptionPoolPanel({
                 </div>
               ) : null}
 
-              {!detail.permissions.can_manage && !detail.permissions.can_resolve ? (
+              {detail.dedup_key.startsWith('fleet:') ? (
+                <p className="ep-sub">
+                  请在原单补件、复检并登记车队回执。此处只能备注，原单办结或作废后同步关闭。
+                </p>
+              ) : !detail.permissions.can_manage && !detail.permissions.can_resolve ? (
                 <p className="ep-sub">
                   当前账号仅可查看与备注；分派、解决与重新打开需异常池管理权限（企业财务/管理员或账套复核权限）或被分派人。
                 </p>

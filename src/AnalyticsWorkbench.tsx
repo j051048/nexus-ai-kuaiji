@@ -769,7 +769,7 @@ function RevenuePanel({
             </button>
             {investigating ? (
               <BusinessInvestigationPanel
-                key={`${book.id}:${period}`}
+                key={`${session.scope_key}:${book.id}:${period}`}
                 session={session}
                 bookId={book.id}
                 period={period}

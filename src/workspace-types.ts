@@ -18,6 +18,7 @@ export type WorkspaceProfile = {
   role: WorkspaceRole;
   /** Optional server-derived presentation identity; never grants access. */
   display_role?: PresentationRole;
+  work_perspectives?: string[];
   can_submit: boolean;
   can_approve: boolean;
   can_finance: boolean;

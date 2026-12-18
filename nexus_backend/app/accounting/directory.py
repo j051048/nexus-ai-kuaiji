@@ -3,6 +3,7 @@
 from uuid import uuid4
 
 from .access import FIRM_REVIEWERS, AccessControl, FIRM_MANAGERS, COMPANY_LEDGER_ROLES
+from .duty_roles import effective_conflicts
 from .domain import Actor, AccountingError
 from .models import (
     CompanyCreate,
@@ -19,6 +20,49 @@ class DirectoryService:
     def __init__(self, db):
         self.db = db
         self.access = AccessControl()
+
+    @staticmethod
+    def _scope_conflicts(conn, firm_id, user_id, *, company_id=None, book_id=None) -> dict:
+        clauses = ["firm_id=?"]
+        params: list = [firm_id]
+        if company_id:
+            clauses.append("company_id=?")
+            params.append(company_id)
+        if book_id:
+            clauses.append("id=?")
+            params.append(book_id)
+        rows = conn.execute(
+            f"SELECT id, company_id FROM books WHERE {' AND '.join(clauses)} ORDER BY id", params
+        ).fetchall()
+        return {
+            row["id"]: set(
+                effective_conflicts(
+                    conn,
+                    firm_id=firm_id,
+                    company_id=row["company_id"],
+                    book_id=row["id"],
+                    user_id=user_id,
+                    include_scheduled=True,
+                )
+            )
+            for row in rows
+        }
+
+    @staticmethod
+    def _reject_new_conflicts(
+        conn, firm_id, user_id, before: dict, *, company_id=None, book_id=None, subject="授权"
+    ):
+        after = DirectoryService._scope_conflicts(
+            conn, firm_id, user_id, company_id=company_id, book_id=book_id
+        )
+        for target_book, conflicts in after.items():
+            added = [item for item in conflicts if item not in before.get(target_book, set())]
+            if added:
+                raise AccountingError(
+                    f"{subject}后该账号在账套内形成职责冲突（{'；'.join(added)}），"
+                    "请先撤销冲突岗位",
+                    409,
+                )
 
     def register_identity(self, identity):
         # Called only after the configured authentication provider has verified identity.
@@ -319,9 +363,17 @@ class DirectoryService:
                 raise AccountingError("所有者角色不可在普通授权入口变更", 409)
             if user["id"] == actor.user_id:
                 raise AccountingError("请由其他所有者管理当前账号职责，避免自我锁定", 409)
+            before_conflicts = self._scope_conflicts(conn, actor.firm_id, user["id"])
             conn.execute(
                 "INSERT INTO memberships(firm_id,user_id,role) VALUES(?,?,?) ON CONFLICT(firm_id,user_id) DO UPDATE SET role=excluded.role",
                 (actor.firm_id, user["id"], request.role),
+            )
+            self._reject_new_conflicts(
+                conn,
+                actor.firm_id,
+                user["id"],
+                before_conflicts,
+                subject="设置事务所成员职责",
             )
             self._audit(
                 conn,
@@ -417,9 +469,18 @@ class DirectoryService:
             existing = conn.execute(
                 "SELECT role FROM book_access WHERE book_id=? AND user_id=?", (book_id, user_id)
             ).fetchone()
+            before_conflicts = self._scope_conflicts(conn, actor.firm_id, user_id, book_id=book_id)
             conn.execute(
                 "INSERT INTO book_access(book_id,firm_id,user_id,role) VALUES(?,?,?,?) ON CONFLICT(book_id,user_id) DO UPDATE SET role=excluded.role",
                 (book_id, actor.firm_id, user_id, request.role),
+            )
+            self._reject_new_conflicts(
+                conn,
+                actor.firm_id,
+                user_id,
+                before_conflicts,
+                book_id=book_id,
+                subject="设置账套授权",
             )
             self._audit(
                 conn,
@@ -514,9 +575,20 @@ class DirectoryService:
                 ).fetchone()
             ):
                 raise AccountingError("部门不属于当前企业", 422)
+            before_conflicts = self._scope_conflicts(
+                conn, actor.firm_id, user["id"], company_id=company_id
+            )
             conn.execute(
                 "INSERT INTO company_memberships(company_id,user_id,role,department_id) VALUES(?,?,?,?) ON CONFLICT(company_id,user_id) DO UPDATE SET role=excluded.role,department_id=excluded.department_id",
                 (company_id, user["id"], request.role, request.department_id),
+            )
+            self._reject_new_conflicts(
+                conn,
+                actor.firm_id,
+                user["id"],
+                before_conflicts,
+                company_id=company_id,
+                subject="设置企业成员职责",
             )
             self._audit(
                 conn,

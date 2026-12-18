@@ -1,4 +1,8 @@
 """Real PostgreSQL checks, enabled only with dedicated explicit test DSNs."""
+import csv
+import hashlib
+import io
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
@@ -52,7 +56,11 @@ def request(**changes):
 def create_draft(case, **changes):
     case.service.import_sources(case.actor, case.book, request(**changes))
     case.service.suggestions(case.actor, case.book)
-    return case.service.get_book(case.actor, case.book)["drafts"][0]
+    return next(
+        draft
+        for draft in case.service.get_book(case.actor, case.book)["drafts"]
+        if draft["status"] == "draft"
+    )
 
 
 def peer(case, firm_role=None, book_role=None, company_role=None, other_firm=False):
@@ -77,16 +85,167 @@ def test_postgres_full_workflow_precision_dedup_close_and_receipt(case):
     case.service.approve(case.reviewer, case.book, draft["id"], ApprovalRequest(expected_version=draft["version"]))
     export = ExportRequest(draft_ids=[draft["id"]], idempotency_key="pg-complete-export")
     receipt = case.service.export(case.actor, case.book, export)
+    assert receipt["purpose"] == "formal" and receipt["rehearsal"] is False
     complete_month_close(case.service, case.actor, case.book)
     assert case.service.export(case.actor, case.book, export) == receipt
     detail = case.service.get_export(case.actor, case.book, receipt["id"])
     assert detail.pop("ledger_authority")["authority"] == "ours"
+    assert detail.pop("read_only") is False
+    assert detail.pop("synthetic_lineage") is False
     assert detail == receipt
     with pytest.raises(AccountingError, match="已关闭"):
         case.service.import_sources(case.actor, case.book, request(external_id="new"))
     with case.db.transaction(actor=case.actor) as conn:
         row = conn.execute("SELECT sum(amount_cents) AS total FROM sources WHERE book_id=?", (case.book,)).fetchone()
         assert row[0] == row["total"] == 99999999999999 and isinstance(row[0], int)
+
+
+def _insert_legacy_payroll_request_pg(case, request_id="pg-legacy-payroll-request"):
+    content = {
+        "book_id": case.book,
+        "command_key": "payroll:g0-legacy-pg-0001",
+        "voucher_date": "2026-10-31",
+        "voucher_type": "记",
+        "description": "旧版本遗留合成工资计提",
+        "reason": "旧版本遗留合成工资申请",
+        "relation_kind": None,
+        "original_voucher_id": None,
+        "lines": [
+            {
+                "account_id": "legacy-expense-account",
+                "account_version": 1,
+                "debit": "100.00",
+                "credit": "0.00",
+                "auxiliary_values": {},
+                "source_ref": "legacy-payroll",
+            },
+            {
+                "account_id": "legacy-payable-account",
+                "account_version": 1,
+                "debit": "0.00",
+                "credit": "100.00",
+                "auxiliary_values": {},
+                "source_ref": "legacy-payroll",
+            },
+        ],
+    }
+    raw = json.dumps(content, ensure_ascii=False, separators=(",", ":"))
+    fingerprint = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    # 以真实操作者事务写入旧版本遗留的合成工资待审申请，触发器会按当前身份与策略版本校验；
+    # 之后的导出、派生标志与阻断均由真实服务读取该历史来源。
+    with case.db.transaction(write=True, actor=case.actor) as conn:
+        conn.execute(
+            "INSERT INTO manual_review_requests(id,book_id,version,prepared_by,status,"
+            "policy_version,content_json,content_fingerprint,command_key,reason,independent,"
+            "review_reason,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                request_id,
+                case.book,
+                1,
+                case.actor.user_id,
+                "pending",
+                0,
+                raw,
+                fingerprint,
+                content["command_key"],
+                content["reason"],
+                0,
+                "",
+                "2026-10-31T00:00:00.000Z",
+            ),
+        )
+
+
+def test_postgres_receipt_flags_survive_rehearsal_and_legacy_lineage(case):
+    draft = create_draft(case)
+    case.service.approve(case.reviewer, case.book, draft["id"], ApprovalRequest(expected_version=draft["version"]))
+    request = ExportRequest(draft_ids=[draft["id"]], idempotency_key="pg-formal-receipt-001")
+    receipt = case.service.export(case.actor, case.book, request)
+    assert receipt["purpose"] == "formal" and receipt["rehearsal"] is False
+    detail = case.service.get_export(case.actor, case.book, receipt["id"])
+    assert detail["purpose"] == "formal" and detail["rehearsal"] is False
+    assert detail.pop("ledger_authority")["authority"] == "ours"
+    assert detail.pop("read_only") is False and detail.pop("synthetic_lineage") is False
+    assert detail == receipt
+
+    with case.psycopg.connect(ADMIN_URL) as conn:
+        conn.execute("UPDATE accounting.books SET purpose='rehearsal' WHERE id=%s", (case.book,))
+    second = create_draft(case, external_id="bank-001:0002", evidence_ref="测试发票002")
+    case.service.approve(case.reviewer, case.book, second["id"], ApprovalRequest(expected_version=second["version"]))
+    rehearsal_request = ExportRequest(draft_ids=[second["id"]], idempotency_key="pg-rehearsal-receipt-002")
+    rehearsal = case.service.export(case.actor, case.book, rehearsal_request)
+    assert rehearsal["purpose"] == "rehearsal" and rehearsal["rehearsal"] is True
+    rows = list(csv.reader(io.StringIO(rehearsal["csv"].lstrip("\ufeff"))))
+    assert rows[0][-1] == "数据性质" and rows[1][-1] == "演练数据（不可作为正式账务）"
+    _insert_legacy_payroll_request_pg(case)
+    listed = case.service.list_exports(case.actor, case.book)
+    assert listed["purpose"] == "rehearsal" and listed["rehearsal"] is True
+    assert listed["synthetic_lineage"] is True
+    assert {row["id"]: row for row in listed["exports"]}[rehearsal["id"]]["read_only"] is False
+    detail = case.service.get_export(case.actor, case.book, rehearsal["id"])
+    assert detail["purpose"] == "rehearsal" and detail["rehearsal"] is True
+    assert detail.pop("ledger_authority")["authority"] == "ours"
+    assert detail.pop("synthetic_lineage") is True and detail.pop("read_only") is False
+    assert detail == rehearsal
+
+    with case.psycopg.connect(ADMIN_URL) as conn:
+        conn.execute("UPDATE accounting.books SET purpose='formal' WHERE id=%s", (case.book,))
+        stored = conn.execute(
+            "SELECT csv,count,filename FROM accounting.exports WHERE id=%s", (rehearsal["id"],)
+        ).fetchone()
+    detail = case.service.get_export(case.actor, case.book, rehearsal["id"])
+    assert detail["purpose"] == "formal" and detail["rehearsal"] is False
+    assert detail.pop("ledger_authority")["authority"] == "ours"
+    assert detail.pop("synthetic_lineage") is True and detail.pop("read_only") is True
+    persistent = ("id", "csv", "count", "filename")
+    assert {key: detail[key] for key in persistent} == {key: rehearsal[key] for key in persistent}
+    assert stored == (rehearsal["csv"], rehearsal["count"], rehearsal["filename"])
+    listed = case.service.list_exports(case.actor, case.book)
+    assert listed["purpose"] == "formal" and listed["rehearsal"] is False
+    assert listed["synthetic_lineage"] is True
+    assert {row["id"]: row for row in listed["exports"]}[rehearsal["id"]]["read_only"] is True
+    for replay in (rehearsal_request, ExportRequest(draft_ids=[second["id"]], idempotency_key="pg-formal-blocked-003")):
+        with pytest.raises(AccountingError, match="合成工资演练来源记录") as error:
+            case.service.export(case.actor, case.book, replay)
+        assert error.value.status == 409
+    assert len(case.service.list_exports(case.actor, case.book)["exports"]) == 2
+
+
+def test_postgres_revoked_access_cannot_read_or_export_receipt(case):
+    draft = create_draft(case)
+    case.service.approve(case.reviewer, case.book, draft["id"], ApprovalRequest(expected_version=draft["version"]))
+    request = ExportRequest(draft_ids=[draft["id"]], idempotency_key="pg-revoked-receipt-001")
+    receipt = case.service.export(case.reviewer, case.book, request)
+    assert case.service.get_export(case.reviewer, case.book, receipt["id"])["id"] == receipt["id"]
+    assert len(case.service.list_exports(case.reviewer, case.book)["exports"]) == 1
+    with case.psycopg.connect(ADMIN_URL) as conn:
+        conn.execute(
+            "DELETE FROM accounting.book_access WHERE book_id=%s AND user_id=%s",
+            (case.book, case.reviewer.user_id),
+        )
+    for call in (
+        lambda: case.service.get_export(case.reviewer, case.book, receipt["id"]),
+        lambda: case.service.list_exports(case.reviewer, case.book),
+        lambda: case.service.export(case.reviewer, case.book, request),
+    ):
+        with pytest.raises(AccountingError) as error:
+            call()
+        assert error.value.status == 404
+    assert len(case.service.list_exports(case.actor, case.book)["exports"]) == 1
+
+
+def test_postgres_export_rejects_stale_preview_version_without_receipt(case):
+    draft = create_draft(case)
+    stale = [{"draft_id": draft["id"], "version": draft["version"]}]
+    approved = case.service.approve(case.reviewer, case.book, draft["id"], ApprovalRequest(expected_version=draft["version"]))
+    request = ExportRequest(draft_ids=[draft["id"]], idempotency_key="pg-stale-preview-001")
+    with pytest.raises(AccountingError, match="预览后凭证集合或版本已变化") as error:
+        case.service.export(case.actor, case.book, request, expected_drafts=stale)
+    assert error.value.status == 409
+    assert case.service.list_exports(case.actor, case.book)["exports"] == []
+    current = [{"draft_id": draft["id"], "version": approved["version"]}]
+    receipt = case.service.export(case.actor, case.book, request, expected_drafts=current)
+    assert receipt["count"] == 1
 
 
 def test_postgres_concurrent_import_approval_and_export_are_atomic(case):

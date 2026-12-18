@@ -876,6 +876,12 @@
       "file": "305_plt05_return_evidence_verified.sql",
       "sha256": "03cab50158e714569cb044d5f42a8d3d3c2172b608bef5ecfc9e12b9da393e6a",
       "reason": "并发新增迁移缺少 compatibility 头；只登记精确摘要，不改他人文件。"
+    },
+    {
+      "dialect": "sqlite",
+      "file": "268_opt02_funding_sources.sql",
+      "sha256": "6d6899381809320764e7fc7f1249ab370053951820d80d01b17bc13ce99155b3",
+      "reason": "4c852abb 引入的已冻结历史迁移缺 compatibility 头，禁止改 bytes/checksum，仅登记该精确摘要；新迁移仍须兼容头"
     }
   ]
 }

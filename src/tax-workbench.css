@@ -320,6 +320,24 @@
   margin: 8px 0;
 }
 
+.tw-source-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.tw-source-panel .tw-row {
+  background: #ffffff;
+}
+
+.tw-source-panel .tw-row-head h4 {
+  margin: 0;
+}
+
 @media (max-width: 720px) {
   .tw-panel {
     padding: 12px;
@@ -332,5 +350,14 @@
   .tw-table {
     display: block;
     overflow-x: auto;
+  }
+
+  .tw-source-panel .tw-row {
+    align-items: flex-start;
+  }
+
+  .tw-source-panel .dw-btn,
+  .tw-source-panel .button {
+    min-height: 36px;
   }
 }

@@ -14,6 +14,8 @@ def build_workspace_router(actor_dependency):
     @router.get("/tasks")
     def tasks(
         bucket: str = Query("action", max_length=20),
+        perspective: str | None = Query(None, min_length=1, max_length=20),
+        period: str | None = Query(None, pattern=r"^20\d{2}-(0[1-9]|1[0-2])$"),
         kind: str | None = Query(None, max_length=30),
         company_id: str | None = Query(None, min_length=1, max_length=100),
         limit: int = Query(20, ge=1, le=100),
@@ -23,7 +25,18 @@ def build_workspace_router(actor_dependency):
         current=Depends(actor_dependency),
         workspace=Depends(service),
     ):
-        return workspace.list(current, bucket, kind, company_id, limit, offset, sort=sort, q=q)
+        return workspace.list(
+            current,
+            bucket,
+            kind,
+            company_id,
+            limit,
+            offset,
+            sort=sort,
+            q=q,
+            perspective=perspective,
+            period=period,
+        )
 
     @router.get("/companies")
     def companies(

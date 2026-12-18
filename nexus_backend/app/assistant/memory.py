@@ -104,6 +104,41 @@ def _normalize_key(value):
     return text
 
 
+def _book_readable(conn, actor, book_id, company_id=None):
+    """Re-check the actor's current read grant on a book before scoped memory is exposed."""
+    if not book_id:
+        return False
+    try:
+        row = conn.execute(
+            "SELECT company_id FROM books WHERE id=? AND firm_id=?",
+            (str(book_id), actor.firm_id),
+        ).fetchone()
+        if not row or (company_id and row["company_id"] != company_id):
+            return False
+        AccessControl().book(conn, actor, str(book_id), "read")
+        return True
+    except AccountingError:
+        return False
+
+
+def _book_memory_allowed(conn, actor, book_id, company_id=None):
+    """Book-scoped memory for readers requires a book grant; company-level
+    managers may configure memory for any book that belongs to their company."""
+    if _book_readable(conn, actor, book_id, company_id):
+        return True
+    if not book_id:
+        return False
+    try:
+        AccessControl().company(conn, actor, company_id, manage=True)
+        row = conn.execute(
+            "SELECT company_id FROM books WHERE id=? AND firm_id=?",
+            (str(book_id), actor.firm_id),
+        ).fetchone()
+        return bool(row and row["company_id"] == company_id)
+    except AccountingError:
+        return False
+
+
 def _validate_payload(payload):
     """企业规则只承载路由与提示，不允许夹带任何金额或阈值。"""
     if not isinstance(payload, dict):
@@ -239,14 +274,17 @@ def delete_preference(actor, company_id, key, *, db, now=None):
 def list_rules(actor, company_id, *, db):
     with db.transaction(actor=actor) as conn:
         AccessControl().company(conn, actor, company_id)
-        rows = [
-            dict(row)
-            for row in conn.execute(
-                "SELECT * FROM assistant_rule_proposals "
-                "WHERE firm_id=? AND company_id=? ORDER BY rule_key,version DESC",
-                (actor.firm_id, company_id),
-            ).fetchall()
-        ]
+        rows = []
+        for row in conn.execute(
+            "SELECT * FROM assistant_rule_proposals "
+            "WHERE firm_id=? AND company_id=? ORDER BY rule_key,version DESC",
+            (actor.firm_id, company_id),
+        ).fetchall():
+            value = dict(row)
+            bound = value.get("book_id")
+            if bound and not _book_readable(conn, actor, bound, company_id):
+                continue
+            rows.append(value)
     return [_rule(row) for row in rows]
 
 
@@ -328,6 +366,8 @@ def propose_rule(
             ).fetchone()
             if not book_row or book_row["company_id"] != company_id:
                 raise AccountingError("规则适用账套不存在或不属于该企业", 422)
+            if not _book_memory_allowed(conn, actor, book, company_id):
+                raise AccountingError("当前账号无权使用该账套的规则范围", 403)
         if owner != actor.user_id:
             member = conn.execute(
                 "SELECT 1 FROM memberships WHERE firm_id=? AND user_id=?",
@@ -434,6 +474,10 @@ def approve_rule(actor, proposal_id, *, db, now=None):
     ) as conn:
         row = _proposal_row(conn, actor, proposal_id)
         AccessControl().company(conn, actor, row["company_id"], manage=True)
+        if row["book_id"] and not _book_memory_allowed(
+            conn, actor, row["book_id"], row["company_id"]
+        ):
+            raise AccountingError("当前账号无权访问该规则绑定的账套", 403)
         if row["status"] != "proposed":
             raise AccountingError("只有待批准的提议可以批准", 409)
         if row["proposed_by"] == actor.user_id:
@@ -486,6 +530,10 @@ def retire_rule(actor, proposal_id, reason, *, db, now=None):
     ) as conn:
         row = _proposal_row(conn, actor, proposal_id)
         AccessControl().company(conn, actor, row["company_id"], manage=True)
+        if row["book_id"] and not _book_memory_allowed(
+            conn, actor, row["book_id"], row["company_id"]
+        ):
+            raise AccountingError("当前账号无权访问该规则绑定的账套", 403)
         if row["status"] not in ("approved", "proposed"):
             raise AccountingError("该规则已经失效，无需撤销", 409)
         conn.execute(
@@ -637,6 +685,9 @@ def resolve_rules(conn, actor, company_id, *, book_id=None, period=None, now=Non
     AccessControl().company(conn, actor, company_id)
     book = str(book_id).strip() if book_id else None
     if book:
+        # 先按当前 actor 对账套的真实访问权判定，再校验账套归属企业；真实 PG
+        # 下 `books` 受 RLS 约束，无权用户看不到账套行，若先查库会误报 422。
+        AccessControl().book(conn, actor, book, "read")
         book_row = conn.execute(
             "SELECT company_id FROM books WHERE id=? AND firm_id=?",
             (book, actor.firm_id),
@@ -653,7 +704,11 @@ def resolve_rules(conn, actor, company_id, *, book_id=None, period=None, now=Non
         (actor.firm_id, company_id),
     ).fetchall()
     for row in own_rows:
-        candidates.append({"row": dict(row), "origin": "own", "grant": None})
+        value = dict(row)
+        bound = value.get("book_id")
+        if bound and (not book or not _book_readable(conn, actor, bound, company_id)):
+            continue
+        candidates.append({"row": value, "origin": "own", "grant": None})
     grant_rows = conn.execute(
         "SELECT g.id AS grant_id,g.company_id AS grant_company_id,"
         "g.policy_id,g.grantor_company_id,g.grantee_company_id,"
@@ -670,6 +725,9 @@ def resolve_rules(conn, actor, company_id, *, book_id=None, period=None, now=Non
     ).fetchall()
     for row in grant_rows:
         value = dict(row)
+        bound = value.get("book_id")
+        if bound and (not book or not _book_readable(conn, actor, bound, company_id)):
+            continue
         grant = {
             "id": value["grant_id"],
             "firm_id": actor.firm_id,
@@ -970,13 +1028,21 @@ def governance_overview(actor, company_id, *, db, book_id=None, period=None, now
     """五类受控记忆盘点：任务上下文/个人偏好/企业规则/集团政策/历史案例。"""
     stamp = _now(now)
     now_dt = _parse_ts(stamp, "当前时间")
+    requested_book = str(book_id).strip() if book_id else None
     with db.transaction(actor=actor) as conn:
         AccessControl().company(conn, actor, company_id)
+        # A company member without a grant on the requested book keeps the
+        # company-level overview entry, but never enlarges into book-scoped
+        # memory (which could otherwise leak a book-bound rule or sample).
+        requested_book_accessible = bool(
+            requested_book and _book_readable(conn, actor, requested_book, company_id)
+        )
+        book = requested_book if requested_book_accessible else None
         resolution = resolve_rules(
             conn,
             actor,
             company_id,
-            book_id=book_id,
+            book_id=book,
             period=period,
             now=stamp,
         )
@@ -1001,7 +1067,13 @@ def governance_overview(actor, company_id, *, db, book_id=None, period=None, now
         ).fetchall()
         company_rules = []
         for row in own_rows:
-            rule = _rule(row)
+            value = dict(row)
+            bound = value.get("book_id")
+            if bound and (
+                not book or bound != book or not _book_readable(conn, actor, bound, company_id)
+            ):
+                continue
+            rule = _rule(value)
             rule_id = rule["id"]
             if rule_id in active_ids:
                 state = "active"
@@ -1066,6 +1138,15 @@ def governance_overview(actor, company_id, *, db, book_id=None, period=None, now
             "ORDER BY g.granted_at DESC,g.id DESC",
             (actor.firm_id, company_id, company_id),
         ).fetchall()
+
+        def _grant_visible(row):
+            bound = row["policy_book_id"]
+            if not bound:
+                return True
+            return bool(book and bound == book and _book_readable(conn, actor, bound, company_id))
+
+        outbound_rows = [row for row in outbound_rows if _grant_visible(row)]
+        inbound_rows = [row for row in inbound_rows if _grant_visible(row)]
 
     def grant_base(row):
         grant = _grant_view(
@@ -1172,22 +1253,44 @@ def governance_overview(actor, company_id, *, db, book_id=None, period=None, now
             "WHERE firm_id=? AND company_id=? AND user_id=? ORDER BY pref_key",
             (actor.firm_id, company_id, actor.user_id),
         ).fetchall()
+        sample_filter = ""
+        sample_args = [actor.firm_id, company_id]
+        if book:
+            sample_filter = " AND book_id=?"
+            sample_args.append(book)
+        else:
+            # Company-only overview never expands to book-scoped history.
+            sample_filter = " AND 1=0"
         sample_total = conn.execute(
-            "SELECT COUNT(*) AS total FROM learning_samples WHERE firm_id=? AND company_id=?",
-            (actor.firm_id, company_id),
+            "SELECT COUNT(*) AS total FROM learning_samples WHERE firm_id=? AND company_id=?"
+            + sample_filter,
+            tuple(sample_args),
         ).fetchone()["total"]
         sample_rows = conn.execute(
             "SELECT id,book_id,period,corrected,reviewed_by,approved_version,created_at "
-            "FROM learning_samples WHERE firm_id=? AND company_id=? "
-            "ORDER BY created_at DESC,id DESC LIMIT 50",
-            (actor.firm_id, company_id),
+            "FROM learning_samples WHERE firm_id=? AND company_id=?"
+            + sample_filter
+            + " ORDER BY created_at DESC,id DESC LIMIT 50",
+            tuple(sample_args),
         ).fetchall()
+
+    if requested_book and not requested_book_accessible:
+        book_scope_notice = (
+            "指定账套不在当前账号的读取权限范围内，未返回任何账套级记忆；仅展示公司级信息。"
+        )
+    elif not requested_book:
+        book_scope_notice = "未指定账套：仅展示公司级记忆，不自动包含任何账套绑定规则或历史案例。"
+    else:
+        book_scope_notice = "已按指定账套的读取权限展示记忆范围。"
 
     return {
         "schema": "opt12-memory-governance-v1",
         "firm_id": actor.firm_id,
         "company_id": company_id,
-        "book_id": str(book_id).strip() if book_id else None,
+        "book_id": book,
+        "requested_book_id": requested_book,
+        "requested_book_accessible": (requested_book_accessible if requested_book else None),
+        "book_scope_notice": book_scope_notice,
         "period": _check_period(period, "当前期间") if period else None,
         "as_of": stamp,
         "can_manage": can_manage,
@@ -1308,6 +1411,8 @@ def propose_rule_from_correction(
             raise AccountingError("历史案例不存在或无权访问", 404)
         company_id = sample["company_id"]
         AccessControl().company(conn, actor, company_id, manage=True)
+        if not _book_memory_allowed(conn, actor, sample["book_id"], company_id):
+            raise AccountingError("当前账号无权访问该历史案例所属账套", 403)
         if not sample["reviewed_by"] or not sample["approved_version"]:
             raise AccountingError("历史案例尚未完成人工审核，不能转为规则候选", 409)
         draft = conn.execute(
@@ -1367,6 +1472,10 @@ def evaluate_rule_candidate_offline(actor, proposal_id, *, db, now=None):
     with db.transaction(actor=actor) as conn:
         head = _proposal_row(conn, actor, proposal_id)
         AccessControl().company(conn, actor, head["company_id"], manage=True)
+        if head["book_id"] and not _book_memory_allowed(
+            conn, actor, head["book_id"], head["company_id"]
+        ):
+            raise AccountingError("当前账号无权访问该规则绑定的账套", 403)
         row = dict(head)
         checks = []
 

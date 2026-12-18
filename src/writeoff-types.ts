@@ -397,6 +397,8 @@ export type WriteoffVoucherDraft = {
 };
 
 export type WriteoffProposalAllocation = {
+  bridge_id?: string;
+  source_item_id?: string;
   item_id: string;
   item_kind: string;
   counterparty_id: string;

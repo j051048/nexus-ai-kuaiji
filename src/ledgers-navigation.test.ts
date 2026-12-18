@@ -24,6 +24,9 @@ const session = {
 };
 
 describe('OPT09 会计工作台分区导航', () => {
+  it('复核岗从异常池可以回到车队结算原单', () => {
+    expect(resolveLedgerSection('arrears', { perspective: 'reviewer' })).toBe('arrears');
+  });
   it('五个办理区覆盖全部台账分区且不重复', () => {
     expect(ledgerAreas.map((area) => area.label)).toEqual([
       '今日工作',
@@ -52,6 +55,7 @@ describe('OPT09 会计工作台分区导航', () => {
     expect(visibleLedgerSectionIds({ perspective: 'reviewer', canOpenOperations: true })).toEqual([
       'documents',
       'exceptions',
+      'arrears',
       'analytics',
       'metrics',
       'tplus',
@@ -131,7 +135,15 @@ describe('OPT09 会计工作台分区导航', () => {
       }),
     );
     expect(reviewer).toContain('aria-label="核算与月结"');
-    expect(reviewer).not.toContain('aria-label="单据处理"');
+    expect(reviewer).toContain('aria-label="单据处理"');
+    for (const [visible, hidden] of [
+      ['>欠费结算</button>', '>付款台账</button>'],
+      ['value="arrears"', 'value="payment"'],
+      ['>欠费结算单</span>', '>付款台账</span>'],
+    ]) {
+      expect(reviewer).toContain(visible);
+      expect(reviewer).not.toContain(hidden);
+    }
     expect(reviewer).not.toContain('aria-label="集团管理"');
 
     const management = renderToStaticMarkup(

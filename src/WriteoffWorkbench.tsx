@@ -12,6 +12,7 @@ import {
 import { api } from './api';
 import type { Session } from './types';
 import './writeoff.css';
+import { coverage, yuan } from './intake-progress';
 import { WriteoffOrderDetail } from './WriteoffOrderDetail';
 import type { WriteoffActionKind } from './WriteoffOrderDetail';
 import { BusinessInvestigationPanel } from './BusinessInvestigationPanel';
@@ -636,6 +637,7 @@ export function WriteoffWorkbench({
 
   const Wrapper = embedded ? 'div' : 'main';
   const receipts = overview?.receipts ?? [];
+  const pairing = coverage(receipts);
   const statementLines = overview?.statement_lines ?? [];
   const orders = overview?.orders ?? [];
   const exceptions = overview?.exceptions ?? [];
@@ -827,6 +829,8 @@ export function WriteoffWorkbench({
                   </p>
                 </div>
                 <span className="writeoff-muted">
+                  配对 {pairing.matched}/{pairing.total} 笔 · 收支绝对额 {yuan(pairing.matchedCents)}/{yuan(pairing.cents)} 元
+                  {pairing.other>0 && <> · 未解释 {pairing.other} 笔</>}<br/>
                   未处理 {overview.counts.receipts_unmatched} · 待人工判断{' '}
                   {overview.counts.receipts_ambiguous} · 已匹配 {overview.counts.receipts_matched}
                 </span>
@@ -1031,7 +1035,13 @@ export function WriteoffWorkbench({
                                       {allocation.counterparty_name} ·{' '}
                                       {SCENARIO_LABELS[allocation.item_kind] ??
                                         allocation.item_kind}{' '}
-                                      · 到期 {allocation.due_date}
+                                      · 归属 {allocation.original_date.slice(0, 7)} · 到期 {allocation.due_date}
+                                      {allocation.bridge_id && allocation.source_item_id && (
+                                        <details>
+                                          <summary>查看锁期结转依据</summary>
+                                          结转批次 {allocation.bridge_id} · 原未清事项 {allocation.source_item_id}
+                                        </details>
+                                      )}
                                     </span>
                                     <strong className="num">{allocation.amount}</strong>
                                     <small>
@@ -1392,7 +1402,7 @@ export function WriteoffWorkbench({
 
       {overview && investigationTarget && (
         <BusinessInvestigationPanel
-          key={`${bookId}:${investigationTarget.tab}:${investigationTarget.targetId}`}
+          key={`${session.scope_key}:${bookId}:${overview.period}:${investigationTarget.tab}:${investigationTarget.targetId}`}
           session={session}
           bookId={bookId}
           period={overview.period}

@@ -581,8 +581,14 @@ def test_voucher_export_batch_idempotency_and_versions(docs):
             ExportBatchRebuild(expected_version=1, reason="旧版本并发重建"),
         )
     assert stale.value.status == 409
-    # 导出内容的读取权限：普通编辑可读，外部事务所不可读
-    assert service.get_batch_content(docs.editor, batch_id)["batch_version"] == 2
+    # 导出内容的读取权限：普通编辑仅可读批次元数据，不能读取文件正文；外部事务所不可读
+    editor_detail = service.get_batch(docs.editor, batch_id)
+    assert editor_detail["content_available"] is False
+    assert editor_detail["content"]["content"] is None
+    assert "导出" in editor_detail["content_restricted_reason"]
+    with pytest.raises(AccountingError) as content_denied:
+        service.get_batch_content(docs.editor, batch_id)
+    assert content_denied.value.status == 403
     outsider = _outsider_actor(docs)
     with pytest.raises(AccountingError) as cross:
         service.list_batches(outsider, docs.book["id"])

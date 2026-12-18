@@ -8,6 +8,7 @@ from ..accounting.close_dependencies import close_dependencies
 from ..accounting.domain import AccountingError
 from ..accounting.purpose import book_has_payroll_lineage, book_is_rehearsal, book_purpose
 from ..accounting.service import AccountingService, now
+from ..fsc.external_gate import external_completion_error, external_completion_gate
 from ..posting.service import PostingService
 from ..tplus.authority import authority_summary
 from .mapping import mapping_fingerprint
@@ -683,6 +684,12 @@ class ReportService:
             ).fetchone()
             if not lock:
                 raise AccountingError("期间未内部锁期，不能发布正式报表", 409)
+            if book is not None:
+                gate = external_completion_gate(
+                    conn, dict(book), report=dict(row), stage="report_publish"
+                )
+                if gate["blockers"]:
+                    raise AccountingError(external_completion_error(gate), 409)
             conn.execute(
                 "UPDATE report_runs SET status='published',published_by=?,published_at=? WHERE id=?",
                 (actor.user_id, now(), report_id),

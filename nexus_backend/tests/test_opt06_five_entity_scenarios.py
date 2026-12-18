@@ -105,6 +105,9 @@ def _create_adjustment(
     lines,
     sources,
 ):
+    # Grant only for preparation. Later checks must exercise a revoked preparer.
+    entities = (h5.parent, h5.sub_a, h5.sub_b, h5.sub_c, h5.sub_d)
+    h4mod._grant_adjustment_books(h5, *entities)
     draft = h5.service.create_adjustment(
         h5.preparer,
         group["id"],
@@ -119,6 +122,8 @@ def _create_adjustment(
             idempotency_key=key,
         ),
     )
+    for entity in entities:
+        h5.directory.revoke_book_member(h5.manager, entity.book["id"], h5.preparer.user_id)
     approved = h5.service.review_adjustment(
         h5.manager,
         draft["id"],

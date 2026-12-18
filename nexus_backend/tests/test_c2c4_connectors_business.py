@@ -557,13 +557,14 @@ def test_weaver_oa_approval_and_paid_list_exceptions(docs):
         rows=[
             "SP-001,张合成,财务部,100.00,2026-10-01,2026-10-02,已通过,付款审批",
             "SP-002,李合成,采购部,200.00,2026-10-01,,已驳回,付款审批",
+            "SP-003,张合成,财务部,300.00,2026-10-01,2026-10-02,已通过,付款审批",
         ],
     )
     assert approval["state"] == "completed"
     records = service.list_records(
         docs.manager, company_id, channel="weaver_oa_approval"
     )["records"]
-    assert {item["external_key"] for item in records} == {"SP-001", "SP-002"}
+    assert {item["external_key"] for item in records} == {"SP-001", "SP-002", "SP-003"}
     assert records[0]["engine"] == "oa_approval"
     assert records[0]["engine_status"] == "registered"
 
@@ -638,7 +639,10 @@ def test_weaver_oa_approval_and_paid_list_exceptions(docs):
         book_id=book_id,
         filename="oa-paid-ok.csv",
         header=OA_PAID_HEADER,
-        rows=["FK-105,SP-001,合成供应商,SUP-1,,100.00,2026-10-15,none,,,YS-01,100.00,6602,1002,"],
+        rows=[
+            "FK-105,SP-001,合成供应商,SUP-1,,100.00,2026-10-15,none,,,YS-01,100.00,6602,1002,",
+            "FK-106,SP-003,独立供应商,SUP-3,,300.00,2026-10-16,none,,,YS-03,300.00,6602,1002,",
+        ],
     )
     assert ok["state"] == "completed"
     detail = service.get_import(docs.manager, ok["id"])
@@ -654,6 +658,20 @@ def test_weaver_oa_approval_and_paid_list_exceptions(docs):
         ).fetchone()
         assert entry["status"] == "imported"
         assert entry["exception_reason"] == ""
+        source = conn.execute(
+            "SELECT approved_period,source_status FROM payment_sources WHERE id=?",
+            (entry["funding_source_id"],),
+        ).fetchone()
+        assert source["approved_period"] == "2026-10"
+        # SP-001 was already flagged by FK-102. A later import must not clear it.
+        assert source["source_status"] == "manual_review"
+        clean = conn.execute(
+            "SELECT * FROM payment_sources WHERE book_id=? AND source_key='oa_approval:SP-003'",
+            (book_id,),
+        ).fetchone()
+        assert clean["approved_period"] == "2026-10"
+        assert clean["source_status"] == "already_paid"
+        assert clean["paid_amount_cents"] == 30000
         rejected = conn.execute(
             "SELECT * FROM payment_ledger_entries WHERE source_ref = 'weaver_oa_paid:FK-102'"
         ).fetchone()

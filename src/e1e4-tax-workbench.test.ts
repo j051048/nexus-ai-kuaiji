@@ -9,6 +9,7 @@ import {
   effectiveAsOfLabels,
   effectiveRangeText,
   filingCycleLabels,
+  fundSourceBlockReason,
   linesJsonText,
   newReceiptIdempotencyKey,
   parseTemplateLines,
@@ -32,6 +33,7 @@ import {
   taxpayerTypeLabels,
   varianceStatusLabels,
   varianceTone,
+  type FundSourceLine,
 } from './tax-workbench-types';
 import type { Book, Session } from './types';
 
@@ -226,5 +228,75 @@ describe('E1/E4 税务工作台挂载与渲染', () => {
     expect(source).toContain('/tax-policy/qa');
     expect(source).toContain('model_used');
     expect(source).toContain('deterministic');
+  });
+
+  it('缴款原流水差异直达：收入方向/不一致/排除/金额不符/占用均给出阻断原因', () => {
+    const base: FundSourceLine = {
+      id: 'bank-out-1',
+      line_date: '2026-11-15',
+      description: '缴税支出',
+      amount_cents: -3000,
+      amount: '-30.00',
+      absolute_amount_cents: 3000,
+      absolute_amount: '30.00',
+      direction: 'out',
+      direction_label: '支出（流出）',
+      direction_ok: true,
+      direction_problem: null,
+      status: 'unmatched',
+      difference_cents: 0,
+      difference: '0.00',
+      matches_receipt: true,
+      occupied: false,
+      occupied_by_receipt_ids: [],
+      usable: true,
+    };
+    expect(fundSourceBlockReason(base)).toBe('');
+    expect(
+      fundSourceBlockReason({
+        ...base,
+        direction: 'in',
+        direction_label: '收入（流入）',
+        direction_ok: false,
+        direction_problem: 'inflow',
+        usable: false,
+      }),
+    ).toContain('收入方向（正数）');
+    expect(
+      fundSourceBlockReason({ ...base, direction_problem: 'unknown', usable: false }),
+    ).toContain('方向不明');
+    expect(
+      fundSourceBlockReason({ ...base, direction_problem: 'inconsistent', usable: false }),
+    ).toContain('写回方向/金额与流水不一致');
+    expect(fundSourceBlockReason({ ...base, status: 'excluded', usable: false })).toContain(
+      '流水已排除',
+    );
+    expect(
+      fundSourceBlockReason({
+        ...base,
+        matches_receipt: false,
+        difference: '-20.00',
+        usable: false,
+      }),
+    ).toContain('与缴款回执金额差 -20.00 元');
+    expect(fundSourceBlockReason({ ...base, occupied: true, usable: false })).toContain(
+      '已被其他缴款回执占用',
+    );
+  });
+
+  it('缴费回执支持从差异直达只读原流水、确认后返回回执清单', () => {
+    const source = readFileSync(new URL('./TaxWorkbench.tsx', import.meta.url), 'utf8');
+    const css = readFileSync(new URL('./tax-workbench.css', import.meta.url), 'utf8');
+    expect(source).toContain('/tax-workbench/fund-source-lines?');
+    expect(source).toContain('核对原流水（直达）');
+    expect(source).toContain('返回回执清单');
+    expect(source).toContain('采用该流水并返回清单');
+    expect(source).toContain('支出方向（负数）且金额一致');
+    expect(source).toContain('收入方向（正数）不能证明缴款');
+    expect(source).toContain('不自动改流水、不自动核验、不访问银行或税局');
+    expect(source).toContain('fundSourceBlockReason(line)');
+    expect(source).not.toContain('Math.abs');
+    expect(css).toContain('.tw-source-panel');
+    expect(css).toMatch(/@media \(max-width: 720px\)[\s\S]*\.tw-source-panel/);
   });
 });

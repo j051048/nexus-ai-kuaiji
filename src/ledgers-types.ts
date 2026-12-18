@@ -146,6 +146,8 @@ export type ArrearsFeeReceivable = {
   driver_id: string;
   driver_name: string;
   vehicle_name: string;
+  original_cents?: number;
+  paid_cents?: number;
   amount_cents: number;
   settlement_status: string;
 };
@@ -177,6 +179,7 @@ export type ArrearsDocumentRow = {
   total_outstanding: string;
   buckets: Record<AgingBucket, number>;
   collection_count: number;
+  followup?: Pick<FleetState, 'label' | 'overdue' | 'due' | 'state'>;
   created_by: string;
   created_at: string;
   version: number;
@@ -190,9 +193,11 @@ export type ArrearsListResponse = {
   has_more: boolean;
 };
 
-export type CollectionChannel = 'phone' | 'letter' | 'visit' | 'message' | 'legal' | 'other';
+export type CollectionChannel = 'phone' | 'letter' | 'visit' | 'message' | 'legal' | 'other' | 'signed' | 'pending_signature';
 
 export const collectionChannelLabels: Record<CollectionChannel, string> = {
+  signed: '已核对本人签字原件',
+  pending_signature: '待补签（仅跟进）',
   phone: '电话',
   letter: '函件',
   visit: '上门',
@@ -224,14 +229,59 @@ export type ArrearsProfile = {
     as_of_date?: string;
     buckets?: Record<AgingBucket, number>;
     subledger_items?: { item_id?: string; customer_name?: string; remaining?: string }[];
-    fee_items?: { receivable_id?: string; driver_name?: string; amount?: string }[];
+    fee_items?: {
+      receivable_id?: string;
+      driver_name?: string;
+      amount?: string;
+      vehicle_name?: string;
+      period?: string;
+      paid_cents?: number;
+      original_cents?: number;
+      amount_cents?: number;
+    }[];
+    total_outstanding_cents?: number;
     total_outstanding?: string;
   };
   collection_records: CollectionRecord[];
   bucket_labels?: Record<string, string>;
 };
 
+export type FleetState = {
+  rule?: { id: string; version: number } | null;
+  revision: number;
+  state: string;
+  label: string;
+  actions: string[];
+  overdue: boolean;
+  kind?: string;
+  kind_name?: string;
+  contract?: string;
+  vehicle?: string;
+  replacement?: string;
+  effective?: string;
+  due?: string;
+  owner?: string;
+  gross?: number;
+  paid?: number;
+  deposit?: number;
+  offset?: number;
+  waiver?: number;
+  refund?: number;
+  due_amount?: number;
+  signer?: string;
+  receipt?: string;
+  policy_ref?: string;
+  deposit_ref?: string;
+  handoff_id?: string;
+  note?: string;
+  request_note?: string;
+  evidence?: string;
+  signed_id?: string;
+};
+
 export type ArrearsDocumentDetail = {
+  fleet?: FleetState;
+  attachments?: { id: string; filename: string }[];
   id: string;
   document_no: string;
   status: string;

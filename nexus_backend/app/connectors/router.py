@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from ..accounting.domain import AccountingError
 from .adapters import adapter_contract
+from .income import Income, PrepareIncome
 from .models import (
     ERROR_STATES,
     IMPORT_STATES,
@@ -74,6 +75,25 @@ def build_connectors_router(actor_dependency):
         connectors=Depends(service),
     ):
         return connectors.create_template(actor, payload)
+
+    @router.get("/income")
+    def income_rows(book_id: str, actor=Depends(actor_dependency), connectors=Depends(service)):
+        return Income(connectors.db).pending(actor, book_id)
+
+    @router.post("/income/{record_id}")
+    def income_draft(
+        record_id: str,
+        payload: PrepareIncome,
+        actor=Depends(actor_dependency),
+        connectors=Depends(service),
+    ):
+        return Income(connectors.db).prepare(actor, payload.book_id, record_id, payload.fingerprint)
+
+    @router.post("/imports/preview")
+    def preview_import(
+        payload: ImportCreate, actor=Depends(actor_dependency), connectors=Depends(service)
+    ):
+        return connectors.preview_import(actor, payload)
 
     @router.post("/imports", status_code=201)
     def create_import(

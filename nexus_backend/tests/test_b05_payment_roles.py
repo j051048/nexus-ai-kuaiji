@@ -428,10 +428,28 @@ def test_cashier_grant_denied_for_review_capable_accounts(business):
         reason="恢复出纳岗位（仍无复核权限）",
     )
     assert restored["id"] == granted["id"] and restored["state"] == "active"
-    # 之后再改权升级回基础复核角色，权限矩阵必须披露该遗留组合冲突。
-    case.directory.grant_book_member(
-        case.manager, case.book["id"], target.user_id, BookMemberGrant(role="reviewer")
-    )
+    # R10：改权升级回基础复核角色时，授出前即拒绝且原角色保持不变。
+    with pytest.raises(AccountingError) as upgrade:
+        case.directory.grant_book_member(
+            case.manager, case.book["id"], target.user_id, BookMemberGrant(role="reviewer")
+        )
+    assert upgrade.value.status == 409
+    with case.db.transaction() as conn:
+        role = conn.execute(
+            "SELECT role FROM book_access WHERE book_id=? AND user_id=?",
+            (case.book["id"], target.user_id),
+        ).fetchone()["role"]
+    assert role == "viewer"
+    # 历史遗留冲突（旧版本写入）仍须在权限矩阵/复核能力上脱敏披露并阻断敏感能力。
+    with case.db.transaction(actor=case.manager, write=True) as conn:
+        conn.execute(
+            "UPDATE book_access SET role='reviewer' WHERE book_id=? AND user_id=?",
+            (case.book["id"], target.user_id),
+        )
     matrix = DutyRoleService(case.db).permission_matrix(case.manager, case.book["id"])
     row = next(item for item in matrix["users"] if item["user_id"] == target.user_id)
     assert any("复核与出纳职责必须分离" in item for item in row["conflicts"])
+    with pytest.raises(AccountingError) as blocked:
+        with case.db.transaction() as conn:
+            PaymentService(case.db).access.book(conn, target, case.book["id"], "review")
+    assert blocked.value.status == 409

@@ -134,6 +134,9 @@ class AccessPolicyService:
             if existing:
                 return dict(existing)
             identifier = str(uuid4())
+            before_conflicts = self._scope_conflicts(
+                conn, actor.firm_id, request.user_id, request.company_id
+            )
             conn.execute(
                 "INSERT INTO staff_access_assignments(id,firm_id,user_id,template,company_id,valid_from,valid_to,state,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,'active',?,?,?)",
                 (
@@ -149,8 +152,54 @@ class AccessPolicyService:
                     now(),
                 ),
             )
+            self._reject_new_conflicts(
+                conn,
+                actor.firm_id,
+                request.user_id,
+                request.company_id,
+                before_conflicts,
+            )
             self._audit(conn, actor, "access.assignment.create", identifier, request.model_dump())
             return {"id": identifier, "state": "active", **request.model_dump()}
+
+    @staticmethod
+    def _scope_conflicts(conn, firm_id, user_id, company_id=None) -> dict:
+        from .duty_roles import effective_conflicts
+
+        clauses = ["firm_id=?"]
+        params: list = [firm_id]
+        if company_id:
+            clauses.append("company_id=?")
+            params.append(company_id)
+        rows = conn.execute(
+            f"SELECT id, company_id FROM books WHERE {' AND '.join(clauses)} ORDER BY id", params
+        ).fetchall()
+        return {
+            row["id"]: set(
+                effective_conflicts(
+                    conn,
+                    firm_id=firm_id,
+                    company_id=row["company_id"],
+                    book_id=row["id"],
+                    user_id=user_id,
+                    include_scheduled=True,
+                )
+            )
+            for row in rows
+        }
+
+    @staticmethod
+    def _reject_new_conflicts(conn, firm_id, user_id, company_id, before: dict) -> None:
+        after = AccessPolicyService._scope_conflicts(conn, firm_id, user_id, company_id)
+        for book_id, conflicts in after.items():
+            added = [item for item in conflicts if item not in before.get(book_id, set())]
+            if added:
+                raise AccountingError(
+                    "岗位模板分配后该账号在账套内形成职责冲突（"
+                    + "；".join(added)
+                    + "），请先撤销冲突岗位",
+                    409,
+                )
 
     def revoke(self, actor, identifier, reason):
         if len(reason.strip()) < 3:

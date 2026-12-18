@@ -28,6 +28,10 @@ export type DocumentChainType = DocumentType | 'arrears_settlement' | 'payment_l
 
 /** A navigation request from a monthly workflow entry (e.g. the close cockpit). */
 export type DocumentsJumpTarget = {
+  section?: string;
+  documentId?: string;
+  version?: string;
+  fromDesk?: boolean;
   bookId?: string;
   companyId?: string;
   period?: string;
@@ -947,9 +951,9 @@ export type DemoBusinessSection = 'arrears' | 'payment' | 'accrual';
 export type DemoBusinessState = 'implemented' | 'partial' | 'planned';
 
 export const demoBusinessStateLabels: Record<DemoBusinessState, string> = {
-  implemented: '已实现',
-  partial: '部分实现',
-  planned: '规划中',
+  implemented: '可办理',
+  partial: '限部分业务',
+  planned: '暂未开放',
 };
 
 export type DemoBusinessMenu = {

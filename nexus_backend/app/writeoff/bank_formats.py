@@ -275,7 +275,9 @@ def _required(reader: csv.DictReader, headers, required, kind_label: str):
         raise AccountingError(f"{kind_label}文件没有表头", 422)
 
 
-def parse_bank_file(bank: str, kind: str, filename: str, content: bytes) -> list[dict]:
+def parse_bank_file(
+    bank: str, kind: str, filename: str, content: bytes, *, issues=None
+) -> list[dict]:
     """Parse one bank receipt/statement CSV into normalized rows.
 
     Raises AccountingError(422) for structural problems. Row-level validation is
@@ -293,21 +295,31 @@ def parse_bank_file(bank: str, kind: str, filename: str, content: bytes) -> list
     reader = csv.DictReader(io.StringIO(text))
     if reader.fieldnames:
         reader.fieldnames = [_clean(name) for name in reader.fieldnames]
+    if reader.fieldnames and len(set(reader.fieldnames)) != len(reader.fieldnames):
+        raise AccountingError("CSV 表头存在重复列，请先核对", 422)
     _required(reader, fmt["headers"], fmt["required"], kind_label)
     rows: list[dict] = []
     for index, raw in enumerate(reader, start=2):
+        if raw is not None and None in raw:
+            raise AccountingError(f"第 {index} 行列数超过表头，请检查分隔符", 422)
         if raw is None:
             continue
         values = {_clean(key): value for key, value in raw.items() if key is not None}
         if not any(_clean(value) for value in values.values()):
             continue
-        if len(rows) >= MAX_ROWS:
+        if len(rows) + len(issues or []) >= MAX_ROWS:
             raise AccountingError(f"导入文件超过 {MAX_ROWS} 行上限，请拆分后导入", 422)
         try:
-            rows.append(_normalize_row(bank, bank_name, kind, fmt, values, index))
+            record = _normalize_row(bank, bank_name, kind, fmt, values, index)
+            if issues is not None:
+                record["_line"] = index
+            rows.append(record)
         except AccountingError as error:
+            if issues is not None:
+                issues.append(dict(line=index, status="error", reason=error.detail))
+                continue
             raise AccountingError(f"第 {index} 行：{error.detail}", 422) from error
-    if not rows:
+    if not rows and not issues:
         raise AccountingError(f"{kind_label}文件没有数据行", 422)
     return rows
 

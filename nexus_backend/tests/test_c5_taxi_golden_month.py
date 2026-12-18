@@ -7,7 +7,7 @@
 * 期初正式账套（6 科目零期初并冻结绑定）；
 * 供应商/客户主数据与连接器导入的失败恢复（坏行修正后不丢行）；
 * 重复导入不重复入账；
-* 6 张单据 → 6 张凭证（记字 1–6 号），凭证借贷与单据逐分一致；
+* 5 张单据 → 5 张凭证（记字 1–5 号），欠款只跟进，凭证借贷与单据逐分一致；
 * 付款台账 → 付款单据 → 付款指令 → 独立审批，全程岗位与双人复核分离；
 * 计提摊销 300.00 / 3 期，本期 100.00；
 * 试算平衡、报表 formal/reviewed 与勾稽；
@@ -22,7 +22,7 @@ from pathlib import Path
 from taxi_golden_sample import ACCOUNTS, PERIOD, run_golden
 
 ROOT = Path(__file__).resolve().parents[2]
-TEMPLATE = ROOT / "docs" / "pilot" / "templates" / "taxi_golden_2026-10.json"
+TEMPLATE = ROOT / "docs" / "pilot" / "templates" / "taxi_golden_2026-10_v2.json"
 
 DOCUMENT_SPECS = [
     {
@@ -43,16 +43,6 @@ DOCUMENT_SPECS = [
         "lines": [
             {"account_code": "1002", "direction": "debit", "amount_cents": 72000},
             {"account_code": "1122", "direction": "credit", "amount_cents": 72000},
-        ],
-    },
-    {
-        "document_no": "记-202610-0003",
-        "document_type": "arrears_settlement",
-        "document_date": "2026-10-15",
-        "amount_cents": 8000,
-        "lines": [
-            {"account_code": "1122", "direction": "debit", "amount_cents": 8000},
-            {"account_code": "6001", "direction": "credit", "amount_cents": 8000},
         ],
     },
     {
@@ -97,9 +87,9 @@ TRIAL_BALANCE_EXPECTED = {
     },
     "1122": {
         "opening_cents": 0,
-        "debit_cents": 88000,
+        "debit_cents": 80000,
         "credit_cents": 72000,
-        "closing_cents": 16000,
+        "closing_cents": 8000,
         "direction": "debit",
     },
     "2202": {
@@ -112,8 +102,8 @@ TRIAL_BALANCE_EXPECTED = {
     "6001": {
         "opening_cents": 0,
         "debit_cents": 0,
-        "credit_cents": 88000,
-        "closing_cents": -88000,
+        "credit_cents": 80000,
+        "closing_cents": -80000,
         "direction": "credit",
     },
     "6602": {
@@ -128,13 +118,13 @@ TRIAL_BALANCE_EXPECTED = {
 REPORT_EXPECTED = {
     "status": "reviewed",
     "mode": "formal",
-    "revenue_cents": 88000,
+    "revenue_cents": 80000,
     "expense_cents": 30000,
-    "profit_cents": 58000,
-    "assets_cents": 68000,
+    "profit_cents": 50000,
+    "assets_cents": 60000,
     "liabilities_cents": 10000,
     "equity_cents": 0,
-    "unclosed_profit_cents": 58000,
+    "unclosed_profit_cents": 50000,
     "operating_cents": 52000,
     "closing_cash_cents": 52000,
     "unclassified_cash_cents": 0,
@@ -163,7 +153,7 @@ def test_golden_template_matches_current_full_month_run(tmp_path):
     assert TEMPLATE.exists(), f"金样例模板缺失：{TEMPLATE}"
     expected = json.loads(TEMPLATE.read_text(encoding="utf-8"))
     assert golden == expected
-    assert golden["schema"] == "nexus.taxi.golden/1"
+    assert golden["schema"] == "nexus.taxi.golden/2"
     assert golden["synthetic"] is True
     assert golden["period"] == PERIOD
     assert golden["opening"] == {
@@ -178,10 +168,10 @@ def test_golden_runs_are_deterministic(tmp_path):
     assert first == second
 
 
-def test_six_documents_and_six_posted_vouchers_match_to_the_cent(tmp_path):
+def test_five_documents_and_five_posted_vouchers_match_to_the_cent(tmp_path):
     golden = _golden(tmp_path)
     documents = golden["documents"]
-    assert len(documents) == 6
+    assert len(documents) == 5
     for index, (document, spec) in enumerate(zip(documents, DOCUMENT_SPECS), start=1):
         assert document["document_no"] == spec["document_no"]
         assert document["document_type"] == spec["document_type"]
@@ -207,10 +197,10 @@ def test_trial_balance_and_formal_report_balance(tmp_path):
     golden = _golden(tmp_path)
     assert golden["trial_balance"] == TRIAL_BALANCE_EXPECTED
     totals = golden["trial_balance_totals"]
-    assert totals == {"debit_cents": 190000, "credit_cents": 190000}
+    assert totals == {"debit_cents": 182000, "credit_cents": 182000}
     debit = sum(item["debit_cents"] for item in TRIAL_BALANCE_EXPECTED.values())
     credit = sum(item["credit_cents"] for item in TRIAL_BALANCE_EXPECTED.values())
-    assert debit == credit == 190000
+    assert debit == credit == 182000
     assert golden["report"] == REPORT_EXPECTED
     report = golden["report"]
     assert (
@@ -245,7 +235,7 @@ def test_connectors_recovery_duplicate_import_and_isolation(tmp_path):
         "second_company_paid_records": 0,
         "second_company_documents": 0,
     }
-    assert len(golden["documents"]) == 6
+    assert len(golden["documents"]) == 5
 
 
 def test_payment_orders_and_permission_matrix(tmp_path):
@@ -256,6 +246,6 @@ def test_payment_orders_and_permission_matrix(tmp_path):
         "amount_cents": 20000,
     }
     assert golden["guards"] == GUARDS_EXPECTED
-    # 6 张单据合计 1900.00：收入 800.00 + 收款 720.00 + 欠费 80.00 +
+    # 5 张单据合计 1820.00：收入 800.00 + 收款 720.00 +
     # 付款 120.00 + 付款 80.00 + 计提摊销 100.00。
-    assert sum(item["amount_cents"] for item in golden["documents"]) == 190000
+    assert sum(item["amount_cents"] for item in golden["documents"]) == 182000

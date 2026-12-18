@@ -24,6 +24,7 @@ from ..accounting.purpose import (
 )
 from ..accounting.service import AccountingService, now, safe_csv_text
 from ..business.service import BusinessService
+from ..fsc.external_gate import external_completion_gate
 from ..posting.service import PostingService
 from ..reports.service import ReportService
 from ..service_plans.service import ServicePlansService
@@ -339,6 +340,7 @@ class MonthlyPackageService:
                 "期初与正式记账",
             )
         reports = []
+        current_report_row = None
         for row in self._rows(
             conn,
             "SELECT * FROM report_runs WHERE book_id=? AND period=? AND status='published' ORDER BY created_at DESC,id",
@@ -357,6 +359,8 @@ class MonthlyPackageService:
             reports.append(
                 {**pick(row, "id version status published_at content_hash"), "current": current}
             )
+            if current:
+                current_report_row = dict(row)
         current_report = next((row for row in reports if row["current"]), None)
         if current_report is None:
             block(
@@ -365,6 +369,14 @@ class MonthlyPackageService:
                 "复核人",
                 "财务报表 · 发布",
             )
+        completion_gate = external_completion_gate(
+            conn,
+            book,
+            report=current_report_row,
+            stage="monthly_delivery",
+        )
+        for item in completion_gate["blockers"]:
+            block(item["code"], item["message"], item["owner"], item["entry"])
         external_mode = bool(
             conn.execute(
                 "SELECT 1 FROM bridge_configurations WHERE book_id=? LIMIT 1", (book["id"],)

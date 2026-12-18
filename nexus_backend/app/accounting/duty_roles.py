@@ -520,11 +520,30 @@ class DutyRoleService:
             if existing is not None and existing["state"] == "active":
                 return self._one(conn, existing["id"], replayed=True)
             self._check_eligibility(conn, actor, book, book_id, user_id, role)
+            before_conflicts = set(
+                effective_conflicts(
+                    conn,
+                    firm_id=book["firm_id"],
+                    company_id=book["company_id"],
+                    book_id=book_id,
+                    user_id=user_id,
+                    include_scheduled=True,
+                )
+            )
             if existing is not None:
                 conn.execute(
                     "UPDATE book_duty_roles SET state='active',reason=?,granted_by=?,"
                     "granted_at=?,revoked_by=NULL,revoked_at=NULL WHERE id=?",
                     (reason, actor.user_id, _now(), existing["id"]),
+                )
+                _reject_new_conflicts(
+                    conn,
+                    firm_id=book["firm_id"],
+                    company_id=book["company_id"],
+                    book_id=book_id,
+                    user_id=user_id,
+                    before=before_conflicts,
+                    subject="授予职责岗位",
                 )
                 self._audit(conn, actor, book, "duty_role.grant", existing["id"], role, reason)
                 return self._one(conn, existing["id"], replayed=False)
@@ -543,6 +562,15 @@ class DutyRoleService:
                     actor.user_id,
                     _now(),
                 ),
+            )
+            _reject_new_conflicts(
+                conn,
+                firm_id=book["firm_id"],
+                company_id=book["company_id"],
+                book_id=book_id,
+                user_id=user_id,
+                before=before_conflicts,
+                subject="授予职责岗位",
             )
             self._audit(conn, actor, book, "duty_role.grant", identifier, role, reason)
             return self._one(conn, identifier, replayed=False)
@@ -708,4 +736,102 @@ class DutyRoleService:
                 json.dumps({"role": role, "reason": reason}, ensure_ascii=False),
                 _now(),
             ),
+        )
+
+
+def effective_conflicts(
+    conn,
+    *,
+    firm_id: str,
+    company_id: str,
+    book_id: str,
+    user_id: str,
+    force_delegated: bool = False,
+    include_scheduled: bool = False,
+) -> list[str]:
+    """计算该账号在账套内当前的有效职责冲突（读取当前数据库有效授权）。"""
+    firm_row = conn.execute(
+        "SELECT role FROM memberships WHERE firm_id=? AND user_id=?", (firm_id, user_id)
+    ).fetchone()
+    company_row = conn.execute(
+        "SELECT role FROM company_memberships WHERE company_id=? AND user_id=?",
+        (company_id, user_id),
+    ).fetchone()
+    book_row = conn.execute(
+        "SELECT role FROM effective_book_access WHERE book_id=? AND firm_id=? AND user_id=?",
+        (book_id, firm_id, user_id),
+    ).fetchone()
+    sep_row = conn.execute(
+        "SELECT management_review_separation FROM firm_review_controls WHERE firm_id=?",
+        (firm_id,),
+    ).fetchone()
+    separation = bool(sep_row and sep_row[0])
+    now = datetime.now(timezone.utc).isoformat()
+    delegated = False
+    if force_delegated:
+        delegated = True
+    elif not separation:
+        if include_scheduled:
+            # 授权/改权预检：已批准但尚未开始的定时复核替补也会在生效时取得复核权，
+            # 因此授予其他互斥岗位时须提前按“替补将生效”计算。
+            delegated = (
+                conn.execute(
+                    "SELECT 1 FROM book_review_delegations WHERE firm_id=? AND book_id=? "
+                    "AND to_user_id=? AND status='active' AND ends_at>?",
+                    (firm_id, book_id, user_id, now),
+                ).fetchone()
+                is not None
+            )
+        else:
+            delegated = (
+                conn.execute(
+                    "SELECT 1 FROM book_review_delegations WHERE firm_id=? AND book_id=? "
+                    "AND to_user_id=? AND status='active' AND starts_at<=? AND ends_at>?",
+                    (firm_id, book_id, user_id, now, now),
+                ).fetchone()
+                is not None
+            )
+
+    def _active(table: str) -> frozenset:
+        rows = conn.execute(
+            f"SELECT role FROM {table} WHERE book_id=? AND firm_id=? AND user_id=? AND state='active'",
+            (book_id, firm_id, user_id),
+        ).fetchall()
+        return frozenset(row["role"] for row in rows)
+
+    return DutyRoleService._conflicts(
+        firm_row["role"] if firm_row else None,
+        book_row["role"] if book_row else None,
+        company_row["role"] if company_row else None,
+        separation,
+        delegated,
+        _active("book_duty_roles"),
+        _active("book_payment_roles"),
+        _active("book_document_voucher_roles"),
+    )
+
+
+def _reject_new_conflicts(
+    conn,
+    *,
+    firm_id: str,
+    company_id: str,
+    book_id: str,
+    user_id: str,
+    before: set[str],
+    subject: str,
+) -> None:
+    after = effective_conflicts(
+        conn,
+        firm_id=firm_id,
+        company_id=company_id,
+        book_id=book_id,
+        user_id=user_id,
+        include_scheduled=True,
+    )
+    added = [item for item in after if item not in before]
+    if added:
+        raise AccountingError(
+            f"{subject}后该账号在账套内形成职责冲突（{'；'.join(added)}），请先撤销冲突岗位",
+            409,
         )

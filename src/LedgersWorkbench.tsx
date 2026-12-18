@@ -60,7 +60,10 @@ import {
 import type { Book, Session } from './types';
 import './ledgers-workbench.css';
 
+import { FleetSettlement } from './FleetSettlement';
+
 type LedgersWorkbenchProps = {
+  initialArrearsId?: string;
   section: DemoBusinessSection;
   session: Session;
   books: Book[];
@@ -70,6 +73,7 @@ type LedgersWorkbenchProps = {
 };
 
 type PanelProps = {
+  initialArrearsId?: string;
   book: Book;
   session: Session;
   onOpenDocument: (documentId: string) => void;
@@ -269,6 +273,7 @@ function StatusBadge({ tone, text }: { tone: string; text: string }) {
 /** 单据工作台内的台账分区容器：共享当前账套选择，不新增独立路由。 */
 export function LedgersWorkbench({
   section,
+  initialArrearsId,
   session,
   books,
   bookId,
@@ -306,7 +311,13 @@ export function LedgersWorkbench({
       {!book ? (
         <p className="dw-empty">尚未选择账套，请先在上方选择可访问的账套。</p>
       ) : section === 'arrears' ? (
-        <ArrearsPanel key={book.id} book={book} session={session} onOpenDocument={onOpenDocument} />
+        <ArrearsPanel
+          initialArrearsId={initialArrearsId}
+          key={book.id}
+          book={book}
+          session={session}
+          onOpenDocument={onOpenDocument}
+        />
       ) : section === 'payment' ? (
         <PaymentPanel key={book.id} book={book} session={session} onOpenDocument={onOpenDocument} />
       ) : (
@@ -318,7 +329,7 @@ export function LedgersWorkbench({
 
 // --------------------------------------------------------------------- B1
 
-function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
+function ArrearsPanel({ book, session, onOpenDocument, initialArrearsId }: PanelProps) {
   const [asOf, setAsOf] = useState(() => defaultAsOfDate(book.period));
   const [customer, setCustomer] = useState('');
   const [bucket, setBucket] = useState<'all' | AgingBucket>('all');
@@ -332,6 +343,20 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
   const [listBucket, setListBucket] = useState<'all' | AgingBucket>('all');
   const [listStatus, setListStatus] = useState('');
   const [detail, setDetail] = useState<ArrearsDocumentDetail | null>(null);
+  useEffect(() => {
+    if (!initialArrearsId) return;
+    const controller = new AbortController();
+    api<ArrearsDocumentDetail>(`/books/${book.id}/arrears/documents/${initialArrearsId}`, session, {
+      signal: controller.signal,
+    })
+      .then((data) => {
+        if (!controller.signal.aborted) setDetail((old) => old ?? data);
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) setError(errorMessage(err));
+      });
+    return () => controller.abort();
+  }, [book.id, initialArrearsId, session]);
   const [selectedItems, setSelectedItems] = useState<ArrearsAgingItem[]>([]);
   const [selectedFees, setSelectedFees] = useState<string[]>([]);
   const [contractRef, setContractRef] = useState('');
@@ -494,11 +519,13 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
       setSummary('');
       setDetail(data);
       setRevision((value) => value + 1);
+      if (data.fleet) return `已创建 ${data.document_no}，请在车队结算办理区核对原件和结算方案。`;
       return `已创建欠费结算单 ${data.document_no}（${data.total_amount} 元），单据处于草稿状态，请到“单据链”提交并完成独立复核。`;
     });
   }
 
   async function openDetail(documentId: string) {
+    setDetail(null);
     await run(async () => {
       const data = await api<ArrearsDocumentDetail>(
         `/books/${book.id}/arrears/documents/${documentId}`,
@@ -678,7 +705,7 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
                     <th>期间</th>
                     <th>司机</th>
                     <th>车辆</th>
-                    <th>金额</th>
+                    <th>应收 / 净收 / 尚欠</th>
                     <th>状态</th>
                   </tr>
                 </thead>
@@ -696,8 +723,13 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
                       <td>{fee.period}</td>
                       <td>{fee.driver_name}</td>
                       <td>{fee.vehicle_name}</td>
-                      <td className="lw-num">{money(fee.amount_cents)}</td>
-                      <td>{fee.settlement_status}</td>
+                      <td className="lw-num">
+                        {fee.original_cents != null && fee.paid_cents != null
+                          ? money(fee.original_cents) + ' / ' + money(fee.paid_cents) + ' / '
+                          : ''}
+                        {money(fee.amount_cents)}
+                      </td>
+                      <td>{fee.paid_cents ? '部分收回' : '待收'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -823,7 +855,7 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
                   <th>账龄截止日</th>
                   <th>账龄区间金额</th>
                   <th>结算总额</th>
-                  <th>催收记录</th>
+                  <th>催收 / 车队进度</th>
                   <th>状态</th>
                   <th>操作</th>
                 </tr>
@@ -851,7 +883,20 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
                       </div>
                     </td>
                     <td className="lw-num">{row.total_amount}</td>
-                    <td className="lw-num">{row.collection_count}</td>
+                    <td className="lw-num">
+                      {row.collection_count}
+                      {row.followup && (
+                        <div className="fleet-follow">
+                          {row.followup.label}
+                          {!['received', 'cancelled'].includes(row.followup.state) && (
+                            <div>
+                              {row.followup.overdue && <strong>逾期 </strong>}
+                              {row.followup.due}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </td>
                     <td>
                       <StatusBadge
                         tone={entryStatusTone(row.status)}
@@ -923,7 +968,12 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
             </div>
             <div>
               <span>账龄快照合计</span>
-              <strong>{detail.arrears?.aging_snapshot?.total_outstanding ?? '—'}</strong>
+              <strong>
+                {detail.arrears?.aging_snapshot?.total_outstanding ??
+                  (detail.arrears?.aging_snapshot?.total_outstanding_cents != null
+                    ? money(detail.arrears.aging_snapshot.total_outstanding_cents)
+                    : '—')}
+              </strong>
             </div>
             <div>
               <span>版本</span>
@@ -940,9 +990,22 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
               ))}
             </div>
           ) : null}
-          <p className="lw-muted">
-            账龄与金额由服务端基于子账/费用来源生成快照，前端仅展示；提交、复核、作废、凭证与红冲请在“单据链”完成。
-          </p>
+          {detail.fleet ? (
+            <FleetSettlement
+              key={detail.id + ':' + detail.fleet.revision}
+              detail={detail}
+              state={detail.fleet}
+              bookId={book.id}
+              session={session}
+              onUpdate={(data, message) => {
+                setDetail((old) => (old?.id === detail.id ? data : old));
+                if (message) setError(message);
+                setRevision((v) => v + 1);
+              }}
+            />
+          ) : (
+            <p className="lw-muted">到“单据链”上传原件、提交并交独立复核。</p>
+          )}
           <div className="lw-subsection">
             <h4>催收记录（{collectionRecords.length}）</h4>
             {collectionRecords.length === 0 ? (
@@ -982,11 +1045,16 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
                         }))
                       }
                     >
-                      {collectionChannels.map((item) => (
-                        <option key={item} value={item}>
-                          {collectionChannelLabels[item]}
-                        </option>
-                      ))}
+                      {collectionChannels
+                        .filter(
+                          (item) =>
+                            !detail.fleet || (item !== 'signed' && item !== 'pending_signature'),
+                        )
+                        .map((item) => (
+                          <option key={item} value={item}>
+                            {collectionChannelLabels[item]}
+                          </option>
+                        ))}
                     </select>
                   </label>
                   <Field
@@ -1030,11 +1098,13 @@ function ArrearsPanel({ book, session, onOpenDocument }: PanelProps) {
             <div className="lw-subsection">
               <h4>台账审计事件</h4>
               <ul className="lw-list">
-                {detail.ledger_events.map((event, index) => (
-                  <li key={`${event.created_at}-${index}`}>
-                    {event.action} · {event.actor_id} · {event.created_at}
-                  </li>
-                ))}
+                {detail.ledger_events
+                  .filter((e) => e.action !== 'fleet_step')
+                  .map((event, index) => (
+                    <li key={`${event.created_at}-${index}`}>
+                      {event.action} · {event.actor_id} · {event.created_at}
+                    </li>
+                  ))}
               </ul>
             </div>
           ) : null}
@@ -1123,6 +1193,7 @@ function PaymentFundingPanel({
   const [reviewAction, setReviewAction] = useState<Record<string, 'payable' | 'closed'>>({});
   const [reviewReason, setReviewReason] = useState<Record<string, string>>({});
   const [settleAmount, setSettleAmount] = useState<Record<string, string>>({});
+  const [settleRef, setSettleRef] = useState<Record<string, string>>({});
   const [settleNote, setSettleNote] = useState<Record<string, string>>({});
   const mode = policy?.mode ?? 'legacy';
   const canReview = Boolean(book.permissions.review || book.permissions.manage);
@@ -1174,13 +1245,19 @@ function PaymentFundingPanel({
       return;
     }
     const amountCents = Number(parsedCents);
+    const receipt = (settleRef[source.id] ?? '').trim();
+    if (!receipt) {
+      setError('请填写实际回单号，重复登记请沿用原号。');
+      return;
+    }
     const note = (settleNote[source.id] ?? '').trim();
     void run(async () => {
       await api(
         `/treasury/funding/sources/${encodeURIComponent(source.id)}/settlement?book_id=${encodeURIComponent(book.id)}`,
         session,
-        { method: 'POST', body: { kind, amount_cents: amountCents, note } },
+        { method: 'POST', body: { kind, amount_cents: amountCents, note, receipt_key: receipt, request_key: `manual:${kind}:${receipt}` } },
       );
+      setSettleRef((prev) => ({ ...prev, [source.id]: '' }));
       setSettleAmount((prev) => ({ ...prev, [source.id]: '' }));
       setSettleNote((prev) => ({ ...prev, [source.id]: '' }));
       return `来源 ${source.source_key} 已登记${kind === 'paid' ? '付款' : '退款'} ${money(amountCents)} 元。`;
@@ -1333,6 +1410,17 @@ function PaymentFundingPanel({
                                 [source.id]: event.target.value,
                               }))
                             }
+                          />
+                          <input
+                            aria-label={`业务回单号-${source.source_key}`}
+                            placeholder="业务回单号（必填）"
+                            maxLength={120}
+                            value={settleRef[source.id] ?? ''}
+                            disabled={busy}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setSettleRef((prev) => ({ ...prev, [source.id]: value }));
+                            }}
                           />
                           <input
                             aria-label={`结算备注-${source.source_key}`}

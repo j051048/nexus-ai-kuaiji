@@ -173,6 +173,9 @@ export type MemoryGovernanceOverview = {
   firm_id: string;
   company_id: string;
   book_id: string | null;
+  requested_book_id?: string | null;
+  requested_book_accessible?: boolean | null;
+  book_scope_notice?: string;
   period: string | null;
   as_of: string;
   can_manage: boolean;

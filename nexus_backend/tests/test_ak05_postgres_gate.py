@@ -1,5 +1,7 @@
 """The continuous PG gate must fail closed even when pytest exits successfully."""
 
+import ast
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,6 +21,24 @@ from scripts.ak05_postgres_gate import (
     sanitized,
 )
 from scripts import ak05_postgres_gate as gate
+
+
+OPT14_POSTGRES_CASES = {
+    "nexus_backend.tests.test_opt14_opt_tables_postgres::test_opt_schema_matches_recovery_inventory_contract",
+    "nexus_backend.tests.test_opt14_opt_tables_postgres::test_opt_funding_rls_isolates_firms_and_blocks_worker_role",
+    "nexus_backend.tests.test_opt14_opt_tables_postgres::test_opt_explicit_funding_and_delete_triggers_on_postgres",
+    "nexus_backend.tests.test_opt14_opt_tables_postgres::test_opt_paid_source_immutability_and_manual_review_on_postgres",
+    "nexus_backend.tests.test_opt14_opt_tables_postgres::test_opt_tables_registered_after_migration",
+}
+# 冻结 4c852abb 之前 167 条必需用例（按组排序后的规范 JSON SHA-256），用于防止旧契约静默回退。
+LEGACY_REQUIRED_CASES_DIGEST = "3005df096f0f3fa5ea4a6b9cd88b0e3367fecefd8e345d5902cf77531ab73863"
+LEGACY_GROUP_COUNTS = {"unified": 3, "process": 7, "attempt": 27, "regression": 130}
+
+
+def canonical_cases(groups):
+    return hashlib.sha256(
+        json.dumps({group: sorted(groups[group]) for group in GROUPS}, ensure_ascii=False, separators=(",", ":")).encode()
+    ).hexdigest()
 
 
 def junit(path, cases, *, child=None, counter=None):
@@ -148,7 +168,8 @@ def test_manifest_cannot_mislabel_server_version(major):
 
 
 def test_required_suites_keep_critical_recovery_and_cleanup_cases():
-    assert sum(map(len, REQUIRED_CASES.values())) == 167
+    # OPT14 在 4c852abb 中新增 5 个必需 PostgreSQL 用例（必需清单 167 → 172）。
+    assert sum(map(len, REQUIRED_CASES.values())) == 172
     all_cases = "\n".join(case for cases in REQUIRED_CASES.values() for case in cases)
     for name in [
         "test_pg_late_assistant_overlaps_slow_ocr",
@@ -162,8 +183,42 @@ def test_required_suites_keep_critical_recovery_and_cleanup_cases():
         "test_pg_native_sql_cannot_forge_evidence",
         "test_pg_inactive_account_cannot_skip_pending_coverage",
         "test_pg_signed_balances_remain_reviewable",
+        "test_opt_funding_rls_isolates_firms_and_blocks_worker_role",
+        "test_opt_paid_source_immutability_and_manual_review_on_postgres",
     ]:
         assert name in all_cases
+
+
+def test_required_cases_preserve_legacy_contract_and_only_add_opt14_cases():
+    assert {group: len(REQUIRED_CASES[group]) for group in GROUPS} == {
+        "unified": 3,
+        "process": 7,
+        "attempt": 27,
+        "regression": 135,
+    }
+    assert GROUPS["regression"].count("test_opt14_opt_tables_postgres.py") == 1
+    flattened = [case for group in GROUPS for case in REQUIRED_CASES[group]]
+    assert len(flattened) == 172 and len(set(flattened)) == 172
+    legacy = {
+        group: (
+            [case for case in REQUIRED_CASES[group] if case not in OPT14_POSTGRES_CASES]
+            if group == "regression"
+            else list(REQUIRED_CASES[group])
+        )
+        for group in GROUPS
+    }
+    assert {group: len(legacy[group]) for group in GROUPS} == LEGACY_GROUP_COUNTS
+    assert canonical_cases(legacy) == LEGACY_REQUIRED_CASES_DIGEST
+    assert set(REQUIRED_CASES["regression"]) - set(legacy["regression"]) == OPT14_POSTGRES_CASES
+    for group in ("unified", "process", "attempt"):
+        assert REQUIRED_CASES[group] == legacy[group]
+    module = Path(__file__).with_name("test_opt14_opt_tables_postgres.py")
+    defined = {
+        node.name
+        for node in ast.parse(module.read_text(encoding="utf-8")).body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    assert {case.split("::", 1)[1] for case in OPT14_POSTGRES_CASES} <= defined
 
 
 def test_prepare_without_explicit_opt_in_never_opens_a_database(tmp_path, monkeypatch):

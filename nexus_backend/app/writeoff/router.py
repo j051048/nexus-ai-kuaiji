@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Request
 
 from .bank_formats import bank_format_catalog
+from .intake import Handoff, Intake, Registration, Upload
 from .models import (
     WriteoffConfirm,
     WriteoffImportCreate,
@@ -31,6 +32,35 @@ def build_writeoff_router(actor_dependency):
         writeoff=Depends(service),
     ):
         return writeoff.overview(current, book_id)
+
+    @router.post("/intake/preview")
+    def preview(payload: Upload, current=Depends(actor_dependency), writeoff=Depends(service)):
+        return Intake(writeoff).preview(current, payload)
+
+    @router.post("/intake")
+    def handoff(payload: Handoff, current=Depends(actor_dependency), writeoff=Depends(service)):
+        return Intake(writeoff).submit(current, payload.upload, payload.fingerprint)
+
+    @router.get("/intake")
+    def tasks(book_id: str, current=Depends(actor_dependency), writeoff=Depends(service)):
+        return Intake(writeoff).tasks(current, book_id)
+
+    @router.get("/intake/{task}")
+    def reread(
+        task: str, book_id: str, current=Depends(actor_dependency), writeoff=Depends(service)
+    ):
+        flow = Intake(writeoff)
+        upload, _ = flow.load(current, book_id, task)
+        return flow.preview(current, upload)
+
+    @router.post("/intake/{task}/register")
+    def register(
+        task: str,
+        payload: Registration,
+        current=Depends(actor_dependency),
+        writeoff=Depends(service),
+    ):
+        return Intake(writeoff).register(current, payload.book_id, task, payload.fingerprint)
 
     @router.post("/imports")
     def import_file(

@@ -94,6 +94,9 @@ export interface WorkspaceRoute {
   materialId: string;
   alertId: string;
   taskVersion: string;
+  documentId?: string;
+  ledgerTab?: string;
+  documentVersion?: string;
 }
 const identifiers = {
   bookId: 'book',
@@ -112,6 +115,9 @@ const identifiers = {
   materialId: 'material',
   alertId: 'alert',
   taskVersion: 'task_version',
+  documentId: 'document',
+  documentVersion: 'doc_version',
+  ledgerTab: 'ledger_tab',
 } as const;
 export const emptyWorkspaceRoute: WorkspaceRoute = {
   view: 'home',
@@ -151,7 +157,10 @@ export function readWorkspaceRoute(pathname: string, search: string): WorkspaceR
   const period = query.get('period') ?? '';
   route.period = /^20\d{2}-(0[1-9]|1[0-2])$/.test(period) ? period : '';
   for (const [field, name] of Object.entries(identifiers)) {
-    route[field as keyof typeof identifiers] = safeId(query.get(name));
+    const id = safeId(query.get(name));
+    if (field === 'documentId' || field === 'documentVersion' || field === 'ledgerTab') {
+      if (id && route.view === 'documents') route[field] = id;
+    } else route[field as keyof typeof identifiers] = id;
   }
   const filter = query.get('filter');
   if (['pending', 'exception', 'approved'].includes(filter ?? ''))

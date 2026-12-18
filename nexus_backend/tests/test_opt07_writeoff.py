@@ -81,7 +81,10 @@ def _version(account) -> int:
 
 @pytest.fixture
 def case(tmp_path):
-    db = Database(tmp_path / "writeoff.db")
+    return make_book(Database(tmp_path / "writeoff.db"))
+
+
+def make_book(db, period=PERIOD, *, carry=False):
     directory = DirectoryService(db)
     accounting = AccountingService(db)
     ledgers = LedgersService(db)
@@ -96,7 +99,7 @@ def case(tmp_path):
     company = directory.create_company(manager, CompanyCreate(name="合成回单公司"))
     book = accounting.create_book(
         manager,
-        BookCreate(name="合成回单账套 2026-10", period=PERIOD, company_id=company["id"]),
+        BookCreate(name="合成回单账套 2026-10", period=period, company_id=company["id"]),
     )
 
     def member(name: str, firm_role: str, book_role: str) -> Actor:
@@ -128,7 +131,7 @@ def case(tmp_path):
             taxpayer_kind="small_scale",
             formal_book_system="local",
             effective_from="2026-01",
-            effective_to="2026-12",
+            effective_to="2027-12" if carry else "2026-12",
             reason="OPT07 合成核算政策",
         ),
     )
@@ -143,7 +146,7 @@ def case(tmp_path):
                 category=category,
                 normal_balance=normal,
                 effective_from="2026-01",
-                effective_to="2026-12",
+                effective_to="2027-12" if carry else "2026-12",
                 reason="OPT07 合成核算科目",
             ),
         )
@@ -159,7 +162,7 @@ def case(tmp_path):
     }
     package = opening.create_package(
         manager,
-        OpeningPackageCreate(ledger_id=ledger_id, target_period=PERIOD, policy_id=policy["id"]),
+        OpeningPackageCreate(ledger_id=ledger_id, target_period=period, policy_id=policy["id"]),
     )
     version = opening.import_version(
         manager,
@@ -171,12 +174,20 @@ def case(tmp_path):
                 OpeningLineInput(
                     account_id=account["id"],
                     account_version=_version(account),
-                    year_opening="0.00",
+                    year_opening=(
+                        {"1122": "7200.00", "2241": "-7200.00"}.get(code, "0.00")
+                        if carry
+                        else "0.00"
+                    ),
                     ytd_debit="0.00",
                     ytd_credit="0.00",
-                    opening="0.00",
+                    opening=(
+                        {"1122": "7200.00", "2241": "-7200.00"}.get(code, "0.00")
+                        if carry
+                        else "0.00"
+                    ),
                 )
-                for account in accounts.values()
+                for code, account in accounts.items()
             ],
         ),
     )
@@ -229,6 +240,22 @@ def case(tmp_path):
                 effective_from="2026-01",
                 reason="OPT07 合成控制科目",
             ),
+        )
+    if carry:
+        return SimpleNamespace(
+            db=db,
+            directory=directory,
+            manager=manager,
+            reviewer=reviewer,
+            maker=maker,
+            opening=opening,
+            book=book,
+            accounts=accounts,
+            entities=entities,
+            subledger=subledger,
+            posting=posting,
+            ledger_id=ledger_id,
+            policy=policy,
         )
     bank_account = subledger.create_bank_account(
         manager,

@@ -7,6 +7,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field, StrictStr, field_validator
 
+from . import fleet
 from ..accounting.domain import AccountingError
 from ..accounting.models import InputModel, cents_to_money, money_to_cents
 from ..accounting.service import now
@@ -78,7 +79,16 @@ class CollectionRecord(InputModel):
     @field_validator("channel")
     @classmethod
     def channel_ok(cls, value):
-        if value not in ("phone", "letter", "visit", "message", "legal", "other"):
+        if value not in (
+            "phone",
+            "letter",
+            "visit",
+            "message",
+            "legal",
+            "other",
+            "signed",
+            "pending_signature",
+        ):
             raise ValueError("催收渠道无效")
         return value
 
@@ -152,7 +162,8 @@ class ArrearsService:
         profile["bucket_labels"] = BUCKET_LABELS
         return profile
 
-    def _audit(self, conn, book, entity_id, action, actor, details, at):
+    @staticmethod
+    def _audit(conn, book, entity_id, action, actor, details, at):
         conn.execute(
             "INSERT INTO ledger_audit_events "
             "(id, firm_id, company_id, book_id, entity_type, entity_id, action, "
@@ -250,6 +261,38 @@ class ArrearsService:
             "total_cents": sum(item["remaining_cents"] for item in items),
         }
 
+    def _outstanding_fees(self, actor, book_id):
+        items = self.fees.list_receivables(actor, book_id)["items"]
+        if not items:
+            return []
+        with self.db.transaction(actor=actor) as conn:
+            self.documents.access.book(conn, actor, book_id, "read")
+            totals = conn.execute(
+                "SELECT receivable_id, SUM(delta) AS paid FROM ("
+                "SELECT receivable_id, amount_cents AS delta FROM fee_receivable_allocations "
+                "WHERE book_id=? AND reversed_at IS NULL UNION ALL "
+                "SELECT receivable_id, -amount_cents AS delta FROM fee_receivable_refunds "
+                "WHERE book_id=?) net GROUP BY receivable_id",
+                (book_id, book_id),
+            ).fetchall()
+        paid = {row["receivable_id"]: int(row["paid"]) for row in totals}
+        result = []
+        for item in items:
+            collected = paid.get(item["receivable_id"], 0)
+            original = int(item["amount_cents"])
+            if collected < 0 or collected > original:
+                raise AccountingError("驾驶员应收与收退款不符，请核对原始分配", 409)
+            if collected < original and item["settlement_status"] != "settled":
+                result.append(
+                    dict(
+                        item,
+                        original_cents=original,
+                        paid_cents=collected,
+                        amount_cents=original - collected,
+                    )
+                )
+        return result
+
     def sources(self, actor, book_id, as_of, *, customer=None):
         aging = self.aging(actor, book_id, as_of, customer=customer)
         grouped = {}
@@ -268,9 +311,8 @@ class ArrearsService:
             entry["subledger_total_cents"] += item["remaining_cents"]
             entry["buckets"][item["bucket"]] += item["remaining_cents"]
             entry["items"].append(item)
-        fees = self.fees.list_receivables(actor, book_id)
         fee_items = []
-        for item in fees["items"]:
+        for item in self._outstanding_fees(actor, book_id):
             if customer and customer not in (item["driver_name"],):
                 continue
             fee_items.append(
@@ -336,16 +378,21 @@ class ArrearsService:
         fee_items = []
         if payload.fee_receivable_ids:
             available = {
-                item["receivable_id"]: item
-                for item in self.fees.list_receivables(actor, book_id)["items"]
+                item["receivable_id"]: item for item in self._outstanding_fees(actor, book_id)
             }
             for receivable_id in payload.fee_receivable_ids:
                 item = available.get(receivable_id)
                 if item is None:
                     raise AccountingError(f"费用应收 {receivable_id} 不存在或未复核", 422)
+                if item["driver_name"].strip() != payload.customer_name.strip():
+                    raise AccountingError("费用应收不属于所选驾驶员", 422)
                 fee_items.append(
                     {
                         "receivable_id": item["receivable_id"],
+                        "driver_id": item["driver_id"],
+                        "batch_id": item["batch_id"],
+                        "original_cents": item["original_cents"],
+                        "paid_cents": item["paid_cents"],
                         "period": item["period"],
                         "driver_name": item["driver_name"],
                         "vehicle_name": item["vehicle_name"],
@@ -402,16 +449,12 @@ class ArrearsService:
                 payload={"source": "arrears_settlement"},
             )
         )
-        document = self.documents.create(
-            actor,
-            book_id,
-            DocumentCreate(
-                document_type="arrears_settlement",
-                document_date=document_date,
-                summary=summary,
-                counterparty=payload.customer_name,
-                lines=lines,
-            ),
+        draft = DocumentCreate(
+            document_type="arrears_settlement",
+            document_date=document_date,
+            summary=summary,
+            counterparty=payload.customer_name,
+            lines=lines,
         )
         snapshot = {
             "as_of_date": payload.as_of_date,
@@ -429,6 +472,10 @@ class ArrearsService:
             company_id=book["company_id"],
             write_scope="company",
         ) as conn:
+            book = self.documents.access.book(conn, actor, book_id, "edit")
+            if fee_items:
+                fleet.check_new(conn, book, snapshot, payload.contract_ref)
+            document = self.documents._insert_draft(conn, actor, book, draft)
             conn.execute(
                 "INSERT INTO arrears_settlement_profiles "
                 "(document_id, firm_id, company_id, book_id, as_of_date, "
@@ -528,6 +575,7 @@ class ArrearsService:
                 [*params, limit, offset],
             ).fetchall()
             items = [self._summary(dict(row)) for row in rows]
+            fleet.list_states(conn, book_id, items)
             return {
                 "items": items,
                 "total": int(total),
@@ -542,6 +590,9 @@ class ArrearsService:
             raise AccountingError("单据不是欠费结算单", 404)
         with self.db.transaction(actor=actor) as conn:
             profile = self._profile(conn, document_id)
+            if json.loads(profile["fee_receivable_ids_json"]):
+                book = self.documents.access.book(conn, actor, book_id)
+                document["fleet"] = fleet.view(conn, book, actor, document)
             events = [
                 dict(row)
                 for row in conn.execute(
@@ -613,6 +664,9 @@ class ArrearsService:
                 )
         return self.detail(actor, book_id, document_id)
 
+    def fleet_action(self, actor, book_id, document_id, payload):
+        return fleet.apply(self, actor, book_id, document_id, payload)
+
     def add_collection(self, actor, book_id, document_id, record: CollectionRecord):
         return self._append_collection(actor, book_id, document_id, [record])
 
@@ -631,6 +685,11 @@ class ArrearsService:
             company_id=book["company_id"],
             write_scope="company",
         ) as conn:
+            self.documents.access.book(conn, actor, book_id, "edit")
+            current = self.documents._require_document(conn, book, document_id, for_update=True)
+            self.documents._require_open_period(conn, book_id, current["period"])
+            if current["status"] != "draft" or current["version"] != document["version"]:
+                raise AccountingError("欠费单已变更，请刷新后重新核对", 409)
             row = conn.execute(
                 "SELECT collection_records_json FROM arrears_settlement_profiles "
                 "WHERE document_id=?",
@@ -748,6 +807,16 @@ def build_arrears_router(actor_dependency):
         return arrears.add_collection(current, book_id, document_id, payload)
 
     # Existing document chain endpoints reused for state, vouchers and reversal.
+    @router.post("/documents/{document_id}/fleet")
+    def fleet_action(
+        book_id: str,
+        document_id: str,
+        payload: fleet.FleetAction,
+        current=Depends(actor_dependency),
+        arrears=Depends(service),
+    ):
+        return arrears.fleet_action(current, book_id, document_id, payload)
+
     @router.post("/documents/{document_id}/submit")
     def submit_document(
         book_id: str,

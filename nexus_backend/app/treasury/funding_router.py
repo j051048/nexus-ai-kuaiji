@@ -38,6 +38,8 @@ class FundingSettlement(BaseModel):
 
     kind: str = Field(pattern="^(paid|refund)$")
     amount_cents: StrictInt
+    request_key: str = Field(min_length=1, max_length=200)
+    receipt_key: str = Field(min_length=1, max_length=120)
     note: str = Field(default="", max_length=500)
 
 
@@ -139,6 +141,8 @@ def build_funding_router(actor_dependency):
             source_id,
             kind=body.kind,
             amount_cents=body.amount_cents,
+            request_key=body.request_key,
+            receipt_key=body.receipt_key,
             note=body.note,
         )
 

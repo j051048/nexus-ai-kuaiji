@@ -841,7 +841,7 @@ function CloseContent({
                   </button>
                   {investigating ? (
                     <BusinessInvestigationPanel
-                      key={`${bookId}:${close.id}:${close.version}`}
+                      key={`${session.scope_key}:${bookId}:${period}:${close.id}:${close.version}`}
                       session={session}
                       bookId={bookId}
                       period={period}

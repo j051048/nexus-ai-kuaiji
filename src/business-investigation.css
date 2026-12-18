@@ -491,6 +491,34 @@
   line-height: 1.5;
 }
 
+.bi-takeover-box {
+  display: grid;
+  gap: 8px;
+  border: 1px solid #f59e0b;
+  border-radius: 8px;
+  background: #fffbeb;
+  padding: 10px;
+  margin: 8px 0 10px;
+  max-width: 100%;
+}
+
+.bi-takeover-box label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.bi-takeover-box input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font: inherit;
+}
+
 @media (max-width: 640px) {
   .bi-backdrop {
     padding: 8px 4px;

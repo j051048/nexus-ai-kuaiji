@@ -2156,6 +2156,7 @@ export function AgentEvaluationWorkbench({
       </div>
       {investigationOpen && book && book.company_id ? (
         <BusinessInvestigationPanel
+          key={`${session.scope_key}:${book.id}:${book.period}`}
           session={session}
           bookId={book.id}
           period={book.period}

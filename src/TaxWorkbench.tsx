@@ -12,6 +12,7 @@ import {
   effectiveAsOfLabels,
   effectiveRangeText,
   filingCycleLabels,
+  fundSourceBlockReason,
   linesJsonText,
   newReceiptIdempotencyKey,
   parseTemplateLines,
@@ -37,6 +38,7 @@ import {
   varianceTone,
   type CatalogData,
   type CatalogTemplate,
+  type FundSourceLines,
   type PolicyCitation,
   type PolicyEntry,
   type PolicyEntryListResponse,
@@ -1456,6 +1458,117 @@ interface TaxFacts {
   };
 }
 
+function FundSourcePanel({
+  session,
+  bookId,
+  kind,
+  receipt,
+  onBack,
+  onChoose,
+}: {
+  session: Session;
+  bookId: string;
+  kind: TaxFactKind;
+  receipt: TaxFactReceipt;
+  onBack: () => void;
+  onChoose: (lineId: string) => void;
+}) {
+  const source = useLoad(
+    (signal) =>
+      api<FundSourceLines>(
+        `/tax-workbench/fund-source-lines?${taxQuery({
+          book_id: bookId,
+          receipt_id: receipt.id,
+        })}`,
+        session,
+        { signal, force: true },
+      ),
+    [session, bookId, receipt.id],
+  );
+  const data = source.data;
+  return (
+    <div
+      className="tw-source-panel"
+      aria-label="缴款资金原流水核对"
+      data-fund-source-receipt={receipt.id}
+    >
+      <div className="tw-row tw-row-head">
+        <button type="button" className="button secondary" onClick={onBack}>
+          返回回执清单
+        </button>
+        <h4>{kind.label} · 缴款回执原流水核对</h4>
+        <Tag tone="pending">只读原流水</Tag>
+      </div>
+      <p className="tw-hint">
+        回执 {receipt.external_ref}（{receipt.occurred_at}）金额 {receipt.amount}（
+        {receipt.amount_cents}{' '}
+        分）。仅支出方向（负数）且金额一致、未排除、未被其他缴款回执占用的本期原流水可用于核验资金；收入方向（正数）不能证明缴款，禁止用绝对值充抵。不自动改流水、不自动核验、不访问银行或税局。
+      </p>
+      {source.error ? (
+        <div className="dw-notice tw-danger" role="alert">
+          {source.error}{' '}
+          <button type="button" className="button secondary" onClick={source.reload}>
+            重新加载原流水
+          </button>
+        </div>
+      ) : null}
+      {!data && !source.error ? <p className="tw-empty">加载原流水…</p> : null}
+      {data ? (
+        <>
+          <p className="tw-hint">
+            {data.note} 本期共 {data.line_count} 条，可用于本次核验 {data.matched_count} 条。
+          </p>
+          {data.lines.length === 0 ? (
+            <p className="tw-empty">本期没有银行原流水；请先在银行流水导入或写回后核对。</p>
+          ) : (
+            <ul className="tw-list">
+              {data.lines.map((line) => (
+                <li key={line.id} className="tw-row tw-row-block" data-bank-line-id={line.id}>
+                  <div className="tw-row-head">
+                    <Tag tone={line.usable ? 'ok' : line.direction_ok ? 'pending' : 'danger'}>
+                      {line.direction_label}
+                    </Tag>
+                    <span>流水 {line.id}</span>
+                    <span>日期 {line.line_date}</span>
+                    <span>{line.description}</span>
+                    <span>流水金额 {line.amount} 元</span>
+                    <span>回执金额 {data.receipt_amount} 元</span>
+                    <span>差额 {line.difference} 元</span>
+                    <span>流水状态 {line.status}</span>
+                    {line.occupied ? (
+                      <span>已占用回执 {line.occupied_by_receipt_ids.join('、')}</span>
+                    ) : null}
+                  </div>
+                  <div className="tw-row">
+                    <span className="dw-sub" aria-label={`流水 ${line.id} 核对结论`}>
+                      {line.usable
+                        ? '支出方向、金额一致且未被其他回执占用，可用于本次缴款核验'
+                        : fundSourceBlockReason(line)}
+                    </span>
+                    <button
+                      type="button"
+                      className="dw-btn"
+                      disabled={!line.usable}
+                      onClick={() => onChoose(line.id)}
+                    >
+                      采用该流水并返回清单
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="tw-row">
+            <button type="button" className="button secondary" onClick={onBack}>
+              返回回执清单
+            </button>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function FactsPanel({ session, bookId, canReview }: PanelProps) {
   const [revision, setRevision] = useState(0);
   const [investigatingKind, setInvestigatingKind] = useState('');
@@ -1464,6 +1577,10 @@ function FactsPanel({ session, bookId, canReview }: PanelProps) {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
+  const [sourceView, setSourceView] = useState<{
+    kind: TaxFactKind;
+    receipt: TaxFactReceipt;
+  } | null>(null);
   const facts = useLoad(
     (signal) =>
       api<TaxFacts>(`/tax-workbench/facts?${taxQuery({ book_id: bookId })}`, session, {
@@ -1537,6 +1654,14 @@ function FactsPanel({ session, bookId, canReview }: PanelProps) {
 
   const factPeriod = facts.data?.period ?? '';
 
+  const chooseSourceLine = (receiptId: string, lineId: string) => {
+    setBankLines((current) => ({ ...current, [receiptId]: lineId }));
+    setSourceView(null);
+    setNotice(
+      `已选择银行流水 ${lineId}；请人工核对应缴回执金额与支出方向，返回回执清单后点击“核验资金到账”。`,
+    );
+  };
+
   return (
     <div className="lw-stack">
       <div className="lw-section">
@@ -1559,6 +1684,15 @@ function FactsPanel({ session, bookId, canReview }: PanelProps) {
         {notice ? <div className="dw-notice tw-ok">{notice}</div> : null}
         {!facts.data ? (
           <p className="tw-empty">加载中…</p>
+        ) : sourceView ? (
+          <FundSourcePanel
+            session={session}
+            bookId={bookId}
+            kind={sourceView.kind}
+            receipt={sourceView.receipt}
+            onBack={() => setSourceView(null)}
+            onChoose={(lineId) => chooseSourceLine(sourceView.receipt.id, lineId)}
+          />
         ) : (
           <>
             <p className="tw-hint">
@@ -1615,7 +1749,7 @@ function FactsPanel({ session, bookId, canReview }: PanelProps) {
                 </div>
                 {investigatingKind === kind.kind ? (
                   <BusinessInvestigationPanel
-                    key={`${bookId}:${kind.kind}:${factPeriod}`}
+                    key={`${session.scope_key}:${bookId}:${factPeriod}:${kind.kind}`}
                     session={session}
                     bookId={bookId}
                     period={factPeriod}
@@ -1698,6 +1832,23 @@ function FactsPanel({ session, bookId, canReview }: PanelProps) {
                             <span>金额 {receipt.amount}</span>
                             <span>来源 {receipt.source}</span>
                           </div>
+                          {receipt.receipt_type === 'payment' ? (
+                            <div className="tw-row">
+                              <button
+                                type="button"
+                                className="button secondary"
+                                onClick={() => setSourceView({ kind, receipt })}
+                              >
+                                核对原流水（直达）
+                              </button>
+                              <span className="tw-hint">
+                                从缴款回执差异直达本期银行原流水，核对方向与金额后返回清单；不自动改流水、不自动核验。
+                              </span>
+                            </div>
+                          ) : null}
+                          {receipt.receipt_type === 'payment' && bankLines[receipt.id] ? (
+                            <span className="dw-sub">已选流水：{bankLines[receipt.id]}</span>
+                          ) : null}
                           {canReview ? (
                             <div className="tw-row">
                               <button
@@ -1728,7 +1879,7 @@ function FactsPanel({ session, bookId, canReview }: PanelProps) {
                                           [receipt.id]: event.target.value,
                                         }))
                                       }
-                                      placeholder="与缴款回执金额一致的银行流水行 ID"
+                                      placeholder="支出方向（负数）银行流水行 ID，可先点“核对原流水（直达）”选择"
                                     />
                                   </label>
                                   <button
@@ -1739,6 +1890,9 @@ function FactsPanel({ session, bookId, canReview }: PanelProps) {
                                   >
                                     核验资金到账
                                   </button>
+                                  <span className="tw-hint">
+                                    仅支出方向（负数）且金额一致、未被其他回执占用的原流水可核验缴款；收入方向（正数）不能证明缴款，系统不自动改流水、不自动核验。
+                                  </span>
                                 </>
                               ) : null}
                             </div>

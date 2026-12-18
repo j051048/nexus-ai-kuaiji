@@ -43,12 +43,13 @@ def build_agent_router(actor_dependency):
     @router.get("/runs")
     def list_runs(
         book_id: str,
+        request_key: str | None = Query(default=None, min_length=8, max_length=120),
         limit: int = Query(default=20, ge=1, le=100),
         offset: int = Query(default=0, ge=0, le=100000),
         actor=Depends(actor_dependency),
         agent=Depends(service),
     ):
-        return agent.list_runs(actor, book_id, limit=limit, offset=offset)
+        return agent.list_runs(actor, book_id, limit=limit, offset=offset, request_key=request_key)
 
     @router.get("/runs/{run_id}")
     def get_run(

@@ -608,6 +608,14 @@ class DocumentService:
             if link["voucher_id"] != voucher_id:
                 raise AccountingError("单据凭证关联已绑定其他正式凭证", 409)
             return
+        if link["kind"] == "generation":
+            document = conn.execute(
+                "SELECT * FROM accounting_documents WHERE id=? AND book_id=?",
+                (link["document_id"], link["book_id"]),
+            ).fetchone()
+            if document is None:
+                raise AccountingError("单据已不可用", 409)
+            self._check_receivable(conn, document)
         updated = conn.execute(
             "UPDATE accounting_document_vouchers SET voucher_id=? "
             "WHERE id=? AND voucher_id IS NULL",
@@ -879,6 +887,8 @@ class DocumentService:
         kind=None,
         limit=20,
         offset=0,
+        perspective=None,
+        q="",
     ):
         """Cross-book personal todo list, scoped by current database access.
 
@@ -892,6 +902,20 @@ class DocumentService:
         items = []
         counts = {"review": 0, "author": 0}
         with self.db.transaction(actor=actor) as conn:
+            from ..workspace.desks import require_desk
+
+            scoped = (
+                require_desk(conn, actor, self.access.firm_role(conn, actor), perspective)
+                if perspective
+                else None
+            )
+            types = {
+                "cashier": {"receipt_settlement", "payment_ledger", "arrears_settlement"},
+                "tax": {"accrual_amortization"},
+                "archive": set(),
+                "management": set(),
+            }.get(perspective)
+            needle = q.strip().casefold()
             clauses = [
                 "b.firm_id=?",
                 "fc.status='active'",
@@ -914,13 +938,20 @@ class DocumentService:
                 params,
             ).fetchall()
             for book_row in books:
+                if scoped is not None and book_row["id"] not in scoped:
+                    continue
                 try:
                     book = self.access.book(conn, actor, book_row["id"], "read")
                 except AccountingError:
                     continue
                 permissions = book["permissions"]
-                author_ok = bool(permissions.get("edit"))
-                review_ok = bool(permissions.get(REVIEW_PERMISSION))
+                author_ok = bool(permissions.get("edit")) and perspective != "reviewer"
+                review_ok = bool(permissions.get(REVIEW_PERMISSION)) and perspective in (
+                    None,
+                    "reviewer",
+                )
+                if perspective and book_row["period_status"] != "open":
+                    continue
                 select_sql = (
                     "SELECT d.*, (SELECT COUNT(*) FROM accounting_document_lines l "
                     "WHERE l.document_id=d.id) AS line_count "
@@ -951,6 +982,18 @@ class DocumentService:
                         [book_row["id"], *extra_params],
                     ).fetchall()
                     for row in rows:
+                        if types is not None and row["document_type"] not in types:
+                            continue
+                        if needle and not any(
+                            needle in (s or "").casefold()
+                            for s in (
+                                row["summary"],
+                                row["counterparty"],
+                                row["document_no"],
+                                book_row["company_name"],
+                            )
+                        ):
+                            continue
                         item = self._serialize(row, row["line_count"])
                         item["todo_kind"] = todo_kind
                         item["todo_kind_label"] = (
@@ -971,6 +1014,8 @@ class DocumentService:
             key=lambda item: (item.get("updated_at") or "", item["id"]),
             reverse=True,
         )
+        if perspective:
+            items.sort(key=lambda item: item["status"] != "rejected")
         total = len(items)
         page = items[offset : offset + limit]
         return {
@@ -995,53 +1040,58 @@ class DocumentService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, book_id, "edit")
-            period = payload.document_date[:7]
-            self._require_open_period(conn, book_id, period)
-            total = self._line_total(payload.lines)
-            at = now()
-            document_id = uuid4().hex
-            document_no = allocate_document_number(conn, book["firm_id"], company_id, period)
-            conn.execute(
-                "INSERT INTO accounting_documents "
-                "(id, firm_id, company_id, book_id, document_type, document_no, "
-                "period, document_date, summary, counterparty, currency, "
-                "total_amount_cents, status, version, created_by, created_at, "
-                "updated_by, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1, ?, ?, ?, ?)",
-                (
-                    document_id,
-                    book["firm_id"],
-                    company_id,
-                    book_id,
-                    payload.document_type,
-                    document_no,
-                    period,
-                    payload.document_date,
-                    payload.summary,
-                    payload.counterparty,
-                    payload.currency,
-                    total,
-                    actor.user_id,
-                    at,
-                    actor.user_id,
-                    at,
-                ),
-            )
-            self._insert_lines(conn, book["firm_id"], company_id, document_id, payload.lines)
-            self._append_event(
-                conn,
+            return self._insert_draft(conn, actor, book, payload)
+
+    def _insert_draft(self, conn, actor, book, payload):
+        company_id = book["company_id"]
+        book_id = book["id"]
+        period = payload.document_date[:7]
+        self._require_open_period(conn, book_id, period)
+        total = self._line_total(payload.lines)
+        at = now()
+        document_id = uuid4().hex
+        document_no = allocate_document_number(conn, book["firm_id"], company_id, period)
+        conn.execute(
+            "INSERT INTO accounting_documents "
+            "(id, firm_id, company_id, book_id, document_type, document_no, "
+            "period, document_date, summary, counterparty, currency, "
+            "total_amount_cents, status, version, created_by, created_at, "
+            "updated_by, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1, ?, ?, ?, ?)",
+            (
+                document_id,
                 book["firm_id"],
                 company_id,
-                document_id,
-                "created",
-                None,
-                "draft",
-                actor,
-                "",
+                book_id,
+                payload.document_type,
+                document_no,
+                period,
+                payload.document_date,
+                payload.summary,
+                payload.counterparty,
+                payload.currency,
+                total,
+                actor.user_id,
                 at,
-            )
-            row = self._require_document(conn, book, document_id)
-            return self._detail(conn, row)
+                actor.user_id,
+                at,
+            ),
+        )
+        self._insert_lines(conn, book["firm_id"], company_id, document_id, payload.lines)
+        self._append_event(
+            conn,
+            book["firm_id"],
+            company_id,
+            document_id,
+            "created",
+            None,
+            "draft",
+            actor,
+            "",
+            at,
+        )
+        row = self._require_document(conn, book, document_id)
+        return self._detail(conn, row)
 
     def update(self, actor, book_id, document_id, payload):
         company_id = self._scope(actor, book_id, "edit")
@@ -1053,6 +1103,9 @@ class DocumentService:
             self._require_version(row, payload.expected_version)
             if row["status"] != "draft":
                 raise AccountingError("只有草稿单据可以修改", 409)
+            from .fleet import check_change
+
+            check_change(conn, row, actor)
             self._require_open_period(conn, book_id, row["period"])
             summary = payload.summary if payload.summary is not None else row["summary"]
             counterparty = (
@@ -1063,9 +1116,16 @@ class DocumentService:
             )
             if document_date[:7] != row["period"]:
                 raise AccountingError("已编号单据不能更改所属期间；请作废后重新制单", 409)
-            total = row["total_amount_cents"]
+            total = (
+                self._line_total(payload.lines)
+                if payload.lines is not None
+                else row["total_amount_cents"]
+            )
+            if row["document_type"] == "income_confirmation":
+                from ..connectors.income import verify_income
+
+                verify_income(conn, row, counterparty, document_date, total)
             if payload.lines is not None:
-                total = self._line_total(payload.lines)
                 conn.execute(
                     "DELETE FROM accounting_document_lines "
                     "WHERE document_id=? AND firm_id=? AND company_id=?",
@@ -1130,6 +1190,119 @@ class DocumentService:
                 "document metric telemetry %s failed and was ignored", event_type, exc_info=True
             )
 
+    def _check_receivable(self, conn, row):
+        kind = row["document_type"]
+        if kind not in ("arrears_settlement", "income_confirmation"):
+            return
+        if kind == "income_confirmation":
+            from ..connectors.income import verify_income
+
+            verify_income(
+                conn,
+                row,
+                row["counterparty"],
+                row["document_date"],
+                row["total_amount_cents"],
+                ready=True,
+            )
+        # Legacy documents have no contract key. Overlapping credits for this
+        # payer are ambiguous, never proof of another income event.
+        other = "income_confirmation" if kind == "arrears_settlement" else "arrears_settlement"
+        if (
+            row["counterparty"].strip()
+            and conn.execute(
+                "SELECT 1 FROM accounting_documents d "
+                "JOIN accounting_document_lines prior ON prior.document_id=d.id "
+                "JOIN accounting_document_lines current_line ON current_line.document_id=? "
+                "AND current_line.direction='credit' AND current_line.account_code=prior.account_code "
+                "WHERE d.book_id=? AND d.company_id=? AND d.firm_id=? AND d.document_type=? "
+                "AND TRIM(d.counterparty)=? AND d.status IN ('submitted','approved') "
+                "AND prior.direction='credit' LIMIT 1",
+                (
+                    row["id"],
+                    row["book_id"],
+                    row["company_id"],
+                    row["firm_id"],
+                    other,
+                    row["counterparty"].strip(),
+                ),
+            ).fetchone()
+        ):
+            raise AccountingError(
+                "收入与欠费来源可能重复，请核对原收入确认单，未收余额只作催收跟进", 409
+            )
+        if kind != "arrears_settlement":
+            return
+        profile = conn.execute(
+            "SELECT aging_snapshot_json, collection_records_json FROM arrears_settlement_profiles "
+            "WHERE document_id=? AND book_id=?",
+            (row["id"], row["book_id"]),
+        ).fetchone()
+        if not profile:
+            return
+        from ..subledger.service import SubledgerService
+
+        ledger = SubledgerService(self.db)
+        snapshot = json.loads(profile["aging_snapshot_json"])
+        for source in snapshot["subledger_items"]:
+            item = conn.execute(
+                "SELECT amount_cents FROM subledger_items WHERE book_id=? AND id=? "
+                "AND kind='receivable' AND counterparty_id=? AND status IN ('open','partial')",
+                (row["book_id"], source["item_id"], source["counterparty_id"]),
+            ).fetchone()
+            if (
+                not item
+                or int(item[0]) - ledger._remaining(conn, source["item_id"])
+                != source["remaining_cents"]
+            ):
+                raise AccountingError("欠费来源余额已变化，请重新核对欠费明细", 409)
+        if not snapshot.get("fee_items"):
+            return
+        from ..tax.fees import TaxFeeService
+
+        fees = TaxFeeService(self.db)
+        for fee in snapshot["fee_items"]:
+            source_row = conn.execute(
+                "SELECT r.amount_cents, r.driver_id, r.driver_name, r.batch_id FROM fee_receivable_items r "
+                "JOIN tax_fee_batches b ON b.id=r.batch_id AND b.book_id=r.book_id "
+                "WHERE r.book_id=? AND r.id=? AND b.status='reviewed' AND r.status<>'settled'",
+                (row["book_id"], fee["receivable_id"]),
+            ).fetchone()
+            if (
+                not source_row
+                or source_row["driver_id"] != fee.get("driver_id")
+                or source_row["batch_id"] != fee.get("batch_id")
+                or source_row["driver_name"].strip() != row["counterparty"].strip()
+                or int(source_row["amount_cents"]) != fee.get("original_cents")
+                or fees._net_collected(conn, fee["receivable_id"]) != fee.get("paid_cents")
+            ):
+                raise AccountingError("驾驶员欠费来源或余额已变化，请重新核对", 409)
+        from .fleet import last, evidence
+
+        case = last(conn, row["book_id"], row["id"])
+        if case["state"] != "received" or not case.get("signer"):
+            raise AccountingError(
+                "待补签或交接：请在欠费结算核对本人签字原件、完成复核并收回车队回执", 409
+            )
+        files = evidence(conn, row["id"])
+        if (
+            files.get(case["evidence"]) != case["proof"]
+            or case["signer"] != row["counterparty"].strip()
+            or (case.get("signed_id") and files.get(case["signed_id"]) != case["signature"])
+            or (row["status"] == "draft" and row["version"] != case["doc_version"])
+        ):
+            raise AccountingError("签字依据或原单已变化，需重新核对", 409)
+        if case["waiver"] or case["deposit"]:
+            raise AccountingError(
+                "调整清单须另走已核准的减免、抵扣或退款流程，不能按原金额制单", 409
+            )
+        if conn.execute(
+            "SELECT 1 FROM accounting_document_lines l JOIN accounts a ON a.book_id=? AND a.code=l.account_code "
+            "WHERE l.document_id=? AND l.direction='credit' AND (a.category='revenue' OR substr(a.code,1,4)='6001')",
+            (row["book_id"], row["id"]),
+        ).fetchone():
+            raise AccountingError("规费已有应收依据，不可通过欠费单重复确认收入", 409)
+
     def submit(self, actor, book_id, document_id, payload):
         company_id = self._scope(actor, book_id, "edit")
         with self.db.transaction(
@@ -1147,6 +1320,7 @@ class DocumentService:
             ).fetchone()[0]
             if not count:
                 raise AccountingError("单据没有明细行，不能提交复核", 409)
+            self._check_receivable(conn, row)
             at = now()
             previous = row["status"]
             conn.execute(
@@ -1194,6 +1368,8 @@ class DocumentService:
             if actor.user_id in (row["created_by"], row["submitted_by"]):
                 raise AccountingError("制单人或提交人不能复核自己的单据，请由独立复核人处理", 403)
             at = now()
+            if approve:
+                self._check_receivable(conn, row)
             status = "approved" if approve else "rejected"
             note = payload.note
             conn.execute(
@@ -1620,6 +1796,10 @@ class DocumentService:
             elif not permissions.get("edit"):
                 raise AccountingError("当前账号没有作废单据的编辑权限", 403)
             at = now()
+            if row["document_type"] == "arrears_settlement":
+                from .fleet import cancel
+
+                cancel(conn, self.db, actor, book, row, payload.reason, at)
             previous = row["status"]
             conn.execute(
                 "UPDATE accounting_documents SET status='cancelled', cancelled_by=?, "
@@ -1666,6 +1846,7 @@ class DocumentService:
                 return existing
             if row["status"] != "approved":
                 raise AccountingError("只有已批准单据可以生成凭证", 409)
+            self._check_receivable(conn, row)
             link = self._voucher_link(conn, row["id"], "generation")
             attempt = 1 if link is None else int(link["attempt"]) + 1
             policy = self.review_policy.policy_in_transaction(conn, book_id)

@@ -43,6 +43,7 @@ import {
   tplusDatasetLabels,
   tplusDatasets,
   tplusDiffTone,
+  tplusExportBlockedHint,
   tplusQuery,
   tplusReceiptResultLabels,
   VOUCHER_HEADERS,
@@ -272,6 +273,8 @@ describe('D1/D3 账务权威与 T+ 导出类型与校验', () => {
     expect(tplusDiffTone('matched')).toBe('ok');
     expect(tplusDiffTone('amount_diff')).toBe('danger');
     expect(tplusReceiptResultLabels.missing).toBe('回执缺失');
+    expect(tplusExportBlockedHint('当前账号缺少导出权限')).toContain('当前账号缺少导出权限');
+    expect(tplusExportBlockedHint('')).toContain('复核');
   });
 
   it('静态渲染：无账套空态与账套内工作台文案', () => {

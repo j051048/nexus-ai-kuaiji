@@ -2,6 +2,25 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from './api';
 import type { Session } from './types';
 
+type DeskSource = {
+  id: string;
+  source_key: string;
+  source_type: string;
+  source_ref: string;
+  supplier_name: string;
+  payee_account_masked: string;
+  approval_status: string;
+  source_status: string;
+  settlement_status: string;
+  approved_amount_cents: number;
+  paid_amount_cents: number;
+  reserved_cents: number;
+  available_cents: number;
+  review_reason: string;
+  blocked_reason: string;
+  payable: boolean;
+};
+
 type Order = {
   id: string;
   payee: string;
@@ -13,6 +32,8 @@ type Order = {
   escalated: number;
   reason: string;
   created_at: string;
+  funding_source_id?: string | null;
+  source?: DeskSource | null;
 };
 
 export interface PaymentDesk {
@@ -22,6 +43,11 @@ export interface PaymentDesk {
   permissions: { pay: boolean; approve_payment: boolean };
   orders: Order[];
   separation: string;
+  funding_mode?: string;
+  funding_roles?: string[];
+  independent_reviewers?: { user_id: string; name: string }[];
+  reviewer_hint?: string | null;
+  sources?: DeskSource[];
 }
 
 const STATUS: Record<string, string> = {
@@ -39,6 +65,11 @@ const STATUS: Record<string, string> = {
 const yuan = (cents: number) => (cents / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2 });
 
 export const orderStatus = (order: Order) => STATUS[order.status] ?? order.status;
+
+/** 收银台只能从已核准、未阻断且仍有余额的来源发起付款。 */
+export function payableSources(sources: DeskSource[] | undefined): DeskSource[] {
+  return (sources ?? []).filter((source) => source.payable && !source.blocked_reason);
+}
 
 /** 审批按钮的唯一判据：有放款能力、不是制单人、且当前状态确实等审批。 */
 export function canApprove(desk: PaymentDesk | null, order: Order, userId: string): boolean {
@@ -62,6 +93,7 @@ export function CashierPaymentDesk({ session, bookId }: { session: Session; book
   const [payee, setPayee] = useState('');
   const [account, setAccount] = useState('');
   const [amount, setAmount] = useState('');
+  const [sourceId, setSourceId] = useState('');
 
   const load = useCallback(() => {
     api<PaymentDesk>(`/treasury/payment-desk?book_id=${encodeURIComponent(bookId)}`, session)
@@ -95,12 +127,16 @@ export function CashierPaymentDesk({ session, bookId }: { session: Session; book
   }
 
   async function create() {
-    const cents = Number(amount.replace(/,/g, ''));
+    const cents = Math.round(Number(amount.replace(/,/g, '')) * 100);
     if (!payee.trim() || !account.trim() || !Number.isFinite(cents) || cents <= 0) {
       setFailure('请填写收款人、账号与大于 0 的金额（元）。');
       return;
     }
-    const idempotency = `${bookId}:${payee.trim()}:${account.trim()}:${Math.round(cents)}`;
+    if (desk?.funding_mode === 'explicit' && !sourceId) {
+      setFailure('请选择已核准的付款来源后再创建付款指令。');
+      return;
+    }
+    const idempotency = `${bookId}:${payee.trim()}:${account.trim()}:${cents}`;
     setBusy(true);
     setFailure('');
     setNotice('');
@@ -112,14 +148,16 @@ export function CashierPaymentDesk({ session, bookId }: { session: Session; book
           period: desk?.period ?? '',
           payee: payee.trim(),
           payee_account: account.trim(),
-          amount_cents: Math.round(cents),
+          amount_cents: cents,
           idempotency_key: idempotency,
+          funding_source_id: sourceId || undefined,
         },
       });
       setNotice(`付款指令已创建（${created.status === 'draft' ? '草稿' : created.status}）。`);
       setPayee('');
       setAccount('');
       setAmount('');
+      setSourceId('');
       load();
     } catch (error) {
       setFailure(errorMessage(error));
@@ -150,8 +188,76 @@ export function CashierPaymentDesk({ session, bookId }: { session: Session; book
             {desk.permissions.pay ? '可用' : '不可用'} · 放款审批
             {desk.permissions.approve_payment ? '可用' : '不可用'}
           </p>
+          {desk.reviewer_hint ? (
+            <div role="status" className="lw-warn">
+              <p>{desk.reviewer_hint}</p>
+              <button type="button" className="button secondary" disabled={busy} onClick={load}>
+                重新检查复核员
+              </button>
+            </div>
+          ) : desk.independent_reviewers && desk.independent_reviewers.length > 0 ? (
+            <p>
+              合格复核员：
+              {desk.independent_reviewers.map((item) => item.name).join('、')}
+            </p>
+          ) : null}
+          {desk.sources && desk.sources.length > 0 ? (
+            <section aria-label="核准来源（脱敏）">
+              <h4>核准来源（收款信息已脱敏）</h4>
+              <table>
+                <caption>共 {desk.sources.length} 个付款来源</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">来源</th>
+                    <th scope="col">收款人 / 脱敏账号</th>
+                    <th scope="col">核准金额</th>
+                    <th scope="col">已付</th>
+                    <th scope="col">在途占用</th>
+                    <th scope="col">剩余</th>
+                    <th scope="col">状态 / 原因</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {desk.sources.map((source) => (
+                    <tr key={source.id}>
+                      <td>{source.source_ref || source.source_key}</td>
+                      <td>
+                        {source.supplier_name || '—'}
+                        <br />
+                        <small>{source.payee_account_masked || '缺少收款账号'}</small>
+                      </td>
+                      <td>{yuan(source.approved_amount_cents)}</td>
+                      <td>{yuan(source.paid_amount_cents)}</td>
+                      <td>{yuan(source.reserved_cents)}</td>
+                      <td>{yuan(source.available_cents)}</td>
+                      <td>{source.blocked_reason || source.review_reason || '可付款'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          ) : null}
           {desk.permissions.pay ? (
             <div>
+              {desk.funding_mode === 'explicit' ? (
+                <label>
+                  发起来源
+                  <select
+                    aria-label="发起来源"
+                    value={sourceId}
+                    disabled={busy}
+                    onChange={(event) => setSourceId(event.target.value)}
+                  >
+                    <option value="">请选择已核准来源</option>
+                    {payableSources(desk.sources).map((source) => (
+                      <option key={source.id} value={source.id}>
+                        {source.source_ref || source.source_key} · {source.supplier_name} · 剩余{' '}
+                        {yuan(source.available_cents)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               <label>
                 收款人
                 <input value={payee} onChange={(event) => setPayee(event.target.value)} />
@@ -181,6 +287,7 @@ export function CashierPaymentDesk({ session, bookId }: { session: Session; book
               <thead>
                 <tr>
                   <th scope="col">收款人</th>
+                  <th scope="col">来源</th>
                   <th scope="col">金额</th>
                   <th scope="col">状态</th>
                   <th scope="col">操作</th>
@@ -190,6 +297,17 @@ export function CashierPaymentDesk({ session, bookId }: { session: Session; book
                 {desk.orders.map((order) => (
                   <tr key={order.id}>
                     <td>{order.payee}</td>
+                    <td>
+                      {order.source ? (
+                        <>
+                          {order.source.source_ref || order.source.source_key}
+                          <br />
+                          <small>{order.source.payee_account_masked}</small>
+                        </>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
                     <td>{yuan(order.amount_cents)}</td>
                     <td>
                       {orderStatus(order)}

@@ -1,6 +1,13 @@
 from fastapi import APIRouter, Depends, Request
 
 from .advertising import AdvertisingDraftWrite
+from .caliber import (
+    CaliberBindRequest,
+    CaliberDecision,
+    CaliberEvaluateRequest,
+    CaliberRuleWrite,
+    CaliberTrialRequest,
+)
 from .contracts import ContractConfirm, ContractWrite
 from .evidence import EvidenceEvaluate, EvidencePolicyWrite, EvidenceRequest, PolicyConfirm
 from .imports import ImportConfirm, ImportEnvelopeWrite
@@ -28,6 +35,9 @@ def build_fsc_router(actor_dependency):
 
     def evidence(request: Request):
         return request.app.state.fsc_evidence
+
+    def caliber(request: Request):
+        return request.app.state.fsc_caliber
 
     @router.get("/evidence/active")
     def active_evidence_policies(request: Request, actor=Depends(actor_dependency)):
@@ -241,5 +251,94 @@ def build_fsc_router(actor_dependency):
     @router.get("/books/{book_id}/hospital/drafts")
     def list_hospital_drafts(request: Request, book_id: str, actor=Depends(actor_dependency)):
         return hospital_summary(request).list(actor, book_id)
+
+    @router.get("/caliber/rules")
+    def list_caliber_rules(
+        request: Request,
+        company_id: str,
+        subject: str | None = None,
+        status: str | None = None,
+        period: str | None = None,
+        actor=Depends(actor_dependency),
+    ):
+        return caliber(request).list(actor, company_id, subject, status, period)
+
+    @router.post("/caliber/rules", status_code=201)
+    def create_caliber_rule(
+        request: Request,
+        company_id: str,
+        payload: CaliberRuleWrite,
+        actor=Depends(actor_dependency),
+    ):
+        return caliber(request).create_draft(actor, company_id, payload)
+
+    @router.get("/caliber/rules/{rule_id}")
+    def get_caliber_rule(request: Request, rule_id: str, actor=Depends(actor_dependency)):
+        return caliber(request).get(actor, rule_id)
+
+    @router.post("/caliber/rules/{rule_id}/preview")
+    def preview_caliber_rule(request: Request, rule_id: str, actor=Depends(actor_dependency)):
+        return caliber(request).preview(actor, rule_id)
+
+    @router.post("/caliber/rules/{rule_id}/trial")
+    def trial_caliber_rule(
+        request: Request,
+        rule_id: str,
+        payload: CaliberTrialRequest,
+        actor=Depends(actor_dependency),
+    ):
+        return caliber(request).trial(actor, rule_id, payload)
+
+    @router.post("/caliber/rules/{rule_id}/confirm")
+    def confirm_caliber_rule(
+        request: Request,
+        rule_id: str,
+        payload: CaliberDecision | None = None,
+        actor=Depends(actor_dependency),
+    ):
+        return caliber(request).confirm(actor, rule_id, payload)
+
+    @router.post("/caliber/rules/{rule_id}/activate")
+    def activate_caliber_rule(
+        request: Request,
+        rule_id: str,
+        payload: CaliberDecision | None = None,
+        actor=Depends(actor_dependency),
+    ):
+        return caliber(request).activate(actor, rule_id, payload)
+
+    @router.post("/caliber/rules/{rule_id}/deactivate")
+    def deactivate_caliber_rule(
+        request: Request,
+        rule_id: str,
+        payload: CaliberDecision | None = None,
+        actor=Depends(actor_dependency),
+    ):
+        return caliber(request).deactivate(actor, rule_id, payload)
+
+    @router.post("/caliber/books/{book_id}/documents/{document_id}/bind")
+    def bind_caliber_document(
+        request: Request,
+        book_id: str,
+        document_id: str,
+        payload: CaliberBindRequest,
+        actor=Depends(actor_dependency),
+    ):
+        return caliber(request).bind_document(actor, book_id, document_id, payload)
+
+    @router.get("/caliber/books/{book_id}/documents/{document_id}/binding")
+    def caliber_binding(
+        request: Request, book_id: str, document_id: str, actor=Depends(actor_dependency)
+    ):
+        return caliber(request).binding(actor, book_id, document_id)
+
+    @router.post("/caliber/books/{book_id}/evaluate")
+    def evaluate_caliber(
+        request: Request,
+        book_id: str,
+        payload: CaliberEvaluateRequest,
+        actor=Depends(actor_dependency),
+    ):
+        return caliber(request).evaluate_book(actor, book_id, payload)
 
     return router

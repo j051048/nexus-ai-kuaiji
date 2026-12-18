@@ -33,13 +33,16 @@ class DocumentAttachmentService:
             "created_at": row["created_at"],
         }
 
-    def _uploadable(self, conn, actor, book_id, document_id, expected_version):
+    def _uploadable(self, conn, actor, book_id, document_id, expected_version, *, lock=False):
         book = self.access.book(conn, actor, book_id, "edit")
-        row = self.documents._require_document(conn, book, document_id, for_update=True)
+        row = self.documents._require_document(conn, book, document_id, for_update=lock)
         self.documents._require_version(row, expected_version)
         if row["status"] != "draft":
             raise AccountingError("只有草稿单据可以上传证据附件", 409)
         self.documents._require_open_period(conn, book_id, row["period"])
+        from .fleet import check_change
+
+        check_change(conn, row, actor, upload=True)
         return book, row
 
     def _company_of(self, actor, book_id, document_id, expected_version):
@@ -79,7 +82,7 @@ class DocumentAttachmentService:
                 "version": row["version"],
                 "duplicate": True,
             }
-        book, row = self._uploadable(conn, actor, book_id, document_id, expected_version)
+        book, row = self._uploadable(conn, actor, book_id, document_id, expected_version, lock=True)
         active = (
             "NOT EXISTS (SELECT 1 FROM document_attachment_withdrawals w "
             "WHERE w.attachment_id=a.id)"
@@ -195,6 +198,9 @@ class DocumentAttachmentService:
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, book_id, "read")
             row = self.documents._require_document(conn, book, document_id)
+            from .fleet import check_change
+
+            check_change(conn, row, actor)
             attachment = conn.execute(
                 "SELECT * FROM accounting_document_attachments "
                 "WHERE id=? AND document_id=? AND book_id=? AND firm_id=? "
@@ -230,7 +236,12 @@ class DocumentAttachmentService:
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
-            book, row = self._uploadable(conn, actor, book_id, document_id, expected_version)
+            book, row = self._uploadable(
+                conn, actor, book_id, document_id, expected_version, lock=True
+            )
+            from .fleet import check_change
+
+            check_change(conn, row, actor)
             attachment = conn.execute(
                 "SELECT * FROM accounting_document_attachments "
                 "WHERE id=? AND document_id=? AND book_id=? AND firm_id=? "

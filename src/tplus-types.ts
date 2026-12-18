@@ -289,8 +289,10 @@ export type TplusBatchDetail = {
     version: number;
     filename: string;
     content_sha256: string;
-    content: string;
+    content: string | null;
   };
+  content_available?: boolean;
+  content_restricted_reason?: string | null;
   receipts: TplusReceipt[];
   ledger_authority: LedgerAuthoritySummary;
   connectivity: string;
@@ -318,6 +320,7 @@ export type TplusOverview = {
   company_name: string;
   period: string;
   can_export: boolean;
+  export_blocked_reason?: string | null;
   can_manage_authority: boolean;
   ledger_authority: LedgerAuthoritySummary;
   batches: {
@@ -469,6 +472,11 @@ export function receiptSubmitErrors(receiptRef: string, content: string): string
 export function rebuildErrors(reason: string): string[] {
   if (reason.trim().length < 2) return ['请填写至少 2 个字符的重建原因。'];
   return [];
+}
+
+export function tplusExportBlockedHint(reason?: string | null): string {
+  if (reason && reason.trim()) return `当前不可导出或读取导出文件：${reason}`;
+  return '仅具备账套复核（review）与导出（export）权限的成员可创建、重建导出批次与登记回执。';
 }
 
 export function createBatchErrors(idempotencyKey: string): string[] {

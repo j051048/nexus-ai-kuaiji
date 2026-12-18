@@ -1,6 +1,7 @@
 from period_fixtures import restore_period_state, complete_month_close
 from review_policy_fixtures import independent_reviewer
 import csv
+import hashlib
 import io
 import json
 import sqlite3
@@ -348,11 +349,23 @@ def test_export_receipts_survive_close_and_remain_scoped(service, book):
     approve(service, book, draft)
     request = ExportRequest(draft_ids=[draft["id"]], idempotency_key="receipt-reload")
     receipt = service.export(LOCAL_ACTOR, book, request)
+    assert receipt["purpose"] == "formal" and receipt["rehearsal"] is False
     complete_month_close(service, LOCAL_ACTOR, book)
-    records = service.list_exports(LOCAL_ACTOR, book)["exports"]
+    listed = service.list_exports(LOCAL_ACTOR, book)
+    assert listed["purpose"] == "formal" and listed["rehearsal"] is False
+    assert listed["synthetic_lineage"] is False
+    assert listed["ledger_authority"]["authority"] == "ours"
+    records = listed["exports"]
     assert len(records) == 1 and records[0]["id"] == receipt["id"]
+    assert records[0]["purpose"] == "formal"
+    assert records[0]["rehearsal"] is False and records[0]["read_only"] is False
     detail = service.get_export(LOCAL_ACTOR, book, receipt["id"])
+    assert detail["purpose"] == "formal" and detail["rehearsal"] is False
     assert detail.pop("ledger_authority")["authority"] == "ours"
+    # get_export 在持久化回执之外补充只读/合成来源派生标志（不写回回执）：
+    # 正式账套、无工资合成来源，必须是非只读且非合成；回执稳定字段保持不变。
+    assert detail.pop("read_only") is False
+    assert detail.pop("synthetic_lineage") is False
     assert detail == receipt
     assert service.export(LOCAL_ACTOR, book, request) == receipt
     other_book = service.create_book(LOCAL_ACTOR, BookCreate(name="其他企业", period="2026-10"))["id"]
@@ -361,6 +374,161 @@ def test_export_receipts_survive_close_and_remain_scoped(service, book):
         with pytest.raises(AccountingError) as error:
             call()
         assert error.value.status == 404
+
+
+def _insert_legacy_payroll_request(service, book, request_id="legacy-payroll-request"):
+    """模拟旧版本遗留的合成工资待审申请记录（不经过当前服务重写历史）。"""
+    content = {
+        "book_id": book,
+        "command_key": "payroll:g0-legacy-0001",
+        "voucher_date": "2026-10-31",
+        "voucher_type": "记",
+        "description": "旧版本遗留合成工资计提",
+        "reason": "旧版本遗留合成工资申请",
+        "relation_kind": None,
+        "original_voucher_id": None,
+        "lines": [
+            {
+                "account_id": "legacy-expense-account",
+                "account_version": 1,
+                "debit": "100.00",
+                "credit": "0.00",
+                "auxiliary_values": {},
+                "source_ref": "legacy-payroll",
+            },
+            {
+                "account_id": "legacy-payable-account",
+                "account_version": 1,
+                "debit": "0.00",
+                "credit": "100.00",
+                "auxiliary_values": {},
+                "source_ref": "legacy-payroll",
+            },
+        ],
+    }
+    raw = json.dumps(content, ensure_ascii=False, separators=(",", ":"))
+    fingerprint = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    # 触发器要求真实制单事务身份与完整历史载荷，因此以 fixture 的当前操作者写入；
+    # 该记录代表旧版本已存在的历史来源，后续校验始终由真实导出/回执服务执行。
+    with service.db.transaction(write=True, actor=LOCAL_ACTOR) as conn:
+        conn.execute(
+            "INSERT INTO manual_review_requests(id,book_id,version,prepared_by,status,"
+            "policy_version,content_json,content_fingerprint,command_key,reason,independent,"
+            "review_reason,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                request_id,
+                book,
+                1,
+                LOCAL_ACTOR.user_id,
+                "pending",
+                0,
+                raw,
+                fingerprint,
+                content["command_key"],
+                content["reason"],
+                0,
+                "",
+                "2026-10-31T00:00:00.000Z",
+            ),
+        )
+
+
+def test_rehearsal_and_legacy_lineage_receipts_keep_flags_and_history(service, book):
+    draft = make_draft(service, book)
+    approve(service, book, draft)
+    with service.db.transaction(write=True, actor=LOCAL_ACTOR) as conn:
+        conn.execute("UPDATE books SET purpose='rehearsal' WHERE id=?", (book,))
+    request = ExportRequest(draft_ids=[draft["id"]], idempotency_key="rehearsal-lineage-001")
+    receipt = service.export(LOCAL_ACTOR, book, request)
+    assert receipt["purpose"] == "rehearsal" and receipt["rehearsal"] is True
+    csv_rows = list(csv.reader(io.StringIO(receipt["csv"].lstrip("\ufeff"))))
+    assert csv_rows[0][-1] == "数据性质"
+    assert csv_rows[1][-1] == "演练数据（不可作为正式账务）"
+    detail = service.get_export(LOCAL_ACTOR, book, receipt["id"])
+    assert detail["purpose"] == "rehearsal" and detail["rehearsal"] is True
+    assert detail.pop("ledger_authority")["authority"] == "ours"
+    assert detail.pop("read_only") is False and detail.pop("synthetic_lineage") is False
+    assert detail == receipt
+
+    _insert_legacy_payroll_request(service, book)
+    listed = service.list_exports(LOCAL_ACTOR, book)
+    assert listed["purpose"] == "rehearsal" and listed["rehearsal"] is True
+    assert listed["synthetic_lineage"] is True
+    assert listed["exports"][0]["purpose"] == "rehearsal"
+    assert listed["exports"][0]["read_only"] is False
+    detail = service.get_export(LOCAL_ACTOR, book, receipt["id"])
+    assert detail["purpose"] == "rehearsal" and detail["rehearsal"] is True
+    assert detail.pop("ledger_authority")["authority"] == "ours"
+    assert detail.pop("synthetic_lineage") is True and detail.pop("read_only") is False
+    assert detail == receipt
+
+    # 旧版本持久化的演练回执在账套切回正式后仍原样可读，但派生标志必须准确，
+    # 且既不能按旧幂等键重放成正式导出，也不能生成新的正式导出。
+    with service.db.transaction(write=True, actor=LOCAL_ACTOR) as conn:
+        conn.execute("UPDATE books SET purpose='formal' WHERE id=?", (book,))
+        stored = dict(conn.execute("SELECT csv,count,filename FROM exports WHERE id=?", (receipt["id"],)).fetchone())
+    detail = service.get_export(LOCAL_ACTOR, book, receipt["id"])
+    assert detail["purpose"] == "formal" and detail["rehearsal"] is False
+    assert detail.pop("ledger_authority")["authority"] == "ours"
+    assert detail.pop("synthetic_lineage") is True and detail.pop("read_only") is True
+    persistent = ("id", "csv", "count", "filename")
+    assert {k: detail[k] for k in persistent} == {k: receipt[k] for k in persistent}
+    assert stored == {k: receipt[k] for k in ("csv", "count", "filename")}
+    listed = service.list_exports(LOCAL_ACTOR, book)
+    assert listed["purpose"] == "formal" and listed["rehearsal"] is False
+    assert listed["synthetic_lineage"] is True
+    assert listed["exports"][0]["read_only"] is True
+    for replay in (request, ExportRequest(draft_ids=[draft["id"]], idempotency_key="formal-lineage-002")):
+        with pytest.raises(AccountingError, match="合成工资演练来源记录") as error:
+            service.export(LOCAL_ACTOR, book, replay)
+        assert error.value.status == 409
+    assert len(service.list_exports(LOCAL_ACTOR, book)["exports"]) == 1
+
+
+def test_revoked_book_access_cannot_read_or_export_receipt(service, book):
+    first = make_draft(service, book)
+    approve(service, book, first)
+    service.export(LOCAL_ACTOR, book, ExportRequest(draft_ids=[first["id"]], idempotency_key="owner-receipt-001"))
+    second = make_draft(service, book, external_id="bank-001:0002", evidence_ref="测试发票002")
+    approve(service, book, second)
+    reviewer = add_actor(service, user_id="receipt-reviewer", firm_id=LOCAL_ACTOR.firm_id, role="reviewer", book_id=book)
+    request = ExportRequest(draft_ids=[second["id"]], idempotency_key="reviewer-receipt-001")
+    receipt = service.export(reviewer, book, request)
+    assert service.get_export(reviewer, book, receipt["id"])["id"] == receipt["id"]
+    assert len(service.list_exports(reviewer, book)["exports"]) == 2
+    operator = add_actor(service, user_id="receipt-operator", firm_id=LOCAL_ACTOR.firm_id, role="operator", book_id=book)
+    with pytest.raises(AccountingError) as error:
+        service.get_export(operator, book, receipt["id"])
+    assert error.value.status == 403
+    assert len(service.list_exports(operator, book)["exports"]) == 2
+
+    with service.db.transaction(write=True, actor=LOCAL_ACTOR) as conn:
+        conn.execute(
+            "DELETE FROM book_access WHERE book_id=? AND firm_id=? AND user_id=?",
+            (book, reviewer.firm_id, reviewer.user_id),
+        )
+    for call in (
+        lambda: service.get_export(reviewer, book, receipt["id"]),
+        lambda: service.list_exports(reviewer, book),
+        lambda: service.export(reviewer, book, request),
+    ):
+        with pytest.raises(AccountingError) as error:
+            call()
+        assert error.value.status == 404
+
+
+def test_export_rejects_stale_preview_version_without_receipt(service, book):
+    draft = make_draft(service, book)
+    stale = [{"draft_id": draft["id"], "version": draft["version"]}]
+    approved = approve(service, book, draft)
+    request = ExportRequest(draft_ids=[draft["id"]], idempotency_key="stale-preview-001")
+    with pytest.raises(AccountingError, match="预览后凭证集合或版本已变化") as error:
+        service.export(LOCAL_ACTOR, book, request, expected_drafts=stale)
+    assert error.value.status == 409
+    assert service.list_exports(LOCAL_ACTOR, book)["exports"] == []
+    current = [{"draft_id": draft["id"], "version": approved["version"]}]
+    receipt = service.export(LOCAL_ACTOR, book, request, expected_drafts=current)
+    assert receipt["count"] == 1 and service.get_export(LOCAL_ACTOR, book, receipt["id"])["csv"] == receipt["csv"]
 
 
 def test_export_audit_failure_rolls_back_receipt_and_status(service, book, monkeypatch):

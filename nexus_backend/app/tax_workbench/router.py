@@ -260,4 +260,13 @@ def build_tax_workbench_router(actor_dependency):
     ):
         return service.verify_fund(actor, payload.model_dump())
 
+    @router.get("/fund-source-lines")
+    def fund_source_lines(
+        book_id: str = Query(min_length=1, max_length=100),
+        receipt_id: str = Query(min_length=1, max_length=100),
+        actor=Depends(actor_dependency),
+        service=Depends(workbench),
+    ):
+        return service.fund_source_lines(actor, book_id, receipt_id)
+
     return router

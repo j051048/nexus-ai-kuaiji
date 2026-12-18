@@ -48,7 +48,7 @@ test('P1 单据工作台：草稿编辑、提交、独立复核批准与驳回�
   await expect(book.locator('option')).not.toHaveCount(0);
   const seedBook = await seedBookId(request);
   await selectSeedBook(page, seedBook);
-  await expect(page.getByText('Demo 业务菜单（11 项）', { exact: true })).toBeVisible();
+  await expect(page.getByText('更多业务入口', { exact: true })).toBeVisible();
   await page.screenshot({ path: `${output}/documents-empty.png`, fullPage: true });
 
   const firstSummary = `E2E 收入确认 ${Date.now()}`;

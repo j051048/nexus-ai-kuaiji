@@ -94,6 +94,7 @@ class ImportCreate(InputModel):
     content: StrictStr = Field(min_length=1, max_length=2_097_152)
     idempotency_key: StrictStr | None = Field(default=None, min_length=8, max_length=120)
     auto_run: StrictBool = True
+    preview_fingerprint: StrictStr | None = Field(default=None, pattern="^[0-9a-f]{64}$")
 
     @field_validator("content")
     @classmethod

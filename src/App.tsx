@@ -32,6 +32,7 @@ import type { AgentNavigationView } from './AgentNavigation';
 import { navigationCurrent } from './workspace-navigation';
 import { projectNavigationCapabilities } from './navigation-capabilities';
 import {
+  activePerspectiveFor,
   defaultWorkPerspective,
   isWorkPerspectiveId,
   perspectiveById,
@@ -567,6 +568,9 @@ export default function App() {
   }, []);
   const workspaceRoute: WorkspaceRoute = {
     view: routeView,
+    documentId: routeView === 'documents' ? documentsTarget?.documentId : '',
+    documentVersion: routeView === 'documents' ? documentsTarget?.version : '',
+    ledgerTab: routeView === 'documents' ? documentsTarget?.section : '',
     bookId: routeUsesBook ? bookId : workBook,
     companyId: workCompany,
     period: workPeriod,
@@ -635,7 +639,9 @@ export default function App() {
       setWorkCompany(route.companyId);
       setWorkPeriod(route.period);
       setWorkBook(
-        ['review', 'cases', 'business', 'revision', 'service', 'materials'].includes(route.view)
+        ['review', 'cases', 'business', 'revision', 'service', 'materials', 'documents'].includes(
+          route.view,
+        )
           ? route.bookId
           : '',
       );
@@ -647,7 +653,19 @@ export default function App() {
       setMaterialTarget(route.materialId);
       setQueueTarget(route.batchId);
       setQueueJobTarget(route.jobId);
-      setDocumentsTarget(undefined);
+      setDocumentsTarget(
+        route.view === 'documents'
+          ? {
+              bookId: route.bookId,
+              companyId: route.companyId,
+              period: route.period,
+              documentId: route.documentId,
+              version: route.documentVersion,
+              section: route.ledgerTab,
+              fromDesk: Boolean(route.documentId || route.ledgerTab),
+            }
+          : undefined,
+      );
       setMigrationTarget(route.migrationId);
       setDeliveryTarget(route.deliveryId);
       setWriteoffTarget(route.writeoffId);
@@ -858,12 +876,9 @@ export default function App() {
     manageAdmin: !!me?.permissions.manage_admin,
     manageFirm: !!me?.permissions.manage_firm,
   });
-  const activeWorkPerspective =
-    profile && workPerspective && isWorkPerspectiveId(workPerspective)
-      ? workPerspective
-      : profile
-        ? defaultWorkPerspective(presentationRole(profile))
-        : null;
+  const activeWorkPerspective = profile
+    ? activePerspectiveFor(presentationRole(profile), profile.work_perspectives, workPerspective)
+    : null;
   const navigationLocked =
     !!busy ||
     businessBusy ||
@@ -925,8 +940,15 @@ export default function App() {
         : 'accounting',
     );
     setBusinessTarget('');
-    setWorkCompany('');
-    setWorkPeriod(view === 'monthly' ? workPeriod || new Date().toISOString().slice(0, 7) : '');
+    const preserveDesk = view === 'documents' && routeView === 'workbench';
+    setWorkCompany(preserveDesk ? workCompany : '');
+    setWorkPeriod(
+      preserveDesk
+        ? workPeriod
+        : view === 'monthly'
+          ? workPeriod || new Date().toISOString().slice(0, 7)
+          : '',
+    );
     setWorkBook('');
     setMigrationTarget('');
     setIntakeTarget('');
@@ -934,7 +956,9 @@ export default function App() {
     setIntakeTemplate(undefined);
     setQueueTarget('');
     setQueueJobTarget('');
-    setDocumentsTarget(undefined);
+    setDocumentsTarget(
+      preserveDesk ? { companyId: workCompany, period: workPeriod, fromDesk: true } : undefined,
+    );
     setCaseTarget(undefined);
     setInitialCaseId('');
     setMaterialTarget('');
@@ -1564,6 +1588,41 @@ export default function App() {
     queueTarget,
     queueJobTarget,
     documentsTarget,
+    onDeskOpen: (target: DocumentsJumpTarget) => {
+      if (navigationLocked) return;
+      progress.capture(workspaceRoute);
+      navigate('documents', false, true);
+      setWorkCompany(target.companyId ?? '');
+      setWorkBook(target.bookId ?? '');
+      setWorkPeriod(target.period ?? '');
+      setDocumentsTarget({ ...target, fromDesk: true });
+    },
+    onDocumentScope: (
+      book: import('./types').Book | undefined,
+      section: string,
+      documentId?: string,
+      version?: string,
+    ) => {
+      setWorkCompany(book?.company_id ?? '');
+      setWorkPeriod(book?.period ?? '');
+      setWorkBook(book?.id ?? '');
+      setDocumentsTarget((prev) =>
+        prev?.section === section &&
+        prev.documentId === documentId &&
+        prev.version === version &&
+        prev.bookId === book?.id
+          ? prev
+          : {
+              ...prev,
+              bookId: book?.id,
+              companyId: book?.company_id,
+              period: book?.period,
+              section,
+              documentId,
+              version,
+            },
+      );
+    },
     initialCaseId,
     setInitialCaseId,
     caseTarget,
@@ -2012,7 +2071,9 @@ export default function App() {
   return (
     <div
       className={
-        'app-shell agent-shell' + (assistantOpen && assistantDocked ? ' assistant-docked' : '')
+        'app-shell agent-shell' +
+        (['documents', 'workbench'].includes(routeView) ? ' desk-shell' : '') +
+        (assistantOpen && assistantDocked ? ' assistant-docked' : '')
       }
     >
       {routeGuard.blocked && (
@@ -2201,34 +2262,42 @@ export default function App() {
             </div>
           </div>
         </header>
+        <div className="desk-strip">
+          <Suspense fallback={null}>
+            <WorkspaceContextBar
+              session={session}
+              companyName={activeCompanyName}
+              companies={profile?.companies}
+              companyId={workCompany}
+              period={workPeriod}
+              bookId={routeUsesBook ? bookId : routeView === 'documents' ? workBook : undefined}
+              fixedBook={routeView === 'documents'}
+              perspectiveLabel={
+                activeWorkPerspective ? perspectiveById(activeWorkPerspective).label : undefined
+              }
+              manualMode={manualMode}
+              dutySummary={currentRoleMeta.dutySummary}
+              onToggleManualMode={toggleManualMode}
+              unsavedLabels={[
+                ...(reviewDirty ? ['凭证复核编辑'] : []),
+                ...(drawerDirty ? ['复核抽屉编辑'] : []),
+                ...(monthlyDirty ? ['月度办理说明'] : []),
+              ]}
+              onCompanyChange={handleGlobalCompanyChange}
+              onPeriodChange={(next) => setWorkPeriod(next)}
+              onOpenBooks={() => navigate('accounting')}
+            />
+          </Suspense>
+          <Suspense fallback={null}>
+            <AccountIdentity
+              session={session}
+              profile={profile}
+              me={me}
+              unavailable={!!profileError}
+            />
+          </Suspense>
+        </div>
         <Suspense fallback={null}>
-          <WorkspaceContextBar
-            session={session}
-            companyName={activeCompanyName}
-            companies={profile?.companies}
-            companyId={workCompany}
-            period={workPeriod}
-            bookId={routeUsesBook ? bookId : undefined}
-            manualMode={manualMode}
-            dutySummary={currentRoleMeta.dutySummary}
-            onToggleManualMode={toggleManualMode}
-            unsavedLabels={[
-              ...(reviewDirty ? ['凭证复核编辑'] : []),
-              ...(drawerDirty ? ['复核抽屉编辑'] : []),
-              ...(monthlyDirty ? ['月度办理说明'] : []),
-            ]}
-            onCompanyChange={handleGlobalCompanyChange}
-            onPeriodChange={(next) => setWorkPeriod(next)}
-            onOpenBooks={() => navigate('accounting')}
-          />
-        </Suspense>
-        <Suspense fallback={null}>
-          <AccountIdentity
-            session={session}
-            profile={profile}
-            me={me}
-            unavailable={!!profileError}
-          />
           <ActivityTimer
             key={session.scope_key}
             session={session}

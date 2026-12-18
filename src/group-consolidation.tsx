@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from './api';
 import type { Session } from './types';
 
@@ -47,16 +47,28 @@ export interface WorkpaperFreshness {
 }
 
 export interface WorkpaperSummary {
-  assets_cents: number;
-  liabilities_cents: number;
-  equity_cents: number;
-  unclosed_profit_cents: number;
-  revenue_cents: number;
-  expense_cents: number;
-  profit_cents: number;
-  minority_net_assets_cents: number;
-  minority_profit_cents: number;
-  checks_passed: boolean;
+  assets_cents?: number;
+  liabilities_cents?: number;
+  equity_cents?: number;
+  unclosed_profit_cents?: number;
+  revenue_cents?: number;
+  expense_cents?: number;
+  profit_cents?: number;
+  minority_net_assets_cents?: number;
+  minority_profit_cents?: number;
+  checks_passed?: boolean;
+  redacted?: boolean;
+  available?: boolean;
+  reason?: string;
+}
+
+export interface WorkpaperRedaction {
+  applied: boolean;
+  readable_entity_count?: number;
+  restricted_entity_count?: number;
+  excluded_restricted_count?: number;
+  aggregate_available?: boolean;
+  notice?: string;
 }
 
 export interface WorkpaperManifest {
@@ -104,6 +116,7 @@ export interface GroupWorkpaper {
   reviewed_at?: string | null;
   summary?: WorkpaperSummary | null;
   manifest?: WorkpaperManifest | null;
+  redaction?: WorkpaperRedaction | null;
   can_review?: boolean;
 }
 
@@ -221,6 +234,19 @@ export function GroupConsolidationWorkpaperView({
         </p>
       </header>
 
+      {workpaper.redaction?.applied ? (
+        <p className="group-consolidation-redaction" role="status">
+          {workpaper.redaction.notice ||
+            '已按当前账号的成员企业账套读取权限裁剪底稿内容与来源清单；无权查看的成员企业信息不会展示。'}
+          {typeof workpaper.redaction.readable_entity_count === 'number'
+            ? ` 可读成员 ${workpaper.redaction.readable_entity_count} 家`
+            : ''}
+          {typeof workpaper.redaction.restricted_entity_count === 'number'
+            ? `，受限成员 ${workpaper.redaction.restricted_entity_count} 家`
+            : ''}
+        </p>
+      ) : null}
+
       {!workpaper.full_group ? (
         <p className="group-consolidation-partial" role="alert">
           本合并底稿范围不完整，不代表全集团合并结果，不得冒充全集团报表。
@@ -278,47 +304,56 @@ export function GroupConsolidationWorkpaperView({
       {summary ? (
         <section className="group-consolidation-summary" aria-label="汇总">
           <h4>合并汇总（管理口径）</h4>
-          <dl>
-            <div>
-              <dt>资产合计</dt>
-              <dd>{formatCents(summary.assets_cents)} 元</dd>
-            </div>
-            <div>
-              <dt>负债合计</dt>
-              <dd>{formatCents(summary.liabilities_cents)} 元</dd>
-            </div>
-            <div>
-              <dt>所有者权益合计</dt>
-              <dd>{formatCents(summary.equity_cents)} 元</dd>
-            </div>
-            <div>
-              <dt>未分配利润</dt>
-              <dd>{formatCents(summary.unclosed_profit_cents)} 元</dd>
-            </div>
-            <div>
-              <dt>收入合计</dt>
-              <dd>{formatCents(summary.revenue_cents)} 元</dd>
-            </div>
-            <div>
-              <dt>费用合计</dt>
-              <dd>{formatCents(summary.expense_cents)} 元</dd>
-            </div>
-            <div>
-              <dt>净利润</dt>
-              <dd>{formatCents(summary.profit_cents)} 元</dd>
-            </div>
-            <div>
-              <dt>少数股东净资产</dt>
-              <dd>{formatCents(summary.minority_net_assets_cents)} 元</dd>
-            </div>
-            <div>
-              <dt>少数股东损益</dt>
-              <dd>{formatCents(summary.minority_profit_cents)} 元</dd>
-            </div>
-          </dl>
-          <p className="group-consolidation-checks">
-            勾稽校验：{summary.checks_passed ? '通过' : '未通过'}
-          </p>
+          {summary.available === false || summary.redacted ? (
+            <p role="status">
+              {summary.reason ||
+                '存在无权查看的成员企业，汇总数已按权限隐藏，避免反推无权成员金额。'}
+            </p>
+          ) : (
+            <dl>
+              <div>
+                <dt>资产合计</dt>
+                <dd>{formatCents(summary.assets_cents ?? 0)} 元</dd>
+              </div>
+              <div>
+                <dt>负债合计</dt>
+                <dd>{formatCents(summary.liabilities_cents ?? 0)} 元</dd>
+              </div>
+              <div>
+                <dt>所有者权益合计</dt>
+                <dd>{formatCents(summary.equity_cents ?? 0)} 元</dd>
+              </div>
+              <div>
+                <dt>未分配利润</dt>
+                <dd>{formatCents(summary.unclosed_profit_cents ?? 0)} 元</dd>
+              </div>
+              <div>
+                <dt>收入合计</dt>
+                <dd>{formatCents(summary.revenue_cents ?? 0)} 元</dd>
+              </div>
+              <div>
+                <dt>费用合计</dt>
+                <dd>{formatCents(summary.expense_cents ?? 0)} 元</dd>
+              </div>
+              <div>
+                <dt>净利润</dt>
+                <dd>{formatCents(summary.profit_cents ?? 0)} 元</dd>
+              </div>
+              <div>
+                <dt>少数股东净资产</dt>
+                <dd>{formatCents(summary.minority_net_assets_cents ?? 0)} 元</dd>
+              </div>
+              <div>
+                <dt>少数股东损益</dt>
+                <dd>{formatCents(summary.minority_profit_cents ?? 0)} 元</dd>
+              </div>
+            </dl>
+          )}
+          {typeof summary.checks_passed === 'boolean' ? (
+            <p className="group-consolidation-checks">
+              勾稽校验：{summary.checks_passed ? '通过' : '未通过'}
+            </p>
+          ) : null}
         </section>
       ) : null}
 
@@ -354,6 +389,10 @@ export function GroupConsolidationWorkpaperView({
             </ul>
           ) : null}
         </section>
+      ) : workpaper.redaction?.applied ? (
+        <p className="group-consolidation-legacy-note">
+          冻结来源清单已按当前账号权限裁剪或隐藏；无权查看的成员企业来源不会展示。
+        </p>
       ) : (
         <p className="group-consolidation-legacy-note">
           该历史底稿没有冻结的来源清单，不补造、不推断历史来源；请重新生成底稿。
@@ -399,14 +438,22 @@ export function GroupConsolidationPanel({
   const [busy, setBusy] = useState(false);
   const [period, setPeriod] = useState(initialPeriod);
   const [loadedKey, setLoadedKey] = useState('');
+  const [detailKey, setDetailKey] = useState('');
+  const currentKey = `${session.scope_key}:${period}:${groupId}`;
+  const scopeRef = useRef(currentKey);
+  scopeRef.current = currentKey;
 
   useEffect(() => {
     if (!open) return undefined;
-    if (loadedKey === `${session.scope_key}:${period}:${groupId}`) return undefined;
+    const scope = `${session.scope_key}:${period}:${groupId}`;
+    if (loadedKey === scope) return undefined;
     const controller = new AbortController();
     const load = async () => {
       try {
         setError('');
+        setDetail(null);
+        setWorkpapers([]);
+        setDetailKey('');
         if (!groupId) {
           const overview = await api<GroupConsolidationOverview>(
             '/group-consolidation/overview',
@@ -436,12 +483,17 @@ export function GroupConsolidationPanel({
           );
           if (controller.signal.aborted) return;
           setDetail(full);
+          setDetailKey(scope);
         } else {
           setDetail(null);
+          setDetailKey('');
         }
-        setLoadedKey(`${session.scope_key}:${period}:${groupId}`);
+        setLoadedKey(scope);
       } catch (failure: unknown) {
         if (controller.signal.aborted) return;
+        setDetail(null);
+        setWorkpapers([]);
+        setDetailKey('');
         setError(errorMessage(failure));
       }
     };
@@ -451,6 +503,7 @@ export function GroupConsolidationPanel({
 
   const regenerate = async () => {
     if (!groupId) return;
+    const requestedKey = scopeRef.current;
     setBusy(true);
     setError('');
     setNotice('');
@@ -467,17 +520,20 @@ export function GroupConsolidationPanel({
           },
         },
       );
+      if (scopeRef.current !== requestedKey) return;
       setDetail(created);
+      setDetailKey(requestedKey);
+      setWorkpapers((previous) => [created, ...previous.filter((item) => item.id !== created.id)]);
       setNotice(`已重新生成合并底稿 v${created.version}，请重新执行独立复核。`);
-      setLoadedKey('');
     } catch (failure: unknown) {
-      setError(errorMessage(failure));
+      if (scopeRef.current === requestedKey) setError(errorMessage(failure));
     } finally {
       setBusy(false);
     }
   };
   const publish = async () => {
     if (!detail) return;
+    const requestedKey = scopeRef.current;
     setBusy(true);
     setError('');
     setNotice('');
@@ -490,16 +546,22 @@ export function GroupConsolidationPanel({
           body: { expected_version: detail.version, note: '合并底稿发布' },
         },
       );
+      if (scopeRef.current !== requestedKey) return;
       setDetail(published);
+      setDetailKey(requestedKey);
+      setWorkpapers((previous) =>
+        previous.map((item) => (item.id === published.id ? published : item)),
+      );
       setNotice('合并底稿已发布。');
     } catch (failure: unknown) {
-      setError(errorMessage(failure));
+      if (scopeRef.current === requestedKey) setError(errorMessage(failure));
     } finally {
       setBusy(false);
     }
   };
   const exportWorkpaper = async () => {
     if (!detail) return;
+    const requestedKey = scopeRef.current;
     setBusy(true);
     setError('');
     setNotice('');
@@ -512,11 +574,13 @@ export function GroupConsolidationPanel({
       }>(`/group-consolidation/workpapers/${encodeURIComponent(detail.id)}/export`, session, {
         method: 'POST',
       });
-      setNotice(
-        `已导出合并底稿（导出版摘要 ${exported.export_sha256.slice(0, 16)}…）：${exported.disclaimer}`,
-      );
+      if (scopeRef.current === requestedKey) {
+        setNotice(
+          `已导出合并底稿（导出版摘要 ${exported.export_sha256.slice(0, 16)}…）：${exported.disclaimer}`,
+        );
+      }
     } catch (failure: unknown) {
-      setError(errorMessage(failure));
+      if (scopeRef.current === requestedKey) setError(errorMessage(failure));
     } finally {
       setBusy(false);
     }
@@ -539,6 +603,8 @@ export function GroupConsolidationPanel({
                 onChange={(event) => {
                   setPeriod(event.target.value);
                   setLoadedKey('');
+                  setDetail(null);
+                  setDetailKey('');
                 }}
               />
             </label>
@@ -549,6 +615,8 @@ export function GroupConsolidationPanel({
                 onChange={(event) => {
                   setGroupId(event.target.value);
                   setLoadedKey('');
+                  setDetail(null);
+                  setDetailKey('');
                 }}
               >
                 <option value="">请选择集团</option>
@@ -567,10 +635,10 @@ export function GroupConsolidationPanel({
               暂无合并集团或尚未选择集团；集团合并底稿与上方的集团管理合并试算（非经审计法定合并报表）分开管理。
             </p>
           ) : null}
-          {workpapers.length && !detail ? (
+          {workpapers.length && !(detail && detailKey === currentKey) ? (
             <p className="text-button">正在读取合并底稿详情…</p>
           ) : null}
-          {detail ? (
+          {detail && detailKey === currentKey ? (
             <GroupConsolidationWorkpaperView
               workpaper={detail}
               busy={busy}
@@ -578,7 +646,7 @@ export function GroupConsolidationPanel({
               onPublish={() => void publish()}
               onExport={() => void exportWorkpaper()}
             />
-          ) : groupId && loadedKey ? (
+          ) : groupId && loadedKey === currentKey ? (
             <p className="text-button">该合并集团在所选期间还没有合并底稿。</p>
           ) : null}
         </div>

@@ -1246,6 +1246,7 @@ def test_b2_oa_snapshot_document_approval_and_payment_order(env):
         assert ps["source_status"] == "payable"
         assert ps["settlement_status"] == "unpaid"
         assert ps["approval_status"] == "approved"
+        assert ps["approved_period"] == "2026-10"
     unpaid_document = ledger.create_document(
         env.creator,
         book_id,

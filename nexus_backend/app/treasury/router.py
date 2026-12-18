@@ -35,6 +35,7 @@ class PaymentAdvance(BaseModel):
 
     target: str
     reason: str = ""
+    receipt_key: str = Field(default="", max_length=120)
 
 
 class BankLineImport(BaseModel):
@@ -180,7 +181,9 @@ def build_treasury_router(actor_dependency):
         current=Depends(actor_dependency),
         payments: PaymentService = Depends(service),
     ):
-        return payments.advance_external(current, order_id, body.target, reason=body.reason)
+        return payments.advance_external(
+            current, order_id, body.target, reason=body.reason, receipt_key=body.receipt_key
+        )
 
     @router.post("/bank-lines/import")
     def import_bank_lines(

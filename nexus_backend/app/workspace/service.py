@@ -24,6 +24,8 @@ from .queue_lanes import (
     partition_queue_lanes,
 )
 
+from .desks import desk_books, task_scope
+
 logger = logging.getLogger(__name__)
 
 
@@ -204,6 +206,8 @@ class WorkspaceService:
             "companies": [{"id": c["id"], "name": c["name"]} for c in companies],
             "book_count": book_count,
         }
+        if role == "accountant":
+            result["work_perspectives"] = list(desk_books(conn, actor, firm_role))
         if briefings:
             result["briefings"] = briefings
         return result
@@ -1299,6 +1303,8 @@ class WorkspaceService:
         sort="priority",
         q="",
         use_projection=True,
+        perspective=None,
+        period=None,
     ):
         with self.db.transaction(actor=actor) as conn:
             return self.list_in_connection(
@@ -1313,6 +1319,8 @@ class WorkspaceService:
                 sort,
                 q,
                 use_projection,
+                perspective,
+                period,
             )
 
     def list_in_connection(
@@ -1328,6 +1336,8 @@ class WorkspaceService:
         sort="priority",
         q="",
         use_projection=True,
+        perspective=None,
+        period=None,
     ):
         page_bounds(limit, offset)
         if (
@@ -1352,6 +1362,8 @@ class WorkspaceService:
             if projected
             else self._query(conn, actor, role_gates)
         )
+        scope, desk_params = task_scope(conn, actor, role_gates[0], perspective, company_id, period)
+        query += ", desk_tasks AS (SELECT * FROM tasks WHERE " + scope + ") "
         where, filters = ["1=1"], []
         if bucket == "due_soon":
             where.append("bucket='action' AND due_on IS NOT NULL AND due_on<=?")
@@ -1372,7 +1384,7 @@ class WorkspaceService:
                 "(title LIKE ? ESCAPE '!' OR company_id IN (SELECT id FROM companies WHERE name LIKE ? ESCAPE '!'))"
             )
             filters.extend([self._search(q)] * 2)
-        base = " FROM tasks WHERE " + " AND ".join(where)
+        base = " FROM desk_tasks WHERE " + " AND ".join(where)
         order = {
             "priority": "priority,COALESCE(due_on,'9999-12-31'),updated_at DESC",
             "due": "COALESCE(due_on,'9999-12-31'),priority,updated_at DESC",
@@ -1384,14 +1396,14 @@ class WorkspaceService:
             "COALESCE(SUM(CASE WHEN bucket='action' THEN 1 ELSE 0 END),0) AS _action_count,"
             "COALESCE(SUM(CASE WHEN bucket='waiting' THEN 1 ELSE 0 END),0) AS _waiting_count,"
             "COALESCE(SUM(CASE WHEN bucket='action' AND due_on IS NOT NULL AND due_on<=? THEN 1 ELSE 0 END),0) AS _due_soon_count "
-            "FROM tasks), matching_count AS (SELECT COUNT(*) AS _total FROM filtered_tasks),"
+            "FROM desk_tasks), matching_count AS (SELECT COUNT(*) AS _total FROM filtered_tasks),"
             " task_page AS (SELECT * FROM filtered_tasks ORDER BY "
             + order
             + ",kind,ref LIMIT ? OFFSET ?) "
             "SELECT t.*,c.name AS company_name,n._total,k._action_count,k._waiting_count,k._due_soon_count "
             "FROM matching_count n CROSS JOIN task_counts k LEFT JOIN task_page t ON 1=1 "
             "LEFT JOIN companies c ON c.id=t.company_id ORDER BY " + order + ",kind,ref",
-            [*params, *filters, cutoff, limit, offset],
+            [*params, *desk_params, *filters, cutoff, limit, offset],
         ).fetchall()
         # A metadata row survives an empty page, including offset past the last
         # task. PostgreSQL materializes the reused authorized task projection
@@ -1414,7 +1426,11 @@ class WorkspaceService:
             # can exceed the single-transaction amount ceiling. Their
             # input is still exclusively validated integer cents.
             cents = int(amount) if amount is not None else None
-            item["amount"] = f"{cents // 100}.{cents % 100:02d}" if cents is not None else None
+            item["amount"] = (
+                ("-" if cents < 0 else "") + f"{abs(cents) // 100}.{abs(cents) % 100:02d}"
+                if cents is not None
+                else None
+            )
             item["overdue"] = bool(item["due_on"] and item["due_on"] < today)
             if item["kind"] == "alert":
                 item["title"] = ALERTS.get(item["title"], "待处理运行告警")

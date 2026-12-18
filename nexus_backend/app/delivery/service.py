@@ -95,6 +95,10 @@ class DeliveryService:
 
     def capture_export_in_transaction(self, conn, actor, book, export_id, selected):
         """Call after frozen statuses and draft.export audit, before commit."""
+        # 演练账套导出的 CSV 带“数据性质”列，不是正式交付清单的固定表头；
+        # PG 的 capture_delivery_manifest 只接受正式 8/12 列原件，演练文件不进入交付证明。
+        if book_is_rehearsal(book):
+            return
         self.access.book(conn, actor, book["id"], "review")
         if conn.execute(
             "SELECT 1 FROM delivery_manifests WHERE export_id=? AND book_id=?",
