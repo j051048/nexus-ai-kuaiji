@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from .admin_models import (
     AdminAIControlUpdate,
@@ -10,6 +10,7 @@ from .admin_models import (
     AdminCompanyStatus,
     AdminCompanyUpdate,
 )
+from .admin_staffing import IntakeUpdate, set_intake, staffing
 
 
 def build_admin_router(actor_dependency):
@@ -30,6 +31,7 @@ def build_admin_router(actor_dependency):
     @router.get("/companies")
     def companies(
         search: str = Query(default="", max_length=120),
+        tax_id_issue: bool = False,
         status: Literal["active", "suspended", "archived"] | None = None,
         limit: int = Query(default=50, ge=1, le=100),
         offset: int = Query(default=0, ge=0),
@@ -37,7 +39,12 @@ def build_admin_router(actor_dependency):
         service=Depends(admin),
     ):
         return service.list_companies(
-            current, search=search, status=status, limit=limit, offset=offset
+            current,
+            search=search,
+            status=status,
+            limit=limit,
+            offset=offset,
+            tax_id_issue=tax_id_issue,
         )
 
     @router.get("/companies/{company_id}")
@@ -46,9 +53,31 @@ def build_admin_router(actor_dependency):
 
     @router.get("/companies/{company_id}/sensitive")
     def reveal_sensitive(
-        company_id: str, current=Depends(actor_dependency), service=Depends(admin)
+        company_id: str,
+        response: Response,
+        current=Depends(actor_dependency),
+        service=Depends(admin),
     ):
+        response.headers["Cache-Control"] = "private, no-store"
         return service.reveal_sensitive(current, company_id)
+
+    @router.put("/companies/{company_id}/intake-mode")
+    def update_intake(
+        company_id: str,
+        command: IntakeUpdate,
+        current=Depends(actor_dependency),
+        service=Depends(admin),
+    ):
+        return set_intake(service, current, company_id, command)
+
+    @router.get("/staffing")
+    def staffing_preview(
+        period: str = Query(pattern=r"^20[0-9]{2}-(?:0[1-9]|1[0-2])$"),
+        absent: str | None = Query(default=None, min_length=1, max_length=128),
+        current=Depends(actor_dependency),
+        service=Depends(admin),
+    ):
+        return staffing(service, current, period, absent)
 
     @router.get("/companies/{company_id}/onboarding")
     def onboarding(

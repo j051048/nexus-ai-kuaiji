@@ -6,10 +6,79 @@ import {
   classifyTaskLane,
   employeeProgressSteps,
   parseOaRef,
+  isQuickReviewCandidate,
 } from './fsc-triage';
 
-describe('第三期：绿通合规分流、高风险高风险需核对与原办公审批衔接', () => {
-  it('小额无异常报销与复核单进入绿通合规包', () => {
+describe('T33 待办分类与复核勾选边界', () => {
+  it('本地偏好被篡改，跨期、疑似重复或首次收款仍提示重点核对', () => {
+    const forged = {
+      ...DEFAULT_TRIAGE_POLICY,
+      greenMaxYuan: 500000,
+      blockCrossPeriod: false,
+      blockNewCounterparty: false,
+    };
+    for (const title of ['跨期发票', '首次收款', '重复票据']) {
+      expect(
+        classifyTaskLane(
+          { kind: 'review', state: 'draft', bucket: 'action', overdue: false, title, amount: '18' },
+          forged,
+        ).lane,
+      ).toBe('high_risk');
+    }
+  });
+  it('快速勾选只取服务端标记无异常的低风险候选，个人金额偏好和旧红线开关不生效', () => {
+    const row = {
+      book_id: 'B',
+      draft_id: 'D',
+      expected_version: 1,
+      company_id: 'A',
+      company_name: '甲',
+      book_name: '账套',
+      period: '2026-11',
+      source_date: '2026-11-01',
+      template: 'bank',
+      risk: 'low' as const,
+      risk_legacy: 'basic_clear' as const,
+      risk_rule_version: 'review-risk-v1',
+      risk_reasons: [],
+      issue_count: 0,
+      source_amount: '5000.00',
+      description: '手续费',
+    };
+    expect(isQuickReviewCandidate(row)).toBe(true);
+    for (const change of [
+      { risk: 'medium' as const },
+      { risk: 'high' as const },
+      { issue_count: 1 },
+      { risk_reasons: ['异常'] },
+      { source_amount: '5000.01' },
+      { source_amount: '1,2' },
+      { source_amount: '3.123' },
+      { description: '' },
+      { company_id: '' },
+      { draft_id: '' },
+      { book_id: '' },
+      { template: 'business' },
+      { source_amount: '' },
+      { risk_rule_version: '' },
+      { risk_legacy: 'basic_exception' as const },
+      { description: '首次付款' },
+      { description: '跨期发票' },
+      { description: '重复票据' },
+      { expected_version: 0 },
+    ])
+      expect(isQuickReviewCandidate({ ...row, ...change })).toBe(false);
+    expect(classifyReviewDraft({ amount: '10', risk_level: 'low', issue_count: 0 }).lane).not.toBe(
+      'green_pass',
+    );
+    expect(classifyReviewDraft({ amount: '10', has_evidence: true, issue_count: 0 }).lane).not.toBe(
+      'green_pass',
+    );
+    expect(
+      classifyReviewDraft({ amount: '10', risk_level: 'low', has_evidence: true }).lane,
+    ).not.toBe('green_pass');
+  });
+  it('小额无异常报销与复核单进入小额待核对', () => {
     const decision = classifyTaskLane({
       kind: 'review',
       state: 'draft',
@@ -19,7 +88,7 @@ describe('第三期：绿通合规分流、高风险高风险需核对与原办�
       title: '车队常规办公耗材采购',
     });
     expect(decision.lane).toBe('green_pass');
-    expect(decision.badge).toBe('绿通合规包');
+    expect(decision.badge).toBe('小额待核对');
   });
 
   it('超过金额红线、逾期或命中跨期/首次账号关键词的任务强制进入高风险拦截', () => {
@@ -32,10 +101,10 @@ describe('第三期：绿通合规分流、高风险高风险需核对与原办�
         amount: '18500.00',
         title: '媒介投放首付款',
       },
-      { ...DEFAULT_TRIAGE_POLICY, greenMaxYuan: 5000 },
+      { ...DEFAULT_TRIAGE_POLICY, smallAmountYuan: 5000 },
     );
     expect(overLimit.lane).toBe('high_risk');
-    expect(overLimit.reasons[0]).toContain('超过绿通上限');
+    expect(overLimit.reasons[0]).toContain('超过小额筛选上限');
 
     const crossPeriod = classifyTaskLane({
       kind: 'business',
@@ -49,7 +118,7 @@ describe('第三期：绿通合规分流、高风险高风险需核对与原办�
     expect(crossPeriod.reasons.some((r) => r.includes('跨期'))).toBe(true);
   });
 
-  it('批量复核台精准识别绿通可批审凭证与高风险需核对凭证', () => {
+  it('批量复核台精准识别低风险候选凭证与高风险需核对凭证', () => {
     expect(
       classifyReviewDraft({
         amount: '860.00',
@@ -71,7 +140,7 @@ describe('第三期：绿通合规分流、高风险高风险需核对与原办�
     expect(blocked.reasons.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('金额缺失或格式非法时严禁进入绿通，合法零值、正常金额与超额分别归类准确', () => {
+  it('金额缺失或格式非法时不纳入小额待核对，合法零值、正常金额与超额分别归类准确', () => {
     const base = {
       kind: 'review' as const,
       state: 'draft',

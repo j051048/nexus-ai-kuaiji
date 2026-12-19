@@ -6,6 +6,8 @@ export interface AdminCompany {
   id: string;
   name: string;
   tax_id: string;
+  tax_id_needs_review?: boolean;
+  can_change_tax_id?: boolean;
   status: CompanyStatus;
   version: number;
   can_manage: boolean;

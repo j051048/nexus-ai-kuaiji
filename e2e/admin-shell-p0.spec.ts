@@ -11,7 +11,7 @@ test('P0 管理后台：总览、侧栏导航、表格筛选与详情形成闭�
     '企业档案',
     '共享中心人员',
     '角色与权限',
-    '业态与绿通规则',
+    '核算规则',
     '操作记录',
   ]) {
     await expect(nav.getByRole('button', { name: label, exact: true })).toBeVisible();

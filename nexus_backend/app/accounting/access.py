@@ -174,15 +174,16 @@ class AccessControl:
             )
             if flag
         )
-        if delegated and book["_access_archive_managed"]:
-            delegated = (
-                book["_access_firm_role"] == "reviewer"
-                and book["_access_book_role"] == "viewer"
-                and not duty_roles
-                and not payment_roles
-                and not voucher_roles
-                and not funding_roles
-            )
+        delegated = self.valid_delegation(
+            delegated,
+            book["_access_archive_managed"],
+            book["_access_firm_role"],
+            book["_access_book_role"],
+            duty_roles,
+            payment_roles,
+            voucher_roles,
+            funding_roles,
+        )
         permissions = self.permissions(
             book["_access_firm_role"],
             book["_access_book_role"],
@@ -224,10 +225,7 @@ class AccessControl:
                 + "），相关操作已锁定，请先由管理员纠正岗位或改由无冲突人员办理",
                 409,
             )
-        if conflicts:
-            permissions = {
-                key: (value if key == "read" else False) for key, value in permissions.items()
-            }
+        permissions = self.unlocked_permissions(permissions, conflicts)
         if not permissions[capability]:
             if not permissions["read"] and capability != "manage":
                 raise AccountingError("账套不存在或无权访问", 404)
@@ -312,6 +310,22 @@ class AccessControl:
             (book_id, actor.firm_id, actor.user_id),
         ).fetchall()
         return frozenset(row["role"] for row in rows)
+
+    @staticmethod
+    def valid_delegation(delegated, archive_managed, firm_role, book_role, *roles):
+        return bool(
+            delegated
+            and (
+                not archive_managed
+                or (firm_role == "reviewer" and book_role == "viewer" and not any(roles))
+            )
+        )
+
+    @staticmethod
+    def unlocked_permissions(permissions, conflicts):
+        if not conflicts:
+            return permissions
+        return {key: (value if key == "read" else False) for key, value in permissions.items()}
 
     @staticmethod
     def permissions(

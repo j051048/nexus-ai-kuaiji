@@ -48,7 +48,7 @@ const ROLE_PROFILES: Record<PresentationRole, FscRoleProfile> = {
   reviewer: {
     title: '总账复核主管',
     groupLabel: '共享财务中心',
-    dutySummary: '优先放行绿通合规包，逐笔严审高风险高风险需核对单，把关正式凭证与月结锁期。',
+    dutySummary: '逐笔核对异常凭证，复核凭证并检查月末结账条件。',
     scopeBadge: '获授权复核子公司范围',
     scopeDetail: '仅查询您获授权复核的子公司凭证、原件与异常单据，未授权公司自动拦截。',
     quickPrompts: [

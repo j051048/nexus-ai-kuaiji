@@ -105,7 +105,7 @@ export const adminRoleScopes: AdminRoleScopeDefinition[] = [
         scopeNote: '覆盖本事务所名下全部企业、成员与账套，不跨事务所。',
         abilities: [
           '进入管理后台，维护本所企业档案、成员与账套授权',
-          '配置业态与绿通规则，查看并跟进操作记录',
+          '查看行业档案和核算规则，查看并跟进操作记录',
           '统筹交付分工，在规则允许范围内处理日常管理事项',
         ],
         boundaries: [
@@ -128,7 +128,7 @@ export const adminRoleScopes: AdminRoleScopeDefinition[] = [
           '按账套另授职责，可承担核算、资金或税务经办岗位',
         ],
         boundaries: [
-          '不自动进入管理后台，不能维护成员、授权或绿通规则',
+          '不自动进入管理后台，不能维护成员、授权或核算规则',
           '经办与复核不得由同一账号兼任，不能审核自己提交的内容',
           '付款审批与档案导出不由经办会计基础角色隐含',
         ],

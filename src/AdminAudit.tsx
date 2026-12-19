@@ -6,8 +6,14 @@ import type { Session } from './types';
 import type { AdminAuditEvent } from './admin-types';
 
 const auditLabels: Record<string, string> = {
+  'workflow.definition.create': '建立审批流程',
+  'workflow.definition.publish': '发布审批流程',
+  'workflow.definition.rollback': '恢复审批流程版本',
+  'member.handover': '人员工作交接',
+  'security.sensitive.reveal': '查看完整税号',
   'company.create': '新建企业',
   'company.update': '修改企业资料',
+  'admin.intake_mode.update': '调整资料来源',
   'company.status': '企业状态变更',
   'company.member.grant': '配置企业成员',
   'company.member.revoke': '移除企业成员',
@@ -32,7 +38,44 @@ export function auditActionLabel(action: string) {
   return auditLabels[action] ?? action;
 }
 
-export function AdminAudit({ session, companyId }: { session: Session; companyId?: string }) {
+const processLabels: Record<string, string> = {
+  expense_reimbursement: '费用报销',
+  payment_approval: '付款审批',
+  fee_variance: '费用差异处理',
+  monthly_close: '月度结账',
+};
+
+function eventDescription(event: AdminAuditEvent) {
+  if (event.action === 'security.sensitive.reveal')
+    return '经授权查看完整税号。操作记录不保存税号原文。';
+  const details = event.details as Record<string, unknown> | null;
+  if (event.action.startsWith('workflow.definition.')) {
+    const kind = processLabels[String(details?.process_kind)] ?? '审批流程';
+    return kind + ' · 第 ' + (details?.version ?? '待核实') + ' 版';
+  }
+  if (event.action === 'member.handover') {
+    const count = (value: unknown) => (Number.isInteger(value) ? value : '待核实');
+    return (
+      '账套 ' +
+      count(details?.book_count) +
+      ' · 服务计划 ' +
+      count(details?.plan_count) +
+      ' · 事项 ' +
+      count(details?.case_count)
+    );
+  }
+  return null;
+}
+
+export function AdminAudit({
+  session,
+  companyId,
+  firmManager = false,
+}: {
+  session: Session;
+  companyId?: string;
+  firmManager?: boolean;
+}) {
   const [data, setData] = useState<{
     events: AdminAuditEvent[];
     total: number;
@@ -88,11 +131,18 @@ export function AdminAudit({ session, companyId }: { session: Session; companyId
             onChange={(event) => setAction(event.target.value)}
           >
             <option value="">全部操作</option>
-            {Object.entries(auditLabels).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
+            {Object.entries(auditLabels)
+              .filter(([key]) => {
+                if (key === 'member.handover') return firmManager && !companyId;
+                if (key === 'security.sensitive.reveal' || key.startsWith('workflow.definition.'))
+                  return firmManager;
+                return true;
+              })
+              .map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
           </select>
         </label>
         <button className="button secondary">查询</button>
@@ -117,22 +167,26 @@ export function AdminAudit({ session, companyId }: { session: Session; companyId
         </div>
       ) : data?.events.length ? (
         <div className="admin-audit-list">
-          {data.events.map((event) => (
-            <article className="admin-audit-event" key={event.id}>
-              <div>
-                <strong>{event.user_name || event.user_id}</strong>
-                <span className="admin-audit-action">{auditActionLabel(event.action)}</span>
-                <time dateTime={event.created_at}>
-                  {new Date(event.created_at).toLocaleString('zh-CN')}
-                </time>
-              </div>
-              <details>
-                <summary>查看变更详情</summary>
-                <pre>{JSON.stringify(event.details, null, 2)}</pre>
-                <p className="field-help">对象：{event.object_id}</p>
-              </details>
-            </article>
-          ))}
+          {data.events.map((event) => {
+            const summary = eventDescription(event);
+            return (
+              <article className="admin-audit-event" key={event.id}>
+                <div>
+                  <strong>{event.user_name || event.user_id}</strong>
+                  <span className="admin-audit-action">{auditActionLabel(event.action)}</span>
+                  <time dateTime={event.created_at}>
+                    {new Date(event.created_at).toLocaleString('zh-CN')}
+                  </time>
+                </div>
+                {summary && <p className="field-help">{summary}</p>}
+                <details>
+                  <summary>查看变更详情</summary>
+                  {!summary && <pre>{JSON.stringify(event.details, null, 2)}</pre>}
+                  <p className="field-help">对象：{event.object_id}</p>
+                </details>
+              </article>
+            );
+          })}
         </div>
       ) : (
         !error && <EmptyState title="暂无操作记录">企业和权限变更会在这里留下记录。</EmptyState>

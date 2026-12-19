@@ -67,7 +67,7 @@ def test_company_admin_only_manages_own_active_company(case):
     service.update_company(
         admin,
         case.company["id"],
-        AdminCompanyUpdate(name="甲公司", tax_id="TEST01", reason="更正名称", expected_version=1),
+        AdminCompanyUpdate(name="甲公司", reason="更正名称", expected_version=1),
     )
     with pytest.raises(AccountingError):
         service.get_company(admin, other["id"])

@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { AdminStaffing } from './AdminStaffing';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -24,11 +25,13 @@ import { api, errorMessage } from './api';
 import { EmptyState, Modal, PageControls, Spinner } from './AppPrimitives';
 import { BusinessOrganization } from './BusinessOrganization';
 import { AdminMembers } from './AdminMembers';
+import { bookAssignment, checkPeriod, MissingBook, readAssignmentScope } from './AdminBookScope';
 import { AdminAudit } from './AdminAudit';
+import { taxIdCommand, type TaxIdAction } from './admin-tax';
 import { AccountIdentity } from './AccountIdentity';
 import { AdminOverview, CompanyStatusBadge } from './AdminOverview';
 import AdminRoles from './AdminRoles';
-import type { Me, Session } from './types';
+import type { Book, Me, Session } from './types';
 import {
   canOpenAdmin,
   companyStatusLabels,
@@ -40,6 +43,7 @@ import './admin.css';
 import './admin-shell.css';
 
 const AdminAIControls = lazy(() => import('./AdminAIControls'));
+const NewBookModal = lazy(async () => ({ default: (await import('./AppDialogs')).NewBookModal }));
 const AdminOnboarding = lazy(() => import('./AdminOnboarding'));
 const WorkflowStudioPanel = lazy(() => import('./WorkflowStudioPanel'));
 const FscRuleCenterPanel = lazy(() => import('./FscRuleCenterPanel'));
@@ -68,7 +72,7 @@ export default function AdminWorkspace({
       ? 'members'
       : pathname === '/admin/roles' && me.permissions.manage_firm
         ? 'roles'
-        : pathname === '/admin/fsc-rules'
+        : pathname === '/admin/fsc-rules' && me.permissions.manage_firm
           ? 'rules'
           : pathname === '/admin/audit'
             ? 'audit'
@@ -79,6 +83,7 @@ export default function AdminWorkspace({
                 : 'overview';
   const [busy, setBusy] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [staffRevision, refreshStaff] = useState(0);
   const [overviewCreate, setOverviewCreate] = useState(false);
   useEffect(() => {
     onBusyChange(busy);
@@ -97,7 +102,7 @@ export default function AdminWorkspace({
       : section === 'roles'
         ? '角色与权限'
         : section === 'rules'
-          ? '业态与绿通规则'
+          ? '核算规则'
           : section === 'audit'
             ? '操作记录'
             : section === 'company'
@@ -142,14 +147,18 @@ export default function AdminWorkspace({
           },
         ]
       : []),
-    {
-      key: 'rules',
-      label: '业态与绿通规则',
-      path: '/admin/fsc-rules',
-      group: '组织管理',
-      icon: <SlidersHorizontal size={17} />,
-      active: section === 'rules',
-    },
+    ...(me.permissions.manage_firm
+      ? [
+          {
+            key: 'rules',
+            label: '核算规则',
+            path: '/admin/fsc-rules',
+            group: '组织管理',
+            icon: <SlidersHorizontal size={17} />,
+            active: section === 'rules',
+          },
+        ]
+      : []),
     {
       key: 'audit',
       label: '操作记录',
@@ -343,8 +352,8 @@ export default function AdminWorkspace({
             {section === 'members' ? (
               <>
                 <AdminHeading
-                  title="共享中心人员与分管矩阵"
-                  description="共享中心负责人与管理员总管全集团子公司；分管核算会计与复核主管按授权具体子公司隔离操作。"
+                  title="共享中心人员与岗位分工"
+                  description="按单位和账套核对岗位，办理人员交接和授权。"
                   action={
                     <button
                       className="button secondary small"
@@ -357,7 +366,14 @@ export default function AdminWorkspace({
                     </button>
                   }
                 />
+                <AdminStaffing
+                  key={session.scope_key}
+                  session={session}
+                  revision={staffRevision}
+                  onNavigate={go}
+                />
                 <AdminMembers
+                  onChanged={async () => refreshStaff((n) => n + 1)}
                   key={`firm:${session.scope_key}`}
                   session={session}
                   kind="firm"
@@ -369,14 +385,14 @@ export default function AdminWorkspace({
             ) : section === 'rules' ? (
               <>
                 <AdminHeading
-                  title="子公司业态插件与绿通红线配置"
-                  description="统一维护旗下 5 大试点业态核算插件与绿通合规包金额上限、高风险拦截红线。"
+                  title="核算规则"
+                  description="查看各单位适用的核算规则、版本和审批状态。"
                 />
                 <Suspense
                   fallback={
                     <div className="loading-block" role="status">
                       <Spinner />
-                      正在载入业态与绿通规则配置台…
+                      正在载入核算规则…
                     </div>
                   }
                 >
@@ -389,17 +405,22 @@ export default function AdminWorkspace({
                   title="操作记录"
                   description="记录企业、人员和授权的变更，所有操作保留实际执行人。"
                 />
-                <AdminAudit session={session} />
+                <AdminAudit session={session} firmManager={me.permissions.manage_firm === true} />
               </>
             ) : section === 'company' && companyId ? (
               <CompanyDetail
-                key={companyId}
+                key={`${session.scope_key}:${companyId}`}
+                canCreateBook={me.permissions.create_book === true}
                 session={session}
                 companyId={companyId}
                 firmManager={me.permissions.manage_firm === true}
                 onBusy={setBusy}
                 onBack={() => go('/admin/companies')}
-                onWork={() => go(`/workspace/home?company=${encodeURIComponent(companyId)}`)}
+                onWork={(period, bookId) => {
+                  const target = new URLSearchParams({ company: companyId, period });
+                  if (bookId) target.set('book', bookId);
+                  go('/workspace/home?' + target);
+                }}
               />
             ) : (
               <CompanyList
@@ -462,6 +483,7 @@ function CompanyList({
 }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const rawStatus = searchParams.get('status') ?? '';
+  const taxIssue = canCreate && searchParams.get('tax_id_issue') === 'true';
   const status = rawStatus in companyStatusLabels ? rawStatus : '';
   const query = ((searchParams.get('q') ?? searchParams.get('search') ?? '') || '').trim();
   const rawOffset = Number(searchParams.get('offset') ?? '0');
@@ -500,6 +522,7 @@ function CompanyList({
     setData(undefined);
     const params = new URLSearchParams({
       search: query,
+      ...(taxIssue ? { tax_id_issue: 'true' } : {}),
       ...(status ? { status } : {}),
       limit: '25',
       offset: String(offset),
@@ -517,14 +540,14 @@ function CompanyList({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [session, query, status, offset, revision]);
+  }, [session, query, status, offset, revision, taxIssue]);
 
   const resetFilters = () => {
     setSearch('');
-    updateParams({ q: null, status: null, offset: null });
+    updateParams({ q: null, status: null, offset: null, tax_id_issue: null });
   };
 
-  const hasFilters = !!(query || status || search);
+  const hasFilters = !!(query || status || search || taxIssue);
 
   return (
     <>
@@ -553,7 +576,7 @@ function CompanyList({
           <Search size={17} />
           <input
             aria-label="搜索企业"
-            placeholder="搜索企业名称或税号"
+            placeholder={canCreate ? '搜索企业名称或税号' : '搜索企业名称'}
             value={search}
             maxLength={120}
             onChange={(event) => setSearch(event.target.value)}
@@ -577,6 +600,22 @@ function CompanyList({
             </option>
           ))}
         </select>
+        {canCreate && (
+          <label className="admin-checkbox">
+            <input
+              type="checkbox"
+              checked={taxIssue}
+              onChange={(event) =>
+                updateParams({
+                  tax_id_issue: event.target.checked ? 'true' : null,
+                  q: search.trim(),
+                  offset: null,
+                })
+              }
+            />
+            只看税号异常
+          </label>
+        )}
         <button className="button secondary" type="submit">
           查询
         </button>
@@ -657,7 +696,11 @@ function CompanyList({
                           >
                             {company.name}
                           </button>
-                          <span>{company.tax_id || '尚未填写税号'}</span>
+                          <span>
+                            {company.tax_id_needs_review
+                              ? '税号含掩码，待核实'
+                              : company.tax_id || '尚未填写税号'}
+                          </span>
                         </span>
                       </td>
                       <td className="admin-company-cell-status" data-label="服务状态">
@@ -736,6 +779,7 @@ function CompanyDetail({
   session,
   companyId,
   firmManager,
+  canCreateBook,
   onBusy,
   onBack,
   onWork,
@@ -743,13 +787,19 @@ function CompanyDetail({
   session: Session;
   companyId: string;
   firmManager: boolean;
+  canCreateBook: boolean;
   onBusy: (busy: boolean) => void;
   onBack: () => void;
-  onWork: () => void;
+  onWork: (period: string, bookId: string) => void;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const requestedTab = new URLSearchParams(location.search).get('tab');
+  const query = new URLSearchParams(location.search);
+  const requestedTab = query.get('tab');
+  const { period, requestedBook } = readAssignmentScope(query);
+  const [creatingBook, setCreatingBook] = useState(false);
+  const [checkRevision, setCheckRevision] = useState(0);
+  const detailRevision = useRef(0);
   const initialTab: DetailTab =
     requestedTab === 'setup'
       ? 'overview'
@@ -764,13 +814,33 @@ function CompanyDetail({
     setTab(initialTab);
     setRevealedTaxId('');
   }, [initialTab, companyId]);
-  function changeTab(value: DetailTab) {
+  const assignment = detail
+    ? bookAssignment(detail, companyId, period, requestedBook)
+    : { books: [], bookId: '' };
+  function changeTab(
+    value: DetailTab,
+    month = query.get('period'),
+    selected = requestedBook,
+    replace = true,
+  ) {
+    const target = new URLSearchParams({ tab: value });
+    if (month || selected || value === 'books') target.set('period', checkPeriod(month ?? period));
+    if (selected && month === period) target.set('book_id', selected);
     setTab(value);
-    void navigate({ pathname: location.pathname, search: `?tab=${value}` }, { replace: true });
+    void navigate({ pathname: location.pathname, search: '?' + target }, { replace });
+  }
+  function openWork() {
+    if (detail?.company.status !== 'active') return;
+    onWork(period, assignment.bookId);
   }
   const [edit, setEdit] = useState(false);
   const [targetStatus, setTargetStatus] = useState<CompanyStatus>();
   const [revealedTaxId, setRevealedTaxId] = useState('');
+  useEffect(() => {
+    if (!revealedTaxId) return;
+    const timer = window.setTimeout(() => setRevealedTaxId(''), 30_000);
+    return () => window.clearTimeout(timer);
+  }, [revealedTaxId]);
   const [revealBusy, setRevealBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const changedBusy = useCallback(
@@ -783,12 +853,15 @@ function CompanyDetail({
   useEffect(() => () => onBusy(false), [onBusy]);
   const reload = useCallback(
     async (signal?: AbortSignal) => {
+      const request = ++detailRevision.current;
       const value = await api<AdminCompanyDetail>(
         `/admin/companies/${encodeURIComponent(companyId)}`,
         session,
         { signal },
       );
-      if (!signal?.aborted) {
+      if (!signal?.aborted && request === detailRevision.current) {
+        if (value.company.id !== companyId) throw new Error('企业资料不匹配，请重新加载。');
+        setRevealedTaxId('');
         setDetail(value);
         setError('');
         setLoading(false);
@@ -806,13 +879,51 @@ function CompanyDetail({
     });
     return () => controller.abort();
   }, [reload]);
+  function refreshDetail() {
+    void reload().catch((failure) => setError(errorMessage(failure)));
+  }
+  async function createBook(name: string, month: string, targetId: string) {
+    if (
+      busy ||
+      !canCreateBook ||
+      detail?.company.status !== 'active' ||
+      month !== period ||
+      targetId !== companyId ||
+      assignment.books.length
+    ) {
+      throw new Error('当前企业或账期已变更，请重新检查后开账。');
+    }
+    changedBusy(true);
+    try {
+      const created = await api<Book>('/books', session, {
+        method: 'POST',
+        body: { name, period, company_id: companyId },
+      });
+      setCreatingBook(false);
+      if (
+        !created.id ||
+        created.period !== period ||
+        (created.company_id && created.company_id !== companyId)
+      ) {
+        setError('新账套与企业或月份不匹配，请重新加载核对。');
+        refreshDetail();
+        return;
+      }
+      setDetail({ ...detail, books: [...detail.books, created] });
+      changeTab('books', period, created.id);
+      refreshDetail();
+    } finally {
+      changedBusy(false);
+    }
+  }
   async function revealTaxId() {
     setRevealBusy(true);
     try {
-      const value = await api<{ tax_id: string }>(
+      const value = await api<{ company_id: string; tax_id: string }>(
         `/admin/companies/${encodeURIComponent(companyId)}/sensitive`,
         session,
       );
+      if (value.company_id !== companyId) throw new Error('企业资料不匹配，请重新加载。');
       setRevealedTaxId(value.tax_id);
       setError('');
     } catch (failure) {
@@ -866,13 +977,20 @@ function CompanyDetail({
                 </div>
               </div>
               <div className="admin-inline-actions admin-detail-actions">
-                <button className="button secondary" disabled={busy} onClick={() => setEdit(true)}>
+                <button
+                  className="button secondary"
+                  disabled={busy || revealBusy}
+                  onClick={() => {
+                    setRevealedTaxId('');
+                    setEdit(true);
+                  }}
+                >
                   修改企业资料
                 </button>
                 <button
                   className="button primary"
                   disabled={busy || detail.company.status !== 'active'}
-                  onClick={onWork}
+                  onClick={openWork}
                 >
                   <ArrowUpRight size={16} />
                   进入工作台
@@ -881,7 +999,10 @@ function CompanyDetail({
                   className="icon-button"
                   aria-label="刷新企业详情"
                   disabled={busy}
-                  onClick={() => void reload().catch((failure) => setError(errorMessage(failure)))}
+                  onClick={() => {
+                    refreshDetail();
+                    setCheckRevision((n) => n + 1);
+                  }}
                 >
                   <RefreshCw size={16} />
                 </button>
@@ -958,18 +1079,25 @@ function CompanyDetail({
                               <code className="admin-tax-value">
                                 {revealedTaxId || detail.company.tax_id || '尚未填写'}
                               </code>
-                              {detail.company.tax_id && (
-                                <button
-                                  className="text-button admin-detail-reveal"
-                                  disabled={busy || revealBusy}
-                                  onClick={() => {
-                                    if (revealedTaxId) setRevealedTaxId('');
-                                    else void revealTaxId();
-                                  }}
-                                >
-                                  {revealedTaxId ? <EyeOff size={14} /> : <Eye size={14} />}
-                                  {revealedTaxId ? '隐藏完整税号' : '显示完整税号'}
-                                </button>
+                              {firmManager && detail.company.tax_id_needs_review ? (
+                                <span className="field-help">
+                                  税号含掩码，请核对原件后修改企业资料。
+                                </span>
+                              ) : (
+                                firmManager &&
+                                detail.company.tax_id && (
+                                  <button
+                                    className="text-button admin-detail-reveal"
+                                    disabled={busy || revealBusy}
+                                    onClick={() => {
+                                      if (revealedTaxId) setRevealedTaxId('');
+                                      else void revealTaxId();
+                                    }}
+                                  >
+                                    {revealedTaxId ? <EyeOff size={14} /> : <Eye size={14} />}
+                                    {revealedTaxId ? '隐藏完整税号' : '显示完整税号'}
+                                  </button>
+                                )
                               )}
                             </div>
                           </td>
@@ -1018,13 +1146,24 @@ function CompanyDetail({
                   }
                 >
                   <AdminOnboarding
-                    key={`${session.scope_key}:${companyId}`}
+                    key={`${companyId}:${detail.company.status}:${detail.company.version}:${checkRevision}`}
                     session={session}
                     companyId={companyId}
+                    active={detail.company.status === 'active'}
+                    period={period}
+                    onPeriod={(month) => changeTab('overview', month, '')}
+                    books={assignment.books}
+                    onPick={(id) => changeTab('books', period, id, false)}
+                    canCreateBook={canCreateBook}
+                    onRefresh={refreshDetail}
+                    onBusy={changedBusy}
+                    onCreate={() => setCreatingBook(true)}
                     onOpen={(target) => {
                       if (target === 'company') setEdit(true);
-                      else if (target === 'work') onWork();
-                      else changeTab(target);
+                      else if (target === 'work') {
+                        if (assignment.bookId) openWork();
+                        else changeTab('books', period, requestedBook, false);
+                      } else changeTab(target, period, requestedBook, false);
                     }}
                   />
                 </Suspense>
@@ -1101,7 +1240,7 @@ function CompanyDetail({
                 aria-labelledby={`admin-tab-${tab}`}
               >
                 {tab === 'audit' ? (
-                  <AdminAudit session={session} companyId={companyId} />
+                  <AdminAudit session={session} companyId={companyId} firmManager={firmManager} />
                 ) : tab === 'workflow' ? (
                   <Suspense
                     fallback={
@@ -1157,20 +1296,81 @@ function CompanyDetail({
                     </div>
                   )
                 ) : (
-                  <AdminMembers
-                    key={`${companyId}:${tab}:${detail.company.status}`}
-                    session={session}
-                    kind={tab === 'books' ? 'book' : 'company'}
-                    company={detail.company}
-                    departments={detail.departments}
-                    books={detail.books}
-                    onBusy={changedBusy}
-                    onChanged={reload}
-                    disabled={detail.company.status !== 'active'}
-                    initialMembers={detail.members}
-                  />
+                  <>
+                    {tab === 'books' && (
+                      <div className="admin-inline-actions">
+                        <label>
+                          分工月份
+                          <input
+                            type="month"
+                            aria-label="分工月份"
+                            min="2000-01"
+                            max="2099-12"
+                            value={period}
+                            disabled={busy}
+                            onChange={(event) => {
+                              if (event.target.validity.valid && event.target.value)
+                                changeTab('books', event.target.value, '');
+                            }}
+                          />
+                        </label>
+                        <button
+                          className="text-button"
+                          disabled={busy}
+                          onClick={() => changeTab('overview')}
+                        >
+                          返回开通清单
+                        </button>
+                      </div>
+                    )}
+                    {tab === 'books' &&
+                      detail.company.status === 'active' &&
+                      requestedBook &&
+                      !assignment.bookId && (
+                        <p className="form-warning" role="status">
+                          指定账套不在本企业当月可用范围内，请核对企业、月份及账套授权。
+                        </p>
+                      )}
+                    {tab === 'books' && detail.company.status !== 'active' ? (
+                      <p className="field-help">恢复企业服务后可以管理账套分工。</p>
+                    ) : tab === 'books' && !assignment.books.length ? (
+                      <MissingBook
+                        period={period}
+                        canCreate={canCreateBook}
+                        onCreate={() => setCreatingBook(true)}
+                      />
+                    ) : (
+                      <AdminMembers
+                        key={`${companyId}:${tab}:${detail.company.status}:${period}:${assignment.bookId}`}
+                        session={session}
+                        kind={tab === 'books' ? 'book' : 'company'}
+                        company={detail.company}
+                        departments={detail.departments}
+                        books={assignment.books}
+                        selectedBookId={assignment.bookId}
+                        onBookChange={(id) => changeTab('books', period, id)}
+                        onBusy={changedBusy}
+                        onChanged={reload}
+                        disabled={detail.company.status !== 'active'}
+                        initialMembers={detail.members}
+                      />
+                    )}
+                  </>
                 )}
               </section>
+            )}
+            {creatingBook && canCreateBook && detail.company.status === 'active' && (
+              <Suspense fallback={<p role="status">正在载入开账表单…</p>}>
+                <NewBookModal
+                  key={`${companyId}:${period}`}
+                  session={session}
+                  canCreateCompany={false}
+                  setup={{ companyId, companyName: detail.company.name, period }}
+                  busy={busy}
+                  onClose={() => setCreatingBook(false)}
+                  onSubmit={createBook}
+                />
+              </Suspense>
             )}
             {edit && (
               <CompanyForm
@@ -1179,6 +1379,7 @@ function CompanyDetail({
                 onBusy={changedBusy}
                 onClose={() => setEdit(false)}
                 onSaved={(company) => {
+                  setRevealedTaxId('');
                   setDetail({ ...detail, company });
                   setEdit(false);
                 }}
@@ -1193,8 +1394,10 @@ function CompanyDetail({
                 onBusy={changedBusy}
                 onClose={() => setTargetStatus(undefined)}
                 onSaved={(company) => {
+                  detailRevision.current++;
                   setDetail({ ...detail, company });
                   setTargetStatus(undefined);
+                  refreshDetail();
                 }}
               />
             )}
@@ -1219,13 +1422,16 @@ function CompanyForm({
   onSaved: (company: AdminCompany) => void;
 }) {
   const [name, setName] = useState(company?.name ?? '');
-  const [taxId, setTaxId] = useState(company?.tax_id ?? '');
+  const [taxId, setTaxId] = useState('');
+  const [taxAction, setTaxAction] = useState<TaxIdAction>('keep');
+  const [confirmed, setConfirmed] = useState(false);
+  const taxCommand = company ? taxIdCommand(taxAction, taxId, confirmed) : { tax_id: taxId.trim() };
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => () => onBusy(false), [onBusy]);
   async function submit() {
-    if (busy) return;
+    if (busy || !taxCommand) return;
     setBusy(true);
     onBusy(true);
     setError('');
@@ -1237,7 +1443,7 @@ function CompanyForm({
           method: company ? 'PATCH' : 'POST',
           body: {
             name: name.trim(),
-            tax_id: taxId.trim(),
+            ...taxCommand,
             ...(company ? { reason: reason.trim(), expected_version: company.version } : {}),
           },
         },
@@ -1275,15 +1481,60 @@ function CompanyForm({
             onChange={(event) => setName(event.target.value)}
           />
         </label>
-        <label>
-          统一社会信用代码／税号
-          <input
-            value={taxId}
-            maxLength={30}
-            disabled={busy}
-            onChange={(event) => setTaxId(event.target.value)}
-          />
-        </label>
+        {company?.can_change_tax_id && (
+          <label>
+            税号处理
+            <select
+              value={taxAction}
+              disabled={busy}
+              onChange={(event) => {
+                setTaxAction(event.target.value as TaxIdAction);
+                setConfirmed(false);
+                setTaxId('');
+              }}
+            >
+              <option value="keep">保留原税号</option>
+              <option value="replace">填写新税号</option>
+              {company.tax_id && <option value="clear">清空税号</option>}
+            </select>
+          </label>
+        )}
+        {(!company || taxAction === 'replace') && (
+          <label>
+            统一社会信用代码／税号
+            <input
+              value={taxId}
+              maxLength={30}
+              autoComplete="off"
+              required={!!company}
+              disabled={busy}
+              onChange={(event) => {
+                setTaxId(event.target.value);
+                setConfirmed(false);
+              }}
+            />
+          </label>
+        )}
+        {company && taxAction !== 'keep' && (
+          <>
+            {taxAction === 'replace' && !!taxId.trim() && !taxIdCommand('replace', taxId, true) && (
+              <p role="alert" className="form-error">
+                税号不能包含掩码，请核对原件。
+              </p>
+            )}
+            <label className="admin-checkbox">
+              <input
+                type="checkbox"
+                checked={confirmed}
+                disabled={busy}
+                onChange={(event) => setConfirmed(event.target.checked)}
+              />
+              {taxAction === 'clear'
+                ? `确认清空「${company.name}」的税号`
+                : `已核对原件，确认修改「${company.name}」的税号`}
+            </label>
+          </>
+        )}
         {company && (
           <label>
             修改原因
@@ -1306,7 +1557,9 @@ function CompanyForm({
           </button>
           <button
             className="button primary"
-            disabled={busy || !name.trim() || (!!company && reason.trim().length < 2)}
+            disabled={
+              busy || !taxCommand || !name.trim() || (!!company && reason.trim().length < 2)
+            }
           >
             {busy && <Spinner />}
             {company ? '保存修改' : '创建企业'}

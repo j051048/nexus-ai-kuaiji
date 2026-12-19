@@ -2059,7 +2059,7 @@
   }
 }
 
-/* 第三期：邮箱式待办收件箱、绿通/红线分箱与快递物流式进度条 */
+/* 本页待办分类和事项进度 */
 .fsc-mailbox-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -2726,4 +2726,28 @@
 }
 .workspace-professional.workspace-dense .workspace-task {
   padding-block: 8px;
+}
+
+.personal-task-options {
+  margin: 6px 16px;
+  font-size: var(--font-size-xs);
+}
+.personal-task-options summary {
+  cursor: pointer;
+  color: var(--brand);
+}
+.personal-task-options form,
+.personal-task-options label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 4px 0;
+}
+.personal-task-options input {
+  width: 100px;
+  font-size: 16px;
+}
+.personal-task-options span {
+  color: var(--text-secondary);
 }

@@ -79,7 +79,7 @@ test('事务所工作台：客户进度、人员管理和开通复用已有模�
   await page.getByRole('button', { name: '人员管理', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/members/);
   await expect(
-    page.getByRole('heading', { name: '共享中心人员与分管矩阵', exact: true }),
+    page.getByRole('heading', { name: '共享中心人员与岗位分工', exact: true }),
   ).toBeVisible();
   await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '客户进度', exact: true }).click();
@@ -93,9 +93,10 @@ test('技术入口集中设置，深链接保留唯一高亮，手机能打开�
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
   await openNavigation(page);
-  const settings = page
-    .locator('details')
-    .filter({ has: page.locator('summary').filter({ hasText: /^中心配置与运维$/ }) });
+  const more = page.locator('details.finance-more');
+  await more.getByText('更多功能', { exact: true }).click();
+  const settings = more.locator('details[aria-label="设置"]');
+  await expect(settings.locator('summary')).toHaveText('中心配置与运维');
   await expect(settings).toHaveCount(1, { timeout: 4000 });
   await expect(settings).not.toHaveAttribute('open', '');
   await settings.locator('summary').click();
@@ -155,9 +156,7 @@ test('企业财务的直接全所链接不查询全所数据，真实服务端�
       if (new URL(req.url()).pathname === '/api/firm/cockpit') reads.push(req.url());
     });
     await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
-    await expect(
-      page.getByText('各单位进度由共享中心负责人管理', { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText('各单位进度由共享中心负责人管理', { exact: true })).toBeVisible();
     expect(reads).toEqual([]);
     expect(
       (await request.get('/api/firm/cockpit?period=2026-10', { headers: financeHeaders })).status(),
@@ -179,7 +178,9 @@ test('管理员展示身份有全所能力时默认落到管理工作台，管�
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/workspace\/firm/);
   await expect(page.getByRole('heading', { name: '各单位工作安排', exact: true })).toBeVisible();
-  const settings = page.locator('details[aria-label="设置"]');
+  const more = page.locator('details.finance-more');
+  await more.getByText('更多功能', { exact: true }).click();
+  const settings = more.locator('details[aria-label="设置"]');
   await settings.locator('summary').click();
   await settings.getByRole('button', { name: '子公司与人员', exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);

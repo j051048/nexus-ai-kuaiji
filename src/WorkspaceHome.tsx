@@ -61,6 +61,8 @@ import {
   employeeProgressSteps,
   parseOaRef,
   readTriagePolicy,
+  saveTriagePolicy,
+  DEFAULT_TRIAGE_POLICY,
   type TriageLane,
 } from './fsc-triage';
 import './workspace.css';
@@ -132,6 +134,12 @@ export function WorkspaceHome({
   const [sort, setSort] = useState<WorkspaceSort>(initialProgress.current.sort);
   const [density, setDensity] = useState<WorkspaceDensity>(initialProgress.current.density);
   const [triageFilter, setTriageFilter] = useState<'all' | TriageLane>('all');
+  const [preference, setPreference] = useState(() => ({
+    scope: session.scope_key,
+    policy: readTriagePolicy(session),
+  }));
+  const policy =
+    preference.scope === session.scope_key ? preference.policy : readTriagePolicy(session);
   const [previewKey, setPreviewKey] = useState<string>('');
   const [query, setQuery] = useState(initialProgress.current.query);
   const [search, setSearch] = useState(initialProgress.current.query.trim());
@@ -250,6 +258,8 @@ export function WorkspaceHome({
     setValue(firstTasks.current);
     setOpenError('');
     setViews([]);
+    setTriageFilter('all');
+    setPreviewKey('');
     setBucket(initialProgress.current.bucket);
     setKind(initialProgress.current.kind);
     setCompany(initialCompany.current);
@@ -516,7 +526,11 @@ export function WorkspaceHome({
     return () => cancelAnimationFrame(frame);
   }, [loading, visibleValue, continueRow]);
   const locked = paused || !!opening;
-  useTaskQueueKeys(shownRows, !locked && !loading);
+  const filteredShownRows =
+    !experience.simple && triageFilter !== 'all'
+      ? shownRows.filter((item) => classifyTaskLane(item, policy).lane === triageFilter)
+      : shownRows;
+  useTaskQueueKeys(filteredShownRows, !locked && !loading);
   const first = currentHomeTask({
     tasks: visibleValue,
     bucket,
@@ -1074,6 +1088,45 @@ export function WorkspaceHome({
                   )}
                 </div>
               )}
+              {experience.processing && session.firm_id && (
+                <details key={session.scope_key} className="personal-task-options">
+                  <summary>个人筛选设置</summary>
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const smallAmountYuan = Number(
+                        new FormData(event.currentTarget).get('amount'),
+                      );
+                      if (!saveTriagePolicy(session, { smallAmountYuan })) {
+                        setViewNotice('未能保存。请检查金额及浏览器存储权限。');
+                        return;
+                      }
+                      setPreference({ scope: session.scope_key, policy: { smallAmountYuan } });
+                      setViewNotice('个人筛选已保存，仅影响当前浏览器的待办分类。');
+                    }}
+                  >
+                    <label>
+                      小额筛选上限（元）
+                      <input
+                        key={policy.smallAmountYuan}
+                        type="number"
+                        required
+                        min={100}
+                        max={DEFAULT_TRIAGE_POLICY.smallAmountYuan}
+                        step={1}
+                        defaultValue={policy.smallAmountYuan}
+                        name="amount"
+                      />
+                    </label>
+                    <button type="submit" className="button secondary small" disabled={locked}>
+                      保存筛选
+                    </button>
+                    <span>
+                      100 至 5,000 元，仅本机本人使用。不会改变异常提示、批量勾选或复核条件。
+                    </span>
+                  </form>
+                </details>
+              )}
               {showListOptions && !!views.length && (
                 <div className="workspace-saved-views" aria-label="常用工作视图">
                   <span>常用视图</span>
@@ -1213,7 +1266,6 @@ export function WorkspaceHome({
         {!experience.simple &&
           rows.length > 0 &&
           (() => {
-            const policy = readTriagePolicy();
             const decisions = rows.map((item) => ({
               task: item,
               decision: classifyTaskLane(item, policy),
@@ -1223,16 +1275,12 @@ export function WorkspaceHome({
             const waitCount = decisions.filter((d) => d.decision.lane === 'waiting').length;
             return (
               <div className="fsc-mailbox-tabs">
-                <div
-                  className="fsc-mailbox-tab-group"
-                  role="tablist"
-                  aria-label="共享中心我的待办分箱"
-                >
+                <div className="fsc-mailbox-tab-group" role="tablist" aria-label="本页待办分类">
                   {(
                     [
-                      ['all', `全部待办 (${rows.length})`],
-                      ['green_pass', `绿通合规包 (${greenCount})`],
-                      ['high_risk', `高风险高风险需核对 (${riskCount})`],
+                      ['all', `本页全部 (${rows.length})`],
+                      ['green_pass', `小额待核对 (${greenCount})`],
+                      ['high_risk', `重点核对 (${riskCount})`],
                       ['waiting', `待子公司补件 (${waitCount})`],
                     ] as const
                   ).map(([lane, label]) => (
@@ -1250,14 +1298,14 @@ export function WorkspaceHome({
                     </button>
                   ))}
                 </div>
-                {profile?.can_review && greenCount > 0 && (
+                {profile?.can_review && (
                   <button
                     type="button"
                     className="fsc-mailbox-batch-btn"
                     disabled={locked}
                     onClick={onReview}
                   >
-                    进入批量复核放行绿通包 →
+                    进入批量复核
                   </button>
                 )}
               </div>
@@ -1270,11 +1318,6 @@ export function WorkspaceHome({
           </p>
         ) : rows.length ? (
           (() => {
-            const policy = readTriagePolicy();
-            const filteredShownRows =
-              !experience.simple && triageFilter !== 'all'
-                ? shownRows.filter((item) => classifyTaskLane(item, policy).lane === triageFilter)
-                : shownRows;
             const selectedTask = !experience.simple
               ? (filteredShownRows.find((item) => item.key === previewKey) ??
                 filteredShownRows[0] ??
@@ -1296,6 +1339,18 @@ export function WorkspaceHome({
                       <span>金额</span>
                       <span>下一步</span>
                     </div>
+                  )}
+                  {!filteredShownRows.length && (
+                    <p className="workspace-view-notice" role="status">
+                      本页没有此类待办。
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => setTriageFilter('all')}
+                      >
+                        查看本页全部
+                      </button>
+                    </p>
                   )}
                   {filteredShownRows.map((task) => {
                     const summary = taskPresentation(task, profileError ? null : profile);
@@ -1403,11 +1458,6 @@ export function WorkspaceHome({
                       </article>
                     );
                   })}
-                  {!filteredShownRows.length && (
-                    <p className="workspace-view-notice">
-                      当前分箱下暂无匹配待办，可切回“全部待办”。
-                    </p>
-                  )}
                 </div>
                 {!experience.simple && selectedTask && selectedDecision && (
                   <aside className="fsc-mailbox-preview" aria-label="同屏单据速览与审单指引">
@@ -1442,11 +1492,11 @@ export function WorkspaceHome({
                     <div className={`fsc-preview-box ${selectedDecision.lane}`}>
                       <strong>
                         {selectedDecision.lane === 'high_risk'
-                          ? '高风险高风险需核对原因（须人工严审）'
+                          ? '重点核对原因'
                           : selectedDecision.lane === 'green_pass'
-                            ? '绿通初审结论（建议快速放行）'
+                            ? '小额筛选依据'
                             : selectedDecision.badge === '金额待核对'
-                              ? '金额待核对（不可绿通放行）'
+                              ? '金额待核对'
                               : '办理指引'}
                       </strong>
                       <ul>

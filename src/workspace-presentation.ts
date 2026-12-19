@@ -71,7 +71,7 @@ const labels: Record<PresentationRole, { name: string; focus: string; action: st
   },
   reviewer: {
     name: '总账复核主管台',
-    focus: '批量放行绿通合规单，重点严审高风险高风险需核对单与月结总账把关。',
+    focus: '逐笔核对异常凭证，复核凭证并检查月末结账条件。',
     action: '开始复核',
   },
   firm_owner: {

@@ -9,8 +9,8 @@ test('B06 角色首页显示服务端授权能力，员工切换后不保留会�
   await expect(guide).toBeVisible({ timeout: 30_000 });
   await expect(guide).toContainText('集团共享中心总览');
   await guide.locator('summary').click();
-  await expect(guide.getByText('凭证复核与绿通放行', { exact: true })).toBeVisible();
-  await expect(guide).toContainText('凭证复核与绿通放行');
+  await expect(guide.getByText('凭证复核与批量预览', { exact: true })).toBeVisible();
+  await expect(guide).toContainText('凭证复核与批量预览');
   await expect(guide).toContainText('服务端逐次校验');
   await page.screenshot({ path: 'artifacts/b06-role-home-desktop.png', fullPage: false });
 

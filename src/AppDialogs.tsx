@@ -6,6 +6,7 @@ import type { Session, Company } from './types';
 export function NewBookModal({
   session,
   canCreateCompany,
+  setup,
   busy,
   onClose,
   onSubmit,
@@ -13,21 +14,23 @@ export function NewBookModal({
 }: {
   session: Session;
   canCreateCompany: boolean;
+  setup?: { companyId: string; companyName: string; period: string };
   serverError?: string;
   busy: boolean;
   onClose: () => void;
   onSubmit: (name: string, period: string, companyId: string) => Promise<void>;
 }) {
-  const [name, setName] = useState('');
-  const [period, setPeriod] = useState('2026-10');
+  const [name, setName] = useState(setup?.companyName ?? '');
+  const [period, setPeriod] = useState(setup?.period ?? '2026-10');
   const [companies, setCompanies] = useState<Company[]>([]);
-  const [companyId, setCompanyId] = useState('');
+  const [companyId, setCompanyId] = useState(setup?.companyId ?? '');
   const [companyName, setCompanyName] = useState('');
   const [taxId, setTaxId] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!setup);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
+    if (setup) return;
     const controller = new AbortController();
     void api<{ companies: Company[] }>('/companies', session, { signal: controller.signal })
       .then((result) => {
@@ -46,11 +49,12 @@ export function NewBookModal({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [session, canCreateCompany]);
+  }, [session, canCreateCompany, setup]);
   const submitting = busy || creating;
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (submitting || loading) return;
+    if (setup && (companyId !== setup.companyId || period !== setup.period)) return;
     setError('');
     setCreating(true);
     try {
@@ -88,14 +92,16 @@ export function NewBookModal({
           <select
             id="book-company"
             value={companyId}
-            disabled={submitting || loading}
+            disabled={submitting || loading || !!setup}
             onChange={(event) => {
               setCompanyId(event.target.value);
               const company = companies.find((item) => item.id === event.target.value);
               setName(company?.name ?? companyName);
             }}
           >
-            {canCreateCompany ? (
+            {setup ? (
+              <option value={setup.companyId}>{setup.companyName}</option>
+            ) : canCreateCompany ? (
               <option value="">新建客户企业</option>
             ) : (
               <option value="">选择获授权企业</option>
@@ -161,7 +167,7 @@ export function NewBookModal({
             min="2000-01"
             max="2099-12"
             required
-            disabled={submitting}
+            disabled={submitting || !!setup}
           />
           <div className="info-callout">
             <Building2 size={18} />

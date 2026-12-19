@@ -60,7 +60,7 @@ function firstUse(
       };
     case 'reviewer':
       return {
-        firstStep: '优先核验绿通合规包批量放行，再逐笔严审高风险高风险需核对单与原始票据。',
+        firstStep: '先核对异常凭证和原始票据，再预览并确认所选凭证。',
         handoff: '发现缺原审批单、首次收款账号存疑或跨期票直接退回经办人；复核通过后方可入账打款。',
         example: '例如：借贷平衡但缺少原办公审批依据的单据，须补齐凭证附件后再放行。',
       };
@@ -72,7 +72,7 @@ function firstUse(
       };
     case 'admin':
       return {
-        firstStep: '先核对集团旗下各子公司的业态档案与共享中心人员分管矩阵，再检查智能规则配置。',
+        firstStep: '先核对各单位的行业和岗位分工，再查看核算规则。',
         handoff: '将具体账务判断交给核算与复核会计，将新增单位与权限调整集中在配置台维护。',
         example: '例如：为新入职会计勾选分管哪两家子公司，系统即刻生效严格的数据隔离边界。',
       };
@@ -95,7 +95,7 @@ export function roleHomeGuide(profile: WorkspaceProfile): RoleHomeGuide {
   if (profile.can_submit) actions.push('提交本人报销与补件');
   if (profile.can_approve) actions.push('核对原办公审批一键放行');
   if (profile.can_finance) actions.push('财务核验并移交共享中心');
-  if (profile.can_review) actions.push('凭证复核与绿通放行');
+  if (profile.can_review) actions.push('凭证复核与批量预览');
   if (profile.can_accounting) actions.push('办理所分管子公司账套');
   if (profile.can_manage) actions.push('维护子公司与岗位授权');
   if (profile.can_firm_operations) actions.push('查看集团共享中心总览');

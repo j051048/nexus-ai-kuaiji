@@ -1,3 +1,4 @@
+import { AdminStaffing } from './AdminStaffing';
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -204,14 +205,18 @@ export function AdminOverview({
           },
         ]
       : []),
-    {
-      key: 'rules',
-      label: '业态与绿通规则',
-      description: '配置业态与绿通红线',
-      tone: 'violet',
-      icon: <SlidersHorizontal size={16} />,
-      onClick: () => onNavigate('/admin/fsc-rules'),
-    },
+    ...(me.permissions.manage_firm
+      ? [
+          {
+            key: 'rules',
+            label: '核算规则',
+            description: '查看规则版本和适用范围',
+            tone: 'violet',
+            icon: <SlidersHorizontal size={16} />,
+            onClick: () => onNavigate('/admin/fsc-rules'),
+          },
+        ]
+      : []),
     {
       key: 'audit',
       label: '操作记录',
@@ -283,6 +288,15 @@ export function AdminOverview({
 
       {data && (
         <>
+          {me.permissions.manage_firm && (
+            <AdminStaffing
+              key={session.scope_key}
+              overview
+              session={session}
+              revision={revision}
+              onNavigate={onNavigate}
+            />
+          )}
           {(counts?.suspended ?? 0) > 0 && (
             <div className="admin-overview-alert" role="status">
               <span className="admin-overview-alert-icon">

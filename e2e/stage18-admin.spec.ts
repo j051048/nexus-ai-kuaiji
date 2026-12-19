@@ -190,7 +190,6 @@ test('并发修改冲突保留输入，刷新后重试不会覆盖旧版本', as
         headers,
         data: {
           name: `${name}另一位管理员`,
-          tax_id: '',
           reason: '模拟并发修订',
           expected_version: 1,
         },

@@ -427,6 +427,7 @@ export function BookWorkspaceShell({
             <details className="voucher-extra">
               <summary>行业核算</summary>
               <IndustryPanel
+                session={session}
                 companyId={detail.book.company_id}
                 companyName={detail.book.company_name || detail.book.name}
                 period={detail.book.period}
@@ -996,6 +997,7 @@ export function BookWorkspaceShell({
           </div>
           {focused && detail?.book && (
             <IndustryPanel
+              session={session}
               companyId={detail.book.company_id}
               companyName={detail.book.company_name || detail.book.name}
               period={detail.book.period}

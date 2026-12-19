@@ -82,6 +82,20 @@
   font-size: 12px;
   line-height: 1.6;
 }
+.admin-onboarding-intake {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 0 20px 12px;
+  font-size: 13px;
+}
+.admin-onboarding-intake .text-button {
+  margin-left: auto;
+}
+.admin-onboarding-table td:last-child .field-help {
+  white-space: normal;
+}
 .admin-onboarding-progress {
   display: flex;
   align-items: center;

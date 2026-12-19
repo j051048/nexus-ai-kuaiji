@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, Circle, LoaderCircle, RefreshCw } from 'lucide-react';
 import { api, errorMessage } from './api';
-import type { Session } from './types';
+import type { Book, Session } from './types';
+import { Modal, Spinner } from './AppPrimitives';
 import './onboarding.css';
 
 export type OnboardingStep = {
@@ -17,6 +18,11 @@ export type CompanyOnboarding = {
   company_id: string;
   period: string;
   active: boolean;
+  intake_mode: 'internal' | 'file' | 'interface' | 'mixed';
+  intake_version: number;
+  can_change_intake: boolean;
+  can_start: boolean;
+  trial_verified: boolean;
   ready: boolean;
   score: {
     completed: number;
@@ -35,22 +41,189 @@ export type CompanyOnboarding = {
   note: string;
 };
 
+const intakeModes = {
+  internal: '企业人员提交',
+  file: '文件导入',
+  interface: '原系统接口',
+  mixed: '企业人员提交与外部资料并用',
+} as const;
+
+export function IntakeSettings({
+  session,
+  checklist,
+  onSaved,
+  onBusy,
+}: {
+  session: Session;
+  checklist: CompanyOnboarding;
+  onSaved: () => void;
+  onBusy: (busy: boolean) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [mode, setMode] = useState(checklist.intake_mode);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  if (!checklist.active) return null;
+  const canEdit = checklist.can_change_intake && Number.isInteger(checklist.intake_version);
+  const valid =
+    mode !== checklist.intake_mode && reason.trim().length >= 5 && reason.trim().length <= 200;
+  async function save() {
+    if (saving || !canEdit || !valid) return;
+    setSaving(true);
+    onBusy(true);
+    setError('');
+    try {
+      await api<{ mode: string; version: number }>(
+        '/admin/companies/' + encodeURIComponent(checklist.company_id) + '/intake-mode',
+        session,
+        {
+          method: 'PUT',
+          body: { mode, expected_version: checklist.intake_version, reason: reason.trim() },
+        },
+      );
+      setEditing(false);
+      onSaved();
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setSaving(false);
+      onBusy(false);
+    }
+  }
+  return (
+    <div className="admin-onboarding-intake">
+      <span>
+        资料来源　<strong>{intakeModes[checklist.intake_mode] ?? '待确认'}</strong>
+      </span>
+      <span className={'onboarding-step-status' + (checklist.can_start ? ' complete' : '')}>
+        {checklist.can_start ? '可开工' : '开工条件待补齐'}
+      </span>
+      <span className={'onboarding-step-status' + (checklist.trial_verified ? ' complete' : '')}>
+        {checklist.trial_verified ? '首单已验证' : '首单待验证'}
+      </span>
+      {canEdit && (
+        <button
+          className="text-button"
+          onClick={() => {
+            setMode(checklist.intake_mode);
+            setError('');
+            setReason('');
+            setEditing(true);
+          }}
+        >
+          修改资料来源
+        </button>
+      )}
+      {canEdit && editing && (
+        <Modal title="修改资料来源" onClose={() => setEditing(false)} busy={saving} error={error}>
+          <form
+            className="admin-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void save();
+            }}
+          >
+            <label>
+              资料来源
+              <select
+                disabled={saving}
+                value={mode}
+                onChange={(event) =>
+                  setMode(event.target.value as CompanyOnboarding['intake_mode'])
+                }
+              >
+                {Object.entries(intakeModes).map(([value, title]) => (
+                  <option key={value} value={value}>
+                    {title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="admin-info">
+              此设置仅调整企业开通检查，不会自动连接原系统或修改审批权限。使用外部资料仍须独立复核后授权导出。
+            </p>
+            <label>
+              调整原因
+              <textarea
+                required
+                minLength={5}
+                maxLength={200}
+                disabled={saving}
+                value={reason}
+                placeholder="请填写 5 至 200 字"
+                onChange={(event) => setReason(event.target.value)}
+              />
+            </label>
+            <div className="admin-form-actions">
+              <button
+                type="button"
+                className="button secondary"
+                disabled={saving}
+                onClick={() => setEditing(false)}
+              >
+                取消
+              </button>
+              <button className="button primary" disabled={saving || !valid}>
+                {saving && <Spinner />}保存设置
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+export function BlockedBookLink({
+  books,
+  period,
+  target,
+  onPick,
+}: {
+  books: Book[];
+  period: string;
+  target?: OnboardingStep['action_target'];
+  onPick: (bookId: string) => void;
+}) {
+  if (books.length < 2 || target?.kind !== 'books' || target.period !== period) return null;
+  const book = books.find((item) => item.period === period && item.id === target.book_id);
+  if (!book) return null;
+  return (
+    <button className="text-button" onClick={() => onPick(book.id)}>
+      处理「{book.name}」分工
+    </button>
+  );
+}
+
 export default function AdminOnboarding({
   session,
   companyId,
+  active,
+  period,
+  onPeriod,
+  books,
+  onPick,
+  canCreateBook,
   onOpen,
+  onBusy,
+  onCreate,
+  onRefresh,
 }: {
   session: Session;
   companyId: string;
+  active: boolean;
+  period: string;
+  onPeriod: (period: string) => void;
+  books: Book[];
+  onPick: (bookId: string) => void;
+  canCreateBook: boolean;
   onOpen: (tab: OnboardingStep['tab']) => void;
+  onBusy: (busy: boolean) => void;
+  onCreate: () => void;
+  onRefresh: () => void;
 }) {
-  const [period, setPeriod] = useState(() =>
-    new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'Asia/Shanghai',
-      year: 'numeric',
-      month: '2-digit',
-    }).format(new Date()),
-  );
+  const hasBooks = books.length > 0;
   const [data, setData] = useState<CompanyOnboarding | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -60,6 +233,7 @@ export default function AdminOnboarding({
   live.current = key;
   const dataKey = useRef('');
   useEffect(() => {
+    if (!active) return;
     const controller = new AbortController();
     const started = key;
     setData(null);
@@ -89,7 +263,7 @@ export default function AdminOnboarding({
         if (!controller.signal.aborted && live.current === started) setLoading(false);
       });
     return () => controller.abort();
-  }, [session, companyId, period, key, revision]);
+  }, [session, companyId, active, period, key, revision]);
   const visible = dataKey.current === key ? data : null;
   const required = visible?.steps.filter((step) => step.required) ?? [];
   const completed = required.filter((step) => step.complete).length;
@@ -126,14 +300,17 @@ export default function AdminOnboarding({
               value={period}
               onChange={(event) => {
                 if (/^20\d{2}-(0[1-9]|1[0-2])$/.test(event.target.value))
-                  setPeriod(event.target.value);
+                  onPeriod(event.target.value);
               }}
             />
           </label>
           <button
             className="button secondary small"
-            disabled={loading}
-            onClick={() => setRevision((n) => n + 1)}
+            disabled={active && loading}
+            onClick={() => {
+              onRefresh();
+              setRevision((n) => n + 1);
+            }}
           >
             <RefreshCw size={14} />
             重新检查
@@ -145,7 +322,11 @@ export default function AdminOnboarding({
           {error}
         </p>
       )}
-      {loading ? (
+      {!active ? (
+        <p className="admin-info" role="status">
+          企业已暂停或归档，恢复服务后重新检查。
+        </p>
+      ) : loading ? (
         <p className="loading-block admin-onboarding-loading">
           <LoaderCircle size={16} className="spinner" />
           正在检查当前开通条件…
@@ -153,13 +334,19 @@ export default function AdminOnboarding({
       ) : (
         visible && (
           <>
+            <IntakeSettings
+              session={session}
+              checklist={visible}
+              onBusy={onBusy}
+              onSaved={() => setRevision((n) => n + 1)}
+            />
             <div className={`admin-onboarding-progress${progressState}`} role="status">
               <div className="admin-onboarding-progress-copy">
                 <strong>
                   {!visible.active
                     ? '企业已暂停或归档'
                     : visible.ready
-                      ? '本月基础流程已验证'
+                      ? '本月开通检查已通过'
                       : `已完成 ${completed} / ${required.length} 项必要检查`}
                 </strong>
                 <span>
@@ -203,6 +390,14 @@ export default function AdminOnboarding({
                               {!step.required && <small>可选</small>}
                             </strong>
                             <p>{step.detail}</p>
+                            {visible.active && step.id === 'books' && !step.complete && (
+                              <BlockedBookLink
+                                period={period}
+                                books={books}
+                                target={step.action_target}
+                                onPick={onPick}
+                              />
+                            )}
                           </div>
                         </div>
                       </td>
@@ -214,14 +409,26 @@ export default function AdminOnboarding({
                         </span>
                       </td>
                       <td>
-                        <button
-                          className="button secondary small"
-                          disabled={!visible.active}
-                          onClick={() => onOpen(step.tab)}
-                        >
-                          {step.complete ? '查看' : '去完成'}
-                          <ArrowRight size={13} />
-                        </button>
+                        {step.id === 'books' && !hasBooks && !canCreateBook ? (
+                          <span className="field-help">请联系共享中心管理员开账</span>
+                        ) : (
+                          <button
+                            className="button secondary small"
+                            disabled={!visible.active}
+                            onClick={() =>
+                              step.id === 'books' && !hasBooks ? onCreate() : onOpen(step.tab)
+                            }
+                          >
+                            {step.id === 'books'
+                              ? hasBooks
+                                ? '去分工'
+                                : '去开账'
+                              : step.complete
+                                ? '查看'
+                                : '去完成'}
+                            <ArrowRight size={13} />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}

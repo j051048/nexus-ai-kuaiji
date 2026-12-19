@@ -1,30 +1,17 @@
-.fsc-rule-center {
-  display: grid;
-  gap: 18px;
-}
-.fsc-rule-notice {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border: 1px solid var(--status-success);
-  border-radius: var(--radius-md);
-  background: var(--status-success-soft);
-  color: var(--status-success);
-  font-size: var(--font-size-sm);
-}
 .fsc-rule-card {
   padding: 18px 20px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 16px;
 }
 .fsc-rule-card-head {
   display: flex;
   align-items: flex-start;
+  justify-content: space-between;
   gap: 12px;
   color: var(--brand);
 }
@@ -58,94 +45,82 @@
   color: var(--text-muted);
   background: var(--surface-subtle);
 }
-.fsc-industry-table select {
-  min-height: 36px;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text-primary);
-  font: inherit;
+
+.fsc-rule-card-head button {
+  flex-shrink: 0;
 }
-.fsc-rule-summary-text {
+.fsc-rule-scope {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+.fsc-rule-scope p {
+  margin: 4px 0;
+}
+.fsc-rule-scope small {
+  color: var(--text-secondary);
+}
+.fsc-rule-scope select {
+  width: 100%;
+  min-width: 0;
+}
+.fsc-industry-table {
+  min-width: 700px;
+  overflow-wrap: anywhere;
+}
+.fsc-industry-table td {
+  max-width: 230px;
+}
+@media (max-width: 680px) {
+  .fsc-rule-card {
+    padding: 12px;
+    gap: 12px;
+  }
+  .fsc-rule-scope {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.fsc-industry-table summary {
+  cursor: pointer;
+  color: var(--brand);
+}
+.fsc-industry-table details p {
+  margin: 6px 0;
   font-size: var(--font-size-xs);
   color: var(--text-secondary);
 }
-.fsc-policy-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.fsc-policy-amount,
-.fsc-policy-toggle {
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-subtle);
-  display: flex;
-  gap: 10px;
-}
-.fsc-policy-amount {
-  flex-direction: column;
-  gap: 6px;
-}
-.fsc-policy-amount span {
-  font-size: var(--font-size-sm);
-  font-weight: var(--weight-strong);
-  color: var(--text-primary);
-}
-.fsc-policy-amount input {
-  max-width: 180px;
-  min-height: 38px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text-primary);
-  font: inherit;
-  font-weight: var(--weight-strong);
-}
-.fsc-policy-amount small,
-.fsc-policy-toggle small {
-  display: block;
-  font-size: var(--font-size-xs);
-  color: var(--text-muted);
-  line-height: 1.45;
-}
-.fsc-policy-toggle {
-  align-items: flex-start;
-  cursor: pointer;
-}
-.fsc-policy-toggle input {
-  margin-top: 3px;
-  width: 17px;
-  height: 17px;
-  flex: none;
-}
-.fsc-policy-toggle strong {
-  display: block;
-  font-size: var(--font-size-sm);
-  color: var(--text-primary);
-  margin-bottom: 2px;
-}
-.fsc-policy-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
-.fsc-policy-safe-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: var(--font-size-xs);
-  color: var(--brand);
-}
-@media (max-width: 780px) {
-  .fsc-policy-grid {
-    grid-template-columns: 1fr;
+
+@media (max-width: 760px) {
+  .fsc-industry-table,
+  .fsc-industry-table tbody,
+  .fsc-industry-table tr {
+    display: block;
+    min-width: 0;
+  }
+  .fsc-industry-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .fsc-industry-table td {
+    display: grid;
+    grid-template-columns: 84px minmax(0, 1fr);
+    padding: 8px;
+    max-width: none;
+  }
+  .fsc-industry-table td:first-child {
+    display: block;
+    background: var(--surface-subtle);
+    padding: 12px 8px;
+  }
+  .fsc-industry-table td:not(:first-child)::before {
+    content: attr(data-label);
+    color: var(--text-secondary);
   }
 }

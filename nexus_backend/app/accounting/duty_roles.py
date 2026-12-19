@@ -224,95 +224,79 @@ class DutyRoleService:
         company_id = book["company_id"]
         separation = self.access.separation_required(conn, firm_id)
         archive_managed = self.access.archive_managed(conn, book_id)
-        user_rows = conn.execute(
-            "SELECT a.user_id,a.role AS book_role,u.name AS user_name "
-            "FROM effective_book_access a JOIN users u ON u.id=a.user_id "
-            "WHERE a.book_id=? AND a.firm_id=? AND u.active=1",
-            (book_id, firm_id),
-        ).fetchall()
-        named = {
-            row["user_id"]: {
-                "user_id": row["user_id"],
-                "user_name": row["user_name"],
-                "book_role": row["book_role"],
-            }
-            for row in user_rows
-        }
-        # 事务所所有者/管理员即便没有被显式写入 book_access，也能按管理者身份访问
-        # 账套（AccessControl.book 的 read 规则）；矩阵必须把他们一并列出，否则
-        # 管理复核分离等场景下会漏掉真实具备管理/复核能力的账号。
-        manager_rows = conn.execute(
-            "SELECT m.user_id,u.name AS user_name FROM memberships m "
-            "JOIN users u ON u.id=m.user_id "
-            "WHERE m.firm_id=? AND m.role IN ('owner','admin') AND u.active=1",
-            (firm_id,),
-        ).fetchall()
-        for row in manager_rows:
-            named.setdefault(
-                row["user_id"],
-                {"user_id": row["user_id"], "user_name": row["user_name"], "book_role": None},
-            )
-        for table, column in (
-            ("book_duty_roles", "book_id"),
-            ("book_payment_roles", "book_id"),
-            ("book_document_voucher_roles", "book_id"),
-            ("book_funding_authorizations", "book_id"),
-        ):
-            extra = conn.execute(
-                f"SELECT DISTINCT r.user_id,u.name AS user_name FROM {table} r "
-                f"JOIN users u ON u.id=r.user_id WHERE r.{column}=? AND r.state='active'",
-                (book_id,),
-            ).fetchall()
-            for row in extra:
-                named.setdefault(
-                    row["user_id"],
-                    {"user_id": row["user_id"], "user_name": row["user_name"], "book_role": None},
-                )
         users = []
         now = _now()
         policy_row = conn.execute(
-            "SELECT * FROM book_funding_policies WHERE book_id=? AND firm_id=?",
+            "SELECT mode FROM book_funding_policies WHERE book_id=? AND firm_id=?",
             (book_id, firm_id),
         ).fetchone()
         funding_mode = policy_row["mode"] if policy_row else "legacy"
-        for user_id, info in sorted(named.items(), key=lambda item: item[1]["user_name"] or ""):
-            firm_row = conn.execute(
-                "SELECT role FROM memberships WHERE firm_id=? AND user_id=?",
-                (firm_id, user_id),
-            ).fetchone()
-            company_row = conn.execute(
-                "SELECT role FROM company_memberships WHERE company_id=? AND user_id=?",
-                (company_id, user_id),
-            ).fetchone()
-            role_row = conn.execute(
-                "SELECT role FROM effective_book_access WHERE book_id=? AND firm_id=? AND user_id=?",
-                (book_id, firm_id, user_id),
-            ).fetchone()
-            firm_role = firm_row["role"] if firm_row else None
-            company_role = company_row["role"] if company_row else None
-            book_role = role_row["role"] if role_row else info.get("book_role")
-            delegated = (
-                self.access.active_review_delegation(
-                    conn,
-                    Actor(user_id, firm_id),
-                    book_id,
-                    management_review_separation=separation,
-                )
-                is not None
+        # Load one book in one snapshot. In particular a former holder of a duty
+        # may still be named, but inactive users must never cover a position.
+        rows = conn.execute(
+            """
+            WITH target AS (SELECT id,firm_id,company_id FROM books WHERE id=? AND firm_id=?),
+            assignments AS (
+              SELECT r.user_id,'duty' AS kind,r.role FROM book_duty_roles r JOIN target t ON t.id=r.book_id AND t.firm_id=r.firm_id WHERE r.state='active'
+              UNION ALL SELECT r.user_id,'payment',r.role FROM book_payment_roles r JOIN target t ON t.id=r.book_id AND t.firm_id=r.firm_id WHERE r.state='active'
+              UNION ALL SELECT r.user_id,'voucher',r.role FROM book_document_voucher_roles r JOIN target t ON t.id=r.book_id AND t.firm_id=r.firm_id WHERE r.state='active'
+              UNION ALL SELECT r.user_id,'funding',r.auth_role FROM book_funding_authorizations r JOIN target t ON t.id=r.book_id AND t.firm_id=r.firm_id WHERE r.state='active'
+            ), relief AS (
+              SELECT d.to_user_id AS user_id,MIN(d.ends_at) AS ends_at FROM book_review_delegations d
+              JOIN target t ON t.id=d.book_id AND t.firm_id=d.firm_id
+              WHERE d.status='active' AND d.starts_at<=? AND d.ends_at>? GROUP BY d.to_user_id
+            ), access_rows AS (
+              SELECT a.user_id,a.role FROM effective_book_access a JOIN target t ON t.id=a.book_id AND t.firm_id=a.firm_id
+            ), candidates AS (
+              SELECT user_id FROM assignments UNION SELECT user_id FROM access_rows
+              UNION SELECT user_id FROM relief
+              UNION SELECT m.user_id FROM memberships m JOIN target t ON t.firm_id=m.firm_id WHERE m.role IN ('owner','admin')
             )
-            duty_roles = self._active_roles(conn, "book_duty_roles", firm_id, book_id, user_id)
-            payment_roles = self._active_roles(
-                conn, "book_payment_roles", firm_id, book_id, user_id
+            SELECT u.id AS user_id,u.name AS user_name,fm.role AS firm_role,cm.role AS company_role,
+                   a.role AS book_role,d.ends_at,r.kind,r.role
+            FROM candidates c JOIN users u ON u.id=c.user_id AND u.active=1 CROSS JOIN target t
+            LEFT JOIN memberships fm ON fm.user_id=u.id AND fm.firm_id=t.firm_id
+            LEFT JOIN company_memberships cm ON cm.user_id=u.id AND cm.company_id=t.company_id
+            LEFT JOIN access_rows a ON a.user_id=u.id LEFT JOIN relief d ON d.user_id=u.id
+            LEFT JOIN assignments r ON r.user_id=u.id ORDER BY u.name,u.id
+            """,
+            (book_id, firm_id, now, now),
+        ).fetchall()
+        named = {}
+        for row in rows:
+            _, held = named.setdefault(row["user_id"], (row, {}))
+            if row["kind"]:
+                held.setdefault(row["kind"], set()).add(row["role"])
+        for user_id, (info, held) in named.items():
+            firm_role, company_role, book_role = (
+                info["firm_role"],
+                info["company_role"],
+                info["book_role"],
             )
-            voucher_roles = self._active_roles(
-                conn, "book_document_voucher_roles", firm_id, book_id, user_id
+            duty_roles, payment_roles, voucher_roles, funding_roles = (
+                held.get(k, frozenset()) for k in ("duty", "payment", "voucher", "funding")
             )
-            funding_rows = conn.execute(
-                "SELECT auth_role FROM book_funding_authorizations "
-                "WHERE book_id=? AND firm_id=? AND user_id=? AND state='active'",
-                (book_id, firm_id, user_id),
-            ).fetchall()
-            funding_roles = frozenset(row["auth_role"] for row in funding_rows)
+            active_relief = not separation and bool(info["ends_at"])
+            delegated = self.access.valid_delegation(
+                active_relief,
+                archive_managed,
+                firm_role,
+                book_role,
+                duty_roles,
+                payment_roles,
+                voucher_roles,
+                funding_roles,
+            )
+            conflicts = self._conflicts(
+                firm_role,
+                book_role,
+                company_role,
+                separation,
+                active_relief,
+                duty_roles,
+                payment_roles,
+                voucher_roles,
+            )
             permissions = self.access.permissions(
                 firm_role,
                 book_role,
@@ -347,17 +331,9 @@ class DutyRoleService:
                         {"role": role, "label": FUNDING_LABELS.get(role, role)}
                         for role in sorted(funding_roles)
                     ],
-                    "capabilities": permissions,
-                    "conflicts": self._conflicts(
-                        firm_role,
-                        book_role,
-                        company_role,
-                        separation,
-                        delegated,
-                        duty_roles,
-                        payment_roles,
-                        voucher_roles,
-                    ),
+                    "capabilities": self.access.unlocked_permissions(permissions, conflicts),
+                    "conflicts": conflicts,
+                    "delegation_ends_at": info["ends_at"] if delegated else None,
                 }
             )
         return {

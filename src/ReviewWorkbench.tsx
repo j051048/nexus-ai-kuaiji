@@ -27,7 +27,7 @@ import {
 import { previewExpired, reviewAuthorization, singleOperatorNote } from './review-authorization';
 import { reviewEligibility } from './review-eligibility';
 import { clearReviewSession, readReviewWorkspace, saveReviewWorkspace } from './review-session';
-import { classifyReviewDraft, readTriagePolicy } from './fsc-triage';
+import { isQuickReviewCandidate } from './fsc-triage';
 import type { Draft, Session } from './types';
 import './review.css';
 import './workbench-focus.css';
@@ -543,21 +543,8 @@ export function ReviewWorkbench({
             <span className="risk-medium">中风险 {riskCounts.medium}</span>
             <span className="risk-low">低风险凭证 {riskCounts.low}</span>
             {(() => {
-              const policy = readTriagePolicy();
               const greenIds = (list?.items ?? [])
-                .filter(
-                  (item) =>
-                    classifyReviewDraft(
-                      {
-                        amount: item.source_amount,
-                        issue_count: item.issue_count,
-                        risk_level: item.risk,
-                        description: item.description,
-                        has_evidence: item.risk_legacy === 'basic_clear',
-                      },
-                      policy,
-                    ).lane === 'green_pass',
-                )
+                .filter(isQuickReviewCandidate)
                 .map((item) => item.draft_id);
               return (
                 <button
@@ -566,8 +553,7 @@ export function ReviewWorkbench({
                   disabled={loading || frozen || !greenIds.length}
                   onClick={() => setSelected(new Set(greenIds))}
                 >
-                  勾选本页符合条件的凭证（{greenIds.length} 张 · ≤ ¥
-                  {policy.greenMaxYuan.toLocaleString('zh-CN')} 无异常）
+                  勾选本页低风险凭证（{greenIds.length} 张，限 5,000 元以内，仍需预览）
                 </button>
               );
             })()}

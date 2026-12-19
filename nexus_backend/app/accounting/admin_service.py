@@ -3,11 +3,56 @@
 import json
 from urllib.parse import urlsplit
 
-from ..security.redaction import mask_tax_id
+from ..security.redaction import mask_tax_id, redact_sensitive
+from .models import TAX_ID_MASK_MARKERS
 from .access import AccessControl, FIRM_MANAGERS
 from .directory import DirectoryService
 from .domain import AccountingError
 from .service import now
+
+
+def _company_snapshot(row):
+    return {key: row[key] for key in ("id", "name", "status", "version")}
+
+
+def _audit_reason(reason, *rows):
+    for row in rows:
+        tax_id = row.get("tax_id") if isinstance(row, dict) else None
+        if isinstance(tax_id, str) and tax_id:
+            reason = reason.replace(tax_id, mask_tax_id(tax_id))
+    return reason
+
+
+def _audit_details(raw):
+    details = json.loads(raw)
+    if isinstance(details, dict) and isinstance(details.get("reason"), str):
+        details["reason"] = _audit_reason(
+            details["reason"], details, details.get("before"), details.get("after")
+        )
+    return redact_sensitive(details)
+
+
+def _admin_event(row):
+    # Workflows are attributed by the immutable definition, never by free text
+    # in the audit payload. A handover spans companies: only counts may leave.
+    event = dict(row)
+    if event["action"] == "member.handover":
+        data = json.loads(event["details"])
+        event["details"] = {
+            key + "_count": len(data[key + "s"]) if isinstance(data.get(key + "s"), list) else None
+            for key in ("book", "plan", "case")
+        }
+    elif event["action"].startswith("workflow.definition."):
+        event["company_id"] = event["definition_company"]
+        event["details"] = {
+            "version": event["definition_version"],
+            "process_kind": event["definition_kind"],
+        }
+    else:
+        event["details"] = _audit_details(event["details"])
+    for column in ("definition_company", "definition_version", "definition_kind"):
+        event.pop(column, None)
+    return event
 
 
 class AdminService:
@@ -77,8 +122,11 @@ class AdminService:
                 "SELECT COUNT(*) FROM books WHERE firm_id=? AND company_id=?",
                 (actor.firm_id, company["id"]),
             ).fetchone()[0]
-        company.update(can_manage=True, can_change_status=manager)
-        company["tax_id"] = mask_tax_id(str(company.get("tax_id") or ""))
+        company.update(can_manage=True, can_change_status=manager, can_change_tax_id=manager)
+        tax_id = str(company.get("tax_id") or "")
+        if manager:
+            company["tax_id_needs_review"] = any(marker in tax_id for marker in TAX_ID_MASK_MARKERS)
+        company["tax_id"] = mask_tax_id(tax_id)
         return company
 
     def reveal_sensitive(self, actor, company_id):
@@ -107,12 +155,21 @@ class AdminService:
             )
             return {"company_id": company_id, "tax_id": row["tax_id"]}
 
-    def list_companies(self, actor, *, search="", status=None, limit=50, offset=0):
+    def list_companies(
+        self, actor, *, search="", status=None, limit=50, offset=0, tax_id_issue=False
+    ):
         with self.db.transaction(actor=actor) as conn:
             manager = self.require_admin(conn, actor)
             scope, scope_params = self._scope(actor, manager)
             where = f"fc.firm_id=? AND ({scope})"
             params = [actor.firm_id, *scope_params]
+            if tax_id_issue:
+                if not manager:
+                    raise AccountingError("仅共享中心管理员可核查历史税号", 403)
+                where += (
+                    " AND (" + " OR ".join("c.tax_id LIKE ?" for _ in TAX_ID_MASK_MARKERS) + ")"
+                )
+                params.extend(f"%{marker}%" for marker in TAX_ID_MASK_MARKERS)
             if search.strip():
                 # Treat wildcard characters literally; company search is not a SQL pattern UI.
                 value = (
@@ -122,10 +179,11 @@ class AdminService:
                     .replace("%", "\\%")
                     .replace("_", "\\_")
                 )
-                where += (
-                    " AND (lower(c.name) LIKE ? ESCAPE '\\' OR lower(c.tax_id) LIKE ? ESCAPE '\\')"
-                )
-                params += [f"%{value}%", f"%{value}%"]
+                predicates = ["lower(c.name) LIKE ? ESCAPE '\\'"]
+                if manager:
+                    predicates.append("lower(c.tax_id) LIKE ? ESCAPE '\\'")
+                where += " AND (" + " OR ".join(predicates) + ")"
+                params.extend([f"%{value}%"] * len(predicates))
             if status:
                 where += " AND c.status=?"
                 params.append(status)
@@ -396,7 +454,13 @@ class AdminService:
             if before["version"] != request.expected_version:
                 raise AccountingError("企业资料已更新，请刷新后重试", 409)
             if (
-                request.tax_id
+                request.tax_id_action != "keep"
+                and self.access.firm_role(conn, actor) not in FIRM_MANAGERS
+            ):
+                raise AccountingError("修改或清空税号需要共享中心管理员权限", 403)
+            tax_id = before["tax_id"] if request.tax_id_action == "keep" else request.tax_id
+            if (
+                request.tax_id_action == "replace"
                 and conn.execute(
                     "SELECT id FROM companies WHERE tax_id=? AND id<>?",
                     (request.tax_id, company_id),
@@ -405,14 +469,14 @@ class AdminService:
                 raise AccountingError("该税号已存在，请核对企业资料", 409)
             result = conn.execute(
                 "UPDATE companies SET name=?,tax_id=?,version=version+1 WHERE id=? AND version=?",
-                (request.name, request.tax_id, company_id, request.expected_version),
+                (request.name, tax_id, company_id, request.expected_version),
             )
             if result.rowcount != 1:
                 raise AccountingError("企业资料已更新，请刷新后重试", 409)
             after = {
                 **before,
                 "name": request.name,
-                "tax_id": request.tax_id,
+                "tax_id": tax_id,
                 "version": before["version"] + 1,
             }
             DirectoryService._audit(
@@ -422,9 +486,10 @@ class AdminService:
                 company_id,
                 {
                     "company_id": company_id,
-                    "before": before,
-                    "after": after,
-                    "reason": request.reason,
+                    "before": _company_snapshot(before),
+                    "after": _company_snapshot(after),
+                    "tax_id_action": request.tax_id_action,
+                    "reason": _audit_reason(request.reason, before, after),
                 },
             )
             return self._company(
@@ -457,9 +522,9 @@ class AdminService:
                 company_id,
                 {
                     "company_id": company_id,
-                    "before": before,
-                    "after": after,
-                    "reason": request.reason,
+                    "before": _company_snapshot(before),
+                    "after": _company_snapshot(after),
+                    "reason": _audit_reason(request.reason, before),
                 },
             )
             return self._company(conn, actor, after, True)
@@ -469,29 +534,46 @@ class AdminService:
             manager = self.require_admin(conn, actor)
             if company_id:
                 self.require_admin_company(conn, actor, company_id)
-            conditions = [
-                "a.firm_id=?",
-                "(a.action LIKE ? OR a.action LIKE ? OR a.action LIKE ? OR a.action LIKE ?)",
-            ]
+            actions = ["a.action LIKE ?"] * 4
             params = [actor.firm_id, "company.%", "firm.member.%", "book.member.%", "admin.%"]
+            join = projection = ""
+            scope = "a.company_id"
+            if manager:
+                actions.append("a.action=?")
+                params.append("security.sensitive.reveal")
+                if not company_id:
+                    actions.append("a.action='member.handover'")
+                # Older definition events have no company_id column populated.
+                # Unresolved or contradictory ownership must not enter any list.
+                join = (
+                    " LEFT JOIN workflow_definitions d ON d.id=a.object_id AND d.firm_id=a.firm_id "
+                    "AND a.action IN ('workflow.definition.create','workflow.definition.publish','workflow.definition.rollback') "
+                    "AND (a.company_id IS NULL OR d.company_id=a.company_id)"
+                )
+                actions.append("d.id IS NOT NULL")
+                projection = ",d.company_id AS definition_company,d.version AS definition_version,d.process_kind AS definition_kind"
+                scope = "COALESCE(a.company_id,d.company_id)"
+            conditions = ["a.firm_id=?", "(" + " OR ".join(actions) + ")"]
             if not manager:
                 conditions.append(
                     "EXISTS(SELECT 1 FROM company_memberships cm JOIN firm_clients fc ON fc.company_id=cm.company_id WHERE cm.company_id=a.company_id AND cm.user_id=? AND cm.role IN ('owner','admin') AND fc.firm_id=a.firm_id AND fc.status='active')"
                 )
                 params.append(actor.user_id)
             if company_id:
-                conditions.append("a.company_id=?")
+                conditions.append(scope + "=?")
                 params.append(company_id)
             if action:
                 conditions.append("a.action=?")
                 params.append(action)
-            base = "FROM audit_events a WHERE " + " AND ".join(conditions)
+            base = "FROM audit_events a" + join + " WHERE " + " AND ".join(conditions)
             total = conn.execute("SELECT COUNT(*) " + base, params).fetchone()[0]
             rows = conn.execute(
-                "SELECT a.*,(SELECT u.name FROM users u WHERE u.id=a.user_id) AS user_name "
+                "SELECT a.*"
+                + projection
+                + ",(SELECT u.name FROM users u WHERE u.id=a.user_id) AS user_name "
                 + base
                 + " ORDER BY a.id DESC LIMIT ? OFFSET ?",
                 [*params, limit, offset],
             ).fetchall()
-            events = [{**dict(row), "details": json.loads(row["details"])} for row in rows]
+            events = [_admin_event(row) for row in rows]
             return {"events": events, "total": total, "limit": limit, "offset": offset}

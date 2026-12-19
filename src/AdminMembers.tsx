@@ -16,6 +16,8 @@ export function AdminMembers({
   company,
   departments = [],
   books = [],
+  selectedBookId,
+  onBookChange,
   initialMembers = [],
   disabled = false,
   onBusy,
@@ -26,6 +28,8 @@ export function AdminMembers({
   company?: AdminCompany;
   departments?: Department[];
   books?: Book[];
+  selectedBookId?: string;
+  onBookChange?: (id: string) => void;
   initialMembers?: Member<CompanyRole>[];
   disabled?: boolean;
   onBusy: (value: boolean) => void;
@@ -34,7 +38,8 @@ export function AdminMembers({
   const [members, setMembers] = useState<Member<string>[]>(
     kind === 'company' ? initialMembers : [],
   );
-  const [bookId, setBookId] = useState(books[0]?.id ?? '');
+  const [localBookId, setLocalBookId] = useState(books.length === 1 ? books[0].id : '');
+  const bookId = books.find((book) => book.id === (selectedBookId ?? localBookId))?.id ?? '';
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -90,7 +95,7 @@ export function AdminMembers({
     return () => controller.abort();
   }, [reload, kind]);
   useEffect(() => {
-    if (kind !== 'book' || disabled) return;
+    if (kind !== 'book' || disabled || !bookId) return;
     const controller = new AbortController();
     const firmManager = session.role === 'owner' || session.role === 'admin';
     void Promise.all([
@@ -122,7 +127,7 @@ export function AdminMembers({
         if (!controller.signal.aborted) setError(errorMessage(failure));
       });
     return () => controller.abort();
-  }, [kind, disabled, company, session]);
+  }, [kind, disabled, bookId, company, session]);
   async function perform(action: () => Promise<unknown>) {
     if (lock.current) return;
     lock.current = true;
@@ -150,9 +155,9 @@ export function AdminMembers({
           <h2>{kind === 'firm' ? '会计团队' : kind === 'book' ? '账套分工' : '企业人员'}</h2>
           <p>
             {kind === 'firm'
-              ? '负责人和管理员自动覆盖本事务所全部企业。'
+              ? '负责人和管理员可管理本中心各单位。复核和导出还需核对账套权限与岗位分工。'
               : kind === 'book'
-                ? '经办准备草稿，复核审核并导出；企业财务身份与账套授权共同决定权限。'
+                ? '五岗办理时，由核算会计制单，财务主管独立复核后由获授权人员导出。'
                 : '企业权限只作用于当前公司；部门审批人请在“部门与审批”中指定。'}
           </p>
         </div>
@@ -186,7 +191,7 @@ export function AdminMembers({
             aria-label="分工账套"
             value={bookId}
             disabled={busy || disabled}
-            onChange={(event) => setBookId(event.target.value)}
+            onChange={(event) => (onBookChange ?? setLocalBookId)(event.target.value)}
           >
             <option value="">选择账套</option>
             {books.map((book) => (
@@ -219,7 +224,13 @@ export function AdminMembers({
           {notice}
         </p>
       )}
-      {loading ? (
+      {kind === 'book' && !bookId ? (
+        <p className="field-help" role="status">
+          {disabled
+            ? '恢复企业服务后可以管理账套分工。'
+            : '请选择需要分工的账套，再查看人员及复核政策。'}
+        </p>
+      ) : loading ? (
         <div className="loading-block">
           <Spinner />
           正在读取人员权限…

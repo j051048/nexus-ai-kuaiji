@@ -2,17 +2,28 @@
 
 from typing import Literal
 
-from pydantic import Field, StrictStr
+from pydantic import Field, StrictBool, StrictStr, model_validator
 
-from .models import InputModel
+from .models import CompanyCreate, InputModel
 from ..operations.requests import PolicyRequest
 
 
-class AdminCompanyUpdate(InputModel):
-    name: StrictStr = Field(min_length=1, max_length=120)
-    tax_id: StrictStr = Field(default="", max_length=30)
+class AdminCompanyUpdate(CompanyCreate):
+    tax_id_action: Literal["keep", "replace", "clear"] = "keep"
+    confirm_tax_id: StrictBool = False
     reason: StrictStr = Field(min_length=1, max_length=1000)
     expected_version: int = Field(strict=True, ge=1)
+
+    @model_validator(mode="after")
+    def explicit_tax_change(self):
+        if self.tax_id_action == "replace":
+            if not self.tax_id or not self.confirm_tax_id:
+                raise ValueError("请输入并确认新税号")
+        elif "tax_id" in self.model_fields_set or self.confirm_tax_id != (
+            self.tax_id_action == "clear"
+        ):
+            raise ValueError("保留税号请勿传入税号，清空税号须单独确认")
+        return self
 
 
 class AdminCompanyStatus(InputModel):

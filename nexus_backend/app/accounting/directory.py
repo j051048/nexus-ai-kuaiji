@@ -14,6 +14,7 @@ from .models import (
     BookMemberGrant,
 )
 from .service import now
+from ..security.redaction import mask_tax_id
 
 
 class DirectoryService:
@@ -292,6 +293,7 @@ class DirectoryService:
                 result.append(
                     {
                         **dict(company),
+                        "tax_id": mask_tax_id(company["tax_id"]),
                         "can_manage": firm_role in FIRM_MANAGERS
                         or self.access.company_role(conn, actor, company["id"])
                         in {"owner", "admin"},
@@ -320,12 +322,13 @@ class DirectoryService:
                 "company.create",
                 company_id,
                 {
-                    **request.model_dump(),
+                    "name": request.name,
                     "company_id": company_id,
                     "before": None,
+                    "tax_id_supplied": bool(request.tax_id),
                     "after": {
                         "id": company_id,
-                        **request.model_dump(),
+                        "name": request.name,
                         "status": "active",
                         "version": 1,
                     },
@@ -335,7 +338,7 @@ class DirectoryService:
             return {
                 "id": company_id,
                 "name": request.name,
-                "tax_id": request.tax_id,
+                "tax_id": mask_tax_id(request.tax_id),
                 "can_manage": True,
                 "status": "active",
                 "version": 1,

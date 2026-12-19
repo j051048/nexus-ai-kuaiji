@@ -71,7 +71,7 @@ test('P2 角色与权限：事务所、企业、账套三层视图与成员管�
   await page.getByRole('button', { name: '管理成员', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/members$/);
   await expect(
-    page.getByRole('heading', { name: '共享中心人员与分管矩阵', exact: true }),
+    page.getByRole('heading', { name: '共享中心人员与岗位分工', exact: true }),
   ).toBeVisible();
   await page.getByRole('button', { name: '查看角色与权限', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/roles$/);
@@ -120,6 +120,17 @@ test('P2 移动端：角色页无页面横向溢出，账套分工标签统一�
 
   await page.goto(`/admin/organizations/${company.id}?tab=books`);
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  const month = page.getByLabel('分工月份');
+  await expect(month).toBeVisible();
+  const period = await month.inputValue();
+  await expect(page.getByRole('heading', { name: period + ' 尚未开账' })).toBeVisible();
+  await expect(page.getByLabel('分工账套')).toHaveCount(0);
+  await page.getByRole('button', { name: '新建账套', exact: true }).click();
+  const modal = page.getByRole('dialog');
+  await expect(modal.locator('#book-company')).toHaveValue(company.id);
+  await expect(modal.locator('#book-period')).toHaveValue(period);
+  await modal.locator('#book-name').fill(name + ' 账套');
+  await modal.getByRole('button', { name: '创建账套' }).click();
   const bookSelect = page.locator('label.admin-book-select');
   await expect(bookSelect).toBeVisible();
   await expect(bookSelect).toContainText('选择账套');

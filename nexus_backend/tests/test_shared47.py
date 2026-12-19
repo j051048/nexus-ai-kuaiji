@@ -63,6 +63,18 @@ def run_team(env, monkeypatch, *, independent=False):
             ("E", "publish"): 10,
         }, daily
         assert setup["books"] == 10 and setup["companies"] == 5
+        # A real E -> A export qualifies as a trial only in its own unit and period.
+        from app.accounting.admin_staffing import _trial_export
+
+        with env.app.state.admin.db.transaction(actor=env.owner_actor) as conn:
+            for unit in matrix.companies.values():
+                for book in unit.books:
+                    assert _trial_export(
+                        conn, env.firm_id, unit.company["id"], book["id"], book["period"]
+                    )
+                    assert not _trial_export(
+                        conn, env.firm_id, matrix.other_company["id"], book["id"], book["period"]
+                    )
         assert actions["B", "b04-close"] == 20 and actions["E", "b04-close"] == 20
         assert actions["A", "tplus"] and actions["E", "tplus"]
         assert all(

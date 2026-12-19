@@ -1,10 +1,12 @@
+import type { Session } from './types';
+import { viewStorageKey } from './workspace-types';
+
 export type FscIndustryKind =
   'taxi' | 'advertising' | 'hospital' | 'logistics' | 'property' | 'general';
 
 export interface IndustryProfile {
   kind: FscIndustryKind;
   label: string;
-  badge: string;
   summary: string;
   /** 本业态专属核算重点（10% 差异化动态卡片） */
   accountingFocus: string[];
@@ -18,7 +20,6 @@ export const INDUSTRY_PROFILES: Record<FscIndustryKind, IndustryProfile> = {
   taxi: {
     kind: 'taxi',
     label: '客运出租车',
-    badge: '出租车业态插件',
     summary: '聚焦单车承包费（份子钱）、交通规费、车队燃油维保保险与单车净贡献核算。',
     accountingFocus: [
       '单车承包费 / 份子钱按车牌号逐月核对实收与欠缴台账',
@@ -34,7 +35,6 @@ export const INDUSTRY_PROFILES: Record<FscIndustryKind, IndustryProfile> = {
   advertising: {
     kind: 'advertising',
     label: '文化传媒广告',
-    badge: '广告传媒业态插件',
     summary: '聚焦项目合同毛利跟踪、媒介投放采购进项专票催收与文化事业建设费核算。',
     accountingFocus: [
       '按客户项目合同归集收入与外部媒介投放、设计制作成本',
@@ -50,7 +50,6 @@ export const INDUSTRY_PROFILES: Record<FscIndustryKind, IndustryProfile> = {
   hospital: {
     kind: 'hospital',
     label: '内部医疗（非对外）',
-    badge: '内部医院业态插件',
     summary: '聚焦医药耗材领用核对、集团内部职工诊疗结算与医疗免税备案管理。',
     accountingFocus: [
       '药品、卫材采购入库与各科室领用消耗按月盘点核对',
@@ -66,7 +65,6 @@ export const INDUSTRY_PROFILES: Record<FscIndustryKind, IndustryProfile> = {
   logistics: {
     kind: 'logistics',
     label: '后勤集采商贸物流',
-    badge: '后勤集采业态插件',
     summary: '作为集团集中采购内部调拨核心源头，清晰区分内部供货对账与少量对外商贸进销。',
     accountingFocus: [
       '严格区分“集团内部调拨（供内部医院/物业/车队）”与“对外商贸销售”两套往来',
@@ -82,7 +80,6 @@ export const INDUSTRY_PROFILES: Record<FscIndustryKind, IndustryProfile> = {
   property: {
     kind: 'property',
     label: '物业服务',
-    badge: '物业服务业态插件',
     summary: '聚焦预收物业费按月权责分摊、水电代收代付净额核对与保洁安保外包劳务管理。',
     accountingFocus: [
       '按季度/年度预收的物业费严禁一次性计入当月收入，须按月分摊结转',
@@ -98,7 +95,6 @@ export const INDUSTRY_PROFILES: Record<FscIndustryKind, IndustryProfile> = {
   general: {
     kind: 'general',
     label: '通用商贸服务',
-    badge: '通用核算模式',
     summary: '采用集团共享财务中心标准通用核算主干，支持常规报销、往来核销与月度报税。',
     accountingFocus: [
       '核对当期原始发票、原办公审批单与银行收付款流水一致性',
@@ -118,42 +114,46 @@ export const ALL_INDUSTRY_OPTIONS: { kind: FscIndustryKind; label: string }[] = 
   { kind: 'general', label: '通用商贸服务' },
 ];
 
-const INDUSTRY_MAP_KEY = 'hengzhang:fsc:company-industry-map:v1';
+type Identity = Pick<Session, 'mode' | 'user_id' | 'firm_id'>;
+function guidanceKey(identity: Identity, companyId: string) {
+  return viewStorageKey(identity) + ':industry-guide:' + encodeURIComponent(companyId);
+}
 
-export function readCompanyIndustryMap(): Record<string, FscIndustryKind> {
+export function readCompanyIndustry(identity: Identity, companyId: string): FscIndustryKind | null {
+  if (!identity.firm_id || !identity.user_id || !companyId) return null;
   try {
-    const raw = window.localStorage.getItem(INDUSTRY_MAP_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const clean: Record<string, FscIndustryKind> = {};
-    for (const [k, v] of Object.entries(parsed)) {
-      if (typeof v === 'string' && Object.prototype.hasOwnProperty.call(INDUSTRY_PROFILES, v)) {
-        clean[k] = v as FscIndustryKind;
-      }
-    }
-    return clean;
+    const value = window.localStorage.getItem(guidanceKey(identity, companyId));
+    return ALL_INDUSTRY_OPTIONS.find((item) => item.kind === value)?.kind ?? null;
   } catch {
-    return {};
+    return null;
   }
 }
 
-export function saveCompanyIndustry(companyId: string, kind: FscIndustryKind): void {
+export function saveCompanyIndustry(
+  identity: Identity,
+  companyId: string,
+  kind: FscIndustryKind | null,
+): boolean {
+  if (!identity.firm_id || !identity.user_id || !companyId) return false;
   try {
-    const current = readCompanyIndustryMap();
-    current[companyId] = kind;
-    window.localStorage.setItem(INDUSTRY_MAP_KEY, JSON.stringify(current));
+    const key = guidanceKey(identity, companyId);
+    if (kind === null) window.localStorage.removeItem(key);
+    else if (ALL_INDUSTRY_OPTIONS.some((item) => item.kind === kind))
+      window.localStorage.setItem(key, kind);
+    else return false;
+    return true;
   } catch {
-    // 忽略无存储环境
+    return false;
   }
 }
 
-/** 按配置台显式指定优先，未配置时依据公司名关键词精准匹配 5 大试点业态，绝不乱挂无关行业。 */
+// Personal reference notes only. No name-based classification enters the formal rule panel.
 export function resolveCompanyIndustry(
   companyId?: string | null,
   companyName?: string | null,
   explicitMap?: Record<string, FscIndustryKind>,
 ): IndustryProfile {
-  const map = explicitMap ?? readCompanyIndustryMap();
+  const map = explicitMap ?? {};
   if (companyId && map[companyId]) {
     return INDUSTRY_PROFILES[map[companyId]];
   }

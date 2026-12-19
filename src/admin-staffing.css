@@ -1,0 +1,164 @@
+.admin-staff {
+  margin: 0 0 16px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #dbe3ee;
+  border-radius: 8px;
+  min-width: 0;
+  color: #243955;
+  font-size: 14px;
+}
+.staff-line,
+.staff-summary,
+.staff-next {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.staff-line h2 {
+  font-size: 16px;
+  margin: 0 auto 0 0;
+}
+.staff-line label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.staff-line input,
+.staff-line select {
+  padding: 6px 9px;
+  border: 1px solid #bac8da;
+  border-radius: 5px;
+  background: white;
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+  max-width: 210px;
+}
+.staff-line + .staff-line,
+.staff-next,
+.staff-summary {
+  border-top: 1px solid #e7ecf4;
+  padding-top: 12px;
+  margin-top: 12px;
+}
+.staff-summary {
+  gap: 12px 28px;
+}
+.staff-summary b {
+  font-size: 18px;
+  color: #174fba;
+  font-variant-numeric: tabular-nums;
+}
+.staff-next {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.admin-staff p {
+  color: #4c6078;
+  margin: 12px 0;
+}
+.staff-scroll {
+  overflow: auto;
+  max-height: 27rem;
+}
+.staff-scroll table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  text-align: left;
+  min-width: 770px;
+  font-size: 13px;
+}
+.staff-scroll th,
+.staff-scroll td {
+  padding: 10px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid #e3e9f1;
+  min-width: 90px;
+}
+.staff-scroll th:first-child {
+  max-width: 190px;
+}
+.staff-scroll thead th {
+  background: #f0f4fa;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.staff-scroll small {
+  display: block;
+  font-weight: 400;
+  color: #52677f;
+  font-size: 12px;
+  margin: 4px 0;
+}
+.staff-scroll .staff-gap,
+.admin-staff [role='alert'] {
+  color: #984320;
+}
+.staff-scroll .button {
+  margin-top: 6px;
+}
+@media (max-width: 760px) {
+  .admin-staff {
+    padding: 12px;
+  }
+  .staff-line h2 {
+    width: 100%;
+  }
+  .staff-line label {
+    font-size: 14px;
+    flex-wrap: wrap;
+  }
+  .staff-line input,
+  .staff-line select {
+    max-width: 100%;
+  }
+  .staff-summary {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .staff-scroll {
+    max-height: none;
+  }
+  .staff-scroll table,
+  .staff-scroll tbody,
+  .staff-scroll tr,
+  .staff-scroll th,
+  .staff-scroll td {
+    display: block;
+    min-width: 0;
+    width: 100%;
+    max-width: none;
+  }
+  .staff-scroll thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .staff-scroll th:first-child {
+    max-width: none;
+    background: #eff4fc;
+  }
+  .staff-scroll td {
+    display: grid;
+    grid-template-columns: 84px minmax(0, 1fr);
+    padding: 8px;
+  }
+  .staff-scroll td:before {
+    content: attr(data-label);
+    grid-row: 1 / span 20;
+    color: #4c6078;
+  }
+  .staff-scroll td > * {
+    grid-column: 2;
+    justify-self: start;
+  }
+}

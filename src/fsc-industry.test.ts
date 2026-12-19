@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveCompanyIndustry } from './fsc-industry';
 import { IndustryPanel } from './IndustryPanel';
 
-describe('第四期：5 家试点子公司业态动态插件与防串台守卫', () => {
+describe('行业提示的单位范围', () => {
   it('按子公司名称自动识别 5 大试点业态，未匹配归为通用商贸', () => {
     expect(resolveCompanyIndustry('c1', '安达出租车客运有限公司', {}).kind).toBe('taxi');
     expect(resolveCompanyIndustry('c2', '星河文化传媒广告有限公司', {}).kind).toBe('advertising');
@@ -47,7 +47,7 @@ describe('第四期：5 家试点子公司业态动态插件与防串台守卫',
     expect(propertyHtml).not.toContain('单车承包费');
   });
 
-  it('通用商贸公司不渲染额外特色业态插件卡片，保持通用主干简洁', () => {
+  it('未选行业且名称无匹配时不显示额外提示卡', () => {
     const generalHtml = renderToStaticMarkup(
       createElement(IndustryPanel, {
         companyId: 'c6',

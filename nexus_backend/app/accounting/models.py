@@ -124,9 +124,19 @@ class FirmCreate(InputModel):
     name: StrictStr = Field(min_length=1, max_length=120)
 
 
+TAX_ID_MASK_MARKERS = "*＊•●✱⋆"
+
+
 class CompanyCreate(InputModel):
     name: StrictStr = Field(min_length=1, max_length=120)
     tax_id: StrictStr = Field(default="", max_length=30)
+
+    @field_validator("tax_id")
+    @classmethod
+    def reject_mask(cls, value: str) -> str:
+        if any(marker in value for marker in TAX_ID_MASK_MARKERS):
+            raise ValueError("税号中含掩码，请按原件填写完整税号")
+        return value
 
 
 class FirmMemberGrant(InputModel):
