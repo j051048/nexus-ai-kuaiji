@@ -66,7 +66,7 @@ test('企业内直接开户明确员工范围，密码只用于本次请求，�
     });
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`/admin/organizations/${company.id}`);
+  await page.goto(`/admin/organizations/${company.id}?tab=members`);
   await page.getByRole('button', { name: '开通账号', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '开通账号', exact: true });
   await expect(dialog.getByRole('radio', { name: /设置初始密码/ })).toBeChecked();
@@ -145,7 +145,7 @@ test('密码开户失败需重新输入，响应丢失后的重试保留首次�
     record.status = 'completed';
     return route.fulfill({ json: { request: record, password_already_created: true } });
   });
-  await page.goto(`/admin/organizations/${company.id}`);
+  await page.goto(`/admin/organizations/${company.id}?tab=members`);
   await page.getByRole('button', { name: '重试开通', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '重试密码开户', exact: true });
   await expect(dialog).toContainText('仍沿用首次创建时的密码');
@@ -181,7 +181,7 @@ test('部门审批企业没有部门时阻止直接开户，明确引导先建�
     writes++;
     return route.fulfill({ status: 500, json: { detail: '不应在缺少部门时发送开户请求' } });
   });
-  await page.goto(`/admin/organizations/${company.id}`);
+  await page.goto(`/admin/organizations/${company.id}?tab=members`);
   await page.getByRole('button', { name: '开通账号', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '开通账号', exact: true });
   await dialog.getByLabel('姓名', { exact: true }).fill('虚构待配置员工');

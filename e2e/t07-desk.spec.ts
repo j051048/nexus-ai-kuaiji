@@ -35,7 +35,7 @@ for (const width of [1366, 390]) {
     await pinPersona(page, 'accountant');
     await page.goto('/');
     const home = page.getByRole('main', { name: '我的工作' });
-    await home.getByText('按流程办理',{exact:true}).click();
+    await home.getByText('按流程办理', { exact: true }).click();
     await home
       .getByRole('navigation', { name: '财务模块' })
       .getByRole('button', { name: '总账', exact: true })
@@ -43,7 +43,15 @@ for (const width of [1366, 390]) {
     await home.getByLabel('模块账套').selectOption(id);
     await home.getByRole('button', { name: '导入资料', exact: true }).click();
     const panel = page.getByRole('region', { name: '资料导入中心' });
-    await panel.getByLabel('办理账套').selectOption(id);
+    const selectedBook = panel.getByLabel('办理账套');
+    await selectedBook.selectOption(id);
+    const strip = page.getByRole('region', { name: '当前子公司、岗位与会计期间' });
+    await expect.soft(strip.getByText('未选择账套')).toBeHidden();
+    await expect.soft(strip.getByLabel('当前办理子公司')).toBeHidden();
+    await selectedBook.selectOption('');
+    await expect(strip.getByLabel('当前办理子公司')).toBeVisible();
+    await selectedBook.selectOption(id);
+    await expect(selectedBook).toHaveValue(id);
     const nav = panel.getByRole('navigation', { name: '选择资料类型' });
     await nav.getByText('资产与仓储记录', { exact: true }).click();
     await panel.getByText('配件收发存核对', { exact: true }).click();
@@ -79,14 +87,20 @@ for (const width of [1366, 390]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width + 1,
     );
-    const stock = panel.getByRole('region',{name:'收发存汇总表'});
+    const stock = panel.getByRole('region', { name: '收发存汇总表' });
     await expect(stock.getByText('主库 · 轮胎')).toBeVisible();
     await expect(stock.getByText('核定前不计入合计')).toBeVisible();
+    const diff = stock.getByRole('region', { name: '各科目与总账差额' });
+    await expect(diff).toContainText('1,666.67');
+    await expect(diff).toContainText('3,000.00');
+    await expect(diff).toContainText('1,333.33');
     await stock.getByLabel('查仓库或物料').fill('不存在的仓库');
     await expect(stock.getByText('没有匹配的物料')).toBeVisible();
     await stock.getByLabel('查仓库或物料').fill('轮胎');
-    await stock.getByRole('button',{name:'主库 · 轮胎'}).click();
+    await stock.getByRole('button', { name: '主库 · 轮胎' }).click();
     await expect(stock.getByText(/车2.*工2/)).toBeVisible();
+    await expect(stock.getByText('收入与总账相差 3,000.00 元', { exact: true })).toBeVisible();
+    await expect(stock.getByText('结存与总账相差 1,666.67 元', { exact: true })).toBeVisible();
     await page.screenshot({ path: 'tmp_test/t07-stock-' + width + '.png', fullPage: true });
     await nav.getByText('计提摊销底稿', { exact: true }).click();
     await panel.getByText('月末底稿核对', { exact: true }).click();
@@ -100,13 +114,11 @@ for (const width of [1366, 390]) {
       ],
       { encoding: 'utf8' },
     ).trim();
-    await sheet
-      .getByLabel('选择核对文件')
-      .setInputFiles({
-        name: '摊销.xlsx',
-        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        buffer: Buffer.from(encoded, 'base64'),
-      });
+    await sheet.getByLabel('选择核对文件').setInputFiles({
+      name: '摊销.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: Buffer.from(encoded, 'base64'),
+    });
     await sheet.getByRole('button', { name: '上传核对' }).click();
     await expect(sheet.getByText(/差额 0.00 元/)).toBeVisible();
     await checked(
@@ -120,7 +132,7 @@ for (const width of [1366, 390]) {
     await expect(sheet.getByText(/月末底稿 A1:001 · 待复核/)).toBeVisible();
     await page.screenshot({ path: 'tmp_test/t07-workbook-' + width + '.png', fullPage: true });
     await page.goto('/');
-    await home.getByText('按流程办理',{exact:true}).click();
+    await home.getByText('按流程办理', { exact: true }).click();
     await home
       .getByRole('navigation', { name: '财务模块' })
       .getByRole('button', { name: '固定资产', exact: true })
@@ -165,20 +177,36 @@ for (const width of [1366, 390]) {
     );
     const confirmed = await checked(await request.get(path, { headers: f.headers }), 200);
     expect(confirmed.cards[0].monthly).toBe(200000);
-    const register = page.locator('details.period-register').filter({hasText:'购置验收与资产变动'});
+    const register = page
+      .locator('details.period-register')
+      .filter({ hasText: '购置验收与资产变动' });
     await register.locator('summary').first().click();
     await register.locator('summary').first().click();
-    const counts = register.getByRole('region',{name:'资产盘点'});
-    await expect(counts.getByText('未盘点',{exact:true})).toBeVisible();
+    const stats = register.getByRole('region', { name: '折旧统计表' });
+    await expect(stats).toContainText('2,000.00');
+    await expect(stats).toContainText('营运车辆');
+    await stats.getByLabel('按责任部门筛选').selectOption({ index: 1 });
+    await expect(stats).toContainText('合计 1 张');
+    const counts = register.getByRole('region', { name: '资产盘点' });
+    await expect(counts.getByText('未盘点', { exact: true })).toBeVisible();
     await counts.getByLabel('CA-001 盘点结果').selectOption('count');
-    await expect(counts.getByRole('button',{name:'提交盘点'})).toBeDisabled();
+    await expect(counts.getByRole('button', { name: '提交盘点' })).toBeDisabled();
     await counts.getByLabel('盘点表编号').fill('PD-1001');
-    await counts.getByRole('button',{name:'提交盘点'}).click();
-    await expect(counts.getByText('待复核',{exact:true})).toBeVisible();
-    const counted=await checked(await request.get(path,{headers:f.reviewer}),200);
+    await counts.getByRole('button', { name: '提交盘点' }).click();
+    await expect(counts.getByText('待复核', { exact: true })).toBeVisible();
+    const counted = await checked(await request.get(path, { headers: f.reviewer }), 200);
     expect(counted.counts[0].evidence).toBe('PD-1001');
     expect(counted.cards[0].latest.step).toBe('submit');
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width + 1,
+    );
+    await expect.soft(page.locator('.selected-book-title:visible')).toHaveCount(0);
+    await expect.soft(register.locator('legend:visible')).toHaveCount(0);
+    const heading = page.locator('.formal-books-heading p').last();
+    expect.soft((await heading.innerText()).match(/2026-10/g)).toHaveLength(1);
+    await expect.soft(register.locator('.pr-fields:visible')).toHaveCount(0);
     await page.screenshot({ path: 'tmp_test/t07-assets-' + width + '.png', fullPage: true });
+    await register.getByText('新增卡片或登记变动', { exact: true }).click({ timeout: 5000 });
+    await expect(register.getByLabel('资产编号', { exact: true })).toBeVisible();
   });
 }

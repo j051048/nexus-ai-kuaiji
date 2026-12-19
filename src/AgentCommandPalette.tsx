@@ -11,7 +11,7 @@ import {
 import { api, errorMessage } from './api';
 import type { Book, Session, Workbench } from './types';
 
-import {buildQuickCommands} from './quick-commands';
+import { buildQuickCommands } from './quick-commands';
 import { financeItems, type FinanceItem } from './finance-items';
 import type { NavigationCapabilities } from './workspace-navigation';
 export interface AgentCommand {
@@ -36,7 +36,7 @@ export function AgentCommandPalette({
   onOpenBook: (book: Book) => void;
   onClose: () => void;
 }) {
-  const commands=buildQuickCommands(context);
+  const commands = buildQuickCommands(context);
   const [query, setQuery] = useState(''),
     [books, setBooks] = useState<Book[]>([]),
     [loading, setLoading] = useState(false),

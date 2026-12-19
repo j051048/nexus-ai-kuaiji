@@ -115,6 +115,7 @@ def stock_pending(conn, book, events, trial, versions, pending, ledger_id, actor
 
     ledger = {r["account_id"]: r for r in trial["rows"] if r["is_leaf"]}
     latest = latest_accounts(events)
+    summaries = []
     for aid, row in ledger.items():
         if (
             aid not in latest
@@ -132,7 +133,7 @@ def stock_pending(conn, book, events, trial, versions, pending, ledger_id, actor
         ):
             pending.append("上月仓库仍有结存，请补本月该科目收发存明细")
     if not latest:
-        return
+        return summaries
     contract = conn.execute(
         "SELECT id FROM fsc_industry_contracts WHERE company_id=? AND firm_id=? AND processor_code='trade_inventory' AND status='active' ORDER BY version DESC LIMIT 1",
         (book["company_id"], book["firm_id"]),
@@ -177,3 +178,14 @@ def stock_pending(conn, book, events, trial, versions, pending, ledger_id, actor
         notes.extend(f"{title}与总账相差 {amount} 分" for title, amount in gaps.items() if amount)
         if notes:
             pending.append(name + "：" + "，".join(notes))
+        summaries.append(
+            dict(
+                account_id=account,
+                step=item["step"],
+                revision=item.get("revision"),
+                gaps=gaps if account_row else None,
+                eligible=not notes,
+                issues=notes,
+            )
+        )
+    return summaries

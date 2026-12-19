@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { prepare } from './fleet-fee-fixture';
 import { checked } from './formal-fixtures';
-import { taxFullFixture, pinPersona } from './n04-tax-fixtures';
+import { readFile } from 'node:fs/promises';
+import { taxFullFixture, pinPersona, openTax } from './n04-tax-fixtures';
 
 for (const width of [1366, 390]) {
   test(
@@ -196,6 +197,15 @@ for (const width of [1366, 390]) {
         await act(maker, '登记车队回执', '车队已回执');
         await expect(card(maker)).toContainText('20.00');
         await card(maker).screenshot({ path: info.outputPath('receipt.png') });
+        await openTax(checker, f);
+        const group = checker.locator('.fleet-metrics .fleet-trace').first();
+        await group.locator('summary').click();
+        const download = checker.waitForEvent('download');
+        await group.getByRole('button', { name: '下载来源文件' }).first().click();
+        expect(await readFile(await (await download).path())).toEqual(
+          await readFile('e2e/fixtures/tax06-fee.xlsx'),
+        );
+        await group.screenshot({ path: info.outputPath('original.png') });
         expect(
           await maker.evaluate(() => document.documentElement.scrollWidth),
         ).toBeLessThanOrEqual(width);

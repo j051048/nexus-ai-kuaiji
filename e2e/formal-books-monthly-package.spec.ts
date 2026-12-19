@@ -356,7 +356,7 @@ for (const viewport of [
     page,
     request,
   }, testInfo) => {
-    const f = await formalFixture(request);
+    const f = await formalFixture(request, false, '正式账簿虚构', true);
     await page.setViewportSize(viewport);
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -389,10 +389,21 @@ for (const viewport of [
     const detail = page.getByRole('region', { name: '正式凭证详情' });
     await expect(detail).toBeVisible();
     await expect(detail).toContainText(f.tag);
+    await expect(detail).toContainText('未关联可查原件');
     await page.getByRole('button', { name: '关闭凭证详情', exact: true }).click();
     await types.getByRole('button', { name: '现金与银行日记账', exact: true }).click();
     await expect(page.getByText(`${f.tag}-真实接口正式凭证`, { exact: true })).toBeVisible();
     await types.getByRole('button', { name: '辅助账', exact: true }).click();
+    await page.getByLabel('查找辅助档案').fill('维修');
+    const picker = page.getByLabel('本期有余额或发生额的档案');
+    await expect(picker).toContainText('XM01 维修专项');
+    await picker.selectOption({ index: 1 });
+    await page.getByRole('button', { name: /查看 2202 .*辅助明细/ }).click();
+    await expect(page.getByRole('button', { name: '下载当前账簿 CSV' })).toBeDisabled();
+    await page.getByRole('button', { name: '查看凭证 记-1' }).click();
+    await expect(detail).toContainText(f.tag);
+    await page.getByRole('button', { name: '关闭凭证详情' }).click();
+    await page.getByRole('button', { name: '返回全部科目' }).click();
     await page.getByLabel('辅助项目', { exact: true }).fill('project');
     await page.getByLabel('辅助值', { exact: true }).fill('不存在的虚构项目');
     await page.getByRole('button', { name: '查询辅助账', exact: true }).click();
@@ -569,22 +580,25 @@ async function runExternalEvidenceScenario(
   await page.setViewportSize(viewport);
 
   const f = await monthlyFixture(request);
-  const configured = await request.post(`/api/books/${f.book.id}/integrations/tplus/configuration`, {
-    headers: f.headers,
-    data: {
-      expected_version: 0,
-      external_book_id: `g1-${crypto.randomUUID().slice(0, 8)}`,
-      product_version: '合成 T+ 18.0',
-      deployment: 'on_premise',
-      accounts: [
-        { local_code: '1002', external_code: '100201' },
-        { local_code: '6602.02', external_code: '660202' },
-      ],
-      auxiliaries: [],
-      reason: 'G1 验证 T+ 外部账双档证据门禁',
-      idempotency_key: `g1-bridge-${crypto.randomUUID()}`,
+  const configured = await request.post(
+    `/api/books/${f.book.id}/integrations/tplus/configuration`,
+    {
+      headers: f.headers,
+      data: {
+        expected_version: 0,
+        external_book_id: `g1-${crypto.randomUUID().slice(0, 8)}`,
+        product_version: '合成 T+ 18.0',
+        deployment: 'on_premise',
+        accounts: [
+          { local_code: '1002', external_code: '100201' },
+          { local_code: '6602.02', external_code: '660202' },
+        ],
+        auxiliaries: [],
+        reason: 'G1 验证 T+ 外部账双档证据门禁',
+        idempotency_key: `g1-bridge-${crypto.randomUUID()}`,
+      },
     },
-  });
+  );
   expect(configured.status()).toBe(200);
   await page.goto(`/workspace/delivery?book=${f.book.id}&company=${f.company.id}&period=2026-10`);
   const panel = page.getByRole('region', { name: '月度交付包', exact: true });
@@ -597,7 +611,9 @@ async function runExternalEvidenceScenario(
   await evidence
     .getByLabel('证据正文（本地合成/脱敏；保存摘要，不执行内容）', { exact: true })
     .fill('{"period":"2026-10","report":"资产负债表与利润表","balanced":true}');
-  await evidence.getByLabel('登记说明', { exact: true }).fill('本地合成 T+ 报表，登记后待第二人核验');
+  await evidence
+    .getByLabel('登记说明', { exact: true })
+    .fill('本地合成 T+ 报表，登记后待第二人核验');
   await evidence.getByRole('button', { name: '登记待核验证据', exact: true }).click();
   await expect(evidence.getByText('pending', { exact: true })).toBeVisible();
   // The registering accountant must not even see a self-review control.

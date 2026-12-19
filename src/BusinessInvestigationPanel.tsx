@@ -698,7 +698,7 @@ function BusinessInvestigationPanelInner({
         });
         if (!operationAccepted(ticket, epoch, snapshot)) return;
         setRun(response.permission_revoked ? null : response);
-        setFinding(response.permission_revoked ? null : response.findings?.[0] ?? null);
+        setFinding(response.permission_revoked ? null : (response.findings?.[0] ?? null));
         keyRef.current = '';
         if (response.late_worker_discarded || response.run?.status === 'taken_over') {
           setNotice(

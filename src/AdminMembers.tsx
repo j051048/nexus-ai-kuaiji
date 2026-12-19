@@ -181,7 +181,7 @@ export function AdminMembers({
       </div>
       {kind === 'book' && (
         <label className="admin-book-select">
-          选择账期
+          选择账套
           <select
             aria-label="分工账套"
             value={bookId}
@@ -191,10 +191,13 @@ export function AdminMembers({
             <option value="">选择账套</option>
             {books.map((book) => (
               <option key={book.id} value={book.id}>
-                {book.name} · {book.period}
+                {book.name} · 账期 {book.period}
               </option>
             ))}
           </select>
+          <span className="admin-book-select-hint">
+            账套是授权与核算的边界，一本账套对应一个会计期间（账期）。
+          </span>
         </label>
       )}
       {kind === 'book' && bookId && (

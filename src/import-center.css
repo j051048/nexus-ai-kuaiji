@@ -1,3 +1,11 @@
+/* The selected import book already gives company and month. Clearing it
+   restores the global filters. Never hide a fixed ledger's lock status. */
+.agent-shell:has(.fic[data-import-selected='true'])
+  .desk-strip
+  .workspace-context-bar[data-book-fixed='false']
+  :is(.workspace-context-company, .workspace-context-period, .workspace-context-lock) {
+  display: none;
+}
 .fic {
   --ink: #163653;
   --blue: #165dbc;

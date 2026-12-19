@@ -34,6 +34,13 @@ import './catalog.css';
 
 const FoundationPanel = lazy(() => import('./FoundationPanel'));
 const areas = ['制单科目与模板', '正式科目树', '辅助核算档案', '科目映射', '凭证字与账套启用'];
+const compactArea: Record<string, string> = {
+  制单科目与模板: '制单科目',
+  正式科目树: '正式科目',
+  辅助核算档案: '辅助档案',
+  科目映射: '映射',
+  凭证字与账套启用: '凭证字/启用',
+};
 const encoded = encodeURIComponent;
 const failureMessage = (failure: unknown) =>
   failure instanceof Error ? failure.message : '操作未完成，请读取最新状态后重试。';
@@ -58,6 +65,7 @@ export function CatalogWorkbench({
   const startArea =
     areas[({ tree: 1, aux: 2, map: 3, word: 4 } as Record<string, number>)[panel ?? ''] ?? 0];
   const [area, switchArea] = useState(startArea);
+  const [showGuide, setShowGuide] = useState(false);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -243,19 +251,31 @@ export function CatalogWorkbench({
   return (
     <Wrapper className={'catalog-workbench' + (embedded ? ' embedded' : '')}>
       {embedded ? (
-        <section className="book-embedded-heading">
-          <div>
-            <h2>科目与记账模板</h2>
-            <p>制单科目用于填凭证，正式科目用于记账，两者通过科目映射关联。</p>
-          </div>
+        <section className="catalog-heading">
+          <h1>会计科目与辅助核算</h1>
+          <button
+            type="button"
+            className="text-button"
+            aria-expanded={showGuide}
+            onClick={() => setShowGuide((open) => !open)}
+          >
+            科目说明
+          </button>
           <button
             className="button secondary small"
+            aria-label="读取最新配置"
+            title="读取最新配置"
             disabled={busy || loading || !bookId}
             onClick={() => void load()}
           >
             <RefreshCw size={15} />
-            读取最新配置
+            <span>读取最新配置</span>
           </button>
+          {showGuide && (
+            <p>
+              制单科目用于填凭证，正式科目用于记账，两者通过科目映射关联。科目由授权会计配置，系统不会自动认定行业准则或税务处理。
+            </p>
+          )}
         </section>
       ) : (
         <section className="page-heading">
@@ -281,20 +301,22 @@ export function CatalogWorkbench({
           </div>
         </section>
       )}
-      <section className="catalog-scope">
-        <label>
-          <span>客户账套</span>
-          <input
-            aria-label="科目配置账套"
-            readOnly
-            value={catalog ? `${catalog.book_name} · ${catalog.period}` : '正在读取账套授权…'}
-          />
-        </label>
-        <p>
-          <ShieldCheck size={15} />
-          科目由客户会计配置，系统不会自动认定行业准则或税务处理。
-        </p>
-      </section>
+      {!embedded && (
+        <section className="catalog-scope">
+          <label>
+            <span>客户账套</span>
+            <input
+              aria-label="科目配置账套"
+              readOnly
+              value={catalog ? `${catalog.book_name} · ${catalog.period}` : '正在读取账套授权…'}
+            />
+          </label>
+          <p>
+            <ShieldCheck size={15} />
+            科目由客户会计配置，系统不会自动认定行业准则或税务处理。
+          </p>
+        </section>
+      )}
       {catalog && catalog.book_id === bookId && (
         <nav className="catalog-areas" aria-label="核算设置栏目">
           {areas.map((v) => (
@@ -302,6 +324,7 @@ export function CatalogWorkbench({
               type="button"
               key={v}
               aria-pressed={v === area}
+              aria-label={v}
               disabled={busy || loading}
               onClick={() => {
                 switchArea(v);
@@ -309,7 +332,8 @@ export function CatalogWorkbench({
                 setError('');
               }}
             >
-              {v}
+              <span className="catalog-full-label">{v}</span>
+              <span className="catalog-short-label">{compactArea[v] ?? v}</span>
             </button>
           ))}
         </nav>

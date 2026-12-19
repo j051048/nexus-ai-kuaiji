@@ -8,6 +8,7 @@ to reviewed repair/insurance/OA batches. Shared costs without a vehicle stay in
 from __future__ import annotations
 
 import calendar
+import hashlib
 import json
 from datetime import date
 from collections import defaultdict
@@ -32,13 +33,13 @@ def _age_days(value, today):
         return None
 
 
-def _source(group, evidence):
+def _source(group, evidence, offset=0):
     group["source_count"] = group.get("source_count", 0) + 1
-    if group["source_count"] <= 100:
+    if offset < group["source_count"] <= offset + 100:
         group.setdefault("evidence", []).append(evidence)
 
 
-def _contract_rows(conn, book, period, fees, costs, vehicles, drivers, trace):
+def _contract_rows(conn, book, period, fees, costs, vehicles, drivers, trace, offset=0):
     """Group only proven service-day relationships. Never distribute a shared or undated cost."""
     try:
         first = date.fromisoformat(period + "-01")
@@ -117,13 +118,16 @@ def _contract_rows(conn, book, period, fees, costs, vehicles, drivers, trace):
                 r["source_file_id"],
                 r["net_cents"],
                 row_no=r["source_row_number"],
+                contract=target["contract"] if target else None,
+                vehicle_id=r["vehicle_id"],
+                driver_id=r["driver_id"],
                 day=day,
                 outstanding=open_amounts.get(r["id"]),
             )
             if r["vehicle_id"] in vehicles:
-                _source(vehicles[r["vehicle_id"]], evidence)
+                _source(vehicles[r["vehicle_id"]], evidence, offset)
             if target:
-                _source(target, evidence)
+                _source(target, evidence, offset)
         if not target:
             missing_fee += r["net_cents"]
             continue
@@ -145,12 +149,14 @@ def _contract_rows(conn, book, period, fees, costs, vehicles, drivers, trace):
                 r["source_id"],
                 r["amount_cents"],
                 day=payload.get("date"),
+                contract=target["contract"] if target else None,
+                vehicle_id=vehicle,
                 original_ref=r["original_ref"],
             )
             if vehicle:
-                _source(vehicles[vehicle], evidence)
+                _source(vehicles[vehicle], evidence, offset)
             if target:
-                _source(target, evidence)
+                _source(target, evidence, offset)
         if not target:
             missing_cost += r["amount_cents"]
         else:
@@ -171,7 +177,7 @@ class FleetMetricsService:
         book = self.accounting.access.book(conn, actor, book_id, "read")
         return book
 
-    def overview(self, actor, book_id, period):
+    def overview(self, actor, book_id, period, *, evidence_offset=0, evidence_version=None):
         if len(period) != 7 or period[4] != "-":
             raise AccountingError("期间格式应为 YYYY-MM", 422)
         with self.db.transaction(actor=actor) as conn:
@@ -179,6 +185,15 @@ class FleetMetricsService:
             if book["period"] != period:
                 raise AccountingError("账套与查询期间不一致", 409)
             detailed = book["permissions"]["edit"] or book["permissions"]["review"]
+            if (
+                evidence_offset < 0
+                or evidence_offset % 100
+                or (evidence_offset and not evidence_version)
+            ):
+                raise AccountingError("请从第一页查看来源", 422)
+            if (evidence_offset or evidence_version) and not detailed:
+                raise AccountingError("无权查看来源明细", 403)
+            version = hashlib.sha256(json.dumps([actor.firm_id, book_id, period]).encode())
             posted = (
                 {
                     r["source_id"]: dict(
@@ -197,7 +212,7 @@ class FleetMetricsService:
             )
 
             def trace(kind, r, source_id, amount, **fields):
-                return dict(
+                entry = dict(
                     kind=kind,
                     source_id=source_id,
                     amount_cents=amount,
@@ -205,6 +220,9 @@ class FleetMetricsService:
                     voucher=posted.get(r["draft_id"]),
                     **fields,
                 )
+
+                version.update(json.dumps(entry, sort_keys=True).encode())
+                return entry
 
             vehicles = {
                 row["id"]: {
@@ -232,7 +250,7 @@ class FleetMetricsService:
             fee_rows = conn.execute(
                 "SELECT b.draft_id,r.id,r.source_file_id,r.source_row_number,r.driver_id,r.vehicle_id,r.net_cents,b.id AS batch_id "
                 "FROM tax_fee_batch_rows r JOIN tax_fee_batches b ON b.id=r.batch_id "
-                "WHERE b.book_id=? AND b.period=? AND b.status='reviewed' AND r.status='adopted'",
+                "WHERE b.book_id=? AND b.period=? AND b.status='reviewed' AND r.status='adopted' ORDER BY b.id,r.id",
                 (book_id, period),
             ).fetchall()
             for row in fee_rows:
@@ -244,7 +262,7 @@ class FleetMetricsService:
                 "SELECT p.draft_id,p.amount_cents,c.id AS contract_id,c.vehicle_external_id "
                 "FROM lease_plan_rows p JOIN lease_contracts c ON c.id=p.contract_id "
                 "WHERE c.book_id=? AND p.period=? AND p.status='recognized' "
-                "AND p.kind='revenue' AND c.status IN ('active','terminated')",
+                "AND p.kind='revenue' AND c.status IN ('active','terminated') ORDER BY c.id,p.id",
                 (book_id, period),
             ).fetchall()
             for row in lease_rows:
@@ -254,7 +272,15 @@ class FleetMetricsService:
                     vehicle["lease_contract_ids"].add(row["contract_id"])
                     if detailed:
                         _source(
-                            vehicle, trace("lease", row, row["contract_id"], row["amount_cents"])
+                            vehicle,
+                            trace(
+                                "lease",
+                                row,
+                                row["contract_id"],
+                                row["amount_cents"],
+                                vehicle_id=vehicle["id"],
+                            ),
+                            evidence_offset,
                         )
             unallocated = 0
             cost_rows = conn.execute(
@@ -262,7 +288,7 @@ class FleetMetricsService:
                 "FROM tax_cost_batch_rows r "
                 "JOIN tax_cost_batches b ON b.id=r.batch_id "
                 "JOIN tax_cost_sources s ON s.id=r.source_id "
-                "WHERE b.book_id=? AND b.period=? AND b.status='reviewed' AND r.status='adopted'",
+                "WHERE b.book_id=? AND b.period=? AND b.status='reviewed' AND r.status='adopted' ORDER BY b.id,s.id",
                 (book_id, period),
             ).fetchall()
             for row in cost_rows:
@@ -325,16 +351,16 @@ class FleetMetricsService:
                 (book_id,),
             ).fetchall()
             drivers = {}
-            for driver_id, external_id, name in conn.execute(
+            for subject in conn.execute(
                 "SELECT s.id,s.external_id,s.display_name FROM transport_subjects s "
                 "JOIN books b ON b.id=? AND b.company_id=s.company_id AND b.firm_id=s.firm_id "
                 "WHERE s.kind='driver' ORDER BY s.display_name,s.id",
                 (book_id,),
             ):
-                drivers[driver_id] = {
-                    "id": driver_id,
-                    "external_id": external_id,
-                    "name": name,
+                drivers[subject["id"]] = {
+                    "id": subject["id"],
+                    "external_id": subject["external_id"],
+                    "name": subject["display_name"],
                     "billed_cents": 0,
                     "outstanding_cents": None,
                     "collection_progress": None,
@@ -377,7 +403,7 @@ class FleetMetricsService:
                 )
                 aging[driver_id][bucket] += outstanding
             for driver_id, driver in drivers.items():
-                driver["fee_batch_ids"] = sorted(fee_batch_ids[driver_id])
+                driver["fee_batch_ids"] = sorted(fee_batch_ids[driver_id]) if detailed else []
                 if not driver["aging_known"]:
                     continue
                 driver["aging"] = dict(aging[driver_id])
@@ -398,10 +424,31 @@ class FleetMetricsService:
                 vehicles,
                 drivers,
                 trace if detailed else None,
+                evidence_offset,
             )
             for line in lines:
                 line["source_count"] = vehicles[line["id"]].get("source_count", 0)
+                if not detailed:
+                    for key in (
+                        "fee_batch_ids",
+                        "lease_contract_ids",
+                        "cost_batch_ids",
+                        "cost_source_ids",
+                    ):
+                        line[key] = []
+            # Bind continuation to the grouping as well as all underlying entries.
+            for group in [*lines, *contracts["contracts"]]:
+                version.update(
+                    json.dumps(
+                        {k: v for k, v in group.items() if k != "evidence"}, sort_keys=True
+                    ).encode()
+                )
+            if evidence_version and version.hexdigest() != evidence_version:
+                raise AccountingError("来源已变化，请刷新后从第一页核对", 409)
             return {
+                "can_trace": bool(detailed),
+                "evidence_offset": evidence_offset,
+                "evidence_version": version.hexdigest() if detailed else None,
                 "book_id": book_id,
                 "period": period,
                 **contracts,

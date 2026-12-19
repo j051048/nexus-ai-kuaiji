@@ -194,7 +194,7 @@ export function WriteoffWorkbench({
       const stamp = ++epoch.current;
       setLoading(true);
       try {
-        const [value, accountValue, bankValue] = await Promise.all([
+        const [value, accountValue] = await Promise.all([
           api<WriteoffOverview>(`/writeoff/overview?book_id=${encoded(bookId)}`, session, {
             signal,
             force: true,
@@ -204,7 +204,6 @@ export function WriteoffWorkbench({
             session,
             { signal, force: true },
           ),
-          api<{ banks: WriteoffBankMeta[] }>('/writeoff/banks', session, { signal, force: true }),
         ]);
         if (
           !active.current ||
@@ -215,7 +214,6 @@ export function WriteoffWorkbench({
           return;
         setOverview(value);
         setAccounts(accountValue.accounts);
-        setBanks(bankValue.banks);
         setError('');
       } catch (failure) {
         if (
@@ -456,8 +454,16 @@ export function WriteoffWorkbench({
     }
   }
 
-  function beginImport() {
-    const firstBank = banks[0]?.bank ?? 'chengdu_bank';
+  async function beginImport() {
+    // The import format catalogue is not needed for receipt verification or write-off.
+    const stamp = epoch.current;
+    const result = await api<{ banks: WriteoffBankMeta[] }>('/writeoff/banks', session, {
+      force: true,
+    });
+    if (!active.current || scopeRef.current !== scope || epoch.current !== stamp) return;
+    const firstBank = result.banks[0]?.bank;
+    if (!firstBank) throw new Error('未取得可用的银行导入模板，请稍后重试。');
+    setBanks(result.banks);
     const defaultAccount = accounts.find((account) => account.ledger_account_id)?.id ?? '';
     setImportError('');
     setImportForm({
@@ -796,7 +802,7 @@ export function WriteoffWorkbench({
                     ? '请从导入资料交核算岗登记'
                     : undefined
                 }
-                onClick={beginImport}
+                onClick={() => void run(beginImport)}
               >
                 <FileUp size={15} />
                 导入银行文件

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { VoucherOriginals } from './VoucherOriginals';
 import { api, apiBlob, ApiError, errorMessage } from './api';
 import { requestConfirm } from './confirm-dialog';
 import type { Session } from './types';
@@ -13,6 +14,7 @@ const FinanceOperationsPanel = lazy(() =>
 const CashierPaymentDesk = lazy(() =>
   import('./CashierPaymentDesk').then((module) => ({ default: module.CashierPaymentDesk })),
 );
+import { AuxiliaryPicker } from './AuxiliaryPicker';
 import { auxiliaryLabels } from './catalog-helpers';
 import { financeSection } from './finance-operations';
 import { correctionSeed, type CorrectionSeed } from './voucher-correction';
@@ -216,6 +218,8 @@ function FormalBooksContent({
   }
   const [accountId, setAccountId] = useState('');
   const [asOf, setAsOf] = useState('');
+  const [auxAccount, focusAccount] = useState('');
+  const [selectedAux, setSelectedAux] = useState('');
   const [auxKey, setAuxKey] = useState('');
   const [auxValue, setAuxValue] = useState('');
   const [auxFilter, setAuxFilter] = useState<{ key: string; value: string } | null>(null);
@@ -266,6 +270,10 @@ function FormalBooksContent({
       if ((event as CustomEvent<string>).detail !== session.scope_key) return;
       stop();
       setRevoked(true);
+      setSelectedAux('');
+      setAuxKey('');
+      setAuxValue('');
+      setAuxFilter(null);
       setResource(null);
       setCatalog([]);
       setVoucher(null);
@@ -284,6 +292,7 @@ function FormalBooksContent({
     reads.current.cancel();
     details.current.cancel();
     downloads.current.cancel();
+    focusAccount('');
     setResource(null);
     setVoucher(null);
     setVoucherId('');
@@ -446,6 +455,7 @@ function FormalBooksContent({
         onBack={() => setRange(false)}
       />
     );
+  const ledgerPeriod = confirmedScope?.period ?? period;
   const selectionNeeded =
     kind === 'account_ledger' && !accountId
       ? '请先选择科目，或从科目余额表点击“查看明细”。'
@@ -460,7 +470,9 @@ function FormalBooksContent({
           <h1>正式账簿</h1>
           <p>
             {bookName || '当前账套'}
-            {confirmedScope ? ` · ${confirmedScope.period}` : period ? ` · ${period}` : ''}
+            {ledgerPeriod && !bookName?.trimEnd().endsWith(ledgerPeriod)
+              ? ` · ${ledgerPeriod}`
+              : ''}
           </p>
         </div>
         <div className="formal-books-heading-actions">
@@ -621,48 +633,69 @@ function FormalBooksContent({
             </label>
           )}
           {kind === 'aux_ledger' && (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                setAuxFilter({
-                  key:
-                    Object.entries(auxiliaryLabels).find(
-                      ([, label]) => label === auxKey.trim(),
-                    )?.[0] ?? auxKey.trim(),
-                  value: auxValue.trim(),
-                });
-              }}
-            >
-              <label>
-                辅助项目
-                <input
-                  value={auxKey}
-                  maxLength={40}
-                  list="formal-aux-project"
-                  placeholder="选择辅助项目或输入编码"
-                  onChange={(event) => setAuxKey(event.target.value)}
-                  required
+            <>
+              {confirmedScope && !revoked && (
+                <AuxiliaryPicker
+                  key={JSON.stringify([scope, revision])}
+                  scope={confirmedScope}
+                  session={session}
+                  select={(key, value, label) => {
+                    setSelectedAux(label);
+                    setAuxKey('');
+                    setAuxValue('');
+                    setAuxFilter({ key, value });
+                  }}
                 />
-              </label>
-              <datalist id="formal-aux-project">
-                {Object.values(auxiliaryLabels).map((label) => (
-                  <option key={label} value={label} />
-                ))}
-              </datalist>
-              <label>
-                辅助值
-                <input
-                  value={auxValue}
-                  maxLength={200}
-                  placeholder="已配置的辅助核算值"
-                  onChange={(event) => setAuxValue(event.target.value)}
-                  required
-                />
-              </label>
-              <button className="button" disabled={!auxKey.trim() || !auxValue.trim()}>
-                查询辅助账
-              </button>
-            </form>
+              )}
+              {selectedAux && (
+                <p>
+                  已查询档案　<strong>{selectedAux}</strong>
+                </p>
+              )}
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setSelectedAux('');
+                  setAuxFilter({
+                    key:
+                      Object.entries(auxiliaryLabels).find(
+                        ([, label]) => label === auxKey.trim(),
+                      )?.[0] ?? auxKey.trim(),
+                    value: auxValue.trim(),
+                  });
+                }}
+              >
+                <label>
+                  辅助项目
+                  <input
+                    value={auxKey}
+                    maxLength={40}
+                    list="formal-aux-project"
+                    placeholder="选择辅助项目或输入编码"
+                    onChange={(event) => setAuxKey(event.target.value)}
+                    required
+                  />
+                </label>
+                <datalist id="formal-aux-project">
+                  {Object.values(auxiliaryLabels).map((label) => (
+                    <option key={label} value={label} />
+                  ))}
+                </datalist>
+                <label>
+                  辅助值
+                  <input
+                    value={auxValue}
+                    maxLength={200}
+                    placeholder="已配置的辅助核算值"
+                    onChange={(event) => setAuxValue(event.target.value)}
+                    required
+                  />
+                </label>
+                <button className="button" disabled={!auxKey.trim() || !auxValue.trim()}>
+                  查询辅助账
+                </button>
+              </form>
+            </>
           )}
           <div className="formal-books-actions">
             <button
@@ -676,7 +709,7 @@ function FormalBooksContent({
             <button
               type="button"
               className="button secondary"
-              disabled={!canDownload || !data || loading || downloading || revoked}
+              disabled={!canDownload || !data || loading || downloading || revoked || !!auxAccount}
               onClick={() => void download()}
             >
               下载当前账簿 CSV{downloading ? '…' : ''}
@@ -827,33 +860,54 @@ function FormalBooksContent({
                 <AuxiliaryBalances
                   opening={data.opening}
                   vouchers={data.vouchers}
+                  onSelect={focusAccount}
                   catalog={catalog}
                 />
+                {auxAccount && (
+                  <p>
+                    仅列所选科目明细，返回全部后可按权限下载。{' '}
+                    <button
+                      type="button"
+                      className="button secondary"
+                      onClick={() => focusAccount('')}
+                    >
+                      返回全部科目
+                    </button>
+                  </p>
+                )}
                 <h3>匹配的正式期初</h3>
-                {data.opening.length ? (
+                {data.opening.some((row) => !auxAccount || row.account_id === auxAccount) ? (
                   <ul className="formal-books-openings">
-                    {data.opening.map((row, index) => (
-                      <li key={`${row.account_id}:${index}`}>
-                        <span>
-                          {row.code_snapshot ||
-                            catalog.find((account) => account.account_id === row.account_id)
-                              ?.code ||
-                            row.account_id}{' '}
-                          ·{' '}
-                          {row.name_snapshot ||
-                            catalog.find((account) => account.account_id === row.account_id)
-                              ?.name ||
-                            '辅助期初'}
-                        </span>
-                        <strong>{formatFormalCents(row.opening_cents)} 元</strong>
-                      </li>
-                    ))}
+                    {data.opening
+                      .filter((row) => !auxAccount || row.account_id === auxAccount)
+                      .map((row, index) => (
+                        <li key={`${row.account_id}:${index}`}>
+                          <span>
+                            {row.code_snapshot ||
+                              catalog.find((account) => account.account_id === row.account_id)
+                                ?.code ||
+                              row.account_id}{' '}
+                            ·{' '}
+                            {row.name_snapshot ||
+                              catalog.find((account) => account.account_id === row.account_id)
+                                ?.name ||
+                              '辅助期初'}
+                          </span>
+                          <strong>{formatFormalCents(row.opening_cents)} 元</strong>
+                        </li>
+                      ))}
                   </ul>
                 ) : (
                   <p>该辅助条件下没有正式期初记录。</p>
                 )}
                 <h3>匹配的已记账分录</h3>
-                <EntryTable entries={data.vouchers} onVoucher={openVoucher} showAccount />
+                <EntryTable
+                  entries={data.vouchers.filter(
+                    (row) => !auxAccount || row.account_id === auxAccount,
+                  )}
+                  onVoucher={openVoucher}
+                  showAccount
+                />
               </>
             )}
           </section>
@@ -881,6 +935,7 @@ function FormalBooksContent({
                 {voucher.voucher.voucher_no} · 已记账
               </p>
               <p>{voucher.voucher.description}</p>
+              <VoucherOriginals key={voucher.voucher.id} session={session} detail={voucher} />
               <div
                 className="formal-books-table-wrap"
                 tabIndex={0}
@@ -962,7 +1017,9 @@ export function AuxiliaryBalances({
   opening,
   vouchers,
   catalog,
+  onSelect,
 }: {
+  onSelect?: (id: string) => void;
   opening: FormalOpening[];
   vouchers: Pick<
     FormalEntry,
@@ -1011,7 +1068,20 @@ export function AuxiliaryBalances({
             const closing = row.opening + row.debit - row.credit;
             return (
               <tr key={id}>
-                <th scope="row">{row.name}</th>
+                <th scope="row">
+                  {onSelect ? (
+                    <button
+                      type="button"
+                      className="button text"
+                      aria-label={`查看 ${row.name} 辅助明细`}
+                      onClick={() => onSelect(id)}
+                    >
+                      {row.name}
+                    </button>
+                  ) : (
+                    row.name
+                  )}
+                </th>
                 <td>
                   <MoneyCell cents={row.opening} />
                 </td>

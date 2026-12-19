@@ -3,7 +3,7 @@ import { useScopedQuery } from './useScopedQuery';
 import { ArrowLeft, UploadCloud } from 'lucide-react';
 import { api, ApiError, errorMessage } from './api';
 import type { Book, Session } from './types';
-import { deskBooks } from './desk-books';
+import { bookOptionLabel, deskBooks } from './desk-books';
 import type { DocumentsJumpTarget } from './documents-types';
 import { groups, progress, yuan, historyPage } from './intake-progress';
 import { checkCounts, monthBounds, periodHoles, sourceMenu } from './desk-collection';
@@ -128,7 +128,7 @@ export default function ImportCenter(props: Props) {
     [onBusyChange],
   );
   return (
-    <section aria-label="资料导入中心" className="fic">
+    <section aria-label="资料导入中心" className="fic" data-import-selected={!!book}>
       <header>
         <button className="rw-btn" disabled={busy} onClick={onClose}>
           <ArrowLeft size={15} />
@@ -142,12 +142,17 @@ export default function ImportCenter(props: Props) {
           onChange={(e) => setActive(e.target.value)}
         >
           <option value="">
-            {!loaded ? '读取授权范围…' : books.length ? '选择企业与期间' : '当前范围没有可编辑账套'}
+            {!loaded
+              ? '读取授权范围…'
+              : book
+                ? '重新选择企业与期间'
+                : books.length
+                  ? '选择企业与期间'
+                  : '当前范围没有可编辑账套'}
           </option>
           {books.map((b) => (
             <option key={b.id} value={b.id}>
-              {b.company_name || b.name} · {b.period}
-              {b.purpose === 'rehearsal' ? '（演练）' : ''}
+              {bookOptionLabel(b)}
             </option>
           ))}
         </select>
@@ -203,7 +208,7 @@ export default function ImportCenter(props: Props) {
                     />
                   ) : (
                     <>
-                      <p>资产由衡账建卡。仓库可用标准模板核对，客户原表适配待提供样表。</p>
+                      <p>在衡账登记资产卡片。库存请从仓库系统导出后按模板导入。</p>
                       <button className="rw-btn" onClick={() => setTab(1)}>
                         核对购置发票
                       </button>

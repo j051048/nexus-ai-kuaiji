@@ -631,34 +631,68 @@
 /* A selected ledger already identifies the company and period in the desktop ribbon. */
 @media (min-width: 1001px) {
   .agent-shell:has(.finance-rail) .desk-strip:not(:has(details[open])) {
-    display:flex;
-    align-items:center;
-    background:white;
-    border-bottom:1px solid #d6e0ed;
-    margin-bottom:5px;
+    display: flex;
+    align-items: center;
+    background: white;
+    border-bottom: 1px solid #d6e0ed;
+    margin-bottom: 5px;
   }
   .agent-shell:has(.finance-rail) .desk-strip .account-identity {
     flex: 1 1 auto;
-    min-width:0;
+    min-width: 0;
     padding: 1px 10px;
-    max-width:none;
-    background:none;
-    border:0;
+    max-width: none;
+    background: none;
+    border: 0;
   }
   .agent-shell:has(.finance-rail) .desk-strip .workspace-context-bar {
     padding: 2px 10px;
-    background:none;
-    border:0;
-    width:auto;
-    flex:0 1 auto;
+    background: none;
+    border: 0;
+    width: auto;
+    flex: 0 1 auto;
   }
-  .agent-shell:has(.finance-ribbon select[data-selected='true']) .desk-strip
-    [data-book-fixed='true'] :is(.workspace-context-company,.workspace-context-period) {
-    display:none;
+  .agent-shell:has(.finance-ribbon select[data-selected='true'])
+    .desk-strip
+    [data-book-fixed='true']
+    :is(.workspace-context-company, .workspace-context-period) {
+    display: none;
   }
 }
-@media (max-width:740px){
-  .desk-shell .role-workbench .rw-head {flex-wrap:wrap;gap:6px;}
-  .desk-shell .rw-head-actions .rw-btn:not([aria-label]) {font-size:13px;padding-inline:8px;}
-  .desk-shell .rw-tabs .rw-link svg {display:none;}
+@media (max-width: 740px) {
+  .desk-shell .role-workbench .rw-head {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .desk-shell .rw-head-actions .rw-btn:not([aria-label]) {
+    font-size: 13px;
+    padding-inline: 8px;
+  }
+  .desk-shell .rw-tabs .rw-link svg {
+    display: none;
+  }
+}
+
+@media (min-width: 1001px) {
+  .agent-shell:has(.finance-ribbon select[data-selected='true']):has(
+      .workspace-context-bar[data-book-fixed='true']
+    )
+    .agent-topbar-assistant
+    small {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .vr-list form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+  }
+  .vr-list form input {
+    min-width: 0;
+    width: 100%;
+  }
+  .vr-list form .button {
+    padding-inline: 9px;
+  }
 }

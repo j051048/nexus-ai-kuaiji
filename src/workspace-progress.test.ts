@@ -18,6 +18,26 @@ const view: HomeProgress = {
   optionsOpen: true,
 };
 describe('V06 办理进度只保留本会话的选择，不缓存账务事实', () => {
+  it('从岗位队列打开单据，返回时保留原先的全部范围或选定账套', () => {
+    for (const bookId of ['', 'book-a']) {
+      const state = new WorkspaceProgress('a');
+      const route = {
+        ...emptyWorkspaceRoute,
+        view: 'workbench' as const,
+        companyId: bookId ? 'company-a' : '',
+        period: bookId ? '2026-10' : '',
+        bookId,
+      };
+      state.capture(route, 30);
+      expect(state.takeOrigin()?.route).toMatchObject({
+        view: 'workbench',
+        companyId: route.companyId,
+        period: route.period,
+        bookId,
+      });
+      expect(state.origin()).toBeUndefined();
+    }
+  });
   it('返回交付待办保留真实分页历史，副本和其他登录不能改动历史', () => {
     const state = new WorkspaceProgress('a');
     const pages = [0, 8, 21];

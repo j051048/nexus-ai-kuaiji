@@ -20,8 +20,11 @@ test.describe('Batch 02 工作台上下文', () => {
       const bar = page.getByRole('region', { name: '当前子公司、岗位与会计期间' });
       await expect(bar).toBeVisible();
       // Labels are hidden on the phone layout, so assert the facts themselves.
-      await expect(bar.getByText('宁波正衡联合会计师事务所')).toBeVisible();
-      await expect(bar.getByText('共享中心负责人')).toBeVisible();
+      for (const fact of ['宁波正衡联合会计师事务所', '共享中心负责人']) {
+        const displayed = bar.getByText(fact, { exact: true }).filter({ visible: true });
+        await expect(displayed).toHaveCount(1);
+        await expect(displayed).toBeVisible();
+      }
       await expect(bar.getByRole('button', { name: '账套', exact: true })).toBeVisible();
       const period = bar.getByLabel('当前会计期间', { exact: true });
       await expect(period).toBeVisible();
@@ -49,7 +52,7 @@ test.describe('Batch 02 工作台上下文', () => {
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto('/');
     await openNavigation(page);
-    await page.getByRole('button', { name: '报税与月结', exact: true }).click();
+    await page.getByRole('button', { name: /^报税与月结(?: |$)/ }).click();
 
     const matrix = page.getByRole('button', { name: '矩阵总览', exact: true });
     await expect(matrix).toBeVisible();

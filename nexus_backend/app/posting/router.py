@@ -111,8 +111,8 @@ def build_posting_router(actor_dependency):
             }
 
     @router.get("/books/{book_id}/aux-choices")
-    def aux_choices(book_id:str,current=Depends(actor_dependency),posting=Depends(service)):
-        return posting.aux_choices(current,book_id)
+    def aux_choices(book_id: str, current=Depends(actor_dependency), posting=Depends(service)):
+        return posting.aux_choices(current, book_id)
 
     @router.get("/books/{book_id}/aux-ledger")
     def aux_ledger(

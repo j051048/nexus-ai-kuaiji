@@ -112,6 +112,31 @@ export async function openBusiness(page: Page) {
   await action.first().click();
 }
 
+/** 通过共享中心实际菜单选定唯一账套，移动端选定后会自动收起侧栏。 */
+export async function openAccountCatalog(page: Page, name: string) {
+  await expect(page.getByRole('main', { name: '我的工作' })).toBeVisible();
+  await openNavigation(page);
+  const picker = page.getByLabel('选择单位、账套和月份');
+  const option = picker.locator('option').filter({ hasText: name });
+  await expect(option).toHaveCount(1);
+  const id = await option.getAttribute('value');
+  expect(id).toBeTruthy();
+  await picker.selectOption(id!);
+  if ((page.viewportSize()?.width ?? 1280) <= 740) {
+    await expect(page.getByRole('dialog', { name: '工作空间导航', exact: true })).toBeHidden();
+    await openNavigation(page);
+  }
+  await expect(picker).toHaveValue(id!);
+  await page
+    .getByRole('navigation', { name: '财务模块' })
+    .getByText('基础设置', { exact: true })
+    .click();
+  await page.getByLabel('基础设置菜单').getByText('会计科目', { exact: true }).click();
+  await expect(page).toHaveURL(/workspace\/catalog/);
+  await expect(page).toHaveURL(new RegExp('book=' + id));
+  await expect(page.getByLabel('核算设置栏目')).toBeVisible();
+}
+
 export async function openAccounting(page: Page) {
   await openNavigation(page);
   const nav = page.getByRole('navigation', { name: '主导航', exact: true });
@@ -211,6 +236,10 @@ async function expand(page: Page, label: string) {
     await openNavigation(page);
   }
   const summary = page.locator('summary').filter({ hasText: new RegExp(`^${mapped}$`) });
+  // 财务侧栏把旧的快捷入口收在“更多功能”中，普通导航没有这个折叠层。
+  await expect(summary).toBeAttached({ timeout: 30_000 });
+  const outer = page.locator('details.finance-more:not([open])').filter({ has: summary });
+  if (await outer.count()) await outer.locator(':scope > summary').click();
   // 本机 vite 首次编译可达数十秒；给首个导航断言充足时间，避免冷启动假失败。
   await expect(summary).toBeVisible({ timeout: 30_000 });
   if ((await summary.locator('..').getAttribute('open')) === null) await summary.click();

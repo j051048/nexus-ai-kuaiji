@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from './types';
 
-const sdk = vi.hoisted(() => ({ getSession: vi.fn(), stopAutoRefresh: vi.fn() }));
+const sdk = vi.hoisted(() => ({ getSession: vi.fn(), stopAutoRefresh: vi.fn(), init: vi.fn() }));
 vi.mock('@supabase/supabase-js', () => ({
-  createClient: vi.fn(() => ({ auth: sdk })),
+  AuthClient: class {
+    constructor(options: unknown) {
+      sdk.init(options);
+    }
+    getSession = sdk.getSession;
+    stopAutoRefresh = sdk.stopAutoRefresh;
+  },
 }));
 
 import { AuthTokenError, configureAuth, currentAccessToken } from './auth';
@@ -74,4 +80,26 @@ describe('access token failure classification', () => {
     await expect(currentAccessToken({ ...session, mode: 'local' })).resolves.toBe(session.token);
     expect(sdk.getSession).not.toHaveBeenCalled();
   });
+});
+
+it('只初始化登录客户端，保留子路径、项目隔离和内存会话设置', () => {
+  const config = {
+    mode: 'supabase' as const,
+    supabase_url: 'https://sub.example.invalid/app/',
+    publishable_key: 'fictional',
+  };
+  const before = sdk.stopAutoRefresh.mock.calls.length;
+  configureAuth(config);
+  expect(sdk.stopAutoRefresh).toHaveBeenCalledTimes(before + 1);
+  expect(sdk.init).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      url: 'https://sub.example.invalid/app/auth/v1',
+      storageKey: 'sb-sub-auth-token',
+      headers: expect.objectContaining({ apikey: 'fictional', Authorization: 'Bearer fictional' }),
+      autoRefreshToken: true,
+      persistSession: false,
+      detectSessionInUrl: false,
+    }),
+  );
+  expect(() => configureAuth({ ...config, supabase_url: 'file:///tmp/' })).toThrow();
 });

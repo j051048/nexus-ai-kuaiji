@@ -66,7 +66,14 @@ export type FormalBookData =
       opening: FormalOpening[];
       vouchers: FormalEntry[];
     };
+export type OriginalFile = {
+  kind: 'business' | 'bank' | 'source' | 'document';
+  id: string;
+  owner_id: string;
+  name: string;
+};
 export interface FormalVoucher {
+  originals?: OriginalFile[];
   voucher: {
     id: string;
     book_id: string;
@@ -133,7 +140,7 @@ function validDate(value: unknown): string {
     throw invalid();
   return date;
 }
-function scopeOf(value: unknown, expected: FormalExpectedScope): FormalBookScope {
+export function scopeOf(value: unknown, expected: FormalExpectedScope): FormalBookScope {
   const row = record(value);
   const result = {
     book_id: text(row.book_id),
@@ -233,6 +240,8 @@ export function parseFormalVoucher(
   if (
     payload.posting !== 'posted' ||
     voucher.id !== voucherId ||
+    (expected.period !== undefined &&
+      validDate(voucher.voucher_date).slice(0, 7) !== expected.period) ||
     voucher.book_id !== expected.bookId ||
     !expected.firmId ||
     voucher.firm_id !== expected.firmId ||
@@ -241,6 +250,22 @@ export function parseFormalVoucher(
     throw invalid();
   return {
     posting: 'posted',
+    ...(payload.originals === undefined
+      ? {}
+      : {
+          originals: list(payload.originals).map((item) => {
+            const file = record(item);
+            const kind = file.kind;
+            if (kind !== 'business' && kind !== 'bank' && kind !== 'source' && kind !== 'document')
+              throw invalid();
+            return {
+              kind,
+              id: text(file.id),
+              owner_id: text(file.owner_id),
+              name: text(file.name),
+            } as OriginalFile;
+          }),
+        }),
     voucher: {
       id: text(voucher.id),
       book_id: text(voucher.book_id),

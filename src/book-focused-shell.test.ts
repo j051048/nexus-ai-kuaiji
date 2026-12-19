@@ -4,6 +4,19 @@ import { describe, expect, it } from 'vitest';
 import { BookWorkspaceShell, type BookWorkspaceShellProps } from './BookWorkspaceShell';
 
 import type { WorkspaceView } from './workspace-route';
+import { bookOptionLabel } from './desk-books';
+
+it('账套选择先显示月份和演练标志，自动命名去重并保留独立账套名', () => {
+  const scope = { period: '2026-10', company_name: '城运集团' };
+  expect(bookOptionLabel({ ...scope, name: '城运集团-2026-10' })).toBe('2026-10 · 城运集团');
+  expect(bookOptionLabel({ ...scope, name: '城运集团-出租车-2026-10' })).toBe(
+    '2026-10 · 城运集团-出租车',
+  );
+  expect(bookOptionLabel({ ...scope, name: '单独核算', purpose: 'rehearsal' })).toBe(
+    '2026-10（演练） · 城运集团 · 单独核算',
+  );
+  expect(bookOptionLabel({ ...scope, name: '城运集团-2025-12' })).toContain('城运集团-2025-12');
+});
 
 function render(view: WorkspaceView) {
   const book = {
@@ -71,6 +84,7 @@ describe('账簿与专业办理页面优先显示当前任务', () => {
     expect(html).not.toContain('aria-label="记账流程"');
     expect(html).toContain('切换账套');
     expect(html).toContain('虚构账套 · 2026-10');
+    expect(html).toContain('aria-description="虚构账套 · 2026-10"');
     expect(html).toContain('aria-label="当前办理内容"');
   });
   it('普通会计工作台继续保留全所统计', () => {

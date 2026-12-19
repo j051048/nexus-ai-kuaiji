@@ -23,6 +23,7 @@ export function useWorkspaceRoute({
   onRecordEntry,
   locked,
   canDiscard,
+  allowNavigation,
 }: {
   scope?: string;
   value: WorkspaceRoute;
@@ -31,6 +32,11 @@ export function useWorkspaceRoute({
   onRecordEntry: (route: WorkspaceRoute, key: string) => void;
   locked: boolean;
   canDiscard: boolean;
+  /** Permit state-only route updates that stay inside the current shell. */
+  allowNavigation?: (
+    currentLocation: { pathname: string; search: string },
+    nextLocation: { pathname: string; search: string },
+  ) => boolean;
 }) {
   const location = useLocation(),
     navigate = useNavigate(),
@@ -47,12 +53,15 @@ export function useWorkspaceRoute({
   const restoring = useRef<string | null>(null);
   const latestLocked = useRef(locked);
   latestLocked.current = locked;
+  const latestAllowNavigation = useRef(allowNavigation);
+  latestAllowNavigation.current = allowNavigation;
   // React Router registers this predicate in a passive effect. Keep that
   // registered function stable and read the current render's lock immediately.
   const shouldBlock = useCallback<BlockerFunction>(
     ({ currentLocation, nextLocation }) =>
       !bypassBlock.current &&
       latestLocked.current &&
+      !latestAllowNavigation.current?.(currentLocation, nextLocation) &&
       (currentLocation.key !== nextLocation.key ||
         currentLocation.pathname + currentLocation.search !==
           nextLocation.pathname + nextLocation.search),

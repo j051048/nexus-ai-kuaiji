@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowRightLeft,
@@ -21,7 +21,10 @@ import {
 } from 'lucide-react';
 import { api, ApiError, errorMessage } from './api';
 import { taskOpenErrorMessage, taskStale } from './task-availability';
-import { TaskUnavailableDialog, type TaskUnavailableReason } from './TaskUnavailableDialog';
+import type { TaskUnavailableReason } from './TaskUnavailableDialog';
+const TaskUnavailableDialog = lazy(() =>
+  import('./TaskUnavailableDialog').then((m) => ({ default: m.TaskUnavailableDialog })),
+);
 import { AgentCompanyPicker } from './AgentCompanyPicker';
 import {
   formatTaskAmount,
@@ -1631,24 +1634,26 @@ export function WorkspaceHome({
       )}
       {employee ? <OaMaterialRequestList session={session} /> : null}
       {unavailable && (
-        <TaskUnavailableDialog
-          task={unavailable.task}
-          reason={unavailable.reason}
-          handler={unavailable.task.current_handler}
-          detail={unavailable.detail}
-          busy={latestBusy}
-          onClose={() => setUnavailable(null)}
-          onOpenLatest={unavailable.reason === 'stale' ? () => void openLatest() : undefined}
-          onViewRecord={
-            unavailable.reason === 'completed'
-              ? () => {
-                  const task = unavailable.task;
-                  setUnavailable(null);
-                  onViewCompleted?.(task);
-                }
-              : undefined
-          }
-        />
+        <Suspense fallback={<p role="status">待办状态有变化，正在读取处理说明…</p>}>
+          <TaskUnavailableDialog
+            task={unavailable.task}
+            reason={unavailable.reason}
+            handler={unavailable.task.current_handler}
+            detail={unavailable.detail}
+            busy={latestBusy}
+            onClose={() => setUnavailable(null)}
+            onOpenLatest={unavailable.reason === 'stale' ? () => void openLatest() : undefined}
+            onViewRecord={
+              unavailable.reason === 'completed'
+                ? () => {
+                    const task = unavailable.task;
+                    setUnavailable(null);
+                    onViewCompleted?.(task);
+                  }
+                : undefined
+            }
+          />
+        </Suspense>
       )}
       <p className="workspace-boundary">
         <CircleDot size={12} />

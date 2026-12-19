@@ -16,7 +16,7 @@ test('后台企业创建、修订、暂停、恢复及归档保留历史，刷�
   const tag = crypto.randomUUID().slice(0, 8);
   const name = `管理验证企业-${tag}`;
   const headers = await ownerHeaders(request);
-  await page.goto('/admin');
+  await page.goto('/admin/companies');
   await expect(page.getByRole('heading', { name: '企业管理', exact: true })).toBeVisible({
     timeout: 15_000,
   });
@@ -46,6 +46,7 @@ test('后台企业创建、修订、暂停、恢复及归档保留历史，刷�
   await dialog.getByLabel('操作原因', { exact: true }).fill('合成测试暂停');
   await dialog.getByRole('checkbox').check();
   await dialog.getByRole('button', { name: '暂停企业服务', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: '进入工作台', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: '开通账号', exact: true })).toHaveCount(0);
   let result = await (await request.get(`/api/admin/companies/${id}`, { headers })).json();
@@ -55,12 +56,14 @@ test('后台企业创建、修订、暂停、恢复及归档保留历史，刷�
   await dialog.getByLabel('操作原因', { exact: true }).fill('合成测试恢复');
   await dialog.getByRole('checkbox').check();
   await dialog.getByRole('button', { name: '恢复企业服务', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: '进入工作台', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: '归档企业', exact: true }).click();
   dialog = page.getByRole('dialog', { name: '归档企业', exact: true });
   await dialog.getByLabel('操作原因', { exact: true }).fill('验证完成保留历史');
   await dialog.getByRole('checkbox').check();
   await dialog.getByRole('button', { name: '归档企业', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByText('此企业已归档。', { exact: false })).toBeVisible();
   result = await (await request.get(`/api/admin/companies/${id}`, { headers })).json();
   expect(result.company.version).toBe(5);
@@ -100,6 +103,7 @@ test('公司管理员只看所管企业，手机管理成员和部门不产生�
     await page.locator('.admin-company-card').filter({ hasText: name }).click();
     await expect(page.getByRole('button', { name: '暂停服务', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '归档企业', exact: true })).toHaveCount(0);
+    await page.getByRole('tab', { name: '人员与权限', exact: true }).click();
     await page.getByRole('button', { name: '添加已有成员', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '添加已有成员', exact: true });
     await dialog.getByLabel('成员登录邮箱', { exact: true }).fill('employee@demo.example.invalid');
@@ -174,7 +178,7 @@ test('并发修改冲突保留输入，刷新后重试不会覆盖旧版本', as
   const company = await (
     await request.post('/api/companies', { headers, data: { name, tax_id: '' } })
   ).json();
-  await page.goto(`/admin/organizations/${company.id}`);
+  await page.goto(`/admin/organizations/${company.id}?tab=members`);
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   await page.getByRole('button', { name: '修改企业资料', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '修改企业资料', exact: true });
@@ -254,7 +258,7 @@ test('开户失败可重试，激活链接仅临时显示，撤销邀请不会�
     posted = requestValue.postDataJSON();
     return route.fulfill({ status: 201, json: { request: record } });
   });
-  await page.goto(`/admin/organizations/${company.id}`);
+  await page.goto(`/admin/organizations/${company.id}?tab=members`);
   await page.getByRole('button', { name: '开通账号', exact: true }).click();
   let dialog = page.getByRole('dialog', { name: '开通账号', exact: true });
   await dialog.getByRole('radio', { name: /本人激活/ }).check();
@@ -544,7 +548,7 @@ test('管理后台必须完成本人 MFA，错误验证码不发管理请求，�
     expect(route.request().headers().authorization).toBe(`Bearer ${verifiedToken}`);
     return route.fulfill({ json: { companies: [], total: 0, limit: 25, offset: 0 } });
   });
-  await page.goto('/admin');
+  await page.goto('/admin/companies');
   await page.getByLabel('工作邮箱', { exact: true }).fill(user.email);
   await page.getByLabel('密码', { exact: true }).fill('synthetic-mfa-password');
   await page.getByRole('button', { name: '登录管理后台', exact: true }).click();

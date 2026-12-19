@@ -4,7 +4,7 @@ export const adminFactorPrefix = '衡账管理后台 ';
 
 /** An interrupted setup has no recoverable QR. Restart only our own unfinished
  * factors after the user explicitly asks to bind; never remove verified MFA. */
-export async function enrollAdminTotp(client: SupabaseClient) {
+export async function enrollAdminTotp(client: Pick<SupabaseClient, 'auth'>) {
   const factors = await client.auth.mfa.listFactors();
   if (factors.error) throw factors.error;
   for (const factor of factors.data.all) {

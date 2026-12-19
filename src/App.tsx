@@ -67,8 +67,10 @@ const ActivityTimer = lazy(() =>
 const AccountIdentity = lazy(() =>
   import('./AccountIdentity').then((module) => ({ default: module.AccountIdentity })),
 );
-const AccountingHelp=lazy(()=>import('./AccountingHelp'));
-const IdentityRole = lazy(()=>import('./AccountIdentity').then(m=>({default:m.IdentityRole})));
+const AccountingHelp = lazy(() => import('./AccountingHelp'));
+const IdentityRole = lazy(() =>
+  import('./AccountIdentity').then((m) => ({ default: m.IdentityRole })),
+);
 const WorkspaceContextBar = lazy(() =>
   import('./WorkspaceContextBar').then((module) => ({ default: module.WorkspaceContextBar })),
 );
@@ -606,6 +608,13 @@ export default function App() {
       drawerDirty ||
       monthlyDirty ||
       modal === 'import',
+    // Admin pages keep their filters and detail selection in the URL. Those
+    // in-shell updates must not be mistaken for leaving an unfinished operation;
+    // navigating away from /admin while adminBusy is still guarded.
+    allowNavigation: adminMode
+      ? (current, next) =>
+          /^\/admin(?:\/|$)/.test(current.pathname) && /^\/admin(?:\/|$)/.test(next.pathname)
+      : undefined,
     canDiscard:
       (reviewDirty || drawerDirty || monthlyDirty) &&
       !operationBusy &&
@@ -1686,19 +1695,25 @@ export default function App() {
       : routeView;
   const routeContent = (
     <>
-      {progress.origin && !['home', 'monthly', 'service', 'revision'].includes(portalRouteView) && (
-        <div className="workspace-work-return">
-          <button
-            type="button"
-            className="text-button"
-            disabled={navigationLocked || monthlyDirty}
-            onClick={() => returnToWork()}
-          >
-            {progress.origin.label}
-          </button>
-          <span>保留原列表选择，打开时重新核验权限。</span>
-        </div>
-      )}
+      {progress.origin &&
+        !(
+          portalRouteView === 'documents' &&
+          documentsTarget?.fromDesk &&
+          progress.origin.route.view === 'workbench'
+        ) &&
+        !['home', 'monthly', 'service', 'revision'].includes(portalRouteView) && (
+          <div className="workspace-work-return">
+            <button
+              type="button"
+              className="text-button"
+              disabled={navigationLocked || monthlyDirty}
+              onClick={() => returnToWork()}
+            >
+              {progress.origin.label}
+            </button>
+            <span>保留原列表选择，打开时重新核验权限。</span>
+          </div>
+        )}
       <Suspense
         fallback={
           <div className="loading-block">
@@ -2005,7 +2020,7 @@ export default function App() {
             onAdmin={
               me?.permissions.manage_admin || me?.permissions.manage_firm
                 ? () => {
-                    if (!navigationLocked) void routerNavigate('/admin');
+                    if (!navigationLocked) void routerNavigate('/admin/companies');
                   }
                 : undefined
             }
@@ -2201,7 +2216,13 @@ export default function App() {
                 <div>
                   <strong>{session.user_name}</strong>
                   <span>
-                    <IdentityRole desk={activeWorkPerspective} session={session} profile={profile} me={me} unavailable={!!profileError} />
+                    <IdentityRole
+                      desk={activeWorkPerspective}
+                      session={session}
+                      profile={profile}
+                      me={me}
+                      unavailable={!!profileError}
+                    />
                   </span>
                 </div>
                 {session.mode === 'supabase' ? (
@@ -2259,6 +2280,8 @@ export default function App() {
             <button
               className="agent-topbar-assistant"
               aria-label="打开智能财税助手"
+              aria-description={currentRoleMeta.scopeBadge}
+              title={currentRoleMeta.scopeBadge}
               disabled={navigationLocked || !!modal || commandOpen || assistantOpen}
               onClick={openGlobalAssistant}
             >
@@ -2309,10 +2332,16 @@ export default function App() {
             {routeView !== 'insights' && (
               <WorkspaceContextBar
                 session={session}
-                companyName={routeUsesBook && detail?.book.id===bookId ? detail.book.company_name || detail.book.name : activeCompanyName}
+                companyName={
+                  routeUsesBook && detail?.book.id === bookId
+                    ? detail.book.company_name || detail.book.name
+                    : activeCompanyName
+                }
                 companies={profile?.companies}
                 companyId={workCompany}
-                period={routeUsesBook && detail?.book.id===bookId ? detail.book.period : workPeriod}
+                period={
+                  routeUsesBook && detail?.book.id === bookId ? detail.book.period : workPeriod
+                }
                 bookId={routeUsesBook ? bookId : workBook || undefined}
                 fixedBook={
                   routeView === 'documents' ||
@@ -2499,7 +2528,11 @@ export default function App() {
           onClose={() => setModal(null)}
         >
           <Suspense fallback={<p role="status">正在读取操作说明…</p>}>
-            <AccountingHelp local={session.mode==='local'} profile={profile} onDone={()=>setModal(null)} />
+            <AccountingHelp
+              local={session.mode === 'local'}
+              profile={profile}
+              onDone={() => setModal(null)}
+            />
           </Suspense>
         </Modal>
       )}

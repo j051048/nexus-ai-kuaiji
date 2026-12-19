@@ -260,7 +260,8 @@ function Chart({ data, save, catalog }: Section) {
             type="search"
             disabled={!!edit}
             aria-label="查找正式科目"
-            placeholder="编码、名称、拼音首字母"
+            placeholder="编码、名称或首字母"
+            title="按编码、科目名称或拼音首字母查找"
             value={query}
             onChange={(e) => {
               search(e.target.value);

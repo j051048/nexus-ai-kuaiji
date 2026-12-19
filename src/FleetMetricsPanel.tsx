@@ -42,6 +42,9 @@ type Driver = {
   aging: { zero_30: number; days_31_60: number; days_61_90: number; over_90: number } | null;
 };
 type Fleet = {
+  evidence_offset?: number;
+  evidence_version?: string;
+  can_trace?: boolean;
   contracts?: (Traced & {
     contract: string;
     vehicle: string;
@@ -97,18 +100,69 @@ export function FleetSources({
   bookId,
   period,
   group,
+  version,
 }: {
   session: Session;
   bookId: string;
   period: string;
-  group: Traced;
+  group: Traced & { id?: string; contract?: string; vehicle?: string; driver?: string };
+  version?: string;
 }) {
   const [id, pick] = useState('');
   const [error, fail] = useState('');
   const [busy, setBusy] = useState(false);
   const controller = useRef<AbortController>();
   useEffect(() => () => controller.current?.abort(), []);
-  const rows = group.evidence;
+  const [page, setPage] = useState<{ offset: number; rows: Evidence[] } | null>(null);
+  const offset = page?.offset ?? 0;
+  const rows = page?.rows ?? group.evidence;
+  async function turn(next: number) {
+    if (!version || busy) return;
+    const task = new AbortController();
+    controller.current = task;
+    setBusy(true);
+    fail('');
+    pick('');
+    try {
+      const params = new URLSearchParams({
+        book_id: bookId,
+        period,
+        evidence_offset: String(next),
+        evidence_version: version,
+      });
+      const result = await api<Fleet>('/reports/fleet?' + params, session, {
+        signal: task.signal,
+        force: true,
+      });
+      if (task.signal.aborted) return;
+      const target = group.id
+        ? result.vehicles.find((v) => v.id === group.id)
+        : result.contracts?.find(
+            (c) =>
+              c.contract === group.contract &&
+              c.vehicle === group.vehicle &&
+              c.driver === group.driver,
+          );
+      if (
+        !result.can_trace ||
+        result.book_id !== bookId ||
+        result.period !== period ||
+        result.evidence_offset !== next ||
+        result.evidence_version !== version ||
+        !target?.evidence?.length ||
+        target.source_count !== group.source_count
+      )
+        throw new Error('来源已变化，请刷新后查看');
+      setPage({ offset: next, rows: target.evidence });
+    } catch (e) {
+      if (!task.signal.aborted) {
+        setPage(null);
+        fail(errorMessage(e));
+      }
+    } finally {
+      if (!task.signal.aborted) setBusy(false);
+    }
+  }
   if (!rows?.length) return null;
   async function original(source: string) {
     if (busy) return;
@@ -142,15 +196,43 @@ export function FleetSources({
   return (
     <details className="fleet-trace">
       <summary>
-        查看来源 · 已显示 {rows.length} / {group.source_count ?? rows.length}
+        查看来源 ·{' '}
+        {offset ? `第 ${offset + 1}–${offset + rows.length} 条` : '已显示 ' + rows.length} /{' '}
+        {group.source_count ?? rows.length}
       </summary>
+      {version && (group.source_count ?? 0) > 100 && (
+        <div>
+          <button
+            type="button"
+            disabled={busy || offset === 0}
+            onClick={() => void turn(offset - 100)}
+          >
+            上一页来源
+          </button>
+          <button
+            type="button"
+            disabled={busy || offset + rows.length >= (group.source_count ?? 0)}
+            onClick={() => void turn(offset + 100)}
+          >
+            下一页来源
+          </button>
+        </div>
+      )}
       {rows.map((e, i) => (
         <div key={i}>
           <strong>
             {kinds[e.kind] ?? '本期发生'} {money(e.amount_cents)}
           </strong>
           <span>
-            {e.day} {e.original_ref || e.source_id}
+            {e.day}{' '}
+            {e.kind === 'fee'
+              ? '来源编号 '
+              : e.kind === 'lease'
+                ? '合同编号 '
+                : e.original_ref
+                  ? '仅有原件编号 '
+                  : '仅有来源编号 '}
+            {e.original_ref || e.source_id}
             {e.row_no != null ? ' · 第 ' + e.row_no + ' 行' : ''}
           </span>
           {e.kind === 'fee' && (
@@ -312,13 +394,20 @@ export function FleetMetricsPanel({
                     </td>
                     <td>{money(vehicle.contribution_cents)}</td>
                     <td>
-                      规费 {vehicle.fee_batch_ids.length} · 租赁 {vehicle.lease_contract_ids.length}{' '}
-                      · 成本 {vehicle.cost_batch_ids.length}
+                      {data.can_trace === false ? (
+                        '无来源明细权限'
+                      ) : (
+                        <>
+                          规费 {vehicle.fee_batch_ids.length} · 租赁{' '}
+                          {vehicle.lease_contract_ids.length} · 成本 {vehicle.cost_batch_ids.length}
+                        </>
+                      )}
                       <FleetSources
                         session={session}
                         bookId={bookId}
                         period={period}
                         group={vehicle}
+                        version={data.evidence_version}
                       />
                     </td>
                   </tr>
@@ -353,6 +442,7 @@ export function FleetMetricsPanel({
                             bookId={bookId}
                             period={period}
                             group={r}
+                            version={data.evidence_version}
                           />
                         </td>
                         <td>{r.vehicle}</td>

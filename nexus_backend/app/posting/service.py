@@ -745,8 +745,12 @@ class PostingService:
             voucher = conn.execute("SELECT * FROM vouchers WHERE id=?", (voucher_id,)).fetchone()
             if not voucher:
                 raise AccountingError("凭证不存在", 404)
-            self._book(conn, actor, voucher["book_id"])
-            return self._voucher_view(conn, voucher_id)
+            from .originals import linked_originals
+
+            book, _ = self._book(conn, actor, voucher["book_id"])
+            result = self._voucher_view(conn, voucher_id)
+            result["originals"] = linked_originals(conn, actor, book, voucher)
+            return result
 
     def trial_balance(self, actor, book_id, as_of=None):
         with self.db.transaction(actor=actor) as conn:
@@ -1473,29 +1477,44 @@ class PostingService:
         from ..opening.foundation import archives_for
 
         with self.db.transaction(actor=actor) as conn:
-            book,_=self._book(conn,actor,book_id)
-            binding=self._binding(conn,book_id)
-            rows=conn.execute(
+            book, _ = self._book(conn, actor, book_id)
+            binding = self._binding(conn, book_id)
+            rows = conn.execute(
                 "SELECT aux_json FROM opening_lines WHERE package_version_id=? UNION "
                 "SELECT l.aux_json FROM voucher_lines l JOIN vouchers v ON v.id=l.voucher_id "
                 "WHERE v.book_id=? AND v.firm_id=? AND v.company_id=? AND v.period=?",
-                (binding["package_version_id"],book_id,actor.firm_id,book["company_id"],book["period"]),
+                (
+                    binding["package_version_id"],
+                    book_id,
+                    actor.firm_id,
+                    book["company_id"],
+                    book["period"],
+                ),
             ).fetchall()
-            keys=set()
+            keys = set()
             for row in rows:
-                aux=json.loads(row["aux_json"] or "{}")
-                if not isinstance(aux,dict):
-                    raise AccountingError("辅助项目记录格式不正确，请核对原凭证",409)
-                for k,value in aux.items():
-                    if isinstance(value,str) and value.strip():
-                        keys.add((k,value))
-            known={(r["kind"],r["id"]):r for r in archives_for(conn,actor,book)} if keys else {}
-            choices=[]
-            for kind,value in sorted(keys):
-                ref=known.get((kind,value),{})
-                choices.append(dict(kind=kind,id=value,name=ref.get("name") or value,
-                                    code=ref.get("code") or "",active=bool(ref.get("active"))))
-            return {"scope":self._read_scope(book),"choices":choices}
+                aux = json.loads(row["aux_json"] or "{}")
+                if not isinstance(aux, dict):
+                    raise AccountingError("辅助项目记录格式不正确，请核对原凭证", 409)
+                for k, value in aux.items():
+                    if isinstance(value, str) and value.strip():
+                        keys.add((k, value))
+            known = (
+                {(r["kind"], r["id"]): r for r in archives_for(conn, actor, book)} if keys else {}
+            )
+            choices = []
+            for kind, value in sorted(keys):
+                ref = known.get((kind, value), {})
+                choices.append(
+                    dict(
+                        kind=kind,
+                        id=value,
+                        name=ref.get("name") or value,
+                        code=ref.get("code") or "",
+                        active=bool(ref.get("active")),
+                    )
+                )
+            return {"scope": self._read_scope(book), "choices": choices}
 
     def aux_ledger(self, actor, book_id, auxiliary_values):
         with self.db.transaction(actor=actor) as conn:

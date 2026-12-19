@@ -47,6 +47,7 @@ export async function formalFixture(
   request: APIRequestContext,
   zeroActivity = false,
   namePrefix = '正式账簿虚构',
+  withProject = false,
 ) {
   const headers = await identity(request, 'accountant');
   const finance = await identity(request, 'finance');
@@ -97,10 +98,7 @@ export async function formalFixture(
       },
     }),
   );
-  const reviewerSession = await checked(
-    await request.get('/api/session?persona=reviewer'),
-    200,
-  );
+  const reviewerSession = await checked(await request.get('/api/session?persona=reviewer'), 200);
   await checked(
     await request.post(`/api/opening/policies/${policy.id}/approve`, {
       headers: { Authorization: `Bearer ${reviewerSession.token}` },
@@ -108,6 +106,14 @@ export async function formalFixture(
     }),
     200,
   );
+  const project = withProject
+    ? await checked(
+        await request.post(`/api/books/${book.id}/ledger/entities`, {
+          headers,
+          data: { kind: 'project', name: '维修专项', code: 'XM01' },
+        }),
+      )
+    : null;
   const accounts: { id: string; code: string; name: string }[] = [];
   for (const item of [
     { code: '1002', name: '虚构银行存款', category: 'asset', normal_balance: 'debit' },
@@ -119,6 +125,7 @@ export async function formalFixture(
           headers,
           data: {
             ...item,
+            ...(project && item.code === '2202' ? { auxiliary_requirements: ['project'] } : {}),
             ledger_id: ledger.id,
             effective_from: '2026-01',
             effective_to: '2026-12',
@@ -141,6 +148,7 @@ export async function formalFixture(
         reason: '虚构期初金额，用独立身份审核',
         lines: accounts.map((account, index) => ({
           account_id: account.id,
+          ...(project && index === 1 ? { auxiliary_values: { project: project.id } } : {}),
           account_version: 1,
           year_opening: '0.00',
           ytd_debit: !zeroActivity && index === 0 ? '10000.00' : '0.00',
@@ -190,6 +198,7 @@ export async function formalFixture(
         reason: '虚构资料会计复核后正式记账',
         lines: accounts.map((account, index) => ({
           account_id: account.id,
+          ...(project && index === 1 ? { auxiliary_values: { project: project.id } } : {}),
           account_version: 1,
           debit: index === 0 ? '100.00' : '0.00',
           credit: index === 1 ? '100.00' : '0.00',

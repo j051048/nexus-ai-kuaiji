@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -8,13 +8,17 @@ import {
   Eye,
   EyeOff,
   History,
+  LayoutDashboard,
   LogOut,
+  Menu,
   Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Users,
+  X,
 } from 'lucide-react';
 import { api, errorMessage } from './api';
 import { EmptyState, Modal, PageControls, Spinner } from './AppPrimitives';
@@ -22,6 +26,8 @@ import { BusinessOrganization } from './BusinessOrganization';
 import { AdminMembers } from './AdminMembers';
 import { AdminAudit } from './AdminAudit';
 import { AccountIdentity } from './AccountIdentity';
+import { AdminOverview, CompanyStatusBadge } from './AdminOverview';
+import AdminRoles from './AdminRoles';
 import type { Me, Session } from './types';
 import {
   canOpenAdmin,
@@ -31,6 +37,7 @@ import {
   type CompanyStatus,
 } from './admin-types';
 import './admin.css';
+import './admin-shell.css';
 
 const AdminAIControls = lazy(() => import('./AdminAIControls'));
 const AdminOnboarding = lazy(() => import('./AdminOnboarding'));
@@ -54,40 +61,147 @@ export default function AdminWorkspace({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const companyId = location.pathname.match(/^\/admin\/organizations\/([^/]+)\/?$/)?.[1] ?? '';
+  const pathname = location.pathname.replace(/\/+$/, '') || '/admin';
+  const companyId = pathname.match(/^\/admin\/(?:organizations|companies)\/([^/]+)$/)?.[1] ?? '';
   const section =
-    location.pathname === '/admin/members'
+    pathname === '/admin/members' && me.permissions.manage_firm
       ? 'members'
-      : location.pathname === '/admin/fsc-rules'
-        ? 'rules'
-        : location.pathname === '/admin/audit'
-          ? 'audit'
-          : 'companies';
+      : pathname === '/admin/roles' && me.permissions.manage_firm
+        ? 'roles'
+        : pathname === '/admin/fsc-rules'
+          ? 'rules'
+          : pathname === '/admin/audit'
+            ? 'audit'
+            : companyId
+              ? 'company'
+              : pathname === '/admin/companies'
+                ? 'companies'
+                : 'overview';
   const [busy, setBusy] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
+  const [overviewCreate, setOverviewCreate] = useState(false);
   useEffect(() => {
     onBusyChange(busy);
     return () => onBusyChange(false);
   }, [busy, onBusyChange]);
+  useEffect(() => {
+    setNavOpen(false);
+  }, [location.pathname]);
   const allowed = canOpenAdmin(me.permissions) && !!session.firm_id;
   const go = (path: string) => {
     if (!busy) void navigate(path);
   };
+  const pageTitle =
+    section === 'members'
+      ? '共享中心人员'
+      : section === 'roles'
+        ? '角色与权限'
+        : section === 'rules'
+          ? '业态与绿通规则'
+          : section === 'audit'
+            ? '操作记录'
+            : section === 'company'
+              ? '企业详情'
+              : section === 'companies'
+                ? '企业档案'
+                : '总览';
+  const navItems = [
+    {
+      key: 'overview',
+      label: '总览工作台',
+      path: '/admin',
+      group: '工作台',
+      icon: <LayoutDashboard size={17} />,
+      active: section === 'overview',
+    },
+    {
+      key: 'companies',
+      label: '企业档案',
+      path: '/admin/companies',
+      group: '组织管理',
+      icon: <Building2 size={17} />,
+      active: section === 'companies' || section === 'company',
+    },
+    ...(me.permissions.manage_firm
+      ? [
+          {
+            key: 'members',
+            label: '共享中心人员',
+            path: '/admin/members',
+            group: '组织管理',
+            icon: <Users size={17} />,
+            active: section === 'members',
+          },
+          {
+            key: 'roles',
+            label: '角色与权限',
+            path: '/admin/roles',
+            group: '组织管理',
+            icon: <ShieldCheck size={17} />,
+            active: section === 'roles',
+          },
+        ]
+      : []),
+    {
+      key: 'rules',
+      label: '业态与绿通规则',
+      path: '/admin/fsc-rules',
+      group: '组织管理',
+      icon: <SlidersHorizontal size={17} />,
+      active: section === 'rules',
+    },
+    {
+      key: 'audit',
+      label: '操作记录',
+      path: '/admin/audit',
+      group: '安全与审计',
+      icon: <History size={17} />,
+      active: section === 'audit',
+    },
+  ];
+  const navGroups = Array.from(new Set(navItems.map((item) => item.group)));
   return (
     <div className="admin-shell">
-      <header className="admin-header">
-        <button
-          className="admin-brand"
-          disabled={busy}
-          onClick={() => go('/admin')}
-          aria-label="管理后台首页"
-        >
-          <span className="admin-brand-mark">衡</span>
-          <span>
-            衡账 <small>共享中心配置台</small>
-          </span>
-        </button>
-        <div className="admin-header-actions">
-          {me.firms.length > 1 ? (
+      <div
+        className={`admin-sidebar-backdrop${navOpen ? ' is-open' : ''}`}
+        aria-hidden="true"
+        onClick={() => setNavOpen(false)}
+      />
+      <aside
+        id="admin-sidebar"
+        className={`admin-sidebar${navOpen ? ' is-open' : ''}`}
+        aria-label="后台侧边导航"
+      >
+        <div className="admin-sidebar-head">
+          <button
+            className="admin-sidebar-brand"
+            type="button"
+            disabled={busy}
+            onClick={() => go('/admin')}
+            aria-label="管理后台首页"
+          >
+            <span className="admin-brand-mark">衡</span>
+            <span className="admin-brand-copy">
+              <strong>衡账</strong>
+              <small>共享中心配置台</small>
+            </span>
+          </button>
+          <button
+            className="admin-sidebar-close"
+            type="button"
+            aria-label="收起导航菜单"
+            onClick={() => setNavOpen(false)}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="admin-firm-switcher">
+          <span className="admin-firm-switcher-label">当前共享中心</span>
+          <strong className="admin-firm-name" title={session.firm_name}>
+            {session.firm_name}
+          </strong>
+          {me.firms.length > 1 && (
             <select
               aria-label="切换集团共享中心"
               value={session.firm_id ?? ''}
@@ -103,81 +217,145 @@ export default function AdminWorkspace({
                 </option>
               ))}
             </select>
-          ) : (
-            <span className="admin-firm-name">{session.firm_name}</span>
           )}
-          <button
-            className="button secondary small"
-            disabled={busy}
-            onClick={() => go('/workspace/home')}
-          >
-            <ArrowUpRight size={15} />
-            共享财务工作台
-          </button>
-          <button
-            className="icon-button"
-            aria-label="退出登录"
-            disabled={busy || loading}
-            onClick={() => void onLogout()}
-          >
-            <LogOut size={17} />
-          </button>
         </div>
-      </header>
-      <AccountIdentity session={session} me={me} administration />
-      {!allowed ? (
-        <main className="admin-main">
-          <EmptyState title="当前账号没有管理后台权限" icon={<ShieldCheck size={28} />}>
-            请联系本事务所负责人授权。你仍可返回本人获授权的工作台。
-          </EmptyState>
-          <button className="button secondary" onClick={() => go('/workspace/home')}>
-            返回工作台
-          </button>
-        </main>
-      ) : (
-        <>
+
+        {allowed && (
           <nav className="admin-nav" aria-label="管理后台导航">
-            <button
-              className={section === 'companies' ? 'active' : ''}
-              disabled={busy}
-              onClick={() => go('/admin')}
-            >
-              <Building2 size={16} />
-              子公司档案
-            </button>
-            {me.permissions.manage_firm && (
-              <button
-                className={section === 'members' ? 'active' : ''}
-                disabled={busy}
-                onClick={() => go('/admin/members')}
-              >
-                <Users size={16} />
-                共享中心人员
-              </button>
-            )}
-            <button
-              className={section === 'rules' ? 'active' : ''}
-              disabled={busy}
-              onClick={() => go('/admin/fsc-rules')}
-            >
-              <SlidersHorizontal size={16} />
-              业态与绿通规则
-            </button>
-            <button
-              className={section === 'audit' ? 'active' : ''}
-              disabled={busy}
-              onClick={() => go('/admin/audit')}
-            >
-              <History size={16} />
-              操作记录
-            </button>
+            {navGroups.map((group) => (
+              <div className="admin-nav-group" key={group}>
+                <span className="admin-nav-label">{group}</span>
+                {navItems
+                  .filter((item) => item.group === group)
+                  .map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      className={item.active ? 'active' : ''}
+                      aria-current={item.active ? 'page' : undefined}
+                      disabled={busy}
+                      onClick={() => go(item.path)}
+                    >
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </button>
+                  ))}
+              </div>
+            ))}
           </nav>
+        )}
+
+        <div className="admin-sidebar-foot">
+          <span className="admin-sidebar-foot-mark">
+            <ShieldCheck size={15} />
+          </span>
+          <p>
+            企业权限独立校验
+            <span>原始资料与操作历史保留</span>
+          </p>
+        </div>
+      </aside>
+
+      <div className="admin-workspace">
+        <header className="admin-topbar">
+          <div className="admin-topbar-left">
+            <button
+              className="admin-menu-button"
+              type="button"
+              aria-label={navOpen ? '关闭导航菜单' : '打开导航菜单'}
+              aria-expanded={navOpen}
+              aria-controls="admin-sidebar"
+              onClick={() => setNavOpen((open) => !open)}
+            >
+              <Menu size={19} />
+            </button>
+            <div className="admin-breadcrumb" aria-label="当前位置">
+              <span className="admin-breadcrumb-root">管理后台</span>
+              <ChevronRight size={13} aria-hidden="true" />
+              {section === 'company' ? (
+                <>
+                  <button type="button" disabled={busy} onClick={() => go('/admin/companies')}>
+                    企业档案
+                  </button>
+                  <ChevronRight size={13} aria-hidden="true" />
+                  <span className="is-current">企业详情</span>
+                </>
+              ) : (
+                <span className="is-current">{pageTitle}</span>
+              )}
+            </div>
+          </div>
+
+          <div className="admin-topbar-right">
+            <AccountIdentity session={session} me={me} administration />
+            <span className="admin-topbar-divider" aria-hidden="true" />
+            <button
+              className="button secondary small admin-workbench-link"
+              type="button"
+              aria-label="共享财务工作台"
+              title="共享财务工作台"
+              disabled={busy}
+              onClick={() => go('/workspace/home')}
+            >
+              <ArrowUpRight size={15} />
+              <span>共享财务工作台</span>
+            </button>
+            <button
+              className="icon-button admin-logout"
+              type="button"
+              aria-label="退出登录"
+              title="退出登录"
+              disabled={busy || loading}
+              onClick={() => void onLogout()}
+            >
+              <LogOut size={17} />
+            </button>
+          </div>
+        </header>
+
+        {!allowed ? (
           <main className="admin-main">
-            {section === 'members' && me.permissions.manage_firm ? (
+            <EmptyState title="当前账号没有管理后台权限" icon={<ShieldCheck size={28} />}>
+              请联系本事务所负责人授权。你仍可返回本人获授权的工作台。
+            </EmptyState>
+            <button
+              className="button secondary"
+              type="button"
+              onClick={() => go('/workspace/home')}
+            >
+              返回工作台
+            </button>
+          </main>
+        ) : section === 'overview' ? (
+          <main className="admin-main admin-main-overview">
+            <AdminOverview
+              session={session}
+              me={me}
+              canCreate={me.permissions.create_company}
+              busy={busy}
+              onOpenCompany={(id) => go(`/admin/organizations/${encodeURIComponent(id)}`)}
+              onNavigate={go}
+              onCreate={() => setOverviewCreate(true)}
+            />
+          </main>
+        ) : (
+          <main className="admin-main">
+            {section === 'members' ? (
               <>
                 <AdminHeading
                   title="共享中心人员与分管矩阵"
                   description="共享中心负责人与管理员总管全集团子公司；分管核算会计与复核主管按授权具体子公司隔离操作。"
+                  action={
+                    <button
+                      className="button secondary small"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => go('/admin/roles')}
+                    >
+                      <ShieldCheck size={15} />
+                      查看角色与权限
+                    </button>
+                  }
                 />
                 <AdminMembers
                   key={`firm:${session.scope_key}`}
@@ -186,6 +364,8 @@ export default function AdminWorkspace({
                   onBusy={setBusy}
                 />
               </>
+            ) : section === 'roles' ? (
+              <AdminRoles session={session} busy={busy} onNavigate={go} />
             ) : section === 'rules' ? (
               <>
                 <AdminHeading
@@ -211,14 +391,14 @@ export default function AdminWorkspace({
                 />
                 <AdminAudit session={session} />
               </>
-            ) : companyId ? (
+            ) : section === 'company' && companyId ? (
               <CompanyDetail
                 key={companyId}
                 session={session}
                 companyId={companyId}
                 firmManager={me.permissions.manage_firm === true}
                 onBusy={setBusy}
-                onBack={() => go('/admin')}
+                onBack={() => go('/admin/companies')}
                 onWork={() => go(`/workspace/home?company=${encodeURIComponent(companyId)}`)}
               />
             ) : (
@@ -230,11 +410,20 @@ export default function AdminWorkspace({
               />
             )}
           </main>
-        </>
+        )}
+      </div>
+
+      {overviewCreate && (
+        <CompanyForm
+          session={session}
+          onBusy={setBusy}
+          onClose={() => setOverviewCreate(false)}
+          onSaved={(company) => {
+            setOverviewCreate(false);
+            void navigate(`/admin/organizations/${encodeURIComponent(company.id)}?tab=overview`);
+          }}
+        />
       )}
-      <footer className="admin-footer">
-        企业权限独立校验 · 原始资料与操作历史保留 · 会计审核后导出
-      </footer>
     </div>
   );
 }
@@ -271,10 +460,13 @@ function CompanyList({
   onBusy: (busy: boolean) => void;
   onOpen: (id: string) => void;
 }) {
-  const [search, setSearch] = useState('');
-  const [query, setQuery] = useState('');
-  const [status, setStatus] = useState('');
-  const [offset, setOffset] = useState(0);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawStatus = searchParams.get('status') ?? '';
+  const status = rawStatus in companyStatusLabels ? rawStatus : '';
+  const query = ((searchParams.get('q') ?? searchParams.get('search') ?? '') || '').trim();
+  const rawOffset = Number(searchParams.get('offset') ?? '0');
+  const offset = Number.isInteger(rawOffset) && rawOffset > 0 ? rawOffset : 0;
+  const [search, setSearch] = useState(query);
   const [revision, setRevision] = useState(0);
   const [data, setData] = useState<{
     companies: AdminCompany[];
@@ -286,6 +478,21 @@ function CompanyList({
   const [create, setCreate] = useState(false);
   const [createdName, setCreatedName] = useState('');
   const [loading, setLoading] = useState(true);
+
+  const updateParams = (changes: Record<string, string | number | null>) => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('search');
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null || value === '') next.delete(key);
+      else next.set(key, String(value));
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  useEffect(() => {
+    setSearch(query);
+  }, [query]);
+
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
@@ -311,14 +518,22 @@ function CompanyList({
       });
     return () => controller.abort();
   }, [session, query, status, offset, revision]);
+
+  const resetFilters = () => {
+    setSearch('');
+    updateParams({ q: null, status: null, offset: null });
+  };
+
+  const hasFilters = !!(query || status || search);
+
   return (
     <>
       <AdminHeading
         title="企业管理"
-        description="从一家企业开始，清晰管理每个人的职责与访问范围。"
+        description="集中管理企业档案、服务状态与访问范围。"
         action={
           canCreate && (
-            <button className="button primary" onClick={() => setCreate(true)}>
+            <button className="button primary" type="button" onClick={() => setCreate(true)}>
               <Plus size={16} />
               新建企业
             </button>
@@ -327,10 +542,11 @@ function CompanyList({
       />
       <form
         className="admin-filters"
+        role="search"
+        aria-label="筛选企业"
         onSubmit={(event) => {
           event.preventDefault();
-          setQuery(search.trim());
-          setOffset(0);
+          updateParams({ q: search.trim(), status: status || null, offset: null });
         }}
       >
         <label className="admin-search">
@@ -347,8 +563,11 @@ function CompanyList({
           aria-label="企业状态"
           value={status}
           onChange={(event) => {
-            setStatus(event.target.value);
-            setOffset(0);
+            updateParams({
+              q: search.trim(),
+              status: event.target.value || null,
+              offset: null,
+            });
           }}
         >
           <option value="">全部状态</option>
@@ -361,6 +580,11 @@ function CompanyList({
         <button className="button secondary" type="submit">
           查询
         </button>
+        {hasFilters && (
+          <button className="admin-filter-reset" type="button" onClick={resetFilters}>
+            重置
+          </button>
+        )}
         <button
           className="icon-button"
           type="button"
@@ -381,51 +605,103 @@ function CompanyList({
         </p>
       )}
       {loading ? (
-        <div className="loading-block">
-          <Spinner />
-          正在读取企业…
+        <div className="admin-table-card">
+          <div className="admin-table-loading loading-block" role="status">
+            <Spinner />
+            正在读取企业…
+          </div>
         </div>
       ) : data?.companies.length ? (
-        <div className="admin-company-list">
-          {data.companies.map((company) => (
-            <button
-              className="admin-company-card"
-              key={company.id}
-              onClick={() => onOpen(company.id)}
-            >
-              <span className="admin-company-icon">
-                <Building2 size={23} />
-              </span>
-              <span className="admin-company-name">
-                <strong>{company.name}</strong>
-                <span>{company.tax_id || '尚未填写税号'}</span>
-              </span>
-              <span className={`admin-status ${company.status}`}>
-                {companyStatusLabels[company.status]}
-              </span>
-              <span className="admin-company-count">
-                {company.member_count} 位成员 · {company.book_count} 个账期
-              </span>
-              <ChevronRight size={18} />
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="admin-table-card">
+            <div className="admin-table-caption">
+              <div>
+                <strong>企业列表</strong>
+                <span>共 {data.total} 家</span>
+              </div>
+              {query && <span className="admin-table-query">搜索“{query}”</span>}
+            </div>
+            <div className="admin-table-scroll">
+              <table className="admin-company-table">
+                <caption className="admin-sr-only">企业列表，共 {data.total} 家</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">企业名称</th>
+                    <th scope="col">服务状态</th>
+                    <th scope="col">成员</th>
+                    <th scope="col">账套</th>
+                    <th scope="col">
+                      <span className="admin-sr-only">操作</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.companies.map((company) => (
+                    <tr
+                      className="admin-company-card"
+                      key={company.id}
+                      onClick={() => onOpen(company.id)}
+                    >
+                      <td className="admin-company-cell-main">
+                        <span className="admin-company-icon">
+                          <Building2 size={19} />
+                        </span>
+                        <span className="admin-company-name">
+                          <button
+                            type="button"
+                            className="admin-company-link"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onOpen(company.id);
+                            }}
+                          >
+                            {company.name}
+                          </button>
+                          <span>{company.tax_id || '尚未填写税号'}</span>
+                        </span>
+                      </td>
+                      <td className="admin-company-cell-status" data-label="服务状态">
+                        <CompanyStatusBadge status={company.status} />
+                      </td>
+                      <td className="admin-company-cell-number" data-label="成员">
+                        <strong>{company.member_count}</strong>
+                        <span>位成员</span>
+                      </td>
+                      <td className="admin-company-cell-number" data-label="账套">
+                        <strong>{company.book_count}</strong>
+                        <span>个账套</span>
+                      </td>
+                      <td className="admin-company-cell-action">
+                        <span className="admin-row-action">
+                          查看详情
+                          <ChevronRight size={16} />
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <PageControls
+            label="企业"
+            busy={loading}
+            page={{ ...data, has_more: data.offset + data.limit < data.total }}
+            onPage={(nextOffset) => updateParams({ offset: nextOffset || null })}
+          />
+        </>
       ) : (
         !error && (
-          <EmptyState title="没有符合条件的企业">
-            {canCreate
-              ? '新建企业后，可以开通员工账号并分配账套权限。'
-              : '当前没有可管理企业，请联系事务所负责人。'}
-          </EmptyState>
+          <div className="admin-table-empty">
+            <EmptyState title="没有符合条件的企业">
+              {query || status
+                ? '请调整搜索关键词或筛选条件，或点击“重置”查看全部企业。'
+                : canCreate
+                  ? '新建企业后，可以开通员工账号并分配账套权限。'
+                  : '当前没有可管理企业，请联系事务所负责人。'}
+            </EmptyState>
+          </div>
         )
-      )}
-      {data && (
-        <PageControls
-          label="企业"
-          busy={loading}
-          page={{ ...data, has_more: data.offset + data.limit < data.total }}
-          onPage={setOffset}
-        />
       )}
       {create && (
         <CompanyForm
@@ -436,9 +712,7 @@ function CompanyList({
             setCreate(false);
             setCreatedName(company.name);
             setSearch(company.name);
-            setQuery(company.name);
-            setStatus('');
-            setOffset(0);
+            updateParams({ q: company.name, status: null, offset: null });
             setRevision((value) => value + 1);
           }}
         />
@@ -446,6 +720,17 @@ function CompanyList({
     </>
   );
 }
+
+const detailTabs = [
+  'overview',
+  'members',
+  'departments',
+  'books',
+  'workflow',
+  'ai',
+  'audit',
+] as const;
+type DetailTab = (typeof detailTabs)[number];
 
 function CompanyDetail({
   session,
@@ -464,27 +749,22 @@ function CompanyDetail({
 }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const requestedTab = new URLSearchParams(location.search).get('tab') ?? 'members';
-  const initialTab = [
-    'setup',
-    'members',
-    'departments',
-    'books',
-    'workflow',
-    'ai',
-    'audit',
-  ].includes(requestedTab)
-    ? requestedTab
-    : 'members';
+  const requestedTab = new URLSearchParams(location.search).get('tab');
+  const initialTab: DetailTab =
+    requestedTab === 'setup'
+      ? 'overview'
+      : detailTabs.includes(requestedTab as DetailTab)
+        ? (requestedTab as DetailTab)
+        : 'overview';
   const [detail, setDetail] = useState<AdminCompanyDetail>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState(initialTab);
+  const [tab, setTab] = useState<DetailTab>(initialTab);
   useEffect(() => {
     setTab(initialTab);
     setRevealedTaxId('');
   }, [initialTab, companyId]);
-  function changeTab(value: string) {
+  function changeTab(value: DetailTab) {
     setTab(value);
     void navigate({ pathname: location.pathname, search: `?tab=${value}` }, { replace: true });
   }
@@ -541,9 +821,12 @@ function CompanyDetail({
       setRevealBusy(false);
     }
   }
+  const pendingTotal = detail
+    ? Object.values(detail.pending_counts).reduce((sum, value) => sum + value, 0)
+    : 0;
   return (
     <>
-      <button className="text-button admin-back" disabled={busy} onClick={onBack}>
+      <button className="text-button admin-back admin-detail-back" disabled={busy} onClick={onBack}>
         <ArrowLeft size={15} />
         企业列表
       </button>
@@ -566,124 +849,67 @@ function CompanyDetail({
       ) : (
         detail && (
           <>
-            <AdminHeading
-              title={detail.company.name}
-              description={`税号：${revealedTaxId || detail.company.tax_id || '未填写'} · ${companyStatusLabels[detail.company.status]}`}
-              action={
-                <div className="admin-inline-actions">
-                  <button
-                    className="button"
-                    disabled={busy || revealBusy}
-                    onClick={() => {
-                      if (revealedTaxId) setRevealedTaxId('');
-                      else void revealTaxId();
-                    }}
-                  >
-                    {revealedTaxId ? <EyeOff size={15} /> : <Eye size={15} />}
-                    {revealedTaxId ? '隐藏完整税号' : '显示完整税号'}
-                  </button>
-                  <button
-                    className="icon-button"
-                    aria-label="刷新企业详情"
-                    disabled={busy}
-                    onClick={() =>
-                      void reload().catch((failure) => setError(errorMessage(failure)))
-                    }
-                  >
-                    <RefreshCw size={16} />
-                  </button>
-                  <button
-                    className="button primary"
-                    disabled={busy || detail.company.status !== 'active'}
-                    onClick={onWork}
-                  >
-                    <ArrowUpRight size={16} />
-                    进入工作台
-                  </button>
+            <section
+              className="admin-card admin-detail-header"
+              aria-labelledby="admin-company-title"
+            >
+              <div className="admin-detail-identity">
+                <span className="admin-detail-company-icon" aria-hidden="true">
+                  <Building2 size={22} />
+                </span>
+                <div>
+                  <div className="admin-detail-title-row">
+                    <h1 id="admin-company-title">{detail.company.name}</h1>
+                    <CompanyStatusBadge status={detail.company.status} />
+                  </div>
+                  <p>集中管理企业资料、开通进度与业务配置。</p>
                 </div>
-              }
-            />
-            <section className="admin-summary">
-              <div>
-                <strong>{detail.members.length}</strong>
-                <span>企业成员</span>
               </div>
-              <div>
-                <strong>{detail.departments.length}</strong>
-                <span>部门</span>
-              </div>
-              <div>
-                <strong>{detail.books.length}</strong>
-                <span>账期记录</span>
-              </div>
-              <div className="admin-lifecycle-actions">
-                <button
-                  className="button secondary small"
-                  disabled={busy}
-                  onClick={() => setEdit(true)}
-                >
+              <div className="admin-inline-actions admin-detail-actions">
+                <button className="button secondary" disabled={busy} onClick={() => setEdit(true)}>
                   修改企业资料
                 </button>
-                {detail.company.can_change_status &&
-                  (detail.company.status === 'active' ? (
-                    <button
-                      className="button secondary small"
-                      disabled={busy}
-                      onClick={() => setTargetStatus('suspended')}
-                    >
-                      暂停服务
-                    </button>
-                  ) : (
-                    <button
-                      className="button secondary small"
-                      disabled={busy}
-                      onClick={() => setTargetStatus('active')}
-                    >
-                      恢复服务
-                    </button>
-                  ))}
-                {detail.company.can_change_status && detail.company.status !== 'archived' && (
-                  <button
-                    className="button secondary small"
-                    disabled={busy}
-                    onClick={() => setTargetStatus('archived')}
-                  >
-                    归档企业
-                  </button>
-                )}
+                <button
+                  className="button primary"
+                  disabled={busy || detail.company.status !== 'active'}
+                  onClick={onWork}
+                >
+                  <ArrowUpRight size={16} />
+                  进入工作台
+                </button>
+                <button
+                  className="icon-button"
+                  aria-label="刷新企业详情"
+                  disabled={busy}
+                  onClick={() => void reload().catch((failure) => setError(errorMessage(failure)))}
+                >
+                  <RefreshCw size={16} />
+                </button>
               </div>
             </section>
             {detail.company.status !== 'active' && (
-              <p className="admin-info" role="status">
+              <p className="admin-info admin-detail-notice" role="status">
                 此企业已{detail.company.status === 'archived' ? '归档' : '暂停'}
                 。业务处理与授权变更已停止，原始资料和操作历史继续保留。
               </p>
             )}
-            {detail.company.status === 'active' && tab !== 'setup' && (
-              <div className="admin-setup-prompt">
-                <span>首次接入或人员变动后，按清单核对提交、审批与会计分工。</span>
-                <button
-                  className="button secondary small"
-                  disabled={busy}
-                  onClick={() => changeTab('setup')}
-                >
-                  查看开通清单
-                </button>
-              </div>
-            )}
-            <div className="admin-tabs" role="tablist" aria-label="企业管理内容">
-              {[
-                ['setup', '开通清单'],
-                ['members', '人员与权限'],
-                ['departments', '部门与审批'],
-                ['books', '账套分工'],
-                ['workflow', '流程编排'],
-                ['ai', firmManager ? 'AI用量与控制' : '智能识别与隐私'],
-                ['audit', '操作记录'],
-              ].map(([key, label]) => (
+            <div className="admin-detail-tabs" role="tablist" aria-label="企业管理内容">
+              {(
+                [
+                  ['overview', '概览'],
+                  ['members', '人员与权限'],
+                  ['departments', '部门与审批'],
+                  ['books', '账套分工'],
+                  ['workflow', '流程编排'],
+                  ['ai', firmManager ? 'AI用量与控制' : '智能识别与隐私'],
+                  ['audit', '操作记录'],
+                ] as const
+              ).map(([key, label]) => (
                 <button
                   key={key}
                   role="tab"
+                  id={`admin-tab-${key}`}
+                  aria-controls="admin-detail-panel"
                   aria-selected={tab === key}
                   disabled={busy}
                   onClick={() => changeTab(key)}
@@ -692,13 +918,102 @@ function CompanyDetail({
                 </button>
               ))}
             </div>
-            <section className="admin-panel" role="tabpanel">
-              {tab === 'setup' ? (
+            {tab === 'overview' ? (
+              <div
+                className="admin-detail-overview"
+                id="admin-detail-panel"
+                role="tabpanel"
+                aria-labelledby="admin-tab-overview"
+              >
+                <section
+                  className="admin-card admin-detail-facts"
+                  aria-labelledby="company-facts-title"
+                >
+                  <div className="admin-card-head">
+                    <div>
+                      <h2 id="company-facts-title">企业信息</h2>
+                      <p>企业基础资料与当前服务状态。</p>
+                    </div>
+                    <span className="admin-card-count">基础资料</span>
+                  </div>
+                  <div className="admin-detail-table-wrap">
+                    <table className="admin-detail-table admin-detail-facts-table">
+                      <tbody>
+                        <tr>
+                          <th scope="row">企业名称</th>
+                          <td>
+                            <strong className="admin-detail-company-name">
+                              {detail.company.name}
+                            </strong>
+                          </td>
+                          <th scope="row">服务状态</th>
+                          <td>
+                            <CompanyStatusBadge status={detail.company.status} />
+                          </td>
+                        </tr>
+                        <tr>
+                          <th scope="row">统一社会信用代码</th>
+                          <td>
+                            <div className="admin-detail-tax">
+                              <code className="admin-tax-value">
+                                {revealedTaxId || detail.company.tax_id || '尚未填写'}
+                              </code>
+                              {detail.company.tax_id && (
+                                <button
+                                  className="text-button admin-detail-reveal"
+                                  disabled={busy || revealBusy}
+                                  onClick={() => {
+                                    if (revealedTaxId) setRevealedTaxId('');
+                                    else void revealTaxId();
+                                  }}
+                                >
+                                  {revealedTaxId ? <EyeOff size={14} /> : <Eye size={14} />}
+                                  {revealedTaxId ? '隐藏完整税号' : '显示完整税号'}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                          <th scope="row">待处理工作</th>
+                          <td>
+                            <span
+                              className={`admin-detail-pending${
+                                pendingTotal > 0 ? ' is-pending' : ''
+                              }`}
+                            >
+                              {pendingTotal} 项
+                            </span>
+                          </td>
+                        </tr>
+                        <tr>
+                          <th scope="row">企业成员</th>
+                          <td>
+                            <strong className="admin-detail-number">{detail.members.length}</strong>
+                            <span className="admin-detail-unit">位成员</span>
+                          </td>
+                          <th scope="row">部门与账套</th>
+                          <td>
+                            <strong className="admin-detail-number">
+                              {detail.departments.length}
+                            </strong>
+                            <span className="admin-detail-unit">个部门</span>
+                            <span className="admin-detail-dot" aria-hidden="true">
+                              ·
+                            </span>
+                            <strong className="admin-detail-number">{detail.books.length}</strong>
+                            <span className="admin-detail-unit">个账套</span>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
                 <Suspense
                   fallback={
-                    <div className="loading-block">
-                      <Spinner />
-                      正在打开开通清单…
+                    <div className="admin-card admin-detail-onboarding-loading">
+                      <div className="loading-block">
+                        <Spinner />
+                        正在打开开通清单…
+                      </div>
                     </div>
                   }
                 >
@@ -713,77 +1028,150 @@ function CompanyDetail({
                     }}
                   />
                 </Suspense>
-              ) : tab === 'audit' ? (
-                <AdminAudit session={session} companyId={companyId} />
-              ) : tab === 'workflow' ? (
-                <Suspense
-                  fallback={
-                    <div className="loading-block">
-                      <Spinner />
-                      正在打开流程编排中台…
+                {detail.company.can_change_status && (
+                  <section
+                    className="admin-card admin-danger-zone"
+                    aria-labelledby="company-danger-title"
+                  >
+                    <div className="admin-danger-head">
+                      <span className="admin-danger-icon" aria-hidden="true">
+                        <ShieldAlert size={17} />
+                      </span>
+                      <div>
+                        <h2 id="company-danger-title">危险操作</h2>
+                        <p>以下操作会改变企业访问权限或业务处理状态，请确认影响并填写操作原因。</p>
+                      </div>
                     </div>
-                  }
-                >
-                  <WorkflowStudioPanel
-                    key={`${session.scope_key}:${companyId}`}
-                    session={session}
-                    companyId={companyId}
-                    companyName={detail.company.name}
-                    onBusy={changedBusy}
-                    onAudit={() => changeTab('audit')}
-                  />
-                </Suspense>
-              ) : tab === 'ai' ? (
-                <Suspense
-                  fallback={
-                    <div className="loading-block">
-                      <Spinner />
-                      正在打开企业AI控制…
+                    <div className="admin-danger-rows">
+                      {detail.company.status === 'active' ? (
+                        <div className="admin-danger-row">
+                          <div>
+                            <strong>暂停企业服务</strong>
+                            <p>
+                              暂停业务访问和后台处理；企业资料与历史记录会继续保留，可随时恢复服务。
+                            </p>
+                          </div>
+                          <button
+                            className="button admin-danger-button"
+                            disabled={busy}
+                            onClick={() => setTargetStatus('suspended')}
+                          >
+                            暂停服务
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="admin-danger-row">
+                          <div>
+                            <strong>恢复企业服务</strong>
+                            <p>恢复成员访问、业务处理与授权变更，历史资料保持不变。</p>
+                          </div>
+                          <button
+                            className="button admin-danger-button"
+                            disabled={busy}
+                            onClick={() => setTargetStatus('active')}
+                          >
+                            恢复服务
+                          </button>
+                        </div>
+                      )}
+                      {detail.company.status !== 'archived' && (
+                        <div className="admin-danger-row">
+                          <div>
+                            <strong>归档企业</strong>
+                            <p>归档后停止全部业务处理与授权变更，仅保留资料查询与审计记录。</p>
+                          </div>
+                          <button
+                            className="button admin-danger-button admin-danger-archive"
+                            disabled={busy}
+                            onClick={() => setTargetStatus('archived')}
+                          >
+                            归档企业
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  }
-                >
-                  <AdminAIControls
-                    key={`${session.scope_key}:${companyId}`}
-                    session={session}
-                    companyId={companyId}
-                    companyName={detail.company.name}
-                    firmManager={firmManager}
-                    onBusy={changedBusy}
-                    onAudit={() => changeTab('audit')}
-                  />
-                </Suspense>
-              ) : tab === 'departments' ? (
-                detail.company.status === 'active' ? (
-                  <BusinessOrganization
-                    key={companyId}
-                    session={session}
-                    companies={[detail.company]}
-                    onChanged={reload}
-                    onBusyChange={changedBusy}
-                  />
+                  </section>
+                )}
+              </div>
+            ) : (
+              <section
+                className="admin-panel admin-detail-panel"
+                id="admin-detail-panel"
+                role="tabpanel"
+                aria-labelledby={`admin-tab-${tab}`}
+              >
+                {tab === 'audit' ? (
+                  <AdminAudit session={session} companyId={companyId} />
+                ) : tab === 'workflow' ? (
+                  <Suspense
+                    fallback={
+                      <div className="loading-block">
+                        <Spinner />
+                        正在打开流程编排中台…
+                      </div>
+                    }
+                  >
+                    <WorkflowStudioPanel
+                      key={`${session.scope_key}:${companyId}`}
+                      session={session}
+                      companyId={companyId}
+                      companyName={detail.company.name}
+                      onBusy={changedBusy}
+                      onAudit={() => changeTab('audit')}
+                    />
+                  </Suspense>
+                ) : tab === 'ai' ? (
+                  <Suspense
+                    fallback={
+                      <div className="loading-block">
+                        <Spinner />
+                        正在打开企业AI控制…
+                      </div>
+                    }
+                  >
+                    <AdminAIControls
+                      key={`${session.scope_key}:${companyId}`}
+                      session={session}
+                      companyId={companyId}
+                      companyName={detail.company.name}
+                      firmManager={firmManager}
+                      onBusy={changedBusy}
+                      onAudit={() => changeTab('audit')}
+                    />
+                  </Suspense>
+                ) : tab === 'departments' ? (
+                  detail.company.status === 'active' ? (
+                    <BusinessOrganization
+                      key={companyId}
+                      session={session}
+                      companies={[detail.company]}
+                      onChanged={reload}
+                      onBusyChange={changedBusy}
+                    />
+                  ) : (
+                    <div>
+                      {detail.departments.map((department) => (
+                        <p key={department.id}>{department.name}</p>
+                      ))}
+                      {!detail.departments.length && <p className="field-help">尚未建立部门。</p>}
+                    </div>
+                  )
                 ) : (
-                  <div>
-                    {detail.departments.map((department) => (
-                      <p key={department.id}>{department.name}</p>
-                    ))}
-                    {!detail.departments.length && <p className="field-help">尚未建立部门。</p>}
-                  </div>
-                )
-              ) : (
-                <AdminMembers
-                  key={`${companyId}:${tab}:${detail.company.status}`}
-                  session={session}
-                  kind={tab === 'books' ? 'book' : 'company'}
-                  company={detail.company}
-                  departments={detail.departments}
-                  books={detail.books}
-                  onBusy={changedBusy}
-                  onChanged={reload}
-                  disabled={detail.company.status !== 'active'}
-                  initialMembers={detail.members}
-                />
-              )}
-            </section>
+                  <AdminMembers
+                    key={`${companyId}:${tab}:${detail.company.status}`}
+                    session={session}
+                    kind={tab === 'books' ? 'book' : 'company'}
+                    company={detail.company}
+                    departments={detail.departments}
+                    books={detail.books}
+                    onBusy={changedBusy}
+                    onChanged={reload}
+                    disabled={detail.company.status !== 'active'}
+                    initialMembers={detail.members}
+                  />
+                )}
+              </section>
+            )}
             {edit && (
               <CompanyForm
                 session={session}

@@ -1,3 +1,4 @@
+import './operations-workbench.css';
 import { OperationsAIPortfolio } from './OperationsAIPortfolio';
 import { OperationsPerformance } from './OperationsPerformance';
 import { operatingKindLabel } from './operations-helpers';

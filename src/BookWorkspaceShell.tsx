@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { AccountingBookList } from './AccountingBookList';
 import { api } from './api';
+import { bookOptionLabel } from './desk-books';
 import { EmptyState, PageControls, Spinner, StatCard } from './AppPrimitives';
 import { AccountingBookToolbar, bookPipelineStep } from './AccountingBookToolbar';
 import { AnalysisEvidencePanel } from './AnalysisEvidencePanel';
@@ -78,10 +79,6 @@ const focusedViewHeadings: Partial<Record<WorkspaceView, { title: string; subtit
   integration: {
     title: '财务软件外部导出',
     subtitle: '按目标财务软件模板导出凭证包并跟踪导入回执。',
-  },
-  catalog: {
-    title: '会计科目与辅助核算',
-    subtitle: '维护本账套会计科目表与常用分录模板。',
   },
   learning: {
     title: '审核样例与规则',
@@ -258,8 +255,15 @@ export function BookWorkspaceShell({
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+  const configuring = focused && routeView === 'catalog';
   const focusedHeading = focused ? focusedViewHeadings[routeView] : undefined;
   const activeBookMeta = detail?.book ?? workbench?.books.find((book) => book.id === bookId);
+  const accountLabel = configuring && activeBookMeta ? bookOptionLabel(activeBookMeta) : '';
+  const scopeDescription = activeBookMeta
+    ? [activeBookMeta.company_name, activeBookMeta.name, activeBookMeta.period]
+        .filter((v, i, all) => v && all.indexOf(v) === i)
+        .join(' · ')
+    : undefined;
   const bookSelector = (
     <AccountingBookList
       books={filteredBooks}
@@ -282,6 +286,38 @@ export function BookWorkspaceShell({
       }}
     />
   );
+  const selector =
+    activeBookMeta || focused ? (
+      <details
+        className="book-focus-selector"
+        open={selectorOpen}
+        onToggle={(event) => setSelectorOpen(event.currentTarget.open)}
+      >
+        <summary aria-description={scopeDescription} title={scopeDescription}>
+          <span>切换账套</span>
+          {configuring && !selectorOpen && activeBookMeta && (
+            <small
+              className="catalog-book-label"
+              data-standard={
+                accountLabel ===
+                activeBookMeta.period + ' · ' + (activeBookMeta.company_name || activeBookMeta.name)
+              }
+            >
+              {accountLabel}
+            </small>
+          )}
+          {selectorOpen && activeBookMeta && (
+            <small className="book-focus-current">
+              {activeBookMeta.company_name || activeBookMeta.name}
+              {activeBookMeta.period ? ` · ${activeBookMeta.period}` : ''}
+            </small>
+          )}
+        </summary>
+        {bookSelector}
+      </details>
+    ) : (
+      bookSelector
+    );
   return (
     <main className="voucher-workspace">
       {!focused && (
@@ -403,37 +439,23 @@ export function BookWorkspaceShell({
             }
           >
             <div className="work-column">
-              {activeBookMeta || focused ? (
-                <details
-                  className="book-focus-selector"
-                  open={selectorOpen}
-                  onToggle={(event) => setSelectorOpen(event.currentTarget.open)}
-                >
-                  <summary>
-                    <span>切换账套</span>
-                    {selectorOpen && activeBookMeta && (
-                      <small className="book-focus-current">
-                        {activeBookMeta.company_name || activeBookMeta.name}
-                        {activeBookMeta.period ? ` · ${activeBookMeta.period}` : ''}
-                      </small>
-                    )}
-                  </summary>
-                  {bookSelector}
-                </details>
-              ) : (
-                bookSelector
-              )}
-
-              <section className="panel transaction-panel">
+              {!configuring && selector}
+              <section
+                className={
+                  configuring ? 'panel transaction-panel catalog-panel' : 'panel transaction-panel'
+                }
+              >
+                {configuring && selector}
                 {!posted && (
                   <details
+                    key={configuring ? 'catalog' : 'pipeline'}
                     className="voucher-tools"
-                    open={toolsOpen || focused}
+                    open={configuring ? undefined : toolsOpen || focused}
                     onToggle={(event) => {
                       if (!focused) setToolsOpen(event.currentTarget.open);
                     }}
                   >
-                    <summary>账套操作与记账流程</summary>
+                    <summary>{configuring ? '记账流程' : '账套操作与记账流程'}</summary>
                     <AccountingBookToolbar
                       book={detail?.book}
                       fallbackName={workbench?.books.find((book) => book.id === bookId)?.name}
@@ -459,7 +481,7 @@ export function BookWorkspaceShell({
                 )}
                 {detail?.book.period && (
                   <details className="voucher-extra">
-                    <summary>查看核对依据</summary>
+                    <summary>{configuring ? '核对依据' : '查看核对依据'}</summary>
                     <AnalysisEvidencePanel
                       session={session}
                       bookId={bookId}

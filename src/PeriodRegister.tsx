@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { AssetCount, DepreciationTable, StockTotals, type CountRow } from './InventoryChecks';
+import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from './api';
 import type { Session } from './types';
 import { useScopedQuery } from './useScopedQuery';
@@ -74,6 +75,7 @@ type Entry = {
     plate: string;
     department: string;
     evidence: string;
+    count_reason?: string;
     acceptance: string;
     cost_account: string;
     card?: {
@@ -89,7 +91,17 @@ type Entry = {
     file: { basis: string; account_id: string };
   };
 };
-type View = {
+export type RegisterView = {
+  counts: CountRow[];
+  stock_accounts: {
+    account_id: string;
+    revision: number;
+    step: Entry['step'];
+    gaps: Record<string, number> | null;
+    eligible: boolean;
+    issues: string[];
+  }[];
+  stock_issues: string[];
   company: string;
   book_id: string;
   period: string;
@@ -109,6 +121,7 @@ type View = {
   cards: {
     history: Entry[];
     latest: Entry;
+    active?: Entry['data'];
     monthly: number;
     inactive?: boolean;
     retirement_voucher_id?: string | null;
@@ -238,9 +251,18 @@ function Replay({ result: r }: { result: Result }) {
   );
 }
 export default function PeriodRegister(props: Props) {
-  const [open, set] = useState(false);
+  const item =
+    typeof window === 'undefined' ? null : new URLSearchParams(location.search).get('item');
+  const direct =
+    props.mode === 'stock'
+      ? item?.startsWith('5-') === true
+      : item?.startsWith('4-') === true && item !== '4-6';
+  const [open, set] = useState(direct);
+  useEffect(() => {
+    if (direct) set(true);
+  }, [item, direct]);
   return (
-    <details className="period-register" onToggle={(e) => set(e.currentTarget.open)}>
+    <details open={open} className="period-register" onToggle={(e) => set(e.currentTarget.open)}>
       <summary>{props.mode === 'stock' ? '配件收发存核对' : '购置验收与资产变动'}</summary>
       {open && (
         <Editor
@@ -251,22 +273,25 @@ export default function PeriodRegister(props: Props) {
             props.session.user_id,
           ])}
           {...props}
+          item={item}
         />
       )}
     </details>
   );
 }
-function Editor({ session, bookId, mode, onBusy, onSaved }: Props) {
+function Editor({ session, bookId, mode, onBusy, onSaved, item }: Props & { item: string | null }) {
   const base = '/periodic/register/' + encodeURIComponent(bookId);
   const q = useScopedQuery(
-    (signal) => api<View>(base, session, { signal }),
+    (signal) => api<RegisterView>(base, session, { signal }),
     session.scope_key + base,
   );
   const v = q.data?.book_id === bookId ? q.data : null;
   const [busy, setBusy] = useState(false),
     [message, notify] = useState(''),
     [error, fail] = useState('');
-  const [action, pick] = useState<keyof typeof labels>('new'),
+  const [action, pick] = useState<keyof typeof labels>(
+      item === '4-2' ? 'move' : item === '4-3' ? 'dispose' : 'new',
+    ),
     [number, select] = useState('');
   const [csv, file] = useState(''),
     [invalid, bad] = useState(''),
@@ -379,6 +404,10 @@ function Editor({ session, bookId, mode, onBusy, onSaved }: Props) {
     account_id: fields.stock,
     revision: v.stock?.revision ?? 0,
   };
+  const priorStock = v.versions
+    .slice()
+    .reverse()
+    .find((r) => r.data.file.account_id === fields.stock);
   const create = action === 'new';
   const payload = {
     action,
@@ -407,14 +436,12 @@ function Editor({ session, bookId, mode, onBusy, onSaved }: Props) {
       : null,
   };
   return (
-    <fieldset disabled={busy || q.loading}>
-      <legend>
-        {v.company} · {v.period}
-      </legend>
+    <fieldset disabled={busy || q.loading} aria-label={v.company + ' · ' + v.period}>
       {message && <p role="status">{message}</p>}
       {error && <p role="alert">{error}</p>}
       {mode === 'stock' ? (
         <>
+          <StockTotals view={v} title={title} />
           <p>按仓库、物料逐笔移动平均，数量为整数，金额填该行合计（元）。差异请回仓库系统更正。</p>
           <a
             download="配件收发存.csv"
@@ -484,8 +511,10 @@ function Editor({ session, bookId, mode, onBusy, onSaved }: Props) {
           {preview && (
             <>
               <Replay result={preview} />
-              {v.stock && (
-                <p>较上一版结存变动 {money(preview.total - v.stock.data.result.total)} 元</p>
+              {priorStock && (
+                <p>
+                  较本科目上一版结存变动 {money(preview.total - priorStock.data.result.total)} 元
+                </p>
               )}
             </>
           )}
@@ -510,8 +539,12 @@ function Editor({ session, bookId, mode, onBusy, onSaved }: Props) {
         </>
       ) : (
         <>
+          {item === '4-7' && <DepreciationTable view={v} />}
+          <AssetCount view={v} submit={(body) => void run('/counts', body)} />
+          {item !== '4-7' && <DepreciationTable view={v} />}
           {v.can_edit && !v.locked && (
-            <>
+            <details open={!v.cards.length || item === '4-1' || item === '4-2' || item === '4-3'}>
+              <summary>新增卡片或登记变动</summary>
               <div className="pr-fields">
                 <label>
                   业务类型
@@ -522,11 +555,13 @@ function Editor({ session, bookId, mode, onBusy, onSaved }: Props) {
                       set({});
                     }}
                   >
-                    {Object.entries(labels).map(([k, l]) => (
-                      <option key={k} value={k}>
-                        {l}
-                      </option>
-                    ))}
+                    {Object.entries(labels)
+                      .filter(([k]) => k !== 'loss' && k !== 'count')
+                      .map(([k, l]) => (
+                        <option key={k} value={k}>
+                          {l}
+                        </option>
+                      ))}
                   </select>
                 </label>
                 <label>
@@ -582,7 +617,7 @@ function Editor({ session, bookId, mode, onBusy, onSaved }: Props) {
               <p>
                 由另一位会计核对原单并确认年限平均法。处置、盘亏自本期停提，另制手工凭证。原值和累计折旧分录的“原件或依据引用”均填写“资产处置:卡片编号”，经独立审核记账后核对。
               </p>
-            </>
+            </details>
           )}
           {v.totals.map((t) => (
             <div key="gap" className="pr-grid">
@@ -618,7 +653,7 @@ function Editor({ session, bookId, mode, onBusy, onSaved }: Props) {
             </div>
           ))}
           {v.cards.map((c) => (
-            <details key={c.latest.id}>
+            <details id={'card-' + c.latest.data.number} key={c.latest.id}>
               <summary>
                 {c.latest.data.number} · {states[c.latest.step]} ·{' '}
                 {c.inactive ? '已停提' : '本期应提 ' + money(c.monthly) + ' 元'}
@@ -636,7 +671,7 @@ function Editor({ session, bookId, mode, onBusy, onSaved }: Props) {
                   <b>
                     {period} · {labels[d.action]} · {states[step]}
                   </b>
-                  　{d.department} {d.plate}　{d.evidence} {d.acceptance}
+                  　{d.department} {d.plate}　{d.evidence} {d.acceptance} {d.count_reason}
                   {d.card && (
                     <p>
                       {d.card.name} · 原值 {d.card.cost} 元 · 残值 {d.card.residual} 元 ·{' '}

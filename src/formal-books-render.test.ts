@@ -41,9 +41,11 @@ describe('formal book workspace presentation', () => {
           { account_id: 'b', code_snapshot: '6001', debit_cents: 0, credit_cents: 143 },
         ],
         catalog: [],
+        onSelect: () => {},
       }),
     );
     expect(html).toContain('辅助余额表');
+    expect(html).toContain('查看 2202 辅助明细');
     expect(html).toContain('2.01');
     expect(html).toContain('1.43');
     expect(html).toContain('贷');

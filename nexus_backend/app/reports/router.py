@@ -96,8 +96,16 @@ def build_report_router(actor_dependency):
         period: str = Query(min_length=7, max_length=7),
         current=Depends(actor_dependency),
         fleet=Depends(fleet),
+        evidence_offset: int = Query(default=0, ge=0),
+        evidence_version: str | None = Query(default=None, min_length=64, max_length=64),
     ):
-        return fleet.overview(current, book_id, period)
+        return fleet.overview(
+            current,
+            book_id,
+            period,
+            evidence_offset=evidence_offset,
+            evidence_version=evidence_version,
+        )
 
     @router.post("", status_code=201)
     def create(

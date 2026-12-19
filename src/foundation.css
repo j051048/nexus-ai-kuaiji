@@ -1,6 +1,6 @@
 .fd {
   font-size: 14px;
-  color: #203b34;
+  color: #203954;
   line-height: 1.55;
 }
 .fd,
@@ -12,7 +12,7 @@
 .fd-layout {
   display: grid;
   grid-template-columns: minmax(270px, 32%) minmax(0, 1fr);
-  border: 1px solid #cfddd7;
+  border: 1px solid #d5e0ef;
   border-radius: 6px;
   overflow: hidden;
 }
@@ -21,7 +21,7 @@
   background: #fff;
 }
 .fd-tree {
-  border-right: 1px solid #d9e3df;
+  border-right: 1px solid #dbe5f3;
 }
 .fd-main {
   padding: 18px;
@@ -50,9 +50,9 @@
   width: 100%;
   min-height: 36px;
   padding: 6px 9px;
-  border: 1px solid #bacdc6;
+  border: 1px solid #c4d3e8;
   background: white;
-  color: #203b34;
+  color: #203954;
   border-radius: 4px;
   font: inherit;
 }
@@ -64,11 +64,11 @@
   gap: 6px;
   grid-template-columns: 1fr 98px;
   padding: 10px;
-  background: #f4f8f6;
+  background: #f3f7fd;
 }
 .fd-list {
   overflow: auto;
-  max-height: 54vh;
+  max-height: max(350px, calc(100dvh - 385px));
   padding: 5px;
 }
 .fd-list button,
@@ -80,7 +80,7 @@
   padding: 8px 12px;
   border: 0;
   background: #fff;
-  color: #324d45;
+  color: #284665;
   font-size: 14px;
   cursor: pointer;
 }
@@ -93,9 +93,14 @@
 }
 .fd-list button:hover,
 .fd-steps button:hover {
-  background: #f3f7f5;
+  background: #f3f7fe;
 }
-.fd-list button[aria-pressed='true'],
+.fd-list button[aria-pressed='true'] {
+  color: #104fbe;
+  background: #e9f2ff;
+  box-shadow: inset 3px 0 #165bda;
+}
+
 .fd-steps button[aria-expanded='true'],
 .fd-state,
 .fd .fd-success {
@@ -197,10 +202,10 @@
   }
   .fd-tree {
     border: 0;
-    border-bottom: 1px solid #d9e3df;
+    border-bottom: 1px solid #dbe5f3;
   }
   .fd-list {
-    max-height: 195px;
+    max-height: clamp(240px, 32dvh, 320px);
   }
   .fd .fd-facts {
     gap: 0 14px;

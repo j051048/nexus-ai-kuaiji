@@ -1,0 +1,1368 @@
+{
+  "candidate": {
+    "schema": "release-candidate-v1",
+    "head": "6620f970eda2b4169b8198dab82413730915b275",
+    "source_files": 3342,
+    "source_sha256": "d2a60f3e77eafff8d2cd5d3f11161831134c6aa90535e0155ad5e7820c0391e4",
+    "migration_files": 655,
+    "migration_sha256": "2ceb8cbc26c927c37beab757c75f613219340b3b7e4a956298e592a62fca3e5f"
+  },
+  "parent": "1d821d1a0f88c122a3b816e90751da6166f719fd",
+  "comparison": "Git local reflog and path history only. No human or tool inferred from authorship metadata. Raw path hashes are SHA-256 of bytes; release candidate uses the repository normalization rules.",
+  "commit_status": {
+    "docs/T11_T24_LOCAL_ACCEPTANCE_20261219.md": "A",
+    "e2e/a2-formal-voucher-flow.spec.ts": "M",
+    "e2e/access-scope-policy.spec.ts": "M",
+    "e2e/b10-demo-business-menus.spec.ts": "M",
+    "e2e/b4-documents-workbench.spec.ts": "M",
+    "e2e/b5-voucher-batch-withdraw.spec.ts": "M",
+    "e2e/b6-attachment-evidence.spec.ts": "M",
+    "e2e/b8-b9-exception-pool.spec.ts": "M",
+    "e2e/c1-connectors.spec.ts": "M",
+    "e2e/c2c4-connectors.spec.ts": "M",
+    "e2e/c6-close-cockpit.spec.ts": "M",
+    "e2e/dcp-r4-operations.spec.ts": "M",
+    "e2e/firm-insights.spec.ts": "M",
+    "e2e/firm-operations.spec.ts": "M",
+    "e2e/fix04-fund-source.spec.ts": "M",
+    "e2e/fix05-investigation-scope.spec.ts": "M",
+    "e2e/fsc-month.pw.ts": "M",
+    "e2e/fsc-operations.pw.ts": "M",
+    "e2e/fsc-receipt-download.spec.ts": "M",
+    "e2e/fsc-roles.pw.ts": "M",
+    "e2e/fsc-settle.pw.ts": "M",
+    "e2e/imp02-shell.spec.ts": "M",
+    "e2e/opt07-writeoff-todo.spec.ts": "M",
+    "e2e/opt09-accounting-ux.spec.ts": "M",
+    "e2e/opt09-review-queue.spec.ts": "M",
+    "e2e/opt10-task-queue.spec.ts": "M",
+    "e2e/opt11-investigation-entrypoints.spec.ts": "M",
+    "e2e/opt15-five-role-pilot.spec.ts": "M",
+    "e2e/p1-documents-workbench.spec.ts": "M",
+    "e2e/role2-firm-period.spec.ts": "M",
+    "e2e/role2-workspaces.spec.ts": "M",
+    "e2e/seed-book.ts": "M",
+    "e2e/stage7.spec.ts": "M",
+    "e2e/t07-desk.spec.ts": "M",
+    "e2e/t08-desk.spec.ts": "M",
+    "e2e/t09-desk.spec.ts": "M",
+    "e2e/t10-desk.spec.ts": "M",
+    "e2e/t18-handoff.spec.ts": "A",
+    "e2e/t19-finance-shell.spec.ts": "A",
+    "e2e/t23-cash.spec.ts": "A",
+    "e2e/t24-desks.pw.ts": "A",
+    "e2e/t456-desk.spec.ts": "M",
+    "e2e/ui-navigation.ts": "M",
+    "e2e/ux-r1a.spec.ts": "M",
+    "e2e/ux10-12-operations.spec.ts": "M",
+    "e2e/v01-visual-foundation.spec.ts": "M",
+    "e2e/v03-first-screen-density.spec.ts": "M",
+    "e2e/v04-v05-workspace.spec.ts": "M",
+    "e2e/v07-role-help.spec.ts": "M",
+    "e2e/v09-navigation-history.spec.ts": "M",
+    "nexus_backend/app/accounting/catalog.py": "M",
+    "nexus_backend/app/accounting/models.py": "M",
+    "nexus_backend/app/accounting/posting_review.py": "A",
+    "nexus_backend/app/accounting/review.py": "M",
+    "nexus_backend/app/accounting/service.py": "M",
+    "nexus_backend/app/b04_close/period_end.py": "M",
+    "nexus_backend/app/b04_close/service.py": "M",
+    "nexus_backend/app/connectors/adapters.py": "M",
+    "nexus_backend/app/connectors/business.py": "M",
+    "nexus_backend/app/connectors/contract_changes.py": "A",
+    "nexus_backend/app/connectors/income.py": "M",
+    "nexus_backend/app/connectors/service.py": "M",
+    "nexus_backend/app/delivery/handoff.py": "A",
+    "nexus_backend/app/delivery/monthly_package.py": "M",
+    "nexus_backend/app/delivery/router.py": "M",
+    "nexus_backend/app/documents/month_end.py": "M",
+    "nexus_backend/app/documents/router.py": "M",
+    "nexus_backend/app/documents/service.py": "M",
+    "nexus_backend/app/fsc/external_gate.py": "M",
+    "nexus_backend/app/ledgers/service.py": "M",
+    "nexus_backend/app/monthly/cockpit.py": "M",
+    "nexus_backend/app/observability/insights.py": "M",
+    "nexus_backend/app/observability/router.py": "M",
+    "nexus_backend/app/opening/effective.py": "A",
+    "nexus_backend/app/opening/foundation.py": "M",
+    "nexus_backend/app/opening/service.py": "M",
+    "nexus_backend/app/periodic/preparation.py": "A",
+    "nexus_backend/app/periodic/register.py": "M",
+    "nexus_backend/app/periodic/router.py": "M",
+    "nexus_backend/app/periodic/service.py": "M",
+    "nexus_backend/app/periodic/stock_evidence.py": "A",
+    "nexus_backend/app/posting/manual_review.py": "M",
+    "nexus_backend/app/posting/router.py": "M",
+    "nexus_backend/app/posting/service.py": "M",
+    "nexus_backend/app/reports/cash_allocation.py": "A",
+    "nexus_backend/app/reports/fleet.py": "M",
+    "nexus_backend/app/reports/router.py": "M",
+    "nexus_backend/app/reports/service.py": "M",
+    "nexus_backend/app/tplus/handoff.py": "M",
+    "nexus_backend/app/tplus/service.py": "M",
+    "nexus_backend/app/tplus_recon/readback.py": "M",
+    "nexus_backend/app/workspace/desks.py": "M",
+    "nexus_backend/app/workspace/router.py": "M",
+    "nexus_backend/app/workspace/service.py": "M",
+    "nexus_backend/app/writeoff/intake.py": "M",
+    "nexus_backend/app/writeoff/intake_progress.py": "A",
+    "nexus_backend/app/writeoff/proxy.py": "M",
+    "nexus_backend/app/writeoff/router.py": "M",
+    "nexus_backend/migrations/postgres/381_formal_review.sql": "A",
+    "nexus_backend/migrations/postgres/382_external_transfer.sql": "A",
+    "nexus_backend/migrations/postgres/383_asset_preparer.sql": "A",
+    "nexus_backend/migrations/postgres/384_cash_allocations.sql": "A",
+    "nexus_backend/migrations/sqlite/283_formal_review.sql": "A",
+    "nexus_backend/migrations/sqlite/284_external_transfer.sql": "A",
+    "nexus_backend/migrations/sqlite/285_cash_allocations.sql": "A",
+    "nexus_backend/tests/five_leave_fixture.py": "M",
+    "nexus_backend/tests/month4_samples.py": "M",
+    "nexus_backend/tests/p02_business_fixture.py": "M",
+    "nexus_backend/tests/shared_month_fixture.py": "M",
+    "nexus_backend/tests/test_d1d3_tplus.py": "M",
+    "nexus_backend/tests/test_opt07_writeoff.py": "M",
+    "nexus_backend/tests/test_opt15_pilot_dual_period.py": "M",
+    "nexus_backend/tests/test_p0_close_dependencies.py": "M",
+    "nexus_backend/tests/test_shared47.py": "M",
+    "nexus_backend/tests/test_shared47_records.py": "M",
+    "nexus_backend/tests/test_t06_proxy.py": "M",
+    "nexus_backend/tests/test_t07_postgres.py": "M",
+    "nexus_backend/tests/test_t07_register.py": "M",
+    "nexus_backend/tests/test_t11_formal_controls.py": "A",
+    "nexus_backend/tests/test_t11_formal_controls_postgres.py": "A",
+    "nexus_backend/tests/test_t12_t17_close.py": "A",
+    "nexus_backend/tests/test_t12_t17_postgres.py": "A",
+    "nexus_backend/tests/test_t18_delivery_integrity.py": "A",
+    "nexus_backend/tests/test_t18_postgres.py": "A",
+    "nexus_backend/tests/test_t19_23_workbench.py": "A",
+    "nexus_backend/tests/test_t19_board.py": "A",
+    "nexus_backend/tests/test_t19_review_progress.py": "A",
+    "nexus_backend/tests/test_t19_review_progress_postgres.py": "A",
+    "nexus_backend/tests/test_t21_intake_progress.py": "A",
+    "nexus_backend/tests/test_t22_register.py": "A",
+    "nexus_backend/tests/test_t22_register_postgres.py": "A",
+    "nexus_backend/tests/test_t23_cash_allocation.py": "A",
+    "nexus_backend/tests/test_t23_cash_postgres.py": "A",
+    "nexus_backend/tests/test_t23_fleet_drill.py": "A",
+    "nexus_backend/tests/test_t23_return_sheet.py": "A",
+    "nexus_backend/tests/test_v2_p0_01_caliber_contract.py": "M",
+    "playwright.desk.config.ts": "M",
+    "scripts/shared_pilot_records.py": "M",
+    "src/AccountIdentity.tsx": "M",
+    "src/AccountingHelp.tsx": "A",
+    "src/AgentCommandPalette.tsx": "M",
+    "src/AgentNavigation.tsx": "M",
+    "src/AnalyticsWorkbench.tsx": "M",
+    "src/App.tsx": "M",
+    "src/AutomationWorkbench.tsx": "M",
+    "src/BatchOperationsDialog.tsx": "M",
+    "src/BookWorkspaceShell.tsx": "M",
+    "src/CashAllocation.tsx": "A",
+    "src/CatalogSheetEditor.tsx": "A",
+    "src/CatalogWorkbench.tsx": "M",
+    "src/CloseCockpit.tsx": "M",
+    "src/ClosingWorkbench.tsx": "M",
+    "src/CompanyDrilldownDrawer.tsx": "M",
+    "src/ConnectorsWorkbench.tsx": "M",
+    "src/DeliveryNotifications.tsx": "M",
+    "src/DocumentsWorkbench.tsx": "M",
+    "src/ExceptionPoolWorkbench.tsx": "M",
+    "src/ExecutiveCharts.tsx": "M",
+    "src/ExternalTransfer.tsx": "A",
+    "src/FinanceBoard.tsx": "A",
+    "src/FinanceOperationsPanel.tsx": "M",
+    "src/FinanceRail.tsx": "A",
+    "src/FirmCloseMatrix.tsx": "M",
+    "src/FirmCockpit.tsx": "M",
+    "src/FirmInbox.tsx": "M",
+    "src/FirmInsights.tsx": "M",
+    "src/FirmInsightsViews.tsx": "M",
+    "src/FleetMetricsPanel.tsx": "M",
+    "src/FormalBooksWorkbench.tsx": "M",
+    "src/FormalClosePanel.tsx": "M",
+    "src/FormalEntries.test.ts": "A",
+    "src/FormalEntries.tsx": "A",
+    "src/FoundationPanel.tsx": "M",
+    "src/FscRuleCenterPanel.tsx": "M",
+    "src/HandoffDialog.tsx": "M",
+    "src/HandoffSourcePanel.tsx": "M",
+    "src/ImportCenter.tsx": "M",
+    "src/InlineReviewDrawer.tsx": "M",
+    "src/LedgerWorkspace.tsx": "M",
+    "src/LedgersWorkbench.tsx": "M",
+    "src/ManualVoucherReviewPanel.tsx": "M",
+    "src/MonthEvidence.tsx": "M",
+    "src/MonthlyClientWorkbench.tsx": "M",
+    "src/MonthlyPackagePanel.tsx": "M",
+    "src/OnboardingSetupWizard.tsx": "M",
+    "src/PeriodRegister.tsx": "M",
+    "src/ProxyChecks.tsx": "M",
+    "src/ReviewPackageWorkbench.tsx": "M",
+    "src/ReviewWorkbench.tsx": "M",
+    "src/RoleWorkbench.tsx": "M",
+    "src/TplusWorkbench.tsx": "M",
+    "src/TransportMasterPanel.tsx": "M",
+    "src/VoucherRegister.tsx": "A",
+    "src/VoucherReviewer.tsx": "M",
+    "src/WorkspaceContextBar.tsx": "M",
+    "src/WorkspaceHome.tsx": "M",
+    "src/WorkspaceRouteContent.tsx": "M",
+    "src/account-identity.test.ts": "M",
+    "src/account-identity.ts": "M",
+    "src/agent-eval.test.ts": "M",
+    "src/analytics.test.ts": "M",
+    "src/automation.test.ts": "M",
+    "src/b4-documents-workbench.test.ts": "M",
+    "src/b8-b9-exception-pool.test.ts": "M",
+    "src/batch-operations.test.ts": "M",
+    "src/cash-allocation.css": "A",
+    "src/cash-allocation.test.ts": "A",
+    "src/catalog-sheet.test.ts": "A",
+    "src/catalog-sheet.ts": "A",
+    "src/catalog.css": "M",
+    "src/close-cockpit.test.ts": "M",
+    "src/connectors.test.ts": "M",
+    "src/d4-voucher-archive.test.ts": "M",
+    "src/desk-collection.ts": "M",
+    "src/desk-density.css": "M",
+    "src/documents-types.ts": "M",
+    "src/duty-roles.test.ts": "M",
+    "src/e1e4-tax-workbench.test.ts": "M",
+    "src/executive-charts.test.ts": "M",
+    "src/finance-board-data.ts": "A",
+    "src/finance-board.css": "A",
+    "src/finance-board.test.ts": "A",
+    "src/finance-items.ts": "A",
+    "src/finance-operations.ts": "M",
+    "src/finance-rail.css": "A",
+    "src/firm-close-matrix.render.test.ts": "M",
+    "src/firm-cockpit-period.test.ts": "M",
+    "src/firm-cockpit-shell.test.ts": "M",
+    "src/firm-insights-coverage.render.test.ts": "M",
+    "src/firm-insights-coverage.tsx": "M",
+    "src/firm-insights-subsidiaries.test.ts": "M",
+    "src/firm-insights-subsidiaries.ts": "M",
+    "src/fleet-metrics.css": "M",
+    "src/fleet-source.test.ts": "A",
+    "src/formal-books-render.test.ts": "M",
+    "src/formal-books-types.ts": "M",
+    "src/formal-close-render.test.ts": "M",
+    "src/fsc-shell.ts": "M",
+    "src/fsc-triage.test.ts": "M",
+    "src/fsc-triage.ts": "M",
+    "src/group-consolidation.render.test.ts": "M",
+    "src/group-consolidation.tsx": "M",
+    "src/h1-payroll.test.ts": "M",
+    "src/handoff-target.ts": "M",
+    "src/import-center.css": "M",
+    "src/intake-progress.test.ts": "M",
+    "src/intake-progress.ts": "M",
+    "src/ledgers-navigation.test.ts": "M",
+    "src/ledgers-navigation.ts": "M",
+    "src/ledgers-types.ts": "M",
+    "src/navigation-capabilities.ts": "M",
+    "src/navigation-settings.test.ts": "M",
+    "src/p1-documents-workbench.test.ts": "M",
+    "src/review-policy.ts": "M",
+    "src/review-types.ts": "M",
+    "src/role-workbench.css": "M",
+    "src/role-workbench.test.ts": "M",
+    "src/stamp-duty.test.ts": "M",
+    "src/t19-finance.test.ts": "A",
+    "src/tplus-types.ts": "M",
+    "src/tplus.test.ts": "M",
+    "src/types.ts": "M",
+    "src/use-desk-queue.ts": "M",
+    "src/useBookWorkspace.ts": "M",
+    "src/work-perspectives.ts": "M",
+    "src/workbench-focus.test.ts": "M",
+    "src/workspace-labels.ts": "M",
+    "src/workspace-navigation.ts": "M",
+    "src/workspace-presentation.test.ts": "M",
+    "src/workspace-presentation.ts": "M",
+    "src/workspace-return-and-finance.render.test.ts": "M",
+    "src/workspace-role-home.ts": "M",
+    "src/workspace-route.ts": "M"
+  },
+  "commit_paths_outside_prior_inventory": [
+    "nexus_backend/app/periodic/router.py",
+    "nexus_backend/tests/test_t19_23_workbench.py",
+    "src/AccountIdentity.tsx",
+    "src/AccountingHelp.tsx",
+    "src/WorkspaceContextBar.tsx",
+    "src/desk-density.css",
+    "src/role-workbench.css"
+  ],
+  "pending_by_path": {
+    "docs/T19_T23_FOLLOWUP_20261219.md": {
+      "status": "??",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "d95368cf1915cafb57e74fffaa23afcf63f8b65fb96003f32f5919c74d2716a9",
+      "frozen_bytes_sha256": "d95368cf1915cafb57e74fffaa23afcf63f8b65fb96003f32f5919c74d2716a9"
+    },
+    "e2e/admin-detail-p1.spec.ts": {
+      "status": "??",
+      "touched_by_6620f970": false,
+      "groups": [
+        "parallel_admin_B_C"
+      ],
+      "initial_bytes_sha256": null,
+      "frozen_bytes_sha256": "e116bb99140be4e9a06b44a1d1495f5772bc79f00d705246799eff11770cd71f"
+    },
+    "e2e/admin-shell-p0.spec.ts": {
+      "status": "??",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_admin",
+        "parallel_admin_B_C"
+      ],
+      "initial_bytes_sha256": "7f793196719b1efe742a5b8df0bf7aae92e4c29b7a81bdb19de5703aafa5daa5",
+      "frozen_bytes_sha256": "121d4dd5434382080733b1e6549b4fba9ba923083323134d9a5cceacc457f096"
+    },
+    "e2e/b02-context-switch-guard.spec.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "t24_browser"
+      ],
+      "initial_bytes_sha256": "e91b47891eb2f359b041b33ed70001a13f9e6470d608e076dc356cf2e4a6d029",
+      "frozen_bytes_sha256": "992980c43fbed1613d7710cbdfbd2d0dc5b4884c28a3ad5a6fd1aba5ffa4466b"
+    },
+    "e2e/b02-workbench-context.spec.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_finance",
+        "t24_browser"
+      ],
+      "initial_bytes_sha256": "65dd90a1e72650c0e3b109a6d9ad8a5779e20e2a1640413c6d4f84cd75d458c2",
+      "frozen_bytes_sha256": "73e1109e5341c789450990e4d482d81f2714a0cc883d7ae48716a9d55aaf8fd6"
+    },
+    "e2e/firm-mfa-recovery.spec.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_admin"
+      ],
+      "initial_bytes_sha256": "b1262dab04bd7cddbf8b30a65a34af8e48e3aa29a810b4e7c9b4c903592389b2",
+      "frozen_bytes_sha256": "b1262dab04bd7cddbf8b30a65a34af8e48e3aa29a810b4e7c9b4c903592389b2"
+    },
+    "e2e/formal-books-fixtures.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "e1dd8815297d07cdd6a66a2214a5f7a9c3c954ced43086d655b4c3f8612a9e40",
+      "frozen_bytes_sha256": "e1dd8815297d07cdd6a66a2214a5f7a9c3c954ced43086d655b4c3f8612a9e40"
+    },
+    "e2e/formal-books-monthly-package.spec.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "012ae753641502f9fccca6aebf1fe0c74a4e240fd3e6b9def632c1a24d604430",
+      "frozen_bytes_sha256": "012ae753641502f9fccca6aebf1fe0c74a4e240fd3e6b9def632c1a24d604430"
+    },
+    "e2e/fsc-fleet.pw.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "e05c57498a9f545b8e00553d5d78b8f5914b614dcaa7829de30aa5072f38ef00",
+      "frozen_bytes_sha256": "e05c57498a9f545b8e00553d5d78b8f5914b614dcaa7829de30aa5072f38ef00"
+    },
+    "e2e/fsc-month.pw.ts": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "t24_browser"
+      ],
+      "initial_bytes_sha256": "7d71f0179f5a2870219ef70527b8824728c2061dc4ca9f8438df6b943d513080",
+      "frozen_bytes_sha256": "7e59646d9d1177a88ad06098f264b7013d19b22c6e05ee35ff5182eb5d02e7cd"
+    },
+    "e2e/fsc-roles.pw.ts": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "t24_browser"
+      ],
+      "initial_bytes_sha256": "d5f38b1c3702dd377c460147dede5fceea8482445785d9de8f00844b7e18e177",
+      "frozen_bytes_sha256": "8c955cd0d48a961f9712f681073176c893a80d151efa39d372da6e69f194bc8d"
+    },
+    "e2e/fsc-settle.pw.ts": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance",
+        "t24_browser"
+      ],
+      "initial_bytes_sha256": "440a16db65308839f587e8e28b97f90ea45da41ec502a3bbdf389835a11d2552",
+      "frozen_bytes_sha256": "a72ab4ac82b8ae1795bb4c96e230fbfd09bcf4c94765c8f877ce3a32a437bed9"
+    },
+    "e2e/opt10-admin-sensitive.spec.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_admin",
+        "parallel_admin_B_C"
+      ],
+      "initial_bytes_sha256": "58a0a31095e6b6920cbd8f7a2cb40c898c9b2243c2383a8d4ed97a90c20b935b",
+      "frozen_bytes_sha256": "cdf12d4f7de0d1e96461e53a3585e12049d67ce128a79009c177967d681278e6"
+    },
+    "e2e/stage18-admin.spec.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_admin",
+        "parallel_admin_B_C"
+      ],
+      "initial_bytes_sha256": "b51d06a1dd4524a6a012470407dccd7f11a0972f5003652e2aab7dc591ef9547",
+      "frozen_bytes_sha256": "f2fb55056cc92f85a31cd03177efa603f2fabd5fdd786cd05c836b06c6979bff"
+    },
+    "e2e/stage23-company-accounts.spec.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "parallel_admin_B_C"
+      ],
+      "initial_bytes_sha256": "c156c64c6ab0fa43d512c091438634f6dfcd74d85ceb48042efd012f7084f9ad",
+      "frozen_bytes_sha256": "dd52af3c2c4cfd17a35cf64f844b58a57bb7b94a285f6caac8486bd4a5bd64d3"
+    },
+    "e2e/stage24-admin-ai.spec.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "parallel_admin_B_C"
+      ],
+      "initial_bytes_sha256": "4ffdbc388ec411cb4c21d10c29ea33ec06b85226c09d3230e380889fc75b3361",
+      "frozen_bytes_sha256": "8f211020852fa91eabbe36d94624dc4911115f467c3f92bee7ea96096a791d12"
+    },
+    "e2e/stage25-role-onboarding.spec.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "parallel_admin_B_C"
+      ],
+      "initial_bytes_sha256": "b267416dfe37c9e32767ecd42594ffac338b5133f04589a12664da1e901f5f58",
+      "frozen_bytes_sha256": "a0eb7f4a22440546089c6dce706c9bc24ac07a91977cb2a597b724adfb8b8ae1"
+    },
+    "e2e/t02-account-maintenance.spec.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "t24_browser"
+      ],
+      "initial_bytes_sha256": "fbad597db4ee177f570a9ede7d19a6e765cf4aa789d31cf3c82840e939c81784",
+      "frozen_bytes_sha256": "da3a1655f2efdca5daa5d4c03b993fa18b2e2a98e3665ce0ba9183e8656e38bd"
+    },
+    "e2e/t07-desk.spec.ts": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "8c96ad91cf1d7d9c08d20143909d2aff6d120718dc2b3470a20279573c4d91be",
+      "frozen_bytes_sha256": "8c96ad91cf1d7d9c08d20143909d2aff6d120718dc2b3470a20279573c4d91be"
+    },
+    "e2e/t123-foundation.spec.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "t24_browser"
+      ],
+      "initial_bytes_sha256": "7419de50067599e3e045527763ec7c8e9ec9e9936c4214e1304a4f8a84474c79",
+      "frozen_bytes_sha256": "9c294fa488d1afe80e1e294b281d724570d0adea503744f1ec9b8f49747f9569"
+    },
+    "e2e/t19-finance-shell.spec.ts": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "fb30c904e9626ebd35c13258a32b34c0b4233e7a1855378f6e250d66da992eeb",
+      "frozen_bytes_sha256": "fb30c904e9626ebd35c13258a32b34c0b4233e7a1855378f6e250d66da992eeb"
+    },
+    "e2e/t456-desk.spec.ts": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "t24_browser"
+      ],
+      "initial_bytes_sha256": "a169ce8f1f5052b8153d7ff4f9975b75e2e793ef5ff50a30149513d6295c2847",
+      "frozen_bytes_sha256": "43e7501df629eb89b8ee34c4cb16ea42e569a38461f281fcfb798a7958c7325f"
+    },
+    "e2e/ui-navigation.ts": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "t24_browser"
+      ],
+      "initial_bytes_sha256": "188e907b8709704010641c9a6b135d5bf16e7cbff9537346d6f240f27c082ef1",
+      "frozen_bytes_sha256": "a6e9a938ae856c6a75f0df94497294a5a681049d9c428b771b333a7ce5a09924"
+    },
+    "nexus_backend/app/periodic/register.py": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "168803cdab92cc12e3e84edcdd056986452354047b3235fddb0dcd637962e266",
+      "frozen_bytes_sha256": "168803cdab92cc12e3e84edcdd056986452354047b3235fddb0dcd637962e266"
+    },
+    "nexus_backend/app/periodic/router.py": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "444a0067a6a557c0549ba32eaefe69ccdc8781cf1585b37d72e295d9aae2c17c",
+      "frozen_bytes_sha256": "444a0067a6a557c0549ba32eaefe69ccdc8781cf1585b37d72e295d9aae2c17c"
+    },
+    "nexus_backend/app/periodic/stock_evidence.py": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "f4c28c95038211ca7e0f391a59b14c67ff02f6adeb7198ede293b8f6dd1b4504",
+      "frozen_bytes_sha256": "f4c28c95038211ca7e0f391a59b14c67ff02f6adeb7198ede293b8f6dd1b4504"
+    },
+    "nexus_backend/app/posting/originals.py": {
+      "status": "??",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "8774b608d1a75de896e6325fe271956262eee22f0aa9df915c08d6dec92b3f04",
+      "frozen_bytes_sha256": "8774b608d1a75de896e6325fe271956262eee22f0aa9df915c08d6dec92b3f04"
+    },
+    "nexus_backend/app/posting/router.py": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "c5dcf7063932ca44cadae75d9931ae1cc07c4b1411722cf4d29a6100d7d28cb3",
+      "frozen_bytes_sha256": "c5dcf7063932ca44cadae75d9931ae1cc07c4b1411722cf4d29a6100d7d28cb3"
+    },
+    "nexus_backend/app/posting/service.py": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "c6f1ca846ea8e8dbccf9cea1ef7bca8e2633db84b6aac68a9e06a58c6720a26b",
+      "frozen_bytes_sha256": "c6f1ca846ea8e8dbccf9cea1ef7bca8e2633db84b6aac68a9e06a58c6720a26b"
+    },
+    "nexus_backend/app/reports/fleet.py": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "fd18662454d889bd0ec5b9c0fa878048119dab29ad41a782b480e32a52434275",
+      "frozen_bytes_sha256": "fd18662454d889bd0ec5b9c0fa878048119dab29ad41a782b480e32a52434275"
+    },
+    "nexus_backend/app/reports/router.py": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "7dd480a5337f80790bc7925a4bf83a89b9617aa52d64cbd3e229a16ee3cb5700",
+      "frozen_bytes_sha256": "7dd480a5337f80790bc7925a4bf83a89b9617aa52d64cbd3e229a16ee3cb5700"
+    },
+    "nexus_backend/tests/test_t11_formal_controls_postgres.py": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "c06ba12566c41552a8a0798ac61073e9928f0f39eba211f38cc5840a1b2578f2",
+      "frozen_bytes_sha256": "c06ba12566c41552a8a0798ac61073e9928f0f39eba211f38cc5840a1b2578f2"
+    },
+    "nexus_backend/tests/test_t19_23_workbench.py": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "db5e433bd9faf7d5944fe199dbf67ad4d601dbde441b71b9fa5b18a1e15efa89",
+      "frozen_bytes_sha256": "db5e433bd9faf7d5944fe199dbf67ad4d601dbde441b71b9fa5b18a1e15efa89"
+    },
+    "nexus_backend/tests/test_t23_cash_postgres.py": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "b315b23ffed40e9efc746d3a0850a73d3dab3793efb24a2b2484aebba10bd08d",
+      "frozen_bytes_sha256": "b315b23ffed40e9efc746d3a0850a73d3dab3793efb24a2b2484aebba10bd08d"
+    },
+    "nexus_backend/tests/test_t23_fleet_drill.py": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "bb1371e939ba8e65f27126fc016deda0fa1cd8cb6409a3ecc506885ea07a7818",
+      "frozen_bytes_sha256": "bb1371e939ba8e65f27126fc016deda0fa1cd8cb6409a3ecc506885ea07a7818"
+    },
+    "src/AccountIdentity.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "d3f51b323b821ff390ba25fb4eefc7d9ab38c004664985f967d853cd21732523",
+      "frozen_bytes_sha256": "d3f51b323b821ff390ba25fb4eefc7d9ab38c004664985f967d853cd21732523"
+    },
+    "src/AccountingHelp.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "49fce61c80d8aaeefed0b220620a0d5b27b4755b3b98d7a4f89ca68a5a56208b",
+      "frozen_bytes_sha256": "49fce61c80d8aaeefed0b220620a0d5b27b4755b3b98d7a4f89ca68a5a56208b"
+    },
+    "src/AdminAudit.tsx": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_admin",
+        "format_only_A_B"
+      ],
+      "initial_bytes_sha256": "dc76d1f3a34fda8f0830c3e5ca913dee1158af72894a89195a35b428283198b5",
+      "frozen_bytes_sha256": "1ef9c058d350ee729ca7276bcc55c6abcb363dac0ef22077ff3f6251c710cfa3"
+    },
+    "src/AdminOnboarding.tsx": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "parallel_admin_B_C"
+      ],
+      "initial_bytes_sha256": "2ccae32808efcf7bfdd1f2ad747325804c4a0cfd11489e6fa9c9901a1c2a7f3f",
+      "frozen_bytes_sha256": "135bd6008ad55692a179e5a3b3b2f8e8ebf67859c6cbe12cb0d3a7a727bebcd7"
+    },
+    "src/AdminOverview.tsx": {
+      "status": "??",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_admin",
+        "format_only_A_B"
+      ],
+      "initial_bytes_sha256": "0b443120e4c3de84d586600dfca44c005234c9595b6c1138e8234dff5af53308",
+      "frozen_bytes_sha256": "0af88a2fce0c51303ef83339c769cd2e1d0964b557c8a7442603a3994858c659"
+    },
+    "src/AdminWorkspace.tsx": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_admin",
+        "format_only_A_B",
+        "parallel_admin_B_C"
+      ],
+      "initial_bytes_sha256": "73a83dee38276ee51f6b68890f488f81b86547bd5e4892a43ebc7a977214b97b",
+      "frozen_bytes_sha256": "4f6dbbb88567f524e06edff31fb7e1c818f96e08fc078008e4c35943e97a9338"
+    },
+    "src/AgentCommandPalette.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "d6c494f49716aa89c78c4f3d3d5f5b863dcb22b21bcfbdb91ebe6c45af2569c5",
+      "frozen_bytes_sha256": "d6c494f49716aa89c78c4f3d3d5f5b863dcb22b21bcfbdb91ebe6c45af2569c5"
+    },
+    "src/App.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_mixed",
+        "t24_navigation"
+      ],
+      "initial_bytes_sha256": "71deb12a926e0e90449ab8de9cdc8e0f6a13028eee72874cf99715bafa6f1766",
+      "frozen_bytes_sha256": "55dcc2227fd3d9cdd122d8e92fc85e796244200dcab6eedbee7e8ddccde04b1b"
+    },
+    "src/AuxiliaryPicker.tsx": {
+      "status": "??",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "608bf11cd568a305129e975b6aae440b9068f4adff8892069641fcd260333d08",
+      "frozen_bytes_sha256": "608bf11cd568a305129e975b6aae440b9068f4adff8892069641fcd260333d08"
+    },
+    "src/BookWorkspaceShell.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "8a2a51edfe8aaf51a80c92977bc94430ee51705e567548762c2a21f478412467",
+      "frozen_bytes_sha256": "8a2a51edfe8aaf51a80c92977bc94430ee51705e567548762c2a21f478412467"
+    },
+    "src/BusinessInvestigationPanel.tsx": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "format_only_A_B"
+      ],
+      "initial_bytes_sha256": "59143ae6491457cfeeb02f329dcb503d951f974f630677ab2f7f52de35227bc1",
+      "frozen_bytes_sha256": "8574df787f913395c1b05dd26e40575107301af58d3d68a6132f3e7f830bf301"
+    },
+    "src/DocumentsWorkbench.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "format_only_A_B"
+      ],
+      "initial_bytes_sha256": "e09fca1fd302593b11cae23c606d5add6d729247056b331ed13d403883abcc28",
+      "frozen_bytes_sha256": "e88ce2a71e0277ceb988b95ebe22b4234fc9ff5a22e1069cd3076c12d956e300"
+    },
+    "src/FinanceRail.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "e5f44c34eb930cea761bd5c68e00b65fb0a9cd27bb53f4217ca986b502e14388",
+      "frozen_bytes_sha256": "e5f44c34eb930cea761bd5c68e00b65fb0a9cd27bb53f4217ca986b502e14388"
+    },
+    "src/FleetMetricsPanel.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "278f48a85592cc688555c36dfda9d7e38ec73131c696f19ed6fb52d307bd4c33",
+      "frozen_bytes_sha256": "278f48a85592cc688555c36dfda9d7e38ec73131c696f19ed6fb52d307bd4c33"
+    },
+    "src/FormalBooksWorkbench.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "012ad43a77e8d79344a2f1d1f0280173dbcfbd2412612d936a2b30bca5bdf6e7",
+      "frozen_bytes_sha256": "012ad43a77e8d79344a2f1d1f0280173dbcfbd2412612d936a2b30bca5bdf6e7"
+    },
+    "src/ImportCenter.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "7436107e88b76b6e1c2219267477b26ff9a15b75c9d2e66ea3ce4e160a8c636c",
+      "frozen_bytes_sha256": "7436107e88b76b6e1c2219267477b26ff9a15b75c9d2e66ea3ce4e160a8c636c"
+    },
+    "src/InventoryChecks.tsx": {
+      "status": "??",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "66b8e4d1d4034a1596736772bbc2ebb5e63f23bea382946fabacfd5c667608d7",
+      "frozen_bytes_sha256": "66b8e4d1d4034a1596736772bbc2ebb5e63f23bea382946fabacfd5c667608d7"
+    },
+    "src/LedgersWorkbench.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "format_only_A_B"
+      ],
+      "initial_bytes_sha256": "34bcaca958fa2aeb8f1dfed5daded1f9a4cbf043a894e0bdd3a1c192ab381c71",
+      "frozen_bytes_sha256": "34d9abdb134eac26d3ba525231665bcbd1c4abdd72b100dfd245bf6ba22f484c"
+    },
+    "src/PeriodRegister.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "612aebc930ec88df901080770d760adee14e3a99f6a87e5e37d1921e3c03cc2b",
+      "frozen_bytes_sha256": "612aebc930ec88df901080770d760adee14e3a99f6a87e5e37d1921e3c03cc2b"
+    },
+    "src/ReviewWorkbench.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "format_only_A_B"
+      ],
+      "initial_bytes_sha256": "6c31665f63032ac440a65d7d65ce4ed1e72db19c3035c9f20434fa02bd1283dc",
+      "frozen_bytes_sha256": "742a3e60ce0e1e73afd354c8e73fa1a2cbdf5a5eb982a740179be3f7073bd474"
+    },
+    "src/VoucherOriginals.tsx": {
+      "status": "??",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "1b70c4105719310dde9fae1419cf60478c327f87cda4f9ba62a9f5f1fc253fd6",
+      "frozen_bytes_sha256": "1b70c4105719310dde9fae1419cf60478c327f87cda4f9ba62a9f5f1fc253fd6"
+    },
+    "src/VoucherRegister.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "0f9b557b0cacdbd52913a5a81e6a1c9370a1e07933ee23ab4e362dcc2ab15f3a",
+      "frozen_bytes_sha256": "0f9b557b0cacdbd52913a5a81e6a1c9370a1e07933ee23ab4e362dcc2ab15f3a"
+    },
+    "src/WorkspaceContextBar.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "587b40d3c71968877383b56919a995f94d7e833235c8b71de4807395335dd815",
+      "frozen_bytes_sha256": "587b40d3c71968877383b56919a995f94d7e833235c8b71de4807395335dd815"
+    },
+    "src/WorkspaceHome.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "e0434e8cdb407501423b30ac7a40b178c9fa9d6fbdbdfa23cc944e13dbe1a34a",
+      "frozen_bytes_sha256": "e0434e8cdb407501423b30ac7a40b178c9fa9d6fbdbdfa23cc944e13dbe1a34a"
+    },
+    "src/WriteoffWorkbench.tsx": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "094db0c2cf39edd6569116a2d35ac8c7396a101d6b4d47efff4ef7c988d30386",
+      "frozen_bytes_sha256": "094db0c2cf39edd6569116a2d35ac8c7396a101d6b4d47efff4ef7c988d30386"
+    },
+    "src/admin-shell.css": {
+      "status": "??",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_admin",
+        "format_only_A_B",
+        "parallel_admin_B_C"
+      ],
+      "initial_bytes_sha256": "127cd7ac30045d91fd070ce37b78e211d44a91dd46e3ec093b4bd6150a68ac69",
+      "frozen_bytes_sha256": "8a59901f0450f45b5b60c41ea86499b1fbcf365c73150b40a0ebcb94e61db468"
+    },
+    "src/book-focused-shell.test.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "9efb6c4a761b1135bd7e04aeca5033f001daa09b4a677111e401a8d54675343b",
+      "frozen_bytes_sha256": "9efb6c4a761b1135bd7e04aeca5033f001daa09b4a677111e401a8d54675343b"
+    },
+    "src/desk-books.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "ae6e8e5c108a1474410ac475d0a3b0feb46c71a6365617a05a7449ec0ad85499",
+      "frozen_bytes_sha256": "ae6e8e5c108a1474410ac475d0a3b0feb46c71a6365617a05a7449ec0ad85499"
+    },
+    "src/finance-rail.css": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "90c0b25c736287a334055975ebd477f7aaa97385a3410af716945f6b2ac46d40",
+      "frozen_bytes_sha256": "90c0b25c736287a334055975ebd477f7aaa97385a3410af716945f6b2ac46d40"
+    },
+    "src/formal-books-render.test.ts": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "aeaf4e28be424f28fa5f248983aec64a6d49de0bc25ec981305fc5979cee0107",
+      "frozen_bytes_sha256": "aeaf4e28be424f28fa5f248983aec64a6d49de0bc25ec981305fc5979cee0107"
+    },
+    "src/formal-books-types.ts": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "5b1ea66225fa714de6e09873b55c0a5e37e491ed9bc67a7fa92cc75d1ad752b1",
+      "frozen_bytes_sha256": "5b1ea66225fa714de6e09873b55c0a5e37e491ed9bc67a7fa92cc75d1ad752b1"
+    },
+    "src/formal-books.css": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "c39ec5c18eb853eaacbbfc180ca94e6462821352184397709ef3762c1d00145d",
+      "frozen_bytes_sha256": "c39ec5c18eb853eaacbbfc180ca94e6462821352184397709ef3762c1d00145d"
+    },
+    "src/group-consolidation.tsx": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "format_only_A_B"
+      ],
+      "initial_bytes_sha256": "d19421acf0cff3fb4097d193207e2bddfc4866390dd973d9256509dd78dff2e5",
+      "frozen_bytes_sha256": "31cca8f94c4e9bc5f7e33bf2cd4e08342e3cfe85054d227ca1816008712009d8"
+    },
+    "src/import-center.css": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "afafcddbfb46c31e1788afd0a7f96e8722b17f729495da0cb15631e1ed0197c5",
+      "frozen_bytes_sha256": "afafcddbfb46c31e1788afd0a7f96e8722b17f729495da0cb15631e1ed0197c5"
+    },
+    "src/ledgers-navigation.ts": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "format_only_A_B"
+      ],
+      "initial_bytes_sha256": "d89787d173df2747ad7442be76c01036d89a748a819fa63dcb2af2a0813e9601",
+      "frozen_bytes_sha256": "8113ad9721e28d906720c6ab53f35baf72b097c9443a0f89c34ce9e8259f57ca"
+    },
+    "src/ledgers-types.ts": {
+      "status": " M",
+      "touched_by_6620f970": true,
+      "groups": [
+        "format_only_A_B"
+      ],
+      "initial_bytes_sha256": "78584bcfbc5c5697be9697cca90bedd4538832183806ededf1882dc1ec22ee57",
+      "frozen_bytes_sha256": "a4758f35015bb8b7cb92cdbaed660c522a19089e35eebe650ec6c0a68690831b"
+    },
+    "src/onboarding.css": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "parallel_admin_B_C"
+      ],
+      "initial_bytes_sha256": "f78907b39913ae239bf8c4cd8bc9e2060e745aff6929f609ee9438dfdfa40695",
+      "frozen_bytes_sha256": "081fb1eb8df68ee9ede9afa74454e05f1fce39af4e34ed2c2e207b75c261fb03"
+    },
+    "src/period-register.css": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_finance"
+      ],
+      "initial_bytes_sha256": "81f9b563813f73377399017cf877326a12c7fe1a62dd1e928d501ab8ce6b67f6",
+      "frozen_bytes_sha256": "81f9b563813f73377399017cf877326a12c7fe1a62dd1e928d501ab8ce6b67f6"
+    },
+    "src/useWorkspaceRoute.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_admin"
+      ],
+      "initial_bytes_sha256": "8809b6daacb594793dd5e31a5e97ea73cf411d0cc9f82b4ab9c5329ae96bdafc",
+      "frozen_bytes_sha256": "8809b6daacb594793dd5e31a5e97ea73cf411d0cc9f82b4ab9c5329ae96bdafc"
+    },
+    "src/workspace-progress.test.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "t24_navigation"
+      ],
+      "initial_bytes_sha256": "6706706d505057d291601ecabf7b536d15a132295eaa4a4c844094a56cff5cdc",
+      "frozen_bytes_sha256": "8f07cb3438aa84bf9031e04ce09555bdcb8eda4217ff6d7983f228a52b7af9a5"
+    },
+    "src/workspace-progress.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "t24_navigation"
+      ],
+      "initial_bytes_sha256": "221d01b4954af0c11caf8200d3efa2562e74e5d898a6514412ecd4deabbc801f",
+      "frozen_bytes_sha256": "194be59b86c6471dd099274af82816b07f361e3af1c5b81a8b9f861a456fa9e6"
+    },
+    "src/workspace-route-guard.test.ts": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "preexisting_admin",
+        "format_only_A_B"
+      ],
+      "initial_bytes_sha256": "3290d87f1353078fac175d3bd8e0ecf977656c638f362e25d543e13d9aa06813",
+      "frozen_bytes_sha256": "2f0521505278154ff44d458fa1a7adbefcf7fa0e94d38edf727204b6d6e101ef"
+    },
+    "src/writeoff.css": {
+      "status": " M",
+      "touched_by_6620f970": false,
+      "groups": [
+        "format_only_A_B"
+      ],
+      "initial_bytes_sha256": "a2a55d55261112a119065ec694de8cfbd6573874ca7ff97bb790ec75d98ca006",
+      "frozen_bytes_sha256": "e9bbd397fb4c6886da348c52ad95afdb74ff0e4758fc26154d912ee54a1b4305"
+    }
+  },
+  "local_only": true,
+  "deployment_approved": false,
+  "browser_builds": {
+    "prod": [
+      "desk"
+    ],
+    "multi": [
+      "roles",
+      "modules",
+      "admin",
+      "found"
+    ]
+  },
+  "junit": {
+    "desk": {
+      "passed": 22,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "4f2a34da70ab2eff9f69434692c9a8b08f05d7abbad67654f1e4469b61f651d8",
+      "files": {
+        "fsc-fleet.pw.ts": 2,
+        "fsc-settle.pw.ts": 4,
+        "t19-finance-shell.spec.ts": 8,
+        "t24-desks.pw.ts": 8
+      }
+    },
+    "admin": {
+      "passed": 31,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "54c5d14990a6f2f25c7e6df5b1afa88b767de9d68ef733dfe60f3233bdcb9d52",
+      "files": {
+        "admin-detail-p1.spec.ts": 2,
+        "admin-shell-p0.spec.ts": 3,
+        "b02-context-switch-guard.spec.ts": 3,
+        "firm-mfa-recovery.spec.ts": 2,
+        "opt10-admin-sensitive.spec.ts": 1,
+        "stage18-admin.spec.ts": 8,
+        "stage23-company-accounts.spec.ts": 3,
+        "stage24-admin-ai.spec.ts": 7,
+        "stage25-role-onboarding.spec.ts": 2
+      }
+    },
+    "roles": {
+      "passed": 36,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "05205e832ee8467705d599baa7ab4508009bcfb5e926651e693c95263f542f8b",
+      "files": {
+        "fsc-flow.pw.ts": 4,
+        "fsc-intake-counts.pw.ts": 2,
+        "fsc-month.pw.ts": 2,
+        "fsc-operations.pw.ts": 2,
+        "fsc-roles.pw.ts": 26
+      }
+    },
+    "modules": {
+      "passed": 40,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "b9546a3f2998f0e98e7aa0db6addf5086d258d4267dc578c96e06e8559eb6d6f",
+      "files": {
+        "b02-workbench-context.spec.ts": 3,
+        "firm-insights.spec.ts": 4,
+        "formal-books-monthly-package.spec.ts": 13,
+        "opt07-writeoff-todo.spec.ts": 2,
+        "t07-desk.spec.ts": 2,
+        "t18-handoff.spec.ts": 2,
+        "t23-cash.spec.ts": 2,
+        "t456-desk.spec.ts": 12
+      }
+    },
+    "found": {
+      "passed": 19,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "d79825cbc0540eafb9dbd9b20957fdb1db69fbaf39ec846a403c3ca458f24437",
+      "files": {
+        "deploy-resource-recovery.spec.ts": 1,
+        "fsc-receipt-download.spec.ts": 2,
+        "t02-account-maintenance.spec.ts": 2,
+        "t08-desk.spec.ts": 2,
+        "t09-desk.spec.ts": 4,
+        "t10-desk.spec.ts": 4,
+        "t123-foundation.spec.ts": 4
+      }
+    },
+    "offline1": {
+      "passed": 52,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "c29f341773c57458ee6d60eb552ce76e56113cc519b846ce914da7239d0025ce",
+      "files": {
+        "nexus_backend.tests.test_firm_close_matrix_and_ai_portfolio": 2,
+        "nexus_backend.tests.test_firm_insights": 4,
+        "nexus_backend.tests.test_five_ops": 2,
+        "nexus_backend.tests.test_migration_structure": 7,
+        "nexus_backend.tests.test_pg_sql_hygiene": 3,
+        "nexus_backend.tests.test_t01_setup_basis": 1,
+        "nexus_backend.tests.test_t07_register": 14,
+        "nexus_backend.tests.test_t10_observation": 3,
+        "nexus_backend.tests.test_t123_foundation": 11,
+        "nexus_backend.tests.test_t19_board": 1,
+        "nexus_backend.tests.test_t22_register": 1,
+        "nexus_backend.tests.test_t23_return_sheet": 1,
+        "nexus_backend.tests.test_write_scope_baseline": 2
+      }
+    },
+    "offline2": {
+      "passed": 44,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "7aa4a9891c0cd90c30b8288769dea9d4f4fdd6e01cfc06000556cb0769bca8e4",
+      "files": {
+        "nexus_backend.tests.test_fsc_desk_document": 1,
+        "nexus_backend.tests.test_posting_api": 1,
+        "nexus_backend.tests.test_posting_service": 6,
+        "nexus_backend.tests.test_review_policy_service": 16,
+        "nexus_backend.tests.test_shared47": 2,
+        "nexus_backend.tests.test_t02_formal_picker": 1,
+        "nexus_backend.tests.test_t06_proxy": 3,
+        "nexus_backend.tests.test_t07_asset_balance": 1,
+        "nexus_backend.tests.test_t07_month": 3,
+        "nexus_backend.tests.test_t08_closing_workspace": 4,
+        "nexus_backend.tests.test_t09_handoff": 4,
+        "nexus_backend.tests.test_t10_candidates": 1,
+        "nexus_backend.tests.test_t23_cash_allocation": 1
+      }
+    },
+    "offline3": {
+      "passed": 88,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "f8dcb08394f9926a7283bea9f46efe4428ad60da8199a3cd2a6a88cc2a19fe14",
+      "files": {
+        "nexus_backend.tests.test_catalog": 24,
+        "nexus_backend.tests.test_fsc_role_desk": 2,
+        "nexus_backend.tests.test_h3_fleet": 1,
+        "nexus_backend.tests.test_p1_03_document_evidence_roles": 5,
+        "nexus_backend.tests.test_t04_range": 2,
+        "nexus_backend.tests.test_t07_overlap": 2,
+        "nexus_backend.tests.test_t08_close": 11,
+        "nexus_backend.tests.test_t09_readback": 4,
+        "nexus_backend.tests.test_t11_formal_controls": 10,
+        "nexus_backend.tests.test_t12_t17_close": 12,
+        "nexus_backend.tests.test_t18_delivery_integrity": 7,
+        "nexus_backend.tests.test_t19_23_workbench": 4,
+        "nexus_backend.tests.test_t19_review_progress": 1,
+        "nexus_backend.tests.test_t21_intake_progress": 1,
+        "nexus_backend.tests.test_t23_fleet_drill": 2
+      }
+    },
+    "t24close16": {
+      "passed": 6,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "f63a99772d20641895f3027c6da1f6f5789030e5b9dfb3af8b3437d5bb5271b9",
+      "files": {
+        "nexus_backend.tests.test_t08_close_postgres": 5,
+        "nexus_backend.tests.test_t09_close_postgres": 1
+      }
+    },
+    "t24close17": {
+      "passed": 6,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "3a5dfad01a0211512faa7556553761bee23cecd6e8413c1536cf501b375e65fc",
+      "files": {
+        "nexus_backend.tests.test_t08_close_postgres": 5,
+        "nexus_backend.tests.test_t09_close_postgres": 1
+      }
+    },
+    "mainpg16": {
+      "passed": 53,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "f6312f2be19428acf877e39b392654362ff857bb63639c33510fccae7c534d71",
+      "files": {
+        "nexus_backend.tests.test_five_ops_postgres": 2,
+        "nexus_backend.tests.test_fsc_role_desk_postgres": 2,
+        "nexus_backend.tests.test_opt02_fix01_postgres": 6,
+        "nexus_backend.tests.test_t01_t08_workspace_postgres": 1,
+        "nexus_backend.tests.test_t07_postgres": 4,
+        "nexus_backend.tests.test_t08_postgres": 1,
+        "nexus_backend.tests.test_t09_postgres": 2,
+        "nexus_backend.tests.test_t10_postgres": 4,
+        "nexus_backend.tests.test_t11_formal_controls_postgres": 7,
+        "nexus_backend.tests.test_t123_foundation_postgres": 2,
+        "nexus_backend.tests.test_t12_t17_postgres": 13,
+        "nexus_backend.tests.test_t18_postgres": 3,
+        "nexus_backend.tests.test_t19_review_progress_postgres": 1,
+        "nexus_backend.tests.test_t22_register_postgres": 1,
+        "nexus_backend.tests.test_t23_cash_postgres": 3,
+        "nexus_backend.tests.test_t456_postgres": 1
+      }
+    },
+    "mainpg17": {
+      "passed": 53,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "b0a91ecbf038ac26674262f3e57b5fd7cd3ed686e3e5e956015c22dec069e79e",
+      "files": {
+        "nexus_backend.tests.test_five_ops_postgres": 2,
+        "nexus_backend.tests.test_fsc_role_desk_postgres": 2,
+        "nexus_backend.tests.test_opt02_fix01_postgres": 6,
+        "nexus_backend.tests.test_t01_t08_workspace_postgres": 1,
+        "nexus_backend.tests.test_t07_postgres": 4,
+        "nexus_backend.tests.test_t08_postgres": 1,
+        "nexus_backend.tests.test_t09_postgres": 2,
+        "nexus_backend.tests.test_t10_postgres": 4,
+        "nexus_backend.tests.test_t11_formal_controls_postgres": 7,
+        "nexus_backend.tests.test_t123_foundation_postgres": 2,
+        "nexus_backend.tests.test_t12_t17_postgres": 13,
+        "nexus_backend.tests.test_t18_postgres": 3,
+        "nexus_backend.tests.test_t19_review_progress_postgres": 1,
+        "nexus_backend.tests.test_t22_register_postgres": 1,
+        "nexus_backend.tests.test_t23_cash_postgres": 3,
+        "nexus_backend.tests.test_t456_postgres": 1
+      }
+    }
+  },
+  "postgres": {
+    "16": {
+      "server_version_num": "160015",
+      "fresh": true,
+      "upgrade_from": 380,
+      "applied": [
+        381,
+        382,
+        383,
+        384
+      ],
+      "repeated_apply": [],
+      "log_sha256": "41361fe7defc3c271e0ff20a71dc4bd07384308fab9f8a339c97dfaadb6b2ab1"
+    },
+    "17": {
+      "server_version_num": "170011",
+      "fresh": true,
+      "upgrade_from": 380,
+      "applied": [
+        381,
+        382,
+        383,
+        384
+      ],
+      "repeated_apply": [],
+      "log_sha256": "b6a99e1952367f9a9a68c11eabf21a8c77450b412bc846787a0dffbecabf359c"
+    }
+  },
+  "budgets": {
+    "prod": {
+      "artifactSha256": "28d3c2af4139adf45c0117ec380be12874dc5dca21d98c1ba10a43a4008b4cfd",
+      "initial_gzip": 170446,
+      "home_gzip": 191559,
+      "initial_css": 86615,
+      "home_css": 140374,
+      "limits": {
+        "initialJs": 570000,
+        "initialGzip": 176000,
+        "homeJs": 625000,
+        "homeGzip": 195000,
+        "initialCss": 110000,
+        "homeCss": 145000
+      }
+    },
+    "multi": {
+      "artifactSha256": "0e8c55556a64396a6e58a732a696a07a5e0daa36c05d80fc736f1d1b83e078ed",
+      "initial_gzip": 172806,
+      "home_gzip": 194073,
+      "initial_css": 86616,
+      "home_css": 140375,
+      "limits": {
+        "initialJs": 570000,
+        "initialGzip": 176000,
+        "homeJs": 625000,
+        "homeGzip": 195000,
+        "initialCss": 110000,
+        "homeCss": 145000
+      }
+    }
+  },
+  "frontend_unit": {
+    "files": 217,
+    "passed": 1817
+  },
+  "artifacts_sha256": {
+    "start.json": "71e290721640e93ef003b6d26bf6d0a7447a413ae675da84193cadea98fe1cfe",
+    "bytes.json": "bb757351c1dbccf3c234061f86f501dfca8eda529493837476d816f2ab8e69c0",
+    "test.log": "af2322193a33a93f74a4effc8ccf2376a69cc0465cc5e35946017360799adc1b",
+    "format-check.log": "ff5f7f51c00252ceffff733f189c46eb73a0fce8812f6ae50deb36462184b6ce",
+    "lint.log": "40ab6beca86553a912feee15d9332f1217a3d627b3120b1406f4a494af0d2444",
+    "ruff-format.log": "3df45852368cebfc44103bcd178211a301db4d7b5197fe611f39671c2516f422",
+    "ruff.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+    "build-prod.log": "33c0dd7baf653023db5472c5a92538c7354629d785fe12fa86e1c96c36358897",
+    "build-multi.log": "7b5902d013b79c763ea73ca9e2e49ce993818fc6aaac1ec1068b02deffa1afa5",
+    "budget-prod.json": "378ea13312ba9b6853c7316713f2dcc8680ae7cce32725a36a1b35b375bf5bcc",
+    "budget-multi.json": "f85ca95275a5b34b4a91dafbd8d375575051456dbe97a01a5e5613f348b31a57",
+    "changed-format.log": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+  },
+  "extra_mobile_repeat": {
+    "counted_in_unique_total": false,
+    "passed": 3,
+    "times_seconds": [
+      33.696,
+      32.256,
+      35.784
+    ],
+    "junit_sha256": "9469afde1085e25c990d861ff429deaaf2f915a901035dd67b387b787f004812"
+  },
+  "sample_screenshots_sha256": {
+    "t19-tree-1366.png": "8a07e5ea4ca67b27ebc3ec314257fe8cca1c77a354b6996b42ef96993f15d688",
+    "t19-board-390.png": "170155c3655f25180509b39467e964460e9f6702ce2943d769e2c73fc8216997",
+    "firm-insights-compare-1366.png": "505051583454272529254619e8432a82a18f8df4f8551c558de5e8b2331a9c67",
+    "t123-tree-1366.png": "b894225f659201f132cee577ca1b6ae3ec7ec56e56c4abfebea6cafd3e041122",
+    "t123-tree-390.png": "121e1be49ca77cfc69d269ed874f1d62098c6cf3455e0cb10003ce95cd2ebbc6",
+    "t09-390.png": "b8b9f253f42ec081c8b40c571359e035a5300a2385fefd91e957891f18c79442"
+  },
+  "checks": {
+    "live": {
+      "fingerprint": {
+        "schema": "release-candidate-v1",
+        "head": "6620f970eda2b4169b8198dab82413730915b275",
+        "source_files": 3342,
+        "source_sha256": "d2a60f3e77eafff8d2cd5d3f11161831134c6aa90535e0155ad5e7820c0391e4",
+        "migration_files": 655,
+        "migration_sha256": "2ceb8cbc26c927c37beab757c75f613219340b3b7e4a956298e592a62fca3e5f"
+      },
+      "delta": [],
+      "count": 4181
+    },
+    "copy": {
+      "fingerprint": {
+        "schema": "release-candidate-v1",
+        "head": "6620f970eda2b4169b8198dab82413730915b275",
+        "source_files": 3342,
+        "source_sha256": "d2a60f3e77eafff8d2cd5d3f11161831134c6aa90535e0155ad5e7820c0391e4",
+        "migration_files": 655,
+        "migration_sha256": "2ceb8cbc26c927c37beab757c75f613219340b3b7e4a956298e592a62fca3e5f"
+      },
+      "delta": [],
+      "count": 4181
+    }
+  }
+}

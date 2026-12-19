@@ -309,7 +309,13 @@ export function LedgersWorkbench({
           </select>
         </label>
       </div>
-      {book && section!=='arrears' && (book.permissions.edit||book.permissions.review) && <MonthEvidence session={session} bookId={book.id} kind={section==='payment'?'paid':'workbook'} />}
+      {book && section !== 'arrears' && (book.permissions.edit || book.permissions.review) && (
+        <MonthEvidence
+          session={session}
+          bookId={book.id}
+          kind={section === 'payment' ? 'paid' : 'workbook'}
+        />
+      )}
       {!book ? (
         <p className="dw-empty">尚未选择账套，请先在上方选择可访问的账套。</p>
       ) : section === 'arrears' ? (
@@ -1257,7 +1263,16 @@ function PaymentFundingPanel({
       await api(
         `/treasury/funding/sources/${encodeURIComponent(source.id)}/settlement?book_id=${encodeURIComponent(book.id)}`,
         session,
-        { method: 'POST', body: { kind, amount_cents: amountCents, note, receipt_key: receipt, request_key: `manual:${kind}:${receipt}` } },
+        {
+          method: 'POST',
+          body: {
+            kind,
+            amount_cents: amountCents,
+            note,
+            receipt_key: receipt,
+            request_key: `manual:${kind}:${receipt}`,
+          },
+        },
       );
       setSettleRef((prev) => ({ ...prev, [source.id]: '' }));
       setSettleAmount((prev) => ({ ...prev, [source.id]: '' }));

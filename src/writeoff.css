@@ -796,7 +796,24 @@
   }
 }
 
-.wo-proof { padding: 12px; overflow-wrap: anywhere; }
-.wo-proof fieldset { display: grid; min-width: 0; gap: 10px; border: 0; padding: 10px 0; }
-.wo-proof label { display: grid; min-width: 0; gap: 4px; }
-.wo-proof :is(select,input) { min-width: 0; width: 100%; padding: 7px; }
+.wo-proof {
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.wo-proof fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  border: 0;
+  padding: 10px 0;
+}
+.wo-proof label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.wo-proof :is(select, input) {
+  min-width: 0;
+  width: 100%;
+  padding: 7px;
+}

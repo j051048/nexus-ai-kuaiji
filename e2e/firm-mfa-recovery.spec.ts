@@ -152,13 +152,13 @@ test('客户开通读目录无需MFA；管理写入原地验证，保留表单�
 
 test('后台已认为aal2但服务要求再次验证时，不闪回登录也不绕过挑战', async ({ page, request }) => {
   const auth = await syntheticAuth(page, request, 'aal2');
-  await page.goto('/admin');
+  await page.goto('/admin/companies');
   await page.getByLabel('工作邮箱', { exact: true }).fill('local-mfa@example.invalid');
   await page.getByLabel('密码', { exact: true }).fill('synthetic-password');
   await page.getByRole('button', { name: '登录管理后台', exact: true }).click();
   await expect(page.getByRole('heading', { name: '验证管理员身份', exact: true })).toBeVisible();
   await expect(page.getByLabel('6 位动态验证码', { exact: true })).toBeVisible();
-  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page).toHaveURL(/\/admin\/companies$/);
   expect(auth.adminReads()).toBe(1);
   await page.getByLabel('6 位动态验证码', { exact: true }).fill('123456');
   await page.getByRole('button', { name: '验证并进入后台', exact: true }).click();

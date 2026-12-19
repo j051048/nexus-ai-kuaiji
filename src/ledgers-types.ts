@@ -193,7 +193,8 @@ export type ArrearsListResponse = {
   has_more: boolean;
 };
 
-export type CollectionChannel = 'phone' | 'letter' | 'visit' | 'message' | 'legal' | 'other' | 'signed' | 'pending_signature';
+export type CollectionChannel =
+  'phone' | 'letter' | 'visit' | 'message' | 'legal' | 'other' | 'signed' | 'pending_signature';
 
 export const collectionChannelLabels: Record<CollectionChannel, string> = {
   signed: '已核对本人签字原件',
@@ -810,9 +811,15 @@ export function paymentEntryActionState(
       !duplicate &&
       !entry.source_ref?.startsWith('chuguan_payment:') &&
       hasMapping &&
-      entry.invoice_status !== 'exception' && entry.status !== 'exception',
+      entry.invoice_status !== 'exception' &&
+      entry.status !== 'exception',
     canCreatePaymentOrder:
-      entry.source_type !== 'oa_paid_list' && pay && open && !!entry.document_id && documentApproved && !entry.payment_order_id,
+      entry.source_type !== 'oa_paid_list' &&
+      pay &&
+      open &&
+      !!entry.document_id &&
+      documentApproved &&
+      !entry.payment_order_id,
     canApprovePayment:
       approve && open && !!entry.payment_order && entry.payment_order.status === 'pending_approval',
     blockedReason,

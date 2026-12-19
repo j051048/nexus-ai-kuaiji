@@ -24,15 +24,18 @@
   color: white;
   border-radius: 4px;
 }
-.firm-insights .firm-insights-tabs button:first-child {
-  order: 1;
+.board-navigation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin-bottom: 12px;
 }
-.firm-insights .firm-insights-tabs button:nth-child(2) {
-  order: 0;
-}
-.firm-insights .firm-insights-tabs button:nth-child(n + 3),
-.firm-insights .firm-insights-tabs label {
-  order: 2;
+.board-navigation .firm-insights-tabs {
+  margin: 0;
+  max-width: 100%;
+  min-width: 0;
 }
 .finance-board {
   min-width: 0;
@@ -265,15 +268,49 @@
   .fb-range span {
     font-size: 12px;
   }
+  .agent-shell .main-shell:has(.firm-insights) .breadcrumbs > .breadcrumbs-root {
+    display: inline;
+  }
+  .agent-shell .main-shell:has(.firm-insights) .breadcrumbs > span:last-child {
+    display: none;
+  }
   .firm-insights .firm-insights-tabs {
-    flex-wrap: wrap;
-    overflow: visible;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    gap: 2px;
+    border-bottom: 1px solid #d9e4f2;
   }
   .firm-insights .firm-insights-tabs button {
-    font-size: 13px;
-    padding: 7px;
+    font-size: 14px;
+    min-height: 44px;
+    padding: 7px 10px;
+  }
+  .firm-insights .firm-insights-tabs button:focus-visible {
+    outline-offset: -3px;
   }
   .fb-range select {
     height: 40px;
+  }
+}
+
+.board-short-label {
+  display: none;
+}
+@media (max-width: 510px) {
+  .board-navigation .firm-insights-tabs {
+    width: 100%;
+  }
+  .firm-insights .firm-insights-tabs button {
+    flex: 1 0 auto;
+    min-width: 44px;
+    padding-inline: 4px;
+    font-size: clamp(13px, 3.6vw, 14px);
+  }
+  .board-wide-label {
+    display: none;
+  }
+  .board-short-label {
+    display: inline;
   }
 }

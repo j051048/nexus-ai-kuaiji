@@ -61,7 +61,16 @@ const perspectiveSections: Record<WorkPerspectiveId, readonly LedgerSection[]> =
     'stamp-duty',
   ],
   tax: ['documents', 'exceptions', 'automation', 'analytics', 'metrics', 'tax', 'stamp-duty'],
-  reviewer: ['documents', 'exceptions', 'arrears', 'metrics', 'analytics', 'tplus', 'tax', 'stamp-duty'],
+  reviewer: [
+    'documents',
+    'exceptions',
+    'arrears',
+    'metrics',
+    'analytics',
+    'tplus',
+    'tax',
+    'stamp-duty',
+  ],
   archive: ['documents', 'exceptions', 'analytics', 'tplus'],
   management: [
     'documents',

@@ -28,6 +28,10 @@ const auditLabels: Record<string, string> = {
   'admin.ai.default_enabled': '企业AI默认开启',
 };
 
+export function auditActionLabel(action: string) {
+  return auditLabels[action] ?? action;
+}
+
 export function AdminAudit({ session, companyId }: { session: Session; companyId?: string }) {
   const [data, setData] = useState<{
     events: AdminAuditEvent[];
@@ -117,9 +121,7 @@ export function AdminAudit({ session, companyId }: { session: Session; companyId
             <article className="admin-audit-event" key={event.id}>
               <div>
                 <strong>{event.user_name || event.user_id}</strong>
-                <span className="admin-audit-action">
-                  {auditLabels[event.action] ?? event.action}
-                </span>
+                <span className="admin-audit-action">{auditActionLabel(event.action)}</span>
                 <time dateTime={event.created_at}>
                   {new Date(event.created_at).toLocaleString('zh-CN')}
                 </time>

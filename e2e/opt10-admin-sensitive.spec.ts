@@ -16,22 +16,24 @@ test('事务所负责人按需查看完整税号并写审计', async ({ page, re
     headers,
   });
   expect(list.status()).toBe(200);
-  const masked = (await list.json()).companies.find((item: { id: string }) => item.id === company.id);
+  const masked = (await list.json()).companies.find(
+    (item: { id: string }) => item.id === company.id,
+  );
   expect(masked?.tax_id).toContain('*');
 
-  await page.goto('/admin');
+  await page.goto('/admin/companies');
   await page.getByPlaceholder('搜索企业名称或税号').fill(name);
   const card = page.locator('.admin-company-card').filter({ hasText: name }).first();
   await expect(card).toBeVisible();
   await card.click();
-  await expect(page.getByText(`税号：${masked.tax_id}`, { exact: false })).toBeVisible();
+  await expect(page.locator('.admin-tax-value')).toHaveText(masked.tax_id);
   await page.getByRole('button', { name: '显示完整税号' }).click();
-  await expect(page.getByText(`税号：${fullTaxId}`, { exact: false })).toBeVisible();
+  await expect(page.locator('.admin-tax-value')).toHaveText(fullTaxId);
   await page.screenshot({
     path: 'tmp_test/opt10-admin-sensitive-revealed-1280.png',
     fullPage: true,
   });
   await page.getByRole('button', { name: '隐藏完整税号' }).click();
-  await expect(page.getByText(`税号：${masked.tax_id}`, { exact: false })).toBeVisible();
+  await expect(page.locator('.admin-tax-value')).toHaveText(masked.tax_id);
   await page.screenshot({ path: 'tmp_test/opt10-admin-sensitive-1280.png', fullPage: true });
 });

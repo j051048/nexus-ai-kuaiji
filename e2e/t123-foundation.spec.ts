@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { checked, formalFixture } from './formal-fixtures';
-import { choosePersona, openAccounting } from './ui-navigation';
+import { choosePersona, openAccountCatalog } from './ui-navigation';
 
 for (const width of [1366, 390]) {
   test('独立人员核准正式账套 ' + width, async ({ page, request }) => {
@@ -31,10 +31,7 @@ for (const width of [1366, 390]) {
     );
     await page.goto('/');
     await choosePersona(page, 'reviewer');
-    await openAccounting(page);
-    await page.getByLabel('搜索企业名称').fill(tag);
-    await page.getByRole('listitem').filter({ hasText: tag }).click();
-    await page.getByRole('button', { name: '会计科目与辅助核算', exact: true }).click();
+    await openAccountCatalog(page, tag);
     await page.getByRole('button', { name: '凭证字与账套启用', exact: true }).click();
     await page.getByLabel('启用说明').fill('已核对科目及期初');
     await page.getByRole('button', { name: '核准启用', exact: true }).click();
@@ -57,12 +54,9 @@ for (const width of [1366, 390]) {
     });
     expect(res.status()).toBe(201);
     await page.goto('/');
-    await openAccounting(page);
-    await page.getByLabel('搜索企业名称').fill(name);
-    await page.getByRole('listitem').filter({ hasText: name }).click();
+    await openAccountCatalog(page, name);
     const button = (name: string) => page.getByRole('button', { name, exact: true });
     const input = (name: string) => page.getByLabel(name, { exact: true });
-    await button('会计科目与辅助核算').click();
     page.setDefaultTimeout(9000);
     await button('凭证字与账套启用').click();
     await input('科目编码级长').fill('4-3-2');
@@ -91,7 +85,10 @@ for (const width of [1366, 390]) {
     await expect(button('1002001 成都银行')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByText('关联草稿', { exact: true })).toBeVisible();
     await page.locator('.fd-layout').screenshot({ path: 'tmp_test/t123-tree-' + width + '.png' });
-    await button('科目映射').click();
+    await page
+      .getByLabel('核算设置栏目')
+      .getByRole('button', { name: '科目映射', exact: true })
+      .click();
     await page.getByRole('combobox', { name: '制单科目', exact: true }).selectOption('1002');
     await page
       .getByRole('combobox', { name: '正式末级科目', exact: true })
@@ -99,7 +96,10 @@ for (const width of [1366, 390]) {
     await input('维护说明').fill('银行对应关系');
     await button('保存映射').click();
     await expect(page.getByText('已对应', { exact: true }).first()).toBeVisible();
-    await button('辅助核算档案').click();
+    await page
+      .getByLabel('核算设置栏目')
+      .getByRole('button', { name: '辅助核算档案', exact: true })
+      .click();
     await page.getByRole('combobox', { name: '档案类别', exact: true }).selectOption('project');
     await input('档案编码').fill('P01');
     await input('档案名称').fill('一车队');

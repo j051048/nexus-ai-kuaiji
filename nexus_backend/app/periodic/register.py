@@ -13,7 +13,6 @@ from ..accounting.service import now
 from ..fsc.industry import TradeInventoryDrafts
 from .stock_evidence import (
     inventory_code,
-    latest_accounts,
     stock_pending,
     validate_scope,
     gross_gaps,
@@ -40,40 +39,55 @@ class Change(InputModel):
 
 class CountItem(InputModel):
     number: StrictStr = Field(min_length=1, max_length=60)
-    revision: int = Field(strict=True,ge=1)
-    action: Literal["count","loss"]
-    reason: StrictStr = Field(default="",max_length=200)
+    revision: int = Field(strict=True, ge=1)
+    action: Literal["count", "loss"]
+    reason: StrictStr = Field(default="", max_length=200)
 
 
 class CountBatch(InputModel):
-    evidence: StrictStr = Field(min_length=3,max_length=200)
-    items: list[CountItem] = Field(min_length=1,max_length=100)
+    evidence: StrictStr = Field(min_length=3, max_length=200)
+    items: list[CountItem] = Field(min_length=1, max_length=100)
 
 
-def checklist(cards,period):
-    results=[]
+def checklist(cards, period):
+    results = []
     for info in cards:
-        approved=active(info["history"])
+        approved = active(info["history"])
         if not approved:
             continue
-        latest=info["latest"]
-        action=approved[-1]["data"]["action"]
-        if action=="dispose" or (action=="loss" and approved[-1]["period"]!=period):
+        latest = info["latest"]
+        action = approved[-1]["data"]["action"]
+        if action == "dispose" or (action == "loss" and approved[-1]["period"] != period):
             continue
-        checks=[e for e in info["history"] if e["period"]==period and e["data"]["action"] in ("count","loss")]
-        event=checks[-1] if checks else None
-        data=approved[-1]["data"]
-        status="unseen"
+        checks = [
+            e
+            for e in info["history"]
+            if e["period"] == period and e["data"]["action"] in ("count", "loss")
+        ]
+        event = checks[-1] if checks else None
+        data = approved[-1]["data"]
+        status = "unseen"
         if event:
-            status={"approve":"loss" if event["data"]["action"]=="loss" else "counted",
-                    "submit":"pending","reject":"returned"}[event["step"]]
-        results.append(dict(number=data["number"],name=approved[0]["data"]["card"]["name"],
-                            department=data["department"],plate=data["plate"],period=period,
-                            revision=latest["revision"],status=status,
-                            blocked=latest["step"]=="submit",
-                            evidence=event["data"]["evidence"] if event else "",
-                            reason=event["data"].get("count_reason","") if event else ""))
-    return sorted(results,key=lambda r:r["number"])
+            status = {
+                "approve": "loss" if event["data"]["action"] == "loss" else "counted",
+                "submit": "pending",
+                "reject": "returned",
+            }[event["step"]]
+        results.append(
+            dict(
+                number=data["number"],
+                name=approved[0]["data"]["card"]["name"],
+                department=data["department"],
+                plate=data["plate"],
+                period=period,
+                revision=latest["revision"],
+                status=status,
+                blocked=latest["step"] == "submit",
+                evidence=event["data"]["evidence"] if event else "",
+                reason=event["data"].get("count_reason", "") if event else "",
+            )
+        )
+    return sorted(results, key=lambda r: r["number"])
 
 
 class StockFile(InputModel):
@@ -326,27 +340,38 @@ class Register:
             write=True, actor=actor, company_id=company, write_scope="company"
         ) as conn:
             book, ledger = self.scope(conn, actor, b)
-            return self._propose(conn,actor,b,book,ledger,history(conn,book,ledger),p)
+            return self._propose(conn, actor, b, book, ledger, history(conn, book, ledger), p)
 
-    def count(self, actor,b,batch):
-        company=self.s.accounting._company_of_book(actor,b)
-        with self.s.db.transaction(write=True,actor=actor,company_id=company,write_scope="company") as conn:
-            book,ledger=self.scope(conn,actor,b)
-            streams=history(conn,book,ledger)
-            seen=set()
-            items=[]
+    def count(self, actor, b, batch):
+        company = self.s.accounting._company_of_book(actor, b)
+        with self.s.db.transaction(
+            write=True, actor=actor, company_id=company, write_scope="company"
+        ) as conn:
+            book, ledger = self.scope(conn, actor, b)
+            streams = history(conn, book, ledger)
+            seen = set()
+            items = []
             for item in batch.items:
-                number=item.number.strip().upper()
+                number = item.number.strip().upper()
                 if not number or number in seen:
-                    raise AccountingError("请核对盘点表，资产编号不能为空或重复",409)
+                    raise AccountingError("请核对盘点表，资产编号不能为空或重复", 409)
                 seen.add(number)
-                if item.action=="loss" and len(item.reason.strip())<3:
-                    raise AccountingError("盘亏请填写差异原因",422)
-                change=Change(action=item.action,number=item.number,evidence=batch.evidence,revision=item.revision)
-                items.append(self._propose(conn,actor,b,book,ledger,streams,change,item.reason.strip()))
-            return {"items":items}
+                if item.action == "loss" and len(item.reason.strip()) < 3:
+                    raise AccountingError("盘亏请填写差异原因", 422)
+                change = Change(
+                    action=item.action,
+                    number=item.number,
+                    evidence=batch.evidence,
+                    revision=item.revision,
+                )
+                items.append(
+                    self._propose(
+                        conn, actor, b, book, ledger, streams, change, item.reason.strip()
+                    )
+                )
+            return {"items": items}
 
-    def _propose(self,conn,actor,b,book,ledger,streams,p,count_reason=""):
+    def _propose(self, conn, actor, b, book, ledger, streams, p, count_reason=""):
         data = p.model_dump()
         for k in ("number", "plate", "department", "acceptance", "evidence"):
             data[k] = data[k].strip()
@@ -360,16 +385,18 @@ class Register:
             or len(data["evidence"]) < 3
             or len(events) != p.revision
             or (
-                events
-                and (events[-1]["step"] == "submit" or events[-1]["period"] > book["period"])
+                events and (events[-1]["step"] == "submit" or events[-1]["period"] > book["period"])
             )
         ):
             raise AccountingError("请核对编号、依据或当前版本，不能重复申请", 409)
         prior = active(events)
-        if p.action in ("count","loss"):
-            if any(e["period"]==book["period"] and e["data"]["action"] in ("count","loss") for e in prior):
-                raise AccountingError("本期已确认过盘点，请核对历史记录",409)
-            data["count_reason"]=count_reason
+        if p.action in ("count", "loss"):
+            if any(
+                e["period"] == book["period"] and e["data"]["action"] in ("count", "loss")
+                for e in prior
+            ):
+                raise AccountingError("本期已确认过盘点，请核对历史记录", 409)
+            data["count_reason"] = count_reason
         aid = None
         if p.action == "new":
             if (
@@ -411,8 +438,14 @@ class Register:
                 (aid, book["period"]),
             ).fetchone():
                 raise AccountingError("已计提或有草稿，请在后续开放期间办理", 409)
-            if p.action in ("count","loss"):
-                self.s._asset_history_access(conn,actor,conn.execute("SELECT * FROM periodic_assets WHERE id=?", (aid,)).fetchone(),book,ledger)
+            if p.action in ("count", "loss"):
+                self.s._asset_history_access(
+                    conn,
+                    actor,
+                    conn.execute("SELECT * FROM periodic_assets WHERE id=?", (aid,)).fetchone(),
+                    book,
+                    ledger,
+                )
             if p.action == "move" and prior[-1]["data"]["plate"] and not data["plate"]:
                 raise AccountingError("车辆变动须保留车牌", 409)
             if p.action == "move" and not data["department"]:
@@ -436,9 +469,7 @@ class Register:
                     and d["acceptance"] == data["acceptance"]
                 ) or (data["plate"] and d["plate"] == data["plate"]):
                     raise AccountingError("验收单行或车辆已经建卡或待确认", 409)
-        return self.append(
-            conn, actor, book, ledger, stream, len(events) + 1, "submit", data, aid
-        )
+        return self.append(conn, actor, book, ledger, stream, len(events) + 1, "submit", data, aid)
 
     def compute(self, conn, actor, book, ledger, p):
         version = check_account(self.s, conn, book, ledger, p.account_id)
@@ -584,14 +615,19 @@ class Register:
             stock = streams.pop("stock:" + b, [])
             cards = []
             groups = {}
-            trial = self.s.posting.trial_balance_in_transaction(conn,actor,b)["rows"] if streams or stock else []
-            live={r["account_id"]:r for r in trial if r["is_leaf"]}
-            gl={k:r["closing_cents"] for k,r in live.items()}
-            stock_accounts=[]
-            for aid,item in latest_accounts(stock).items():
-                result=item["data"]["result"]
-                stock_accounts.append(dict(account_id=aid,step=item["step"],revision=item["revision"],
-                            gaps=gross_gaps(result,live[aid]) if aid in live and result.get("summary") else None))
+            trial = (
+                self.s.posting.trial_balance_in_transaction(conn, actor, b)["rows"]
+                if streams or stock
+                else []
+            )
+            live = {r["account_id"]: r for r in trial if r["is_leaf"]}
+            gl = {k: r["closing_cents"] for k, r in live.items()}
+            stock_issues = []
+            stock_accounts = (
+                stock_pending(conn, book, stock, {"rows": trial}, [], stock_issues, ledger, actor)
+                if stock
+                else []
+            )
             for events in streams.values():
                 visible = [r for r in events if r["period"] <= book["period"]]
                 chosen = active(visible)
@@ -675,8 +711,9 @@ class Register:
                 book_id=b,
                 period=book["period"],
                 company=book["company_name"],
-                counts=checklist(cards,book["period"]),
+                counts=checklist(cards, book["period"]),
                 stock_accounts=stock_accounts,
+                stock_issues=stock_issues,
                 cards=cards,
                 totals=totals,
                 stock=stock[-1] if stock else None,

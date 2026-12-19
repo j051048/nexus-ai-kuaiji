@@ -1,4 +1,4 @@
-import { openAccounting } from './ui-navigation';
+import { openAccountCatalog } from './ui-navigation';
 import { expect, test } from '@playwright/test';
 
 for (const width of [1440, 390]) {
@@ -12,10 +12,8 @@ for (const width of [1440, 390]) {
     });
     expect(created.status()).toBe(201);
     await page.goto('/');
-    await openAccounting(page);
-    await page.getByLabel('搜索企业名称').fill(name);
-    await page.getByRole('listitem').filter({ hasText: name }).click();
-    await page.getByRole('button', { name: '会计科目与辅助核算', exact: true }).click();
+    await openAccountCatalog(page, name);
+    await page.getByRole('button', { name: '制单科目与模板', exact: true }).click();
     await page.getByRole('button', { name: '新增会计科目' }).click();
     const dlg = page.getByRole('dialog');
     await dlg.getByLabel('科目编码').fill('1122001');

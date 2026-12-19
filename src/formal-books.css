@@ -1,3 +1,7 @@
+/* The embedded ledger already identifies the selected book in its heading. */
+.transaction-panel:has(.formal-books-heading) .selected-book-title {
+  display: none;
+}
 .formal-books-workspace {
   max-width: 1440px;
   margin: 0 auto;
@@ -222,4 +226,23 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: var(--font-size-sm, 0.875rem);
+}
+
+.aux-picker {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: end;
+  width: 100%;
+}
+.aux-picker label {
+  display: grid;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+.aux-picker select,
+.aux-picker input {
+  max-width: 100%;
+  min-width: 0;
 }

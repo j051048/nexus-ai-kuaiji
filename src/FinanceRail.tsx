@@ -5,7 +5,7 @@ import type { NavigationCapabilities } from './workspace-navigation';
 import type { Session, Book } from './types';
 import { financeItems, financeUrl, type FinanceItem, type FinanceBridge } from './finance-items';
 import { modules } from './desk-collection';
-import { deskBooks } from './desk-books';
+import { bookOptionLabel, deskBooks } from './desk-books';
 import { useScopedQuery } from './useScopedQuery';
 import './finance-rail.css';
 
@@ -134,6 +134,7 @@ export function FinanceRail({ session, caps, state, locked, close, expand, onAcc
         <select
           ref={select}
           data-selected={!!current}
+          title={current ? bookOptionLabel(current) : undefined}
           value={current?.id ?? ''}
           aria-label="选择单位、账套和月份"
           disabled={locked || books.loading}
@@ -150,9 +151,7 @@ export function FinanceRail({ session, caps, state, locked, close, expand, onAcc
           </option>
           {available.map((b) => (
             <option key={b.id} value={b.id}>
-              {b.company_name && b.company_name !== b.name ? b.company_name + ' · ' : ''}
-              {b.name} · {b.period}
-              {b.purpose === 'rehearsal' ? '（演练）' : ''}
+              {bookOptionLabel(b)}
             </option>
           ))}
         </select>

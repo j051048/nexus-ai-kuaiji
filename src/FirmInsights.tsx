@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { api, clearApiReadCache, errorMessage } from './api';
 import { Spinner } from './AppPrimitives';
+import { bookOptionLabel } from './desk-books';
 import { CompanyDrilldownDrawer } from './CompanyDrilldownDrawer';
 import {
   CHART_PALETTE,
@@ -331,7 +332,14 @@ function ManagementBoard({
   );
   const books = (data?.close_matrix ?? []).flatMap((r) =>
     r.book_id && r.period === period
-      ? [{ id: r.book_id, period: r.period, company_name: r.company_name, name: r.book_name }]
+      ? [
+          {
+            id: r.book_id,
+            period: r.period,
+            company_name: r.company_name,
+            name: r.book_name || r.company_name,
+          },
+        ]
       : [],
   );
   const [bookId, setBookId] = useState('');
@@ -344,6 +352,16 @@ function ManagementBoard({
 
   // 全屏展示与自动轮播状态
   const [wallMode, setWallMode] = useState(false);
+  const activeTab = view === 'overview' && money ? 'summary' : view;
+  const tabsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const tabs = tabsRef.current;
+    if (tabs && tabs.scrollWidth > tabs.clientWidth) {
+      tabs
+        .querySelector('[aria-current="page"]')
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [activeTab, wallMode]);
   const [autoRotate, setAutoRotate] = useState(false);
   const [wallSlide, setWallSlide] = useState(0);
   const rootRef = useRef<HTMLElement>(null);
@@ -1070,40 +1088,42 @@ function ManagementBoard({
             </div>
           </header>
 
-          <nav className="firm-insights-tabs" aria-label="数据看板视图">
-            <button
-              type="button"
-              aria-current={view === 'overview' && money ? 'page' : undefined}
-              className={view === 'overview' && money ? 'is-active' : ''}
-              onClick={() => {
-                change({ ...selection, filter: 'all' }, true);
-                setView('overview');
-              }}
-            >
-              财务汇总
-            </button>
-            {(
-              [
-                ['overview', '结账进度'],
-                ['matrix', '结账检查表'],
-                ['company', '单位明细'],
-                ['compare', '单位对比'],
-                ['timeline', '结账记录'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                className={view === key && !(key === 'overview' && money) ? 'is-active' : ''}
-                aria-current={view === key && !(view === 'overview' && money) ? 'page' : undefined}
-                onClick={() => {
-                  if (key === 'overview') change({ ...selection, filter: 'all' }, false);
-                  setView(key);
-                }}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="board-navigation">
+            <nav className="firm-insights-tabs" aria-label="数据看板视图" ref={tabsRef}>
+              {(
+                [
+                  ['overview', '结账进度'],
+                  ['summary', '财务汇总'],
+                  ['matrix', '结账检查表', '检查表'],
+                  ['company', '单位明细'],
+                  ['compare', '单位对比', '对比'],
+                  ['timeline', '结账记录', '记录'],
+                ] as const
+              ).map(([key, label, compact]) => (
+                <button
+                  key={key}
+                  aria-label={label}
+                  type="button"
+                  className={activeTab === key ? 'is-active' : ''}
+                  aria-current={activeTab === key ? 'page' : undefined}
+                  onClick={() => {
+                    if (key === 'overview' || key === 'summary') {
+                      change({ ...selection, filter: 'all' }, key === 'summary');
+                      setView('overview');
+                    } else setView(key);
+                  }}
+                >
+                  {compact ? (
+                    <>
+                      <span className="board-wide-label">{label}</span>
+                      <span className="board-short-label">{compact}</span>
+                    </>
+                  ) : (
+                    label
+                  )}
+                </button>
+              ))}
+            </nav>
             {view === 'company' ? (
               <label>
                 选择账套
@@ -1115,13 +1135,13 @@ function ManagementBoard({
                   )}
                   {books.map((book) => (
                     <option key={book.id} value={book.id}>
-                      {book.company_name} · {book.name} · {book.period}
+                      {bookOptionLabel(book)}
                     </option>
                   ))}
                 </select>
               </label>
             ) : null}
-          </nav>
+          </div>
         </>
       )}
 

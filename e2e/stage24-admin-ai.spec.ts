@@ -35,7 +35,11 @@ test('企业AI页签按需读取，默认开启与供应商未配置分开，暂
   await expect(page.getByRole('heading', { name: '集团共享中心总览', exact: true })).toBeVisible();
   expect(reads).toBe(0);
   await page.goto(`/admin/organizations/${company.id}?tab=unknown`);
-  await expect(page.getByRole('heading', { name: '企业人员', exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole('tablist', { name: '企业管理内容' })
+      .getByRole('tab', { name: '概览', exact: true }),
+  ).toHaveAttribute('aria-selected', 'true');
   expect(reads).toBe(0);
   await page.getByRole('tab', { name: 'AI用量与控制', exact: true }).click();
   await expect(page).toHaveURL(/\?tab=ai$/);

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { VoucherOriginals } from './VoucherOriginals';
 import { api } from './api';
 import { parseFormalVoucher } from './formal-books-types';
 import { boardAmount } from './finance-board-data';
@@ -72,6 +73,7 @@ export function Entries({
         {data.voucher.voucher_type}-{data.voucher.voucher_no}　{data.voucher.voucher_date}
       </h3>
       <p>{data.voucher.description}</p>
+      <VoucherOriginals key={data.voucher.id} session={session} detail={data} />
       {data.lines.map((l) => (
         <p key={l.line_no}>
           {l.code_snapshot}　{l.name_snapshot}

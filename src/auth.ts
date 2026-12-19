@@ -1,7 +1,8 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { AuthClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { AuthConfig, Session } from './types';
 
-let supabase: SupabaseClient | null = null;
+type LoginClient = Pick<SupabaseClient, 'auth'>;
+let supabase: LoginClient | null = null;
 
 export class AuthTokenError extends Error {
   constructor(
@@ -22,21 +23,32 @@ function terminalAuthFailure(error: unknown): boolean {
   );
 }
 
-export function configureAuth(config: AuthConfig): SupabaseClient | null {
+export function configureAuth(config: AuthConfig): LoginClient | null {
   void supabase?.auth.stopAutoRefresh();
-  if (config.mode === 'local') {
-    supabase = null;
-    return null;
-  }
+  supabase = null;
+  if (config.mode === 'local') return null;
   if (!config.supabase_url || !config.publishable_key)
     throw new Error('登录服务配置不完整，请联系管理员。');
-  supabase = createClient(config.supabase_url, config.publishable_key, {
-    auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false },
-  });
+  // Only authentication runs in the browser. Preserve the SDK's project namespace
+  // and gateway prefix without bundling storage, realtime or database clients.
+  const url = config.supabase_url.trim();
+  if (!/^https?:\/\//i.test(url)) throw new Error('登录服务地址无效，请联系管理员。');
+  const base = new URL(url.endsWith('/') ? url : url + '/');
+  const key = config.publishable_key;
+  supabase = {
+    auth: new AuthClient({
+      url: new URL('auth/v1', base).href,
+      headers: { apikey: key, Authorization: 'Bearer ' + key },
+      storageKey: 'sb-' + base.hostname.split('.')[0] + '-auth-token',
+      persistSession: false,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
+    }),
+  };
   return supabase;
 }
 
-export function getAuthClient(): SupabaseClient | null {
+export function getAuthClient(): LoginClient | null {
   return supabase;
 }
 

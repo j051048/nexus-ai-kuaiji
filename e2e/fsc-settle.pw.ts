@@ -186,11 +186,20 @@ for (const width of [1366, 390])
             await work.getByText('确认登记', { exact: true }).click({ timeout: 5000 });
             await expect(work.getByText(/已登记，尚未核销/)).toBeVisible();
           }
-          await author.getByText('去核销收款').first().click();
+          const importCatalog: string[] = [];
+          for (const page of pages) {
+            page.on('request', (r) => {
+              if (new URL(r.url()).pathname === '/api/writeoff/banks')
+                importCatalog.push(r.method());
+            });
+          }
           const work = author.locator('.writeoff-workbench');
           if (proxy) {
-            await audit.getByRole('button', { name: '收款核销', exact: true }).click();
+            const tab = audit.getByRole('button', { name: '收款核销', exact: true });
+            await tab.click();
+            await expect(tab).toHaveAttribute('aria-pressed', 'true');
             await audit.getByText('代付核实与补证').click({ timeout: 10000 });
+            expect(importCatalog, '核对代付不能依赖银行导入模板目录').toEqual([]);
             const link = audit.locator('.wo-proof');
             await link.getByLabel('收款回单').selectOption({ index: 1 }, { timeout: 10000 });
             await link.getByLabel('对应应收').selectOption(item.id, { timeout: 8000 });
@@ -212,6 +221,25 @@ for (const width of [1366, 390])
             await proof.getByText('确认代付依据').click();
             await expect(proof.getByText(/已核实，交核算会计办理/)).toBeVisible();
             await cash.page().screenshot({ path: info.outputPath('cashier.png'), fullPage: true });
+            expect(importCatalog).toEqual([]);
+            await audit
+              .getByRole('button', { name: '导入银行文件', exact: true })
+              .click({ timeout: 5000 });
+            const dialog = audit.page().getByRole('dialog', { name: '导入银行文件' });
+            await expect(dialog).toBeVisible();
+            const bankList = dialog.getByRole('combobox', { name: '银行', exact: true });
+            await expect(bankList).toHaveValue(/^(chengdu_bank|icbc)$/);
+            await expect(bankList.locator('option[value="chengdu_bank"]')).toHaveCount(1);
+            await expect(bankList.locator('option[value="icbc"]')).toHaveCount(1);
+            expect(importCatalog).toEqual(['GET']);
+            await dialog.getByRole('button', { name: '关闭' }).click();
+          }
+          // 出纳核实后核算岗位再打开这笔收款，避免带入交接前的回单版本。
+          await author.getByText('去核销收款').first().click();
+          await expect(
+            author.getByRole('button', { name: '收款核销', exact: true }),
+          ).toHaveAttribute('aria-pressed', 'true');
+          if (proxy) {
             await work.getByText('代付核实与补证').click({ timeout: 8000 });
             await work
               .locator('.wo-proof')
@@ -248,12 +276,15 @@ for (const width of [1366, 390])
           const reviewerPage = audit.page();
           const reloads: string[] = [];
           reviewerPage.on('request', (r) => {
-            if (r.isNavigationRequest() && r.frame() === reviewerPage.mainFrame()) reloads.push(r.url());
+            if (r.isNavigationRequest() && r.frame() === reviewerPage.mainFrame())
+              reloads.push(r.url());
           });
-          await audit.getByRole('button', { name: '我的工作', exact: true }).click({timeout:8000});
+          await audit
+            .getByRole('button', { name: '我的工作', exact: true })
+            .click({ timeout: 8000 });
           const allTasks = reviewerPage.getByRole('button', { name: '全部工作队列', exact: true });
           await expect(allTasks).toBeVisible();
-          await allTasks.click({timeout:8000});
+          await allTasks.click({ timeout: 8000 });
           await audit
             .page()
             .getByLabel('筛选待办类型')

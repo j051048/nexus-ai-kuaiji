@@ -51,7 +51,7 @@ export function ReviewWorkbench({
   onChanged?: () => void;
 }) {
   const bookFilter = (new URLSearchParams(useLocation().search).get('book') ?? '').slice(0, 200);
-  const remembered = useRef(bookFilter?null:readReviewWorkspace(session.scope_key));
+  const remembered = useRef(bookFilter ? null : readReviewWorkspace(session.scope_key));
   const [list, setList] = useState<ReviewList | null>(null);
   const {
     company,

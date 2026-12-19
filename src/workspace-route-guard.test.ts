@@ -46,7 +46,12 @@ vi.mock('react-router-dom', () => ({
 
 import { useWorkspaceRoute } from './useWorkspaceRoute';
 
-function GuardProbe(locked: boolean) {
+type RouteSuffix = { pathname: string; search: string };
+
+function GuardProbe(
+  locked: boolean,
+  allowNavigation?: (current: RouteSuffix, next: RouteSuffix) => boolean,
+) {
   state.cursor = 0;
   state.callbackCursor = 0;
   return useWorkspaceRoute({
@@ -56,6 +61,7 @@ function GuardProbe(locked: boolean) {
     onRecordEntry: vi.fn(),
     locked,
     canDiscard: locked,
+    allowNavigation,
   });
 }
 const revision = { key: 'revision-2', pathname: '/workspace/revision', search: '?event=e' };
@@ -86,5 +92,21 @@ describe('native back protection before passive effects settle', () => {
   it('does not block the identical current history entry', () => {
     GuardProbe(true);
     expect(state.registered!({ currentLocation: revision, nextLocation: revision })).toBe(false);
+  });
+  it('allows in-shell navigation while still guarding exits', () => {
+    GuardProbe(
+      true,
+      (current, next) =>
+        /^\/admin(?:\/|$)/.test(current.pathname) && /^\/admin(?:\/|$)/.test(next.pathname),
+    );
+    const registered = state.registered!;
+    const adminList = { key: 'admin-1', pathname: '/admin/companies', search: '' };
+    const adminDetail = {
+      key: 'admin-2',
+      pathname: '/admin/organizations/c-1',
+      search: '?tab=setup',
+    };
+    expect(registered({ currentLocation: adminList, nextLocation: adminDetail })).toBe(false);
+    expect(registered({ currentLocation: adminList, nextLocation: business })).toBe(true);
   });
 });

@@ -61,6 +61,7 @@ const copyTrail = (trail: WorkOrigin[]) =>
   trail.map((origin) => ({ ...origin, route: { ...origin.route } }));
 const origins: Partial<Record<WorkspaceRoute['view'], string>> = {
   home: '返回待办',
+  workbench: '返回岗位队列',
   monthly: '返回客户月度进度',
   service: '返回本月服务单',
   business: '返回原业务事项',

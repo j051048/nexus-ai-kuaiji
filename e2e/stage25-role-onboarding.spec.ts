@@ -47,11 +47,11 @@ test('企业开通清单按当前月份读取，返回配置页面后可继续�
   await expect(page.getByLabel('企业开通清单')).toContainText('本月 0 个账套');
   const step = page
     .getByLabel('企业开通清单')
-    .getByRole('listitem')
+    .locator('tbody tr')
     .filter({ hasText: '选择资料提交方式' });
   await step.getByRole('button', { name: '去完成', exact: true }).click();
   await expect(page).toHaveURL(/\?tab=departments$/);
-  await page.getByRole('tab', { name: '开通清单', exact: true }).click();
+  await page.getByRole('tab', { name: '概览', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: '把这家企业接入日常工作', exact: true }),
   ).toBeVisible();

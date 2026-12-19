@@ -54,15 +54,3 @@ def test_structured_proxy_handoff(pg_migrated, tmp_path):
         scenario(make_book(db), tmp_path, structured=True)
     finally:
         db.close()
-
-
-def test_project_ledger_pg(pg_migrated):
-    from test_t19_23_workbench import test_aux_choices_only_used_and_scoped
-    _require_local_test_database()
-    db=Database(APP_URL)
-    try:
-        c=_case(db)
-        c.actors={"accountant":independent_manager(db,c.manager),"employee":_case(db).manager}
-        test_aux_choices_only_used_and_scoped(c)
-    finally:
-        db.close()

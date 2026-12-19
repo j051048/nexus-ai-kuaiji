@@ -127,7 +127,7 @@ for (const width of [1366, 390]) {
     const partial = await checked(await saved);
     expect(partial.batch.status).toBe('receipt_diff');
     expect(partial.receipt.diff_count).toBe(1);
-    await expect(page.getByText(/差异 1 项已进入异常池/)).toBeVisible();
+    await expect(page.getByText(/差异 1 项已进入异常清单，不自动重推/)).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('partial.png'), fullPage: true });
     await page.reload();
     await page
@@ -154,7 +154,22 @@ for (const width of [1366, 390]) {
     await trace.locator('summary').filter({ hasText: '记-001' }).click();
     await expect(trace.getByText(/借方/).first()).toBeVisible();
     await expect(trace.getByText(/贷方/).first()).toBeVisible();
-    await pinPersona(page, 'accountant');
+    // 使用核算登记岗上传，复核账号只负责签认。
+    await checked(
+      await request.put('/api/books/' + f.book.id + '/members/desk-registrar', {
+        headers: f.headers,
+        data: { role: 'editor' },
+      }),
+      200,
+    );
+    await checked(
+      await request.put('/api/books/' + f.book.id + '/duty-roles/desk-registrar', {
+        headers: f.headers,
+        data: { role: 'accounting_operator', reason: '本地合成底稿登记' },
+      }),
+      200,
+    );
+    await pinPersona(page, 'desk-registrar');
     await page.goto('/workspace/documents');
     const ledger = page.getByRole('navigation', { name: '台账分区' });
     await ledger.getByRole('button', { name: '付款台账', exact: true }).click({ timeout: 10000 });

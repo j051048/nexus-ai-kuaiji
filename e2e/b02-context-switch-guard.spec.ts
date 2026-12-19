@@ -32,83 +32,108 @@ async function withDraft(request: APIRequestContext) {
   return f;
 }
 
-async function openDirtyDrawer(page: Page, bookId: string) {
-  await page.goto(`/workspace/review?book=${bookId}&period=2026-10`);
+// 固定账套不能直接改月份。用同一单位的另一本账验证真实的期间切换。
+async function nextMonth(request: APIRequestContext, f: Awaited<ReturnType<typeof withDraft>>) {
+  return checked(
+    await request.post('/api/books', {
+      headers: f.headers,
+      data: { company_id: f.company.id, name: f.company.name + '-2026-11', period: '2026-11' },
+    }),
+  );
+}
+
+const bookPicker = (page: Page) =>
+  page.getByRole('combobox', { name: '选择单位、账套和月份', exact: true });
+const periodBox = (page: Page) => page.getByLabel('当前会计期间', { exact: true });
+
+test('B02 未保存编辑时切换期间：取消后原期间与表单内容都保留', async ({ page, request }) => {
+  const f = await withDraft(request);
+  const next = await nextMonth(request, f);
+  await pinPersona(page, 'accountant');
+  await page.goto(
+    '/workspace/review?book=' + f.book.id + '&company=' + f.company.id + '&period=2026-10',
+  );
+  const picker = bookPicker(page);
+  await expect(picker).toHaveValue(f.book.id);
+  await expect(periodBox(page)).toHaveAttribute('readonly', '');
+
   await page.getByLabel('选择本页凭证', { exact: true }).check();
   await page.getByRole('button', { name: '查看证据', exact: true }).first().click();
   const drawer = page.getByRole('dialog', { name: '原件与凭证，一起核对', exact: true });
   const summary = drawer.getByLabel('同屏凭证摘要', { exact: true });
   await expect(summary).toBeVisible();
+  await expect(page).toHaveURL(/review_book=/);
   await summary.fill('未保存的说明文字');
-  return { drawer, summary };
-}
-
-test('B02 未保存编辑时切换期间：取消后原期间与表单内容都保留', async ({ page, request }) => {
-  const f = await withDraft(request);
-  await pinPersona(page, 'accountant');
-  const { summary } = await openDirtyDrawer(page, f.book.id);
-  const periodInput = page.getByLabel('当前会计期间', { exact: true });
-  await expect(periodInput).toHaveValue('2026-10');
-
-  await periodInput.fill('2026-11');
-  const dialog = page.getByRole('dialog', { name: '切换会计期间？', exact: true });
+  await expect(picker).toBeDisabled();
+  await expect(periodBox(page)).toHaveValue('2026-10');
+  await page.goBack();
+  const dialog = page.getByRole('dialog', { name: '当前工作尚未结束', exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('未保存');
-  await expect(dialog).toContainText('复核抽屉编辑');
-  await dialog.getByRole('button', { name: '留在当前单位/期间', exact: true }).click();
-
-  // 取消 = 不切换：期间仍是原值，抽屉里的未保存文字也没有丢。
-  await expect(page.getByLabel('当前会计期间', { exact: true })).toHaveValue('2026-10');
+  await dialog.getByRole('button', { name: '继续当前工作', exact: true }).click();
+  await expect(picker).toHaveValue(f.book.id);
+  await expect(periodBox(page)).toHaveValue('2026-10');
   await expect(summary).toHaveValue('未保存的说明文字');
-
-  // 确认丢弃后才真正切换（证明守卫放行路径也通）。
-  await page.getByLabel('当前会计期间', { exact: true }).fill('2026-11');
-  await page
-    .getByRole('dialog', { name: '切换会计期间？', exact: true })
-    .getByRole('button', { name: '丢弃修改并切换', exact: true })
-    .click();
-  await expect(page.getByLabel('当前会计期间', { exact: true })).toHaveValue('2026-11');
+  await page.goBack();
+  await dialog.getByRole('button', { name: '放弃修改并离开', exact: true }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(picker).toBeEnabled();
+  await expect(picker).toHaveValue(f.book.id);
+  await picker.selectOption(next.id);
+  await expect(picker).toHaveValue(next.id);
+  await expect(periodBox(page)).toHaveValue('2026-11');
+  await expect(page).toHaveURL(new RegExp('book=' + next.id));
 });
 
 test('B02 旧期间延迟响应绝不覆盖新期间的锁期状态', async ({ page, request }) => {
   const f = await withDraft(request);
   await pinPersona(page, 'accountant');
+  const next = await nextMonth(request, f);
   let markStaleStarted!: () => void;
   const staleStarted = new Promise<void>((resolve) => {
     markStaleStarted = resolve;
   });
-  // 旧期间的回执延迟 1.5s 才到，且谎报“已锁期”；新期间立即返回空。
+  let releaseOld!: () => void;
+  const release = new Promise<void>((resolve) => {
+    releaseOld = resolve;
+  });
+  let markFinished!: () => void;
+  const finished = new Promise<void>((resolve) => {
+    markFinished = resolve;
+  });
+  const calls: string[] = [];
   await page.route('**/api/b04-close?**', async (route) => {
     const url = new URL(route.request().url());
-    if (url.searchParams.get('period') === '2026-10') {
+    const pair = url.searchParams.get('book_id') + '/' + url.searchParams.get('period');
+    calls.push(pair);
+    if (pair === f.book.id + '/2026-10') {
       markStaleStarted();
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await release;
       await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          runs: [{ id: 'stale-close', period: '2026-10', status: 'locked', version: 1 }],
-        }),
+        json: { runs: [{ id: 'stale-close', period: '2026-10', status: 'locked', version: 1 }] },
       });
+      markFinished();
       return;
     }
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ runs: [] }),
-    });
+    await route.fulfill({ json: { runs: [] } });
   });
   await page.goto(
     `/workspace/formal-books?book=${f.book.id}&company=${f.company.id}&period=2026-10`,
   );
   const lock = page.locator('.workspace-context-lock');
-  // 确认旧期间请求已在途（仍在 1.5s 延迟飞行中），立即切到新期间制造真实竞态。
   await staleStarted;
-  await page.getByLabel('当前会计期间', { exact: true }).fill('2026-11');
-  await expect(page.getByLabel('当前会计期间', { exact: true })).toHaveValue('2026-11');
-  await expect(lock).toHaveText('未锁期');
-  // 等过旧请求延迟到达的时间点：即使旧回执迟到，也不能把新期间画成已锁期。
-  await page.waitForTimeout(2000);
+  try {
+    await bookPicker(page).selectOption(next.id);
+    await expect(bookPicker(page)).toHaveValue(next.id);
+    await expect(periodBox(page)).toHaveValue('2026-11');
+    await expect.poll(() => calls).toContain(next.id + '/2026-11');
+    await expect(lock).toHaveText('未锁期');
+  } finally {
+    releaseOld();
+  }
+  await finished;
+  await expect(bookPicker(page)).toHaveValue(next.id);
+  await expect(periodBox(page)).toHaveValue('2026-11');
   await expect(lock).not.toHaveText('已锁期');
   await expect(lock).toHaveText('未锁期');
 });

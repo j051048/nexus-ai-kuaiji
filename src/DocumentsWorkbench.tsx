@@ -1981,7 +1981,12 @@ export function DocumentsWorkbench({
           {workPerspective === 'reviewer' && selectedBook?.permissions.review && scopeReady && (
             <>
               <MonthEvidence session={session} bookId={selectedBook.id} kind="paid" reviewOnly />
-              <MonthEvidence session={session} bookId={selectedBook.id} kind="workbook" reviewOnly />
+              <MonthEvidence
+                session={session}
+                bookId={selectedBook.id}
+                kind="workbook"
+                reviewOnly
+              />
             </>
           )}
           {error ? (

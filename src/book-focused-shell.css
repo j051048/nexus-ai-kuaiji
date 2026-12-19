@@ -86,3 +86,61 @@
     padding: 0 12px 14px;
   }
 }
+
+/* The ledger tools stay available without pushing the chart below the fold. */
+.catalog-panel > details:not([open]) {
+  display: inline-block;
+  vertical-align: top;
+}
+.voucher-workspace .catalog-panel > details {
+  border: 0;
+  border-radius: 0;
+}
+.voucher-workspace .catalog-panel > details > summary {
+  display: list-item;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 20px;
+  min-height: 36px;
+  color: #235797;
+  cursor: pointer;
+}
+.catalog-panel > details > summary:hover,
+.catalog-panel > details[open] > summary {
+  background: #edf4ff;
+}
+.catalog-panel .book-context-heading,
+.catalog-panel .selected-book-title {
+  display: none;
+}
+.catalog-book-label {
+  margin-left: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.agent-shell:has(.desk-strip [data-book-fixed='true']) .catalog-book-label[data-standard='true'] {
+  display: none;
+}
+@media (min-width: 741px) {
+  .agent-shell:has(.finance-ribbon select[data-selected='true']) .catalog-book-label {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
+  .voucher-workspace .catalog-panel > details > summary {
+    min-height: 44px;
+    padding: 12px 8px;
+  }
+}
+
+@media (min-width: 741px) and (max-width: 1000px) {
+  .agent-shell:has(.catalog-panel):has(.finance-ribbon select[data-selected='true'])
+    .desk-strip
+    [data-book-fixed='true']
+    :is(.workspace-context-company, .workspace-context-period),
+  .agent-shell:has(.catalog-panel):has(.finance-ribbon select[data-selected='true'])
+    .agent-topbar-assistant
+    small {
+    display: none;
+  }
+}
