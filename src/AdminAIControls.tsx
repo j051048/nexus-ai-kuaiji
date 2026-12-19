@@ -43,6 +43,7 @@ export default function AdminAIControls({
   companyId,
   companyName,
   firmManager,
+  initialPeriod,
   onBusy,
   onAudit,
 }: {
@@ -50,10 +51,11 @@ export default function AdminAIControls({
   companyId: string;
   companyName: string;
   firmManager: boolean;
+  initialPeriod?: string;
   onBusy: (value: boolean) => void;
   onAudit: () => void;
 }) {
-  const [period, setPeriod] = useState(currentOperationsPeriod);
+  const [period, setPeriod] = useState(() => initialPeriod ?? currentOperationsPeriod());
   const [loaded, setLoaded] = useState<{ key: string; value: AdminAIOverview }>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);

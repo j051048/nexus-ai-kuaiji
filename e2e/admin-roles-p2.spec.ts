@@ -19,7 +19,7 @@ test('P2 角色与权限：事务所、企业、账套三层视图与成员管�
 
   await expect(page.getByRole('heading', { name: '角色与权限', exact: true })).toBeVisible();
   const nav = page.getByRole('navigation', { name: '管理后台导航' });
-  await expect(nav.getByRole('button', { name: '角色与权限', exact: true })).toHaveAttribute(
+  await expect(nav.getByRole('button', { name: '人员与权限', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );

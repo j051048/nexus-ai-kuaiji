@@ -38,6 +38,7 @@ type Archive = {
 type Snapshot = {
   book: { id: string; ledger_id: string; company_id: string; period: string };
   accounts: Account[];
+  mapping_impact: Record<string, { pending: number; templates: number; snapshot: string }>;
   impact: Record<string, { opening_cents: number | null; drafts: number; vouchers: number }>;
   archives: Archive[];
   mappings: { book_account_code: string; account_id: string; account_version: number }[];
@@ -474,6 +475,7 @@ function Mapping({ data, save, catalog }: Section) {
   );
   const local = catalog.accounts.find((a) => a.code === code);
   const to = usable.find((a) => a.id === target);
+  const impact = data.mapping_impact?.[code];
   const prior = mappings.find((m) => m.book_account_code === code);
   const different = !!(
     local &&
@@ -489,7 +491,7 @@ function Mapping({ data, save, catalog }: Section) {
         className="fd-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!to || !local || different) return;
+          if (!to || !local || different || !impact) return;
           void save(
             '/opening/mappings',
             {
@@ -497,6 +499,7 @@ function Mapping({ data, save, catalog }: Section) {
               book_account_code: code,
               account_id: to.id,
               account_version: to.current_version,
+              expected_impact: impact.snapshot,
               expected_mapping: prior ? prior.account_id + ':' + prior.account_version : '',
               reason: text(new FormData(e.currentTarget), 'reason'),
             },
@@ -541,9 +544,16 @@ function Mapping({ data, save, catalog }: Section) {
             {different ? ' · 不一致，请先修正两边的辅助要求' : ''}
           </p>
         )}
+        {local && to && (
+          <p className="fd-wide" aria-label="科目映射影响范围" aria-live="polite">
+            {impact
+              ? `本账套 · 未审核凭证 ${impact.pending} 张 · 在用模板 ${impact.templates} 项。已记账凭证不变。`
+              : '未取得影响范围，请刷新后重试。'}
+          </p>
+        )}
         {reason()}
         <button
-          disabled={!data.can_write || !local || !to || different}
+          disabled={!data.can_write || !local || !to || different || !impact}
           className="button primary small"
         >
           保存映射

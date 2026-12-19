@@ -485,6 +485,14 @@ class OpeningService:
             ).fetchone()
             if not exists:
                 raise AccountingError("旧账套科目不存在", 404)
+            if request.expected_impact is not None:
+                from .foundation import mapping_impact
+
+                affected = mapping_impact(conn, self.db.dialect, book["id"]).get(
+                    request.book_account_code
+                )
+                if not affected or affected["snapshot"] != request.expected_impact:
+                    raise AccountingError("影响范围已变化，请刷新后核对未审核凭证和关联模板", 409)
             prior = conn.execute(
                 "SELECT * FROM ledger_account_mappings WHERE book_id=? AND book_account_code=?",
                 (book["id"], request.book_account_code),

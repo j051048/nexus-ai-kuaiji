@@ -4,24 +4,17 @@ test('P0 管理后台：总览、侧栏导航、表格筛选与详情形成闭�
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.goto('/admin');
 
-  await expect(page.getByRole('heading', { name: '管理总览', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '管理首页', exact: true })).toBeVisible();
   const nav = page.getByRole('navigation', { name: '管理后台导航' });
-  for (const label of [
-    '总览工作台',
-    '企业档案',
-    '共享中心人员',
-    '角色与权限',
-    '核算规则',
-    '操作记录',
-  ]) {
+  for (const label of ['管理首页', '单位管理', '人员与权限', '业务设置', '系统管理', '操作记录']) {
     await expect(nav.getByRole('button', { name: label, exact: true })).toBeVisible();
   }
-  await expect(nav.getByRole('button', { name: '总览工作台', exact: true })).toHaveAttribute(
+  await expect(nav.getByRole('button', { name: '管理首页', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );
   await expect(page.locator('.admin-breadcrumb')).toContainText('管理后台');
-  await expect(page.locator('.admin-breadcrumb')).toContainText('总览');
+  await expect(page.locator('.admin-breadcrumb')).toContainText('管理首页');
   await expect(page.getByRole('region', { name: '当前登录身份', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '企业服务', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '服务状态分布', exact: true })).toBeVisible();
@@ -40,7 +33,7 @@ test('P0 管理后台：总览、侧栏导航、表格筛选与详情形成闭�
   await page.locator('.admin-metric-green').click();
   await expect(page).toHaveURL(/\/admin\/companies\?status=active$/);
   await expect(page.getByRole('heading', { name: '企业管理', exact: true })).toBeVisible();
-  await expect(nav.getByRole('button', { name: '企业档案', exact: true })).toHaveAttribute(
+  await expect(nav.getByRole('button', { name: '单位管理', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );
@@ -69,7 +62,7 @@ test('P0 管理后台：总览、侧栏导航、表格筛选与详情形成闭�
   await page.locator('.admin-company-link').first().click();
   await expect(page).toHaveURL(/\/admin\/organizations\//);
   await expect(page.locator('.admin-breadcrumb')).toContainText('企业详情');
-  await expect(nav.getByRole('button', { name: '企业档案', exact: true })).toHaveAttribute(
+  await expect(nav.getByRole('button', { name: '单位管理', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   );
@@ -80,7 +73,7 @@ test('P0 管理后台：总览、侧栏导航、表格筛选与详情形成闭�
   await expect(page).toHaveURL(/\/admin\/companies$/);
   await expect(page.getByRole('heading', { name: '企业管理', exact: true })).toBeVisible();
 
-  await nav.getByRole('button', { name: '总览工作台', exact: true }).click();
+  await nav.getByRole('button', { name: '管理首页', exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
   await page.locator('.admin-quick-link').filter({ hasText: '操作记录' }).click();
   await expect(page).toHaveURL(/\/admin\/audit$/);
@@ -95,7 +88,7 @@ test('P0 移动端：总览双列指标、抽屉导航与表格卡片化无横�
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/admin');
 
-  await expect(page.getByRole('heading', { name: '管理总览', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '管理首页', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: '当前登录身份', exact: true })).toBeVisible();
   await expect(page.locator('.admin-metric-value')).toHaveCount(4);
   await expect(page.locator('.admin-overview-company-row').first()).toBeVisible();
@@ -115,8 +108,8 @@ test('P0 移动端：总览双列指标、抽屉导航与表格卡片化无横�
   await menu.click();
   await expect(page.locator('.admin-sidebar')).toHaveClass(/is-open/);
   const nav = page.getByRole('navigation', { name: '管理后台导航' });
-  await expect(nav.getByRole('button', { name: '企业档案', exact: true })).toBeInViewport();
-  await nav.getByRole('button', { name: '企业档案', exact: true }).click();
+  await expect(nav.getByRole('button', { name: '单位管理', exact: true })).toBeInViewport();
+  await nav.getByRole('button', { name: '单位管理', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/companies$/);
   await expect(page.getByRole('heading', { name: '企业管理', exact: true })).toBeVisible();
   await expect(page.locator('.admin-sidebar')).not.toHaveClass(/is-open/);
@@ -142,7 +135,7 @@ test('P0 管理后台：总览新建企业后直接进入详情，不误触发�
   await page.setViewportSize({ width: 1440, height: 960 });
   const name = `P0总览企业-${crypto.randomUUID().slice(0, 8)}`;
   await page.goto('/admin');
-  await expect(page.getByRole('heading', { name: '管理总览', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '管理首页', exact: true })).toBeVisible();
   await page
     .locator('.admin-inline-actions')
     .getByRole('button', { name: '新建企业', exact: true })
@@ -156,7 +149,7 @@ test('P0 管理后台：总览新建企业后直接进入详情，不误触发�
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   await expect(
     page.getByRole('navigation', { name: '管理后台导航' }).getByRole('button', {
-      name: '企业档案',
+      name: '单位管理',
       exact: true,
     }),
   ).toHaveAttribute('aria-current', 'page');

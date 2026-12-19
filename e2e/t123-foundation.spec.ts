@@ -93,6 +93,7 @@ for (const width of [1366, 390]) {
     await page
       .getByRole('combobox', { name: '正式末级科目', exact: true })
       .selectOption({ label: '1002001 成都银行' });
+    await expect(page.getByLabel('科目映射影响范围')).toContainText('未审核凭证');
     await input('维护说明').fill('银行对应关系');
     await button('保存映射').click();
     await expect(page.getByText('已对应', { exact: true }).first()).toBeVisible();

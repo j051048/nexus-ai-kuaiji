@@ -586,6 +586,12 @@ class ConnectorService:
             }
 
     def create_template(self, actor, payload):
+        with self.db.transaction(
+            write=True, actor=actor, company_id=payload.company_id, write_scope="company"
+        ) as conn:
+            return self.create_template_in_transaction(conn, actor, payload)
+
+    def create_template_in_transaction(self, conn, actor, payload):
         adapter = get_adapter(payload.channel)
         mapping = {key.strip(): value.strip() for key, value in payload.mapping.items()}
         unknown = [key for key in mapping if key not in adapter.fields]
@@ -617,50 +623,47 @@ class ConnectorService:
                     raise AccountingError("千位分隔选项须为布尔值", 422)
                 options["allow_grouping"] = value == "true"
         at = now()
-        with self.db.transaction(
-            write=True, actor=actor, company_id=payload.company_id, write_scope="company"
-        ) as conn:
-            self._require_manage(conn, actor, payload.company_id)
-            current = conn.execute(
-                "SELECT COALESCE(MAX(version), 0) FROM connector_templates "
-                "WHERE firm_id = ? AND company_id = ? AND channel = ?",
-                (actor.firm_id, payload.company_id, payload.channel),
-            ).fetchone()[0]
-            version = int(current) + 1
-            template_id = uuid4().hex
-            conn.execute(
-                "INSERT INTO connector_templates "
-                "(id, firm_id, company_id, channel, version, name, mapping_json, options_json, "
-                "builtin, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
-                (
-                    template_id,
-                    actor.firm_id,
-                    payload.company_id,
-                    payload.channel,
-                    version,
-                    payload.name.strip(),
-                    json.dumps(mapping, ensure_ascii=False, sort_keys=True),
-                    json.dumps(options, ensure_ascii=False, sort_keys=True),
-                    payload.note.strip(),
-                    actor.user_id,
-                    at,
-                ),
-            )
-            self._audit(
-                conn,
-                actor,
+        self._require_manage(conn, actor, payload.company_id)
+        current = conn.execute(
+            "SELECT COALESCE(MAX(version), 0) FROM connector_templates "
+            "WHERE firm_id = ? AND company_id = ? AND channel = ?",
+            (actor.firm_id, payload.company_id, payload.channel),
+        ).fetchone()[0]
+        version = int(current) + 1
+        template_id = uuid4().hex
+        conn.execute(
+            "INSERT INTO connector_templates "
+            "(id, firm_id, company_id, channel, version, name, mapping_json, options_json, "
+            "builtin, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+            (
+                template_id,
+                actor.firm_id,
                 payload.company_id,
                 payload.channel,
-                "template.created",
-                "template",
-                template_id,
-                {"version": version, "builtin": False, "name": payload.name.strip()},
+                version,
+                payload.name.strip(),
+                json.dumps(mapping, ensure_ascii=False, sort_keys=True),
+                json.dumps(options, ensure_ascii=False, sort_keys=True),
+                payload.note.strip(),
+                actor.user_id,
                 at,
-            )
-            row = conn.execute(
-                "SELECT * FROM connector_templates WHERE id = ?", (template_id,)
-            ).fetchone()
-            return self._template_full(conn, row)
+            ),
+        )
+        self._audit(
+            conn,
+            actor,
+            payload.company_id,
+            payload.channel,
+            "template.created",
+            "template",
+            template_id,
+            {"version": version, "builtin": False, "name": payload.name.strip()},
+            at,
+        )
+        row = conn.execute(
+            "SELECT * FROM connector_templates WHERE id = ?", (template_id,)
+        ).fetchone()
+        return self._template_full(conn, row)
 
     # --------------------------------------------------------------- imports
     def _resolve_template(self, conn, actor, company_id, channel, template_id):

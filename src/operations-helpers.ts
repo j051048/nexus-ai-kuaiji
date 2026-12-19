@@ -138,3 +138,12 @@ export const operationsAlertStateLabels: Record<string, string> = {
 export function operatingKindLabel(kind: OperationsCost['kind']): string {
   return { ocr: '票据识别', proposal: '分录建议', chat: '会计对话' }[kind];
 }
+
+export function checkPeriod(value: string | null): string {
+  if (value && /^20\d{2}-(0[1-9]|1[0-2])$/.test(value)) return value;
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+  }).format(new Date());
+}

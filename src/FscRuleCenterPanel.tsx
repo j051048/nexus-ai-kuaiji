@@ -36,16 +36,29 @@ interface FormalRuleRow {
   approval_boundary: string;
 }
 
-export default function FscRuleCenterPanel({ session }: { session: Session }) {
+export default function FscRuleCenterPanel({
+  session,
+  onNavigate,
+}: {
+  session: Session;
+  onNavigate?: (path: string) => void;
+}) {
   return (
     <RulesByCompany
       key={JSON.stringify([session.firm_id, session.user_id, session.scope_key])}
       session={session}
+      onNavigate={onNavigate}
     />
   );
 }
 
-function RulesByCompany({ session }: { session: Session }) {
+function RulesByCompany({
+  session,
+  onNavigate,
+}: {
+  session: Session;
+  onNavigate?: (path: string) => void;
+}) {
   const [profiles, setProfiles] = useState<Profile[] | null>(null);
   const [error, setError] = useState('');
   const [company, setCompany] = useState('');
@@ -79,66 +92,89 @@ function RulesByCompany({ session }: { session: Session }) {
 
   const selected = profiles?.find((item) => item.company_id === company);
   return (
-    <section className="fsc-rule-card" aria-label="核算规则版本">
-      <header className="fsc-rule-card-head">
-        <div>
-          <h2>核算规则版本</h2>
-          <p>{FORMAL_RULE_STATEMENT}</p>
-        </div>
-        <button
-          type="button"
-          className="button secondary small"
-          disabled={!profiles && !error}
-          onClick={() => {
-            setError('');
-            setProfiles(null);
-            setRevision((value) => value + 1);
-          }}
-        >
-          刷新规则
-        </button>
-      </header>
-      <div className="fsc-rule-scope">
-        <label className="field">
-          <span>适用单位</span>
-          <select
-            value={company}
-            disabled={!profiles?.length}
-            onChange={(event) => setCompany(event.target.value)}
-          >
-            {profiles?.map((row) => (
-              <option key={row.company_id} value={row.company_id}>
-                {row.company_name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {selected && (
+    <>
+      <section className="fsc-rule-card" aria-label="核算规则版本">
+        <header className="fsc-rule-card-head">
           <div>
-            <strong>已确认行业</strong>
-            <p>{selected.industry || '暂无已确认档案'}</p>
-            {selected.status === 'confirmed' && selected.version && (
-              <small>行业档案 {formalRuleVersionLabel(selected.version)}</small>
-            )}
-            {selected.status === 'draft' && <small>新档案待确认，未应用到核算。</small>}
+            <h2>核算规则版本</h2>
+            <p>{FORMAL_RULE_STATEMENT}</p>
           </div>
+          <button
+            type="button"
+            className="button secondary small"
+            disabled={!profiles && !error}
+            onClick={() => {
+              setError('');
+              setProfiles(null);
+              setRevision((value) => value + 1);
+            }}
+          >
+            刷新规则
+          </button>
+        </header>
+        <div className="fsc-rule-scope">
+          <label className="field">
+            <span>适用单位</span>
+            <select
+              value={company}
+              disabled={!profiles?.length}
+              onChange={(event) => setCompany(event.target.value)}
+            >
+              {profiles?.map((row) => (
+                <option key={row.company_id} value={row.company_id}>
+                  {row.company_name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {selected && (
+            <div>
+              <strong>已确认行业</strong>
+              <p>{selected.industry || '暂无已确认档案'}</p>
+              {selected.status === 'confirmed' && selected.version && (
+                <small>行业档案 {formalRuleVersionLabel(selected.version)}</small>
+              )}
+              {selected.status === 'draft' && <small>新档案待确认，未应用到核算。</small>}
+            </div>
+          )}
+        </div>
+        {error ? (
+          <p role="alert" className="form-error">
+            {error}
+          </p>
+        ) : !profiles ? (
+          <p role="status" className="loading-block">
+            <Spinner />
+            正在读取单位档案…
+          </p>
+        ) : selected ? (
+          <RuleTable key={company} company={company} session={session} />
+        ) : (
+          <p className="field-help">当前没有可查看的单位。</p>
         )}
-      </div>
-      {error ? (
-        <p role="alert" className="form-error">
-          {error}
-        </p>
-      ) : !profiles ? (
-        <p role="status" className="loading-block">
-          <Spinner />
-          正在读取单位档案…
-        </p>
-      ) : selected ? (
-        <RuleTable key={company} company={company} session={session} />
-      ) : (
-        <p className="field-help">当前没有可查看的单位。</p>
+      </section>
+      {selected && onNavigate && (
+        <section className="admin-shortcuts" aria-label="当前单位业务设置">
+          {Object.entries({
+            templates: '核算模板与审批',
+            sources: '数据来源与导入模板',
+            workflow: '审批流程',
+            books: '账套与岗位',
+            audit: '操作记录',
+          }).map(([tab, label]) => (
+            <button
+              type="button"
+              key={tab}
+              onClick={() =>
+                onNavigate('/admin/organizations/' + encodeURIComponent(company) + '?tab=' + tab)
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </section>
       )}
-    </section>
+    </>
   );
 }
 
@@ -177,6 +213,25 @@ function RuleTable({ company, session }: { company: string; session: Session }) 
   return <RuleList rules={rules} />;
 }
 
+function sourceLabel(rule: FormalRuleRow) {
+  if (rule.subject !== '行业核算模板') return rule.authority_ref;
+  try {
+    const { industry } = JSON.parse(rule.authority_ref) as { industry: string };
+    const names: Record<string, string> = {
+      taxi: '出租车企业',
+      property: '物业服务企业',
+      media: '广告传媒企业',
+      medical: '医疗机构',
+      general: '通用企业',
+      stop: '停用本月模板',
+    };
+    if (Object.prototype.hasOwnProperty.call(names, industry)) return names[industry];
+  } catch {
+    /* Older free-form references must not expose raw configuration. */
+  }
+  return '请在单位核算模板中核对';
+}
+
 export function RuleList({ rules }: { rules: FormalRuleRow[] }) {
   if (!rules.length) return <p className="field-help">当前单位暂无核算规则。</p>;
   return (
@@ -210,7 +265,7 @@ export function RuleList({ rules }: { rules: FormalRuleRow[] }) {
               </td>
               <td data-label="依据及出处">
                 {rule.authority_source}
-                {rule.authority_ref ? ` / ${rule.authority_ref}` : ''}
+                {rule.authority_ref ? ` / ${sourceLabel(rule)}` : ''}
               </td>
               <td data-label="建立日期">{rule.created_at?.slice(0, 10) ?? '—'}</td>
             </tr>

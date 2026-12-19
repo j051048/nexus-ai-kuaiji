@@ -330,7 +330,12 @@ class EfficiencyService:
                 },
             }
 
-    def portfolio(self, actor, period, *, company_id=None, limit=20, offset=0):
+    def workload(self, actor, period, *, company_id=None, limit=5, offset=0):
+        return self.portfolio(
+            actor, period, company_id=company_id, limit=limit, offset=offset, with_workload=True
+        )
+
+    def portfolio(self, actor, period, *, company_id=None, limit=20, offset=0, with_workload=False):
         """Paged enterprise/month samples, restricted before count or aggregation.
 
         Only current review-capable books participate. Employee entry sessions
@@ -354,6 +359,9 @@ class EfficiencyService:
                   OR (NOT EXISTS(SELECT 1 FROM memberships fm WHERE fm.firm_id=b.firm_id AND fm.user_id=?)
                     AND EXISTS(SELECT 1 FROM company_memberships cm WHERE cm.company_id=b.company_id
                       AND cm.user_id=? AND cm.role='finance')))))"""
+            if with_workload:
+                self.access.require_manager(conn, actor)
+                scope += " AND b.purpose='formal'"
             args = [actor.firm_id, period, *([actor.user_id] * 5)]
             if company_id:
                 # An explicit unauthorized enterprise remains opaque even when
@@ -433,6 +441,10 @@ class EfficiencyService:
                             "draft_count": sum(book["draft_count"] for book in entries),
                         }
                     )
+            if with_workload and items:
+                from .efficiency_workload import enrich_workload
+
+                enrich_workload(conn, actor, period, items)
             return {
                 "items": items,
                 "pagination": {

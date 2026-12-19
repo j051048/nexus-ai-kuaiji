@@ -1,0 +1,183 @@
+.admin-shortcuts,
+.settings-submit,
+.admin-settings header {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.admin-shortcuts {
+  margin: 12px 0 4px;
+  gap: 8px;
+}
+.admin-shortcuts button,
+.source-select button {
+  border: 1px solid #d8e0ed;
+  color: #213e62;
+  background: white;
+  border-radius: 6px;
+  padding: 8px 13px;
+  font: inherit;
+  cursor: pointer;
+}
+.admin-shortcuts button:hover,
+.source-select button:hover,
+.source-select button[aria-pressed='true'] {
+  border-color: #4374d9;
+  color: #174baf;
+  background: #edf4ff;
+}
+.admin-settings {
+  color: #253d56;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.admin-settings p {
+  margin: 7px 0;
+  color: #496079;
+}
+.admin-settings header h3 {
+  font-size: 17px;
+  margin: 0 auto 0 0;
+}
+.admin-settings label {
+  font-weight: 500;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.admin-settings :is(input:not([type='checkbox']), select) {
+  border-radius: 5px;
+  border: 1px solid #c9d5e5;
+  background: white;
+  min-height: 36px;
+  color: #193655;
+  font: inherit;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 9px;
+}
+.admin-settings fieldset {
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  margin: 0;
+}
+.admin-settings .setting-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.admin-settings .admin-caution {
+  color: #884405;
+  background: #fff8e9;
+  padding: 10px;
+  border-left: 3px solid #df9228;
+}
+.admin-settings .admin-saved {
+  color: #12694d;
+}
+.admin-settings .form-error {
+  color: #952020;
+}
+.source-select,
+.settings-fields {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  margin: 16px 0;
+}
+.source-select button {
+  display: grid;
+  text-align: left;
+  gap: 4px;
+  padding: 10px;
+  min-width: 0;
+}
+.source-select span,
+.admin-settings small {
+  font-size: 12px;
+  color: #506781;
+}
+.settings-submit {
+  align-items: end;
+  margin: 14px 0;
+}
+.settings-submit > label {
+  flex: 1 1 225px;
+}
+.admin-field-map,
+.admin-preset-review {
+  padding: 12px;
+  background: #f7f9fc;
+  border: 1px solid #e1e7f1;
+  border-radius: 6px;
+}
+.admin-field-map summary {
+  cursor: pointer;
+  color: #1b4f9c;
+  font-weight: 600;
+}
+.admin-setting-diff {
+  margin: 14px 0;
+  border: 1px solid #d8e1ee;
+  border-radius: 6px;
+}
+.admin-setting-diff > div {
+  display: grid;
+  grid-template-columns: min(105px, 33%) 1fr;
+}
+.admin-setting-diff > div + div {
+  border-top: 1px solid #e8edf4;
+}
+.admin-setting-diff dt,
+.admin-setting-diff dd {
+  margin: 0;
+  padding: 7px 12px;
+}
+.admin-setting-diff dt {
+  background: #f5f8fd;
+}
+.admin-setting-diff small {
+  color: #136449;
+  margin-left: 10px;
+}
+.admin-preset-review h4 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.admin-preset-review span {
+  color: #144ca5;
+}
+@media (max-width: 600px) {
+  .source-select,
+  .admin-shortcuts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-settings header h3 {
+    flex-basis: 100%;
+  }
+  .source-select button {
+    padding: 7px;
+  }
+  .settings-submit button {
+    width: 100%;
+  }
+  .admin-settings .settings-fields {
+    grid-template-columns: 1fr;
+  }
+  .admin-setting-diff dt,
+  .admin-setting-diff dd {
+    padding: 7px;
+  }
+}
+
+.admin-shortcuts button:only-child {
+  grid-column: 1/-1;
+}
+.admin-settings li {
+  overflow-wrap: anywhere;
+}

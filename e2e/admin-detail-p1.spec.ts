@@ -23,12 +23,20 @@ test('P1 企业详情：概览聚合、信息表格化、危险操作独立且�
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
 
   const tabs = page.getByRole('tablist', { name: '企业管理内容' });
-  await expect(tabs.getByRole('tab')).toHaveCount(7);
+  await expect(tabs.getByRole('tab')).toHaveCount(9);
   await expect(tabs.getByRole('tab', { name: '概览', exact: true })).toHaveAttribute(
     'aria-selected',
     'true',
   );
-  for (const label of ['人员与权限', '部门与审批', '账套分工', '流程编排', '操作记录']) {
+  for (const label of [
+    '人员与权限',
+    '部门与审批',
+    '账套分工',
+    '数据来源',
+    '核算模板',
+    '流程编排',
+    '操作记录',
+  ]) {
     await expect(tabs.getByRole('tab', { name: label, exact: true })).toBeVisible();
   }
   await expect(tabs.getByRole('tab', { name: /AI用量与控制|智能识别与隐私/ })).toBeVisible();

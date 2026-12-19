@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -196,6 +196,8 @@ type PieDimension = 'revenue' | 'expenses' | 'profit' | 'exceptions';
 const STAGE_COLORS = ['#246b4f', '#3c8568', '#68a48c', '#98c3b3', '#c1dad0', '#ddebe5'];
 
 import { FinanceBoard, emptyBoard, type BoardSelection } from './FinanceBoard';
+const EfficiencyWorkload = lazy(() => import('./EfficiencyWorkload'));
+
 let lastBoard:
   | { scope: string; period: string; selection: BoardSelection; money: boolean; entry: string }
   | undefined;
@@ -334,6 +336,7 @@ function ManagementBoard({
     lastBoard = { entry, scope: session.scope_key, period, selection: next, money: finance };
   }
   const [ready, setReady] = useState(Boolean(initialPeriod));
+  const [showWorkload, setShowWorkload] = useState(false);
   const [snapshot, setData] = useState<Insights | null>(null);
   const [comparison, setCompanyRows] = useState<ComparisonRow[]>([]);
   const [companiesError, setCompaniesError] = useState('');
@@ -1346,6 +1349,23 @@ function ManagementBoard({
               setView('company');
             }}
           />
+          <details
+            className="fb-advanced"
+            open={showWorkload}
+            onToggle={(event) => setShowWorkload(event.currentTarget.open)}
+          >
+            <summary>五岗工作量、自动化效率与人工成本</summary>
+            {showWorkload && (
+              <Suspense fallback={<p role="status">正在读取工作量…</p>}>
+                <EfficiencyWorkload
+                  key={JSON.stringify([requestKey, selection.company])}
+                  session={session}
+                  period={period}
+                  company={selection.company}
+                />
+              </Suspense>
+            )}
+          </details>
           {!selection.company && (
             <details className="fb-advanced">
               <summary>查看集团报表依据、内部往来和人员待办</summary>

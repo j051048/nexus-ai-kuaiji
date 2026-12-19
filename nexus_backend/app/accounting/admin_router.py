@@ -10,6 +10,7 @@ from .admin_models import (
     AdminCompanyStatus,
     AdminCompanyUpdate,
 )
+from . import admin_settings as settings
 from .admin_staffing import IntakeUpdate, set_intake, staffing
 
 
@@ -69,6 +70,50 @@ def build_admin_router(actor_dependency):
         service=Depends(admin),
     ):
         return set_intake(service, current, company_id, command)
+
+    @router.get("/operations")
+    def system_status(
+        period: str = Query(pattern=settings.PERIOD),
+        company_id: str | None = Query(default=None, min_length=1, max_length=128),
+        current=Depends(actor_dependency),
+        service=Depends(admin),
+    ):
+        from .admin_operations import operations as status
+
+        return status(service, current, period, company_id)
+
+    @router.get("/companies/{company_id}/sources")
+    def company_sources(company_id: str, current=Depends(actor_dependency), service=Depends(admin)):
+        return settings.sources(service, current, company_id)
+
+    @router.put("/companies/{company_id}/sources/{source}")
+    def update_company_source(
+        company_id: str,
+        source: str,
+        payload: settings.SourceChange,
+        current=Depends(actor_dependency),
+        service=Depends(admin),
+    ):
+        return settings.update_source(service, current, company_id, source, payload)
+
+    @router.get("/companies/{company_id}/presets")
+    def company_presets(
+        company_id: str,
+        industry: str,
+        period: str = Query(pattern=settings.PERIOD),
+        current=Depends(actor_dependency),
+        service=Depends(admin),
+    ):
+        return settings.presets(service, current, company_id, period, industry)
+
+    @router.post("/companies/{company_id}/presets", status_code=201)
+    def copy_company_preset(
+        company_id: str,
+        payload: settings.PresetChange,
+        current=Depends(actor_dependency),
+        service=Depends(admin),
+    ):
+        return settings.make_rule(service, current, company_id, payload)
 
     @router.get("/staffing")
     def staffing_preview(

@@ -3,91 +3,145 @@ import { RefreshCw } from 'lucide-react';
 import { api, errorMessage } from './api';
 import { EmptyState, PageControls, Spinner } from './AppPrimitives';
 import type { Session } from './types';
-import type { AdminAuditEvent } from './admin-types';
+import {
+  allowedAction,
+  auditActionLabel,
+  auditChanges,
+  auditReason,
+  auditScopeMatches,
+  categories,
+  describeAudit,
+  type AuditRow,
+} from './admin-audit';
+import './admin-audit.css';
 
-const auditLabels: Record<string, string> = {
-  'workflow.definition.create': '建立审批流程',
-  'workflow.definition.publish': '发布审批流程',
-  'workflow.definition.rollback': '恢复审批流程版本',
-  'member.handover': '人员工作交接',
-  'security.sensitive.reveal': '查看完整税号',
-  'company.create': '新建企业',
-  'company.update': '修改企业资料',
-  'admin.intake_mode.update': '调整资料来源',
-  'company.status': '企业状态变更',
-  'company.member.grant': '配置企业成员',
-  'company.member.revoke': '移除企业成员',
-  'company.department.create': '新建部门',
-  'company.department.approver.grant': '配置部门审批人',
-  'company.department.approver.revoke': '撤销部门审批人',
-  'firm.member.grant': '配置事务所成员',
-  'firm.member.revoke': '移除事务所成员',
-  'book.member.grant': '配置账套授权',
-  'book.member.revoke': '撤销账套授权',
-  'admin.account.request': '发起账号开通',
-  'admin.account.link_created': '生成账号激活链接',
-  'admin.account.failed': '账号开通失败',
-  'admin.account.cancel': '撤销账号邀请',
-  'admin.account.accept': '成员接受授权',
-  'admin.ai.configure': '企业AI暂停与恢复',
-  'admin.ai.policy': '调整AI费用限额与提醒',
-  'admin.ai.default_enabled': '企业AI默认开启',
-};
+export { auditActionLabel } from './admin-audit';
 
-export function auditActionLabel(action: string) {
-  return auditLabels[action] ?? action;
-}
-
-const processLabels: Record<string, string> = {
-  expense_reimbursement: '费用报销',
-  payment_approval: '付款审批',
-  fee_variance: '费用差异处理',
-  monthly_close: '月度结账',
-};
-
-function eventDescription(event: AdminAuditEvent) {
-  if (event.action === 'security.sensitive.reveal')
-    return '经授权查看完整税号。操作记录不保存税号原文。';
-  const details = event.details as Record<string, unknown> | null;
-  if (event.action.startsWith('workflow.definition.')) {
-    const kind = processLabels[String(details?.process_kind)] ?? '审批流程';
-    return kind + ' · 第 ' + (details?.version ?? '待核实') + ' 版';
-  }
-  if (event.action === 'member.handover') {
-    const count = (value: unknown) => (Number.isInteger(value) ? value : '待核实');
-    return (
-      '账套 ' +
-      count(details?.book_count) +
-      ' · 服务计划 ' +
-      count(details?.plan_count) +
-      ' · 事项 ' +
-      count(details?.case_count)
-    );
-  }
-  return null;
-}
-
-export function AdminAudit({
-  session,
-  companyId,
-  firmManager = false,
-}: {
+interface AuditProps {
   session: Session;
   companyId?: string;
   firmManager?: boolean;
+  initialCategory?: string;
+}
+
+export function AdminAudit(props: AuditProps) {
+  const { session, companyId, initialCategory, firmManager } = props;
+  const key = [
+    session.firm_id,
+    session.user_id,
+    session.scope_key,
+    companyId,
+    initialCategory,
+    firmManager,
+  ].join('/');
+  return <ScopedAudit key={key} {...props} />;
+}
+
+function AuditUnit({
+  session,
+  value,
+  select,
+}: {
+  session: Session;
+  value: string;
+  select: (id: string) => void;
 }) {
+  const [search, setSearch] = useState('');
+  const [data, setData] = useState<{ companies: { id: string; name: string }[]; total: number }>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    setError('');
+    const timer = window.setTimeout(
+      () => {
+        void api<NonNullable<typeof data>>(
+          '/admin/companies?limit=100&search=' + encodeURIComponent(search.trim()),
+          session,
+          { signal: controller.signal },
+        )
+          .then((result) => {
+            if (!controller.signal.aborted) setData(result);
+          })
+          .catch((err) => {
+            if (!controller.signal.aborted) setError(errorMessage(err));
+          });
+      },
+      search ? 200 : 0,
+    );
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [session, search]);
+  return (
+    <>
+      {(search || (data?.total ?? 0) > 100) && (
+        <input
+          aria-label="搜索操作记录单位"
+          placeholder="输入名称缩小范围"
+          maxLength={120}
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            select('');
+            setData(undefined);
+          }}
+        />
+      )}
+      <label className="admin-audit-filter">
+        单位
+        <select
+          aria-label="筛选操作记录单位"
+          value={value}
+          onChange={(e) => select(e.target.value)}
+        >
+          <option value="">全部管理范围</option>
+          {data?.companies.map((unit) => (
+            <option key={unit.id} value={unit.id}>
+              {unit.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {error && (
+        <span role="alert" className="form-error">
+          {error}
+        </span>
+      )}
+    </>
+  );
+}
+
+function ScopedAudit({ session, companyId, firmManager = false, initialCategory }: AuditProps) {
+  const [unit, setUnit] = useState(companyId ?? '');
+  const groups = categories
+    .map((group) => ({
+      ...group,
+      entries: Object.entries(group.actions).filter(([key]) =>
+        allowedAction(key, firmManager, Boolean(unit)),
+      ),
+    }))
+    .filter((group) => group.entries.length);
+  const initial = groups.find((group) => group.key === initialCategory)?.key ?? '';
+  const [category, setCategory] = useState(initial);
+  const [action, setAction] = useState('');
   const [data, setData] = useState<{
-    events: AdminAuditEvent[];
+    events: AuditRow[];
     total: number;
     limit: number;
     offset: number;
   }>();
   const [offset, setOffset] = useState(0);
-  const [action, setAction] = useState('');
-  const [query, setQuery] = useState('');
-  const [revision, setRevision] = useState(0);
+  const [query, setQuery] = useState({ unit, action: initial });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const changed = unit !== query.unit || (action || category) !== query.action;
+  function submit() {
+    setData(undefined);
+    setLoading(true);
+    setOffset(0);
+    setQuery({ unit, action: action || category });
+  }
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
@@ -96,14 +150,18 @@ export function AdminAudit({
     const params = new URLSearchParams({
       limit: '25',
       offset: String(offset),
-      ...(query ? { action: query } : {}),
-      ...(companyId ? { company_id: companyId } : {}),
+      ...(query.action ? { action: query.action } : {}),
+      ...(query.unit ? { company_id: query.unit } : {}),
     });
-    void api<NonNullable<typeof data>>(`/admin/audit?${params}`, session, {
+    void api<NonNullable<typeof data>>('/admin/audit?' + params, session, {
       signal: controller.signal,
+      force: true,
     })
       .then((value) => {
-        if (!controller.signal.aborted) setData(value);
+        if (controller.signal.aborted) return;
+        if (!auditScopeMatches(value.events, session.firm_id, query.unit))
+          throw new Error('操作记录与当前管理范围不一致，请刷新。');
+        setData(value);
       })
       .catch((failure) => {
         if (!controller.signal.aborted) setError(errorMessage(failure));
@@ -112,93 +170,158 @@ export function AdminAudit({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [session, companyId, offset, query, revision]);
+  }, [session, offset, query]);
   return (
     <>
       <form
-        className="admin-filters"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setQuery(action.trim());
-          setOffset(0);
+        className="admin-filters audit-filters"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
         }}
       >
+        {!companyId && (
+          <AuditUnit
+            session={session}
+            value={unit}
+            select={(id) => {
+              setUnit(id);
+              if (action && !allowedAction(action, firmManager, Boolean(id))) setAction('');
+            }}
+          />
+        )}
+        <label className="admin-audit-filter">
+          类别
+          <select
+            aria-label="筛选操作类别"
+            value={category}
+            onChange={(e) => {
+              setCategory(e.target.value);
+              setAction('');
+            }}
+          >
+            <option value="">全部类别</option>
+            {groups.map((group) => (
+              <option key={group.key} value={group.key}>
+                {group.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="admin-audit-filter">
           操作类型
           <select
             aria-label="筛选操作类型"
             value={action}
-            onChange={(event) => setAction(event.target.value)}
+            onChange={(e) => setAction(e.target.value)}
           >
             <option value="">全部操作</option>
-            {Object.entries(auditLabels)
-              .filter(([key]) => {
-                if (key === 'member.handover') return firmManager && !companyId;
-                if (key === 'security.sensitive.reveal' || key.startsWith('workflow.definition.'))
-                  return firmManager;
-                return true;
-              })
-              .map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
+            {groups
+              .filter((group) => !category || category === group.key)
+              .map((group) => (
+                <optgroup key={group.key} label={group.label}>
+                  {group.entries.map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
           </select>
         </label>
         <button className="button secondary">查询</button>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="刷新操作记录"
-          onClick={() => setRevision((value) => value + 1)}
-        >
+        <button type="button" className="icon-button" aria-label="刷新操作记录" onClick={submit}>
           <RefreshCw size={16} />
         </button>
       </form>
-      {error && (
+      {changed ? (
+        <p className="field-help" role="status">
+          筛选条件已更改，点击查询查看记录。
+        </p>
+      ) : error ? (
         <p className="form-error" role="alert">
           {error}
         </p>
-      )}
-      {loading ? (
+      ) : loading ? (
         <div className="loading-block">
           <Spinner />
           正在读取操作记录…
         </div>
-      ) : data?.events.length ? (
-        <div className="admin-audit-list">
-          {data.events.map((event) => {
-            const summary = eventDescription(event);
-            return (
-              <article className="admin-audit-event" key={event.id}>
-                <div>
-                  <strong>{event.user_name || event.user_id}</strong>
-                  <span className="admin-audit-action">{auditActionLabel(event.action)}</span>
-                  <time dateTime={event.created_at}>
-                    {new Date(event.created_at).toLocaleString('zh-CN')}
-                  </time>
-                </div>
-                {summary && <p className="field-help">{summary}</p>}
-                <details>
-                  <summary>查看变更详情</summary>
-                  {!summary && <pre>{JSON.stringify(event.details, null, 2)}</pre>}
-                  <p className="field-help">对象：{event.object_id}</p>
-                </details>
-              </article>
-            );
-          })}
-        </div>
       ) : (
-        !error && <EmptyState title="暂无操作记录">企业和权限变更会在这里留下记录。</EmptyState>
-      )}
-      {data && (
-        <PageControls
-          label="操作记录"
-          busy={loading}
-          page={{ ...data, has_more: data.offset + data.limit < data.total }}
-          onPage={setOffset}
-        />
+        <>
+          {data?.events.length ? (
+            <div className="admin-audit-list">
+              {data.events.map((event) => (
+                <AuditEntry key={event.id} event={event} firm={session.firm_name} />
+              ))}
+            </div>
+          ) : (
+            <EmptyState title="暂无操作记录">当前管理范围内没有符合条件的操作。</EmptyState>
+          )}
+          {data && (
+            <PageControls
+              label="操作记录"
+              busy={loading}
+              page={{ ...data, has_more: data.offset + data.limit < data.total }}
+              onPage={setOffset}
+            />
+          )}
+        </>
       )}
     </>
+  );
+}
+
+function AuditEntry({ event, firm }: { event: AuditRow; firm: string }) {
+  const summary = describeAudit(event);
+  const reason = auditReason(event);
+  const changes = auditChanges(event);
+  return (
+    <article className="admin-audit-event">
+      <div>
+        <strong>{event.user_name || '姓名未记录'}</strong>
+        <span className="admin-audit-action">{auditActionLabel(event.action)}</span>
+        <time dateTime={event.created_at}>
+          {new Date(event.created_at).toLocaleString('zh-CN')}
+        </time>
+      </div>
+      <p className="audit-subject">
+        {event.company_id ? event.company_name || '单位名称未记录' : '共享中心 · ' + firm}
+        {event.book_name && ' · ' + event.book_name}
+        {summary && ' · ' + summary}
+      </p>
+      {reason && <p className="audit-reason">原因　{reason}</p>}
+      <details>
+        <summary>
+          {changes.length ? '查看变更详情（' + changes.length + ' 项）' : '查看操作详情'}
+        </summary>
+        {changes.length ? (
+          <table className="audit-comparison" aria-label="变更前后对照">
+            <thead>
+              <tr>
+                <th scope="col">变更项</th>
+                <th scope="col">变更前</th>
+                <th scope="col">变更后</th>
+              </tr>
+            </thead>
+            <tbody>
+              {changes.map(([label, oldValue, newValue]) => (
+                <tr key={label}>
+                  <th scope="row">{label}</th>
+                  <td>{oldValue}</td>
+                  <td>{newValue}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="field-help">此操作没有可展示的前后快照。</p>
+        )}
+        <p className="field-help">
+          记录编号　{event.id}
+          {!reason && '　·　未记录可展示的原因'}
+        </p>
+      </details>
+    </article>
   );
 }

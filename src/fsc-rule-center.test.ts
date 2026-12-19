@@ -117,6 +117,36 @@ describe('T33 核算规则和个人提示', () => {
     expect(readTriagePolicy(identity)).toEqual(DEFAULT_TRIAGE_POLICY);
     expect(readCompanyIndustry(identity, 'a')).toBeNull();
   });
+  it('核算模板在规则清单中不直接展示配置原文和管理员说明', () => {
+    const html = renderToStaticMarkup(
+      createElement(RuleList, {
+        rules: [
+          {
+            id: 'r',
+            company_id: 'A',
+            firm_id: 'group',
+            version: 2,
+            status: 'draft',
+            subject: '行业核算模板',
+            period_from: '2026-10',
+            period_to: '2026-12',
+            authority_source: '付款清单',
+            authority_ref: JSON.stringify({
+              industry: 'taxi',
+              reason: '内部调整说明',
+              settings: {},
+            }),
+            created_at: '2026-10-01',
+            preparer_role: '核算会计',
+            reviewer_role: '财务主管',
+            approval_boundary: '单笔须独立复核',
+          },
+        ],
+      }),
+    );
+    expect(html).toContain('出租车企业');
+    expect(html).not.toMatch(/内部调整说明|settings/);
+  });
   it('正式规则同时写明制单、复核和审批范围，不能把草稿当作生效规则', () => {
     const html = renderToStaticMarkup(
       createElement(RuleList, {

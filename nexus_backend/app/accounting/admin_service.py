@@ -3,7 +3,7 @@
 import json
 from urllib.parse import urlsplit
 
-from ..security.redaction import mask_tax_id, redact_sensitive
+from ..security.redaction import mask_tax_id
 from .models import TAX_ID_MASK_MARKERS
 from .access import AccessControl, FIRM_MANAGERS
 from .directory import DirectoryService
@@ -21,38 +21,6 @@ def _audit_reason(reason, *rows):
         if isinstance(tax_id, str) and tax_id:
             reason = reason.replace(tax_id, mask_tax_id(tax_id))
     return reason
-
-
-def _audit_details(raw):
-    details = json.loads(raw)
-    if isinstance(details, dict) and isinstance(details.get("reason"), str):
-        details["reason"] = _audit_reason(
-            details["reason"], details, details.get("before"), details.get("after")
-        )
-    return redact_sensitive(details)
-
-
-def _admin_event(row):
-    # Workflows are attributed by the immutable definition, never by free text
-    # in the audit payload. A handover spans companies: only counts may leave.
-    event = dict(row)
-    if event["action"] == "member.handover":
-        data = json.loads(event["details"])
-        event["details"] = {
-            key + "_count": len(data[key + "s"]) if isinstance(data.get(key + "s"), list) else None
-            for key in ("book", "plan", "case")
-        }
-    elif event["action"].startswith("workflow.definition."):
-        event["company_id"] = event["definition_company"]
-        event["details"] = {
-            "version": event["definition_version"],
-            "process_kind": event["definition_kind"],
-        }
-    else:
-        event["details"] = _audit_details(event["details"])
-    for column in ("definition_company", "definition_version", "definition_kind"):
-        event.pop(column, None)
-    return event
 
 
 class AdminService:
@@ -534,46 +502,6 @@ class AdminService:
             manager = self.require_admin(conn, actor)
             if company_id:
                 self.require_admin_company(conn, actor, company_id)
-            actions = ["a.action LIKE ?"] * 4
-            params = [actor.firm_id, "company.%", "firm.member.%", "book.member.%", "admin.%"]
-            join = projection = ""
-            scope = "a.company_id"
-            if manager:
-                actions.append("a.action=?")
-                params.append("security.sensitive.reveal")
-                if not company_id:
-                    actions.append("a.action='member.handover'")
-                # Older definition events have no company_id column populated.
-                # Unresolved or contradictory ownership must not enter any list.
-                join = (
-                    " LEFT JOIN workflow_definitions d ON d.id=a.object_id AND d.firm_id=a.firm_id "
-                    "AND a.action IN ('workflow.definition.create','workflow.definition.publish','workflow.definition.rollback') "
-                    "AND (a.company_id IS NULL OR d.company_id=a.company_id)"
-                )
-                actions.append("d.id IS NOT NULL")
-                projection = ",d.company_id AS definition_company,d.version AS definition_version,d.process_kind AS definition_kind"
-                scope = "COALESCE(a.company_id,d.company_id)"
-            conditions = ["a.firm_id=?", "(" + " OR ".join(actions) + ")"]
-            if not manager:
-                conditions.append(
-                    "EXISTS(SELECT 1 FROM company_memberships cm JOIN firm_clients fc ON fc.company_id=cm.company_id WHERE cm.company_id=a.company_id AND cm.user_id=? AND cm.role IN ('owner','admin') AND fc.firm_id=a.firm_id AND fc.status='active')"
-                )
-                params.append(actor.user_id)
-            if company_id:
-                conditions.append(scope + "=?")
-                params.append(company_id)
-            if action:
-                conditions.append("a.action=?")
-                params.append(action)
-            base = "FROM audit_events a" + join + " WHERE " + " AND ".join(conditions)
-            total = conn.execute("SELECT COUNT(*) " + base, params).fetchone()[0]
-            rows = conn.execute(
-                "SELECT a.*"
-                + projection
-                + ",(SELECT u.name FROM users u WHERE u.id=a.user_id) AS user_name "
-                + base
-                + " ORDER BY a.id DESC LIMIT ? OFFSET ?",
-                [*params, limit, offset],
-            ).fetchall()
-            events = [_admin_event(row) for row in rows]
-            return {"events": events, "total": total, "limit": limit, "offset": offset}
+            from .admin_audit import audit_page
+
+            return audit_page(self, conn, actor, manager, company_id, action, limit, offset)

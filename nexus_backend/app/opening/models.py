@@ -98,6 +98,7 @@ class AccountRevision(AccountCreate):
 
 
 class MappingCreate(InputModel):
+    expected_impact: StrictStr | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     expected_mapping: StrictStr | None = Field(default=None, max_length=160)
     book_id: StrictStr = Field(min_length=1, max_length=100)
     book_account_code: StrictStr = Field(min_length=1, max_length=30)

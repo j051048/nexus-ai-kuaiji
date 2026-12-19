@@ -100,6 +100,13 @@ test('公司管理员只看所管企业，手机管理成员和部门不产生�
     await expect(page.getByRole('heading', { name: '企业管理', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '新建企业', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '共享中心人员', exact: true })).toHaveCount(0);
+    for (const label of ['人员与权限', '业务设置', '系统管理']) {
+      await expect(
+        page
+          .getByRole('navigation', { name: '管理后台导航' })
+          .getByRole('button', { name: label, exact: true }),
+      ).toHaveCount(0);
+    }
     await page.locator('.admin-company-card').filter({ hasText: name }).click();
     await expect(page.getByRole('button', { name: '暂停服务', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '归档企业', exact: true })).toHaveCount(0);

@@ -1,0 +1,85 @@
+.workload-report {
+  min-width: 0;
+  color: #274561;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.workload-report p {
+  margin: 10px 0;
+  font-size: 13px;
+}
+.workload-unit {
+  border-top: 1px solid #d8e3ef;
+  padding: 15px 0;
+}
+.workload-unit header,
+.workload-cost {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.workload-unit h3 {
+  font-size: 16px;
+  margin: 0;
+  color: #132846;
+}
+.workload-unit dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  margin: 12px 0;
+  gap: 10px;
+}
+.workload-unit dt,
+.workload-cost label {
+  font-size: 13px;
+  color: #4d6480;
+}
+.workload-unit dd {
+  margin: 0;
+}
+.workload-unit strong,
+.workload-unit output {
+  color: #124da1;
+  font-weight: 600;
+}
+.workload-cost {
+  padding: 12px;
+  background: #f1f6fc;
+  border-radius: 5px;
+}
+.workload-cost label {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.workload-unit :is(input, select) {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  height: 34px;
+  background: white;
+  border: 1px solid #b9cbdf;
+  color: #193853;
+  border-radius: 4px;
+  padding: 0 8px;
+}
+.workload-unit input {
+  width: 100%;
+}
+@media (max-width: 680px) {
+  .workload-unit dl,
+  .workload-cost {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    font-size: 13px;
+  }
+  .workload-unit header select {
+    width: 100%;
+  }
+  .workload-cost {
+    padding: 8px;
+  }
+}

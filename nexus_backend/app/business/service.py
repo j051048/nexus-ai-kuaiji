@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from app.accounting.access import AccessControl, FIRM_MANAGERS
 from app.accounting.domain import Actor, AccountingError
+from app.accounting.directory import DirectoryService
 from app.accounting.account_roles import AccountRoleService
 from app.accounting.models import money_to_cents
 from app.accounting.service import fingerprint, now
@@ -965,17 +966,23 @@ class BusinessService:
                 (company_id, user_id),
             ).fetchone():
                 raise AccountingError("审批人必须是当前企业的有效成员")
-            conn.execute(
+            inserted = conn.execute(
                 "INSERT INTO department_approvers(firm_id,company_id,department_id,user_id) VALUES(?,?,?,?) ON CONFLICT(firm_id,department_id,user_id) DO NOTHING",
                 (actor.firm_id, company_id, department_id, user_id),
             )
-            self._audit(
-                conn,
-                actor,
-                "business.approver.grant",
-                user_id,
-                {"company_id": company_id, "department_id": department_id},
-            )
+            if inserted.rowcount == 1:
+                DirectoryService._audit(
+                    conn,
+                    actor,
+                    "company.department.approver.grant",
+                    user_id,
+                    {
+                        "company_id": company_id,
+                        "department_id": department_id,
+                        "before": None,
+                        "after": {"department_id": department_id},
+                    },
+                )
             return {"user_id": user_id, "company_id": company_id, "department_id": department_id}
 
     def revoke_department_approver(self, actor, company_id, department_id, user_id):
@@ -983,17 +990,23 @@ class BusinessService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             self._manage_department(conn, actor, company_id, department_id)
-            conn.execute(
+            deleted = conn.execute(
                 "DELETE FROM department_approvers WHERE firm_id=? AND company_id=? AND department_id=? AND user_id=?",
                 (actor.firm_id, company_id, department_id, user_id),
             )
-            self._audit(
-                conn,
-                actor,
-                "business.approver.revoke",
-                user_id,
-                {"company_id": company_id, "department_id": department_id},
-            )
+            if deleted.rowcount == 1:
+                DirectoryService._audit(
+                    conn,
+                    actor,
+                    "company.department.approver.revoke",
+                    user_id,
+                    {
+                        "company_id": company_id,
+                        "department_id": department_id,
+                        "before": {"department_id": department_id},
+                        "after": None,
+                    },
+                )
             return {"revoked": True}
 
     def _proposal(self, conn, book_id, template_id, payload, amount):

@@ -11,6 +11,8 @@ from ..accounting.access import AccessControl
 from ..accounting.domain import AccountingError
 from ..accounting.models import InputModel
 from ..accounting.service import now
+from ..accounting.catalog import CatalogService
+from ..accounting.queries import inactive_source_sql
 from ..periodic.authority import ClosingAuthorityService
 from ..subledger.auxiliary import DIMENSIONS, _entity_valid
 from ..tplus.authority import authority_summary
@@ -130,6 +132,37 @@ def _facts(conn, book_id):
         "authority_version": basis["version"],
         "closing": close["mode"] if close["confirmed"] else None,
         "profile_id": close["profile_id"],
+    }
+
+
+def mapping_impact(conn, dialect, book_id):
+    """Scope stale checks to the edited code, without exposing individual draft IDs."""
+    codes = {
+        r["code"]: {"version": r["version"], "drafts": [], "templates": []}
+        for r in conn.execute(
+            "SELECT code,version FROM accounts WHERE book_id=? AND active=1", (book_id,)
+        ).fetchall()
+    }
+    for row in conn.execute(
+        "SELECT DISTINCT l.account_code,d.id,d.version FROM drafts d JOIN draft_lines l ON l.draft_id=d.id AND l.book_id=d.book_id "
+        "JOIN sources s ON s.id=d.source_id AND s.book_id=d.book_id WHERE d.book_id=? AND d.status='draft' AND NOT ("
+        + inactive_source_sql(dialect)
+        + ") ORDER BY l.account_code,d.id",
+        (book_id,),
+    ).fetchall():
+        if row["account_code"] in codes:
+            codes[row["account_code"]]["drafts"].append((row["id"], row["version"]))
+    for row in CatalogService._templates(conn, book_id, active_only=True):
+        template = CatalogService._template(row)
+        for code in {line["account_code"] for line in template["lines"]} & codes.keys():
+            codes[code]["templates"].append((template["id"], template["version"]))
+    return {
+        code: dict(
+            pending=len(facts["drafts"]),
+            templates=len(facts["templates"]),
+            snapshot=_fingerprint([book_id, code, facts]),
+        )
+        for code, facts in codes.items()
     }
 
 
@@ -371,6 +404,7 @@ class Foundation:
             return {
                 **facts,
                 "impact": _impact(conn, facts),
+                "mapping_impact": mapping_impact(conn, self.db.dialect, book_id),
                 "archives": archives,
                 "config": config,
                 "blockers": blockers,

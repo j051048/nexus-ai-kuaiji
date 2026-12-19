@@ -357,36 +357,7 @@ def test_fsc12_five_person_two_tasks_are_reviewed_and_posted_without_duplication
         handed = list(executor.map(lambda event: handoff(case, event), events))
     assert len({row["draft_id"] for row in handed}) == 2
 
-    wanted = {row["draft_id"] for row in handed}
-    drafts = [
-        draft
-        for draft in case.ledger.get_book(case.actors["accountant"], case.book["id"])["drafts"]
-        if draft["id"] in wanted
-    ]
-    assert len(drafts) == 2
-
-    accounting = AccountingService(case.db)
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        reviewed = list(
-            executor.map(
-                lambda draft: accounting.approve(
-                    case.actors["accountant"],
-                    case.book["id"],
-                    draft["id"],
-                    ApprovalRequest(expected_version=draft["version"]),
-                ),
-                drafts,
-            )
-        )
-    assert {row["status"] for row in reviewed} == {"approved"}
-
-    with case.db.transaction() as conn:
-        rows = conn.execute(
-            "SELECT d.id,d.status FROM drafts d WHERE d.id IN (?,?)",
-            tuple(wanted),
-        ).fetchall()
-    assert {row["status"] for row in rows} == {"approved"}
-
+    # Approve the formal entries only after their opening and mapping are fixed.
     from app.opening.models import AccountCreate, MappingCreate
     from app.opening.service import OpeningService
     from app.posting.models import OpeningBind, PostDraft
@@ -427,6 +398,40 @@ def test_fsc12_five_person_two_tasks_are_reviewed_and_posted_without_duplication
             reason="FSC12 五人正式过账冻结期初",
         ),
     )
+
+    wanted = {row["draft_id"] for row in handed}
+    drafts = [
+        draft
+        for draft in case.ledger.get_book(case.actors["accountant"], case.book["id"])["drafts"]
+        if draft["id"] in wanted
+    ]
+    assert len(drafts) == 2
+
+    accounting = AccountingService(case.db)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        reviewed = list(
+            executor.map(
+                lambda draft: accounting.approve(
+                    case.actors["accountant"],
+                    case.book["id"],
+                    draft["id"],
+                    ApprovalRequest(
+                        expected_version=draft["version"],
+                        expected_posting_fingerprint=draft["posting_preview"]["fingerprint"],
+                    ),
+                ),
+                drafts,
+            )
+        )
+    assert {row["status"] for row in reviewed} == {"approved"}
+
+    with case.db.transaction() as conn:
+        rows = conn.execute(
+            "SELECT d.id,d.status FROM drafts d WHERE d.id IN (?,?)",
+            tuple(wanted),
+        ).fetchall()
+    assert {row["status"] for row in rows} == {"approved"}
+
     with case.db.transaction() as conn:
         versions = {
             row["id"]: int(row["version"])

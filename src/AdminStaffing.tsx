@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { Session } from './types';
 import { api, errorMessage } from './api';
 import { checkPeriod } from './AdminBookScope';
 import './admin-staffing.css';
+
+const AdminOperations = lazy(() => import('./AdminOperations'));
 
 const roles = { B: '核算会计', C: '税务会计', D: '出纳', E: '财务主管', A: '档案管理' };
 type Position = keyof typeof roles;
@@ -107,6 +109,8 @@ export function AdminStaffing({
         r.conflicts.length ||
         !r.independent,
     ).length ?? 0;
+  const [showPending, setShowPending] = useState(false);
+  const pending = result?.units.filter((u) => !u.can_start || !u.trial_verified) ?? [];
   const first =
     result?.units.find((u) => !u.can_start) ?? result?.units.find((u) => !u.trial_verified);
   const open = (unit: Unit, book?: string) => {
@@ -180,7 +184,45 @@ export function AdminStaffing({
               五岗需核对 <b>{missing}</b> 套
             </span>
           </div>
-          {first && (
+          <section aria-label="管理首页快捷办理" className="admin-shortcuts">
+            <button
+              type="button"
+              onClick={() => setShowPending(!showPending)}
+              aria-expanded={showPending}
+            >
+              待处理单位 {pending.length} 家
+            </button>
+            <button type="button" onClick={() => onNavigate('/admin/companies?status=active')}>
+              单位开通
+            </button>
+            <button type="button" onClick={() => onNavigate('/admin/roles')}>
+              权限查询
+            </button>
+            <Suspense fallback={<span>读取系统运行情况…</span>}>
+              <AdminOperations
+                key={key}
+                summaryPeriod={period}
+                session={session}
+                onNavigate={onNavigate}
+              />
+            </Suspense>
+          </section>
+          {showPending &&
+            (pending.length ? (
+              pending.map((u) => (
+                <div className="staff-next" key={u.company_id}>
+                  <span>
+                    {u.company_name} · {u.blocker || '待验证试单'}
+                  </span>
+                  <button type="button" className="button secondary small" onClick={() => open(u)}>
+                    查看开通条件
+                  </button>
+                </div>
+              ))
+            ) : (
+              <p>本月暂无待处理单位。</p>
+            ))}
+          {!showPending && first && (
             <div className="staff-next">
               <span>
                 {first.company_name} · {first.blocker || '待验证试单'}

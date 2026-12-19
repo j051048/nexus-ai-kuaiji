@@ -1,13 +1,7 @@
 import type { AdminCompanyDetail } from './admin-types';
+import { checkPeriod } from './operations-helpers';
 
-export function checkPeriod(value: string | null): string {
-  if (value && /^20\d{2}-(0[1-9]|1[0-2])$/.test(value)) return value;
-  return new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric',
-    month: '2-digit',
-  }).format(new Date());
-}
+export { checkPeriod };
 
 export function readAssignmentScope(query: URLSearchParams) {
   return {

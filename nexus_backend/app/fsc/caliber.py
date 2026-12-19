@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field, field_validator
 from ..accounting.access import AccessControl
 from ..accounting.domain import AccountingError
 
+PRESET_SUBJECT = "行业核算模板"
 PERIOD_PATTERN = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 FORBIDDEN_KEYS = {"sql", "formula", "script", "command", "eval", "exec"}
 EXTERNAL_AUTHORITY_SOURCES = {"tplus_external", "external_tplus"}
@@ -113,6 +114,7 @@ class CaliberTrialRequest(BaseModel):
 
 
 class CaliberDecision(BaseModel):
+    expected_snapshot: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     note: str = Field(default="", max_length=500)
 
 
@@ -144,6 +146,22 @@ class FscCaliberService:
         row = conn.execute("SELECT * FROM fsc_caliber_rules WHERE id=?", (rule_id,)).fetchone()
         if row is None:
             raise AccountingError("口径规则不存在或无权访问", 404)
+        if row["subject"] == PRESET_SUBJECT:
+            self.access.require_manager(conn, actor)
+            if row["firm_id"] != actor.firm_id:
+                raise AccountingError("无权使用此模板", 404)
+            newer = conn.execute(
+                "SELECT 1 FROM fsc_caliber_rules WHERE firm_id=? AND company_id=? AND subject=? AND period_from=? AND version>? LIMIT 1",
+                (
+                    actor.firm_id,
+                    row["company_id"],
+                    PRESET_SUBJECT,
+                    row["period_from"],
+                    row["version"],
+                ),
+            ).fetchone()
+            if newer:
+                raise AccountingError("存在更新的模板版本，请刷新后再核对", 409)
         self.access.company(conn, actor, row["company_id"], manage=True)
         return dict(row)
 
@@ -261,55 +279,60 @@ class FscCaliberService:
 
     # --------------------------------------------------------------- create
     def create_draft(self, actor, company_id: str, request: CaliberRuleWrite):
-        content = self._content_payload(request)
-        self._validate_content(content)
+        if request.subject.strip() == PRESET_SUBJECT:
+            raise AccountingError("请先从单位管理预览行业模板差异", 409)
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
-            self.access.company(conn, actor, company_id, manage=True)
-            existing = conn.execute(
-                "SELECT COALESCE(MAX(version), 0) AS version FROM fsc_caliber_rules "
-                "WHERE firm_id=? AND company_id=? AND subject=?",
-                (actor.firm_id, company_id, content["subject"]),
-            ).fetchone()
-            version = int(existing["version"]) + 1
-            fingerprint = _digest({"company_id": company_id, **content})
-            rule_id = f"cal-{uuid4().hex[:16]}"
-            stamp = _now()
-            conn.execute(
-                "INSERT INTO fsc_caliber_rules (id,firm_id,company_id,subject,version,"
-                "period_from,period_to,authority_source,authority_ref,unique_business_key_json,"
-                "evidence_required_json,preparer_role,reviewer_role,approval_boundary,"
-                "pending_allowed_json,pending_forbidden_json,status,fingerprint,"
-                "trial_result_json,created_by,created_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (
-                    rule_id,
-                    actor.firm_id,
-                    company_id,
-                    content["subject"],
-                    version,
-                    content["period_from"],
-                    content["period_to"],
-                    content["authority_source"],
-                    content["authority_ref"],
-                    content["unique_business_key_json"],
-                    content["evidence_required_json"],
-                    content["preparer_role"],
-                    content["reviewer_role"],
-                    content["approval_boundary"],
-                    content["pending_allowed_json"],
-                    content["pending_forbidden_json"],
-                    "draft",
-                    fingerprint,
-                    "{}",
-                    actor.user_id,
-                    stamp,
-                ),
-            )
-            row = conn.execute("SELECT * FROM fsc_caliber_rules WHERE id=?", (rule_id,)).fetchone()
-            self._event(conn, row, "created", actor, {"version": version})
-            return self._view(row)
+            return self.create_in_transaction(conn, actor, company_id, request)
+
+    def create_in_transaction(self, conn, actor, company_id, request):
+        content = self._content_payload(request)
+        self._validate_content(content)
+        self.access.company(conn, actor, company_id, manage=True)
+        existing = conn.execute(
+            "SELECT COALESCE(MAX(version), 0) AS version FROM fsc_caliber_rules "
+            "WHERE firm_id=? AND company_id=? AND subject=?",
+            (actor.firm_id, company_id, content["subject"]),
+        ).fetchone()
+        version = int(existing["version"]) + 1
+        fingerprint = _digest({"company_id": company_id, **content})
+        rule_id = f"cal-{uuid4().hex[:16]}"
+        stamp = _now()
+        conn.execute(
+            "INSERT INTO fsc_caliber_rules (id,firm_id,company_id,subject,version,"
+            "period_from,period_to,authority_source,authority_ref,unique_business_key_json,"
+            "evidence_required_json,preparer_role,reviewer_role,approval_boundary,"
+            "pending_allowed_json,pending_forbidden_json,status,fingerprint,"
+            "trial_result_json,created_by,created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                rule_id,
+                actor.firm_id,
+                company_id,
+                content["subject"],
+                version,
+                content["period_from"],
+                content["period_to"],
+                content["authority_source"],
+                content["authority_ref"],
+                content["unique_business_key_json"],
+                content["evidence_required_json"],
+                content["preparer_role"],
+                content["reviewer_role"],
+                content["approval_boundary"],
+                content["pending_allowed_json"],
+                content["pending_forbidden_json"],
+                "draft",
+                fingerprint,
+                "{}",
+                actor.user_id,
+                stamp,
+            ),
+        )
+        row = conn.execute("SELECT * FROM fsc_caliber_rules WHERE id=?", (rule_id,)).fetchone()
+        self._event(conn, row, "created", actor, {"version": version})
+        return self._view(row)
 
     # ------------------------------------------------------------- lifecycle
     def preview(self, actor, rule_id: str):
@@ -495,6 +518,23 @@ class FscCaliberService:
                 },
             }
 
+    def _check_preset(self, conn, actor, row, decision):
+        if row["subject"] != PRESET_SUBJECT:
+            return
+        from ..accounting.admin_settings import _preview
+
+        trial = self._view(row)["trial_result"]
+        if trial.get("blocked_count") != 0 or not trial.get("passed_count"):
+            raise AccountingError("试算仍有异常，不能确认或启用", 409)
+        industry = json.loads(row["authority_ref"])["industry"]
+        preview = _preview(self.db, conn, actor, row["company_id"], row["period_from"], industry)
+        if (
+            not decision
+            or decision.expected_snapshot != preview["snapshot"]
+            or preview["latest"]["settings"] != preview["settings"]
+        ):
+            raise AccountingError("试算结果或影响范围已变化，请刷新后重新核对", 409)
+
     def confirm(self, actor, rule_id: str, request: CaliberDecision | None = None):
         company_id = self._rule_scope(actor, rule_id)
         with self.db.transaction(
@@ -504,6 +544,7 @@ class FscCaliberService:
             self._ensure_company_scope(company_id, row, "口径规则所属企业已变化，请刷新后重试")
             if row["status"] != "trialed":
                 raise AccountingError("只有已试算的口径规则才能提交另一授权人确认", 409)
+            self._check_preset(conn, actor, row, request)
             if actor.user_id in {row["created_by"], row["trialed_by"]}:
                 raise AccountingError(
                     "口径规则确认必须由另一名授权人完成，编制人或试算人不得自审", 403
@@ -530,6 +571,7 @@ class FscCaliberService:
             self._ensure_company_scope(company_id, row, "口径规则所属企业已变化，请刷新后重试")
             if row["status"] != "confirmed":
                 raise AccountingError("只有经另一授权人确认的口径规则才能启用", 409)
+            self._check_preset(conn, actor, row, request)
             if actor.user_id in {row["created_by"], row["trialed_by"]}:
                 raise AccountingError("口径规则启用不能由编制人或试算人完成", 403)
             prior = conn.execute(
@@ -577,13 +619,25 @@ class FscCaliberService:
                     "note": (request.note if request else "")[:500],
                 },
             )
+            retirement = (
+                row["subject"] == PRESET_SUBJECT
+                and json.loads(row["authority_ref"])["industry"] == "stop"
+            )
+            if retirement:
+                if not prior:
+                    raise AccountingError("待停用的模板已发生变化", 409)
+                conn.execute(
+                    "UPDATE fsc_caliber_rules SET status='inactive',retired_by=?,retired_at=? WHERE id=? AND status='active'",
+                    (actor.user_id, stamp, rule_id),
+                )
+                self._event(conn, row, "deactivated", actor, {"note": "按已批准的停用版本执行"})
             updated = conn.execute(
                 "SELECT * FROM fsc_caliber_rules WHERE id=?", (rule_id,)
             ).fetchone()
             return {
                 "rule": self._view(updated),
                 "retired_rule_ids": [old["id"] for old in prior],
-                "effective": row["period_from"] <= row["period_to"],
+                "effective": not retirement and row["period_from"] <= row["period_to"],
             }
 
     def deactivate(self, actor, rule_id: str, request: CaliberDecision | None = None):
@@ -595,6 +649,8 @@ class FscCaliberService:
             self._ensure_company_scope(company_id, row, "口径规则所属企业已变化，请刷新后重试")
             if row["status"] != "active":
                 raise AccountingError("只有生效中的口径规则才能停用", 409)
+            if row["subject"] == PRESET_SUBJECT:
+                raise AccountingError("请新建停用版本并由另一人确认", 409)
             conn.execute(
                 "UPDATE fsc_caliber_rules SET status='inactive',retired_by=?,retired_at=? "
                 "WHERE id=?",

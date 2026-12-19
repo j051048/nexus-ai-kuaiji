@@ -231,11 +231,11 @@ export function AdminOverview({
     <section className="admin-overview" aria-labelledby="admin-overview-title">
       <div className="admin-heading admin-overview-heading">
         <div>
-          <p className="eyebrow">共享中心 · 运营总览</p>
-          <h1 id="admin-overview-title">管理总览</h1>
+          <h1 id="admin-overview-title">管理首页</h1>
           <p>
-            {me.user.name || '管理员'}，欢迎回来。这里汇总「{session.firm_name}
-            」的企业服务状态与近期变更。
+            {me.permissions.manage_firm
+              ? '先核对本月开通条件与岗位分工，再处理运行异常。'
+              : '查看本单位的服务状态与最近变更。'}
           </p>
         </div>
         <div className="admin-inline-actions">
@@ -263,7 +263,7 @@ export function AdminOverview({
 
       {loading && !data && !error && (
         <div className="admin-overview-skeleton" role="status">
-          <span className="admin-sr-only">正在读取管理总览…</span>
+          <span className="admin-sr-only">正在读取管理首页…</span>
           <div className="admin-metric-grid" aria-hidden="true">
             {[0, 1, 2, 3].map((item) => (
               <div className="admin-metric-card admin-skeleton-card" key={item}>

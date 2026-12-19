@@ -41,7 +41,10 @@ import {
 } from './admin-types';
 import './admin.css';
 import './admin-shell.css';
+import './admin-settings.css';
 
+const AdminOperations = lazy(() => import('./AdminOperations'));
+const AdminSettings = lazy(() => import('./AdminSettings'));
 const AdminAIControls = lazy(() => import('./AdminAIControls'));
 const NewBookModal = lazy(async () => ({ default: (await import('./AppDialogs')).NewBookModal }));
 const AdminOnboarding = lazy(() => import('./AdminOnboarding'));
@@ -68,19 +71,21 @@ export default function AdminWorkspace({
   const pathname = location.pathname.replace(/\/+$/, '') || '/admin';
   const companyId = pathname.match(/^\/admin\/(?:organizations|companies)\/([^/]+)$/)?.[1] ?? '';
   const section =
-    pathname === '/admin/members' && me.permissions.manage_firm
-      ? 'members'
-      : pathname === '/admin/roles' && me.permissions.manage_firm
-        ? 'roles'
-        : pathname === '/admin/fsc-rules' && me.permissions.manage_firm
-          ? 'rules'
-          : pathname === '/admin/audit'
-            ? 'audit'
-            : companyId
-              ? 'company'
-              : pathname === '/admin/companies'
-                ? 'companies'
-                : 'overview';
+    pathname === '/admin/operations' && me.permissions.manage_firm
+      ? 'operations'
+      : pathname === '/admin/members' && me.permissions.manage_firm
+        ? 'members'
+        : pathname === '/admin/roles' && me.permissions.manage_firm
+          ? 'roles'
+          : pathname === '/admin/fsc-rules' && me.permissions.manage_firm
+            ? 'rules'
+            : pathname === '/admin/audit'
+              ? 'audit'
+              : companyId
+                ? 'company'
+                : pathname === '/admin/companies'
+                  ? 'companies'
+                  : 'overview';
   const [busy, setBusy] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [staffRevision, refreshStaff] = useState(0);
@@ -97,23 +102,25 @@ export default function AdminWorkspace({
     if (!busy) void navigate(path);
   };
   const pageTitle =
-    section === 'members'
-      ? '共享中心人员'
-      : section === 'roles'
-        ? '角色与权限'
-        : section === 'rules'
-          ? '核算规则'
-          : section === 'audit'
-            ? '操作记录'
-            : section === 'company'
-              ? '企业详情'
-              : section === 'companies'
-                ? '企业档案'
-                : '总览';
+    section === 'operations'
+      ? '系统管理'
+      : section === 'members'
+        ? '共享中心人员'
+        : section === 'roles'
+          ? '角色与权限'
+          : section === 'rules'
+            ? '核算规则'
+            : section === 'audit'
+              ? '操作记录'
+              : section === 'company'
+                ? '企业详情'
+                : section === 'companies'
+                  ? '企业档案'
+                  : '管理首页';
   const navItems = [
     {
       key: 'overview',
-      label: '总览工作台',
+      label: '管理首页',
       path: '/admin',
       group: '工作台',
       icon: <LayoutDashboard size={17} />,
@@ -121,7 +128,7 @@ export default function AdminWorkspace({
     },
     {
       key: 'companies',
-      label: '企业档案',
+      label: '单位管理',
       path: '/admin/companies',
       group: '组织管理',
       icon: <Building2 size={17} />,
@@ -131,19 +138,11 @@ export default function AdminWorkspace({
       ? [
           {
             key: 'members',
-            label: '共享中心人员',
+            label: '人员与权限',
             path: '/admin/members',
             group: '组织管理',
             icon: <Users size={17} />,
-            active: section === 'members',
-          },
-          {
-            key: 'roles',
-            label: '角色与权限',
-            path: '/admin/roles',
-            group: '组织管理',
-            icon: <ShieldCheck size={17} />,
-            active: section === 'roles',
+            active: section === 'members' || section === 'roles',
           },
         ]
       : []),
@@ -151,11 +150,19 @@ export default function AdminWorkspace({
       ? [
           {
             key: 'rules',
-            label: '核算规则',
+            label: '业务设置',
             path: '/admin/fsc-rules',
             group: '组织管理',
             icon: <SlidersHorizontal size={17} />,
             active: section === 'rules',
+          },
+          {
+            key: 'operations',
+            label: '系统管理',
+            path: '/admin/operations',
+            group: '安全与审计',
+            icon: <ShieldCheck size={17} />,
+            active: section === 'operations',
           },
         ]
       : []),
@@ -349,7 +356,11 @@ export default function AdminWorkspace({
           </main>
         ) : (
           <main className="admin-main">
-            {section === 'members' ? (
+            {section === 'operations' ? (
+              <Suspense fallback={<p role="status">正在读取运行情况…</p>}>
+                <AdminOperations key={session.scope_key} session={session} onNavigate={go} />
+              </Suspense>
+            ) : section === 'members' ? (
               <>
                 <AdminHeading
                   title="共享中心人员与岗位分工"
@@ -396,7 +407,7 @@ export default function AdminWorkspace({
                     </div>
                   }
                 >
-                  <FscRuleCenterPanel session={session} />
+                  <FscRuleCenterPanel session={session} onNavigate={go} />
                 </Suspense>
               </>
             ) : section === 'audit' ? (
@@ -405,7 +416,14 @@ export default function AdminWorkspace({
                   title="操作记录"
                   description="记录企业、人员和授权的变更，所有操作保留实际执行人。"
                 />
-                <AdminAudit session={session} firmManager={me.permissions.manage_firm === true} />
+                <AdminAudit
+                  key={location.search}
+                  initialCategory={
+                    new URLSearchParams(location.search).get('category') ?? undefined
+                  }
+                  session={session}
+                  firmManager={me.permissions.manage_firm === true}
+                />
               </>
             ) : section === 'company' && companyId ? (
               <CompanyDetail
@@ -770,6 +788,8 @@ const detailTabs = [
   'departments',
   'books',
   'workflow',
+  'sources',
+  'templates',
   'ai',
   'audit',
 ] as const;
@@ -795,7 +815,8 @@ function CompanyDetail({
   const location = useLocation();
   const navigate = useNavigate();
   const query = new URLSearchParams(location.search);
-  const requestedTab = query.get('tab');
+  const managerTab = (key: string | null) => key === 'sources' || key === 'templates';
+  const requestedTab = !firmManager && managerTab(query.get('tab')) ? null : query.get('tab');
   const { period, requestedBook } = readAssignmentScope(query);
   const [creatingBook, setCreatingBook] = useState(false);
   const [checkRevision, setCheckRevision] = useState(0);
@@ -1021,23 +1042,27 @@ function CompanyDetail({
                   ['members', '人员与权限'],
                   ['departments', '部门与审批'],
                   ['books', '账套分工'],
+                  ['sources', '数据来源'],
+                  ['templates', '核算模板'],
                   ['workflow', '流程编排'],
                   ['ai', firmManager ? 'AI用量与控制' : '智能识别与隐私'],
                   ['audit', '操作记录'],
                 ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  role="tab"
-                  id={`admin-tab-${key}`}
-                  aria-controls="admin-detail-panel"
-                  aria-selected={tab === key}
-                  disabled={busy}
-                  onClick={() => changeTab(key)}
-                >
-                  {label}
-                </button>
-              ))}
+              )
+                .filter(([key]) => firmManager || !managerTab(key))
+                .map(([key, label]) => (
+                  <button
+                    key={key}
+                    role="tab"
+                    id={`admin-tab-${key}`}
+                    aria-controls="admin-detail-panel"
+                    aria-selected={tab === key}
+                    disabled={busy}
+                    onClick={() => changeTab(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
             </div>
             {tab === 'overview' ? (
               <div
@@ -1239,7 +1264,58 @@ function CompanyDetail({
                 role="tabpanel"
                 aria-labelledby={`admin-tab-${tab}`}
               >
-                {tab === 'audit' ? (
+                {firmManager && (tab === 'sources' || tab === 'templates') ? (
+                  <Suspense fallback={<p role="status">正在读取设置…</p>}>
+                    {tab === 'templates' && (
+                      <div className="admin-shortcuts" aria-label="账套配置">
+                        {assignment.bookId ? (
+                          Object.entries({
+                            tree: '会计科目',
+                            aux: '辅助核算',
+                            map: '科目映射',
+                            templates: '凭证模板',
+                          }).map(([desk, title]) => (
+                            <button
+                              key={desk}
+                              disabled={busy}
+                              type="button"
+                              onClick={() =>
+                                void navigate(
+                                  '/workspace/catalog?' +
+                                    new URLSearchParams({
+                                      book: assignment.bookId,
+                                      company: companyId,
+                                      period,
+                                      desk,
+                                    }),
+                                )
+                              }
+                            >
+                              {title}
+                            </button>
+                          ))
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => changeTab('books', period, '')}
+                          >
+                            选择账套后核对科目和凭证模板
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    <AdminSettings
+                      key={[session.scope_key, companyId, tab, period].join(':')}
+                      session={session}
+                      companyId={companyId}
+                      period={period}
+                      tab={tab}
+                      onBusy={changedBusy}
+                      onMonth={(value) => changeTab(tab, value, '')}
+                    />
+                  </Suspense>
+                ) : tab === 'audit' ? (
                   <AdminAudit session={session} companyId={companyId} firmManager={firmManager} />
                 ) : tab === 'workflow' ? (
                   <Suspense
@@ -1269,7 +1345,8 @@ function CompanyDetail({
                     }
                   >
                     <AdminAIControls
-                      key={`${session.scope_key}:${companyId}`}
+                      initialPeriod={period}
+                      key={`${session.scope_key}:${companyId}:${period}`}
                       session={session}
                       companyId={companyId}
                       companyName={detail.company.name}
