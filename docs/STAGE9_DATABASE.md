@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # 第九阶段数据库与部署
 
 本阶段继续使用模块化单体、精确人民币金额、PostgreSQL 强制 RLS，以及独立 API / worker 账号。不会建立正式总账或向客户软件自动过账。先在独立环境为 2–3 家企业验证一个完整月份。

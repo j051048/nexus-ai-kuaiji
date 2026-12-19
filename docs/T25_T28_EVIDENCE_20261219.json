@@ -1,0 +1,435 @@
+{
+  "scope": "T25–T28 本地专项验收",
+  "date": "2026-12-19",
+  "candidate": {
+    "schema": "release-candidate-v1",
+    "head": "5f058f144ccf51bf2192979560c655cf29363986",
+    "source_files": 3355,
+    "source_sha256": "eec9aba165104e16f0eca5fb7f01b964fe08c351f5c8a42a8050491c3e3eef3d",
+    "migration_files": 655,
+    "migration_sha256": "2ceb8cbc26c927c37beab757c75f613219340b3b7e4a956298e592a62fca3e5f"
+  },
+  "production_release": false,
+  "results": {
+    "T25": "同单位双账套的两笔收入环比分别增加 8.00 元。账套或报表口径不可比时给出原因。跨年反例在 SQLite 验证。",
+    "T26": "单位、账套与期间联动。浏览器后退恢复原月份与筛选。单账套自动定位，多账套待选，无账套不回退。刷新后淘汰旧请求，切换或导出前重验。",
+    "T27": "单位对比下载为 16 列，11 项金额按元保留两位。未复核、缺失、环比不可比字段留空，实际零保留 0.00。下载须重查权限及报表来源。",
+    "T28": "Accounting 第 2 分片增加五岗单入口精确门禁，PG 矩阵增加三份业务测试。后台部署前检查四地址，部署后检查四种身份及候选版本。"
+  },
+  "worktree": {
+    "files_before_evidence": 4203,
+    "base_change": "6620f970 → 5f058f14，期间已有并行提交。本轮未提交。",
+    "parallel_paths_vs_earlier_copy": 672,
+    "changes": {
+      ".github/workflows/accounting.yml": "01274ca2b225d00d0f5e6745e1fe57937b7149650a05772d41158fe6dfc49fa4",
+      ".github/workflows/deploy-backend.yml": "a8090f0ce434fa0c19218d4702fb9ae7d0e451b170f2ceb555113153692c4955",
+      "e2e/t25-firm-comparison.spec.ts": "25b5edbeb90272b7bf547bc3a20da5b181aaca19694b5982e73c60b85b5aee21",
+      "nexus_backend/app/observability/insights.py": "ca3d660325ae3b15f7b107a8d195e4196aa7562f28a4324889fd31349f920b1f",
+      "nexus_backend/app/observability/insights_extra.py": "2b1c3202d28595e69f7fc35e4f7f809713df07b287211cabce45ebf4689f1d52",
+      "nexus_backend/app/observability/router.py": "4f18a79edfc7d034e0a4e314852ce69e05c4f0a52c385dfe3780c74fe4fb96be",
+      "nexus_backend/tests/test_ak05_postgres_gate.py": "fe85a0bcce78a16de1c0bd814e5b75f383a69b2e33df96563d6fc5dd45237064",
+      "nexus_backend/tests/test_firm_insights.py": "b90be90012bc13cecaa5e836c39d3adc4196c0a225eb9ca33b3e17e5f3ab4b54",
+      "nexus_backend/tests/test_release_deploy_contract.py": "2b0cdc3e81bdede31f4fac34f3a60746aa0f09815fa8307c7eb821979b16e5d7",
+      "nexus_backend/tests/test_release_gate.py": "ba3ec526d6c0d49504e04532c02f65d31e4d02953f050b455e992a5193fce4e4",
+      "nexus_backend/tests/test_t25_comparison.py": "10fd4fe14a0f029716bb7cdef38ab65009487cef900e1711857f938cd6bc435b",
+      "nexus_backend/tests/test_t25_comparison_postgres.py": "1f06968d29c6e00ad6b2f816caf5dc18848d8ac173e5d733d352db6390530d94",
+      "playwright.desk.config.ts": "04db56ed4493c5754de9f2e76d6b59b3d52893242d83f68279ba4ea22bdea1f9",
+      "scripts/ak05_postgres_gate.py": "0d78b25ab3eb0a1489e4297bf2e790c5b3bcc1c44d2a652dd59dc19bed654ae5",
+      "scripts/e2e_desk_cases.json": "58971e3d3fccbc724daacdc76923f0301082f28f72477a3eb7a0fea62998e13a",
+      "scripts/e2e_gate.mjs": "43540a9c05056a0929594afb6f09cb2562a849c30b5dd2de1b3b825b480631a4",
+      "scripts/e2e_gate.test.mjs": "dd5c47bf52064d6ff709ad489021e336504f2d3a282a4ae6f8b8e8127435593c",
+      "scripts/run_e2e.mjs": "0546cd1232139d495530ae2cec18248862eacbd4af70664c900d06e8fc66ca02",
+      "scripts/verify_release_runtime.py": "7274ded2d938c6f2d31eaa2a1292307afe6aa673b30914991d242494e31ba787",
+      "src/FinanceBoard.tsx": "13da60d74b851ae97cfa1cd92e86adeb5f2dbc7e2275524392274e1b97633195",
+      "src/FirmCloseMatrix.tsx": "41c01b23301fdcf391e8af8a1ade93ff6db7dd4a965de7e86de18a95ebafb3f6",
+      "src/FirmInsights.tsx": "4cec3fc476de1faff02e579759d9be640e460e7af20f4bcd887d4db439948932",
+      "src/FirmInsightsViews.tsx": "8be93e53416cdb03717fc5efb8b5d9101e72884df4930fbc67707a0af7601184",
+      "src/e2e-runtime.test.ts": "e21cd43b86954f8dd47387d7828c8868e9692ececef2b92e01c36a4c0c37028c",
+      "src/firm-comparison.test.ts": "717320afafbfa572a25abf8ca6f2083129fe3bc66546c4323bfddc30e2bf934e",
+      "src/firm-comparison.ts": "a02c769271a7414a08e068b923870fe391c11479ed7e3a2fe2ba8f58c29868a6",
+      "src/firm-csv.ts": "a0ddcb0e98998a302a53ba2a60e608e8af3c2f38db4b6aa626ce5af8518c37b8",
+      "vite.config.ts": "2c49e03c5a7c394d37cda2fa84ad77911e4c63c4311ef7723977ab26cf31389d"
+    }
+  },
+  "local_root": "tmp_test/r28e",
+  "evidence": {
+    "tmp_test/offline1.xml": "019e9709d03f0ed1f0f49326254d14e2dca07af766c0e76828d0552ad6db5f06",
+    "tmp_test/offline2.xml": "48220d86a638e760d51b6b7391e415938004450c8ac1b2e648e46e7ccfc02825",
+    "tmp_test/offline3.xml": "251c08deb780b26d7d77092fdc0664d5a45a21b0c8f45cda965658ed53fad4aa",
+    "tmp_test/sqlite-proof.json": "8be8a85ee0d890911e905700ea18908c1fd4f03c8d6aab4fe5417c44bfd31092",
+    "tmp_test/finalpg16.xml": "1490c1641b512aa272f55f552dff1149e22a28c2521a9bef54850601f6c1b1aa",
+    "tmp_test/pg16.log": "681bdaeebc14c323b996d3eeb4b9d73cda6d022beaf11a3f27e6f369554b38c6",
+    "tmp_test/finalpg17.xml": "0a8c247d96113ef9604b7c7ae5c5fa679e0b41709a8f847e55ac8407422f5a1b",
+    "tmp_test/pg17.log": "8261faaf804c908be28495858f6bcce79ddd28a6c260597d6df9ae63002a92de",
+    "tmp_test/multi-ui.xml": "2757e4c8b27744792fa3513ac3e5aad91e00e9414cdb517f238a9fde473051ee",
+    "tmp_test/delayed.xml": "35606abb78d002563f5122327d2d02fbf4ee1f020675ca560ca90e0b5e148d93",
+    "tmp_test/extra.spec.ts": "b43524e56309ae969f4ba10ca1a398780aa1b7b8e5b136245b3bbe69f4991cb0",
+    "tmp_test/switch-1366.csv": "ca752816636f1389203a84d6aceaa60208b69190fa271a58544c1fa2cbf09dfe",
+    "tmp_test/selection-1366.png": "84e4505e517154d57681d7ef9ff31fba7c19001a85e065c0d66c441843c75791",
+    "tmp_test/detail-1366.png": "0a9ba830784ad6fdf9f94b51cf02c992d700f947f27987340dfd48c7b620756f",
+    "tmp_test/switch-390.csv": "ca752816636f1389203a84d6aceaa60208b69190fa271a58544c1fa2cbf09dfe",
+    "tmp_test/selection-390.png": "22c4b018f2d3af1c9d3129c9dfe8f36d5b8cf3c2ba5d8b5db752de91d53947e9",
+    "tmp_test/detail-390.png": "600dd93a0fe681e8b1019e537b6a5d0cfc49d77f6082bcb36400c19b67420dfc",
+    "tmp_test/loopback.json": "befd8caa71b39dd38394b45d3217fe2f0290a02d06c164d2eb0c6a633ed08c7b",
+    "tmp_test/urls.json": "dd0f15e4097d5482d9b29d7d625a16019649ff8a1533b33eab07426e05e6a1fc",
+    "tmp_test/preflight_step.txt": "578ede745f9a0dc193c6100518adb6920bc76cbe2c59c6523522e1c0326c3d79",
+    "tmp_test/ruff.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+    "tmp_test/ruff-format.log": "3df45852368cebfc44103bcd178211a301db4d7b5197fe611f39671c2516f422",
+    "tmp_test/fmt.log": "ff5f7f51c00252ceffff733f189c46eb73a0fce8812f6ae50deb36462184b6ce",
+    "tmp_test/lint.log": "40ab6beca86553a912feee15d9332f1217a3d627b3120b1406f4a494af0d2444",
+    "tmp_test/gate-unit.log": "854e7214ce1cd5387695005b9525872a813614fe2265f8c9075f6ab446d7effe",
+    "tmp_test/unit.log": "7074e851349f9951c8379d9ab808f5c6641494b7ac1236d10244a7b0f68e1639",
+    "tmp_test/finalstatic.txt": "574b610d263f4bda6280fa0c28a70bc43150bfb0ff1bf84144f3a7c141b21c65",
+    "tmp_test/bu.log": "0ae59b993bf18379ba61d5961be7fba07e56ea46ad85d6a3b344aec74e443a49",
+    "tmp_test/headroom.log": "af5a25afb556df7d3cf6878d61f2549f27fcaec0d8c53f8604a64322f5122f55",
+    "tmp_test/build-prod.log": "368c2d5523523c81d96765173ffb6a1fc76049f8991aff97c4717e01399a5a9a",
+    "tmp_test/build-multi.log": "58ac8d6d9c90180a8c4604f898c9ab2bf17ebed33d818c9e343bdf60e8419c15",
+    "tmp_test/budget-prod.json": "67e6ccc568c3efd4652e6dbf4054f2eb4360cd9534b18ad4bca894245d5355af",
+    "tmp_test/budget-multi.json": "dec56e2d5d2dca9d521af73b5c7c407eabbd0fd225591af88581c902ebee4a8a",
+    "tmp_test/t24close16.xml": "6cbf33f0a9239d55b425cd778352ee97e63a990bee8a5d53ae164cd5b748c88d",
+    "tmp_test/mainpg16.xml": "37a0372ba15fc61370e394865fb0a337d898f89645a89d14303dddc6dea09a7a",
+    "tmp_test/extra16.log": "47adb00a2385234d7237648b5975651b5688e36935d5bc9bd73aa6b2072cd1d3",
+    "tmp_test/t24close17.xml": "f24f497bf50de30b5818c5717edf774fa40f2f190ddbf57f49a20d26f17ead84",
+    "tmp_test/mainpg17.xml": "32da9479c5a5879ffeb6e2b5a15b432232303ddf60aef6047d44f94cc573fbea",
+    "tmp_test/extra17.log": "14b3d2d30be31ed0f212348b2a9723226ff5271773c7487802ae379e6fbc11c6",
+    "tmp_test/docguard.log": "f2c9984d227cc08a50ac8db9eb5d39620ec025af476d767ee3881c3dcc9863ac",
+    "tmp_test/docs-live.log": "42cd3b58b4ff3625ecd18935163ba5a00fc497f6422650e7745dd6d700a82bdb",
+    "tmp_test/back-ui.xml": "33ba77059e0845b6b99a1b8dfe1288be8a0d547dc2af92710e2a8d0925945272",
+    "tmp_test/back.spec.ts": "6288b4f3cef041ddb16ba247ecb521e4ab4e8f3078da91fb08927325b493491d",
+    "tmp_test/red-back.xml": "a6edf7782636c284813056295f6ca04172e0a219112f6d5b4b7850213cbdfae5",
+    "test-reports/e2e-desk/183c395f-f8a3-49bc-b1cc-58d738a1f030/reports/preview.json": "dbc5f687190f7ab839423b7448aca5203784a8487c4aefef7ee62d1f2a883a31",
+    "test-reports/e2e-desk/183c395f-f8a3-49bc-b1cc-58d738a1f030/reports/summary.json": "cf37386f4c007c0610646c7e35c6832dc5a724069a03bf5e5cafa8d9bbb8b694"
+  },
+  "backend": {
+    "passed": 344,
+    "skipped": 0,
+    "failed": 0,
+    "errors": 0,
+    "files": [
+      "offline1.xml",
+      "offline2.xml",
+      "offline3.xml"
+    ],
+    "id_sha256": "0eaaf573f9525621f6151971a1848eac7d47d5da01dca4ee5b80e41ee70b90d2",
+    "files_selected": [
+      "nexus_backend/tests/test_ak05_postgres_gate.py",
+      "nexus_backend/tests/test_catalog.py",
+      "nexus_backend/tests/test_firm_close_matrix_and_ai_portfolio.py",
+      "nexus_backend/tests/test_firm_insights.py",
+      "nexus_backend/tests/test_five_ops.py",
+      "nexus_backend/tests/test_fsc_desk_document.py",
+      "nexus_backend/tests/test_fsc_role_desk.py",
+      "nexus_backend/tests/test_h3_fleet.py",
+      "nexus_backend/tests/test_migration_structure.py",
+      "nexus_backend/tests/test_p1_03_document_evidence_roles.py",
+      "nexus_backend/tests/test_pg_sql_hygiene.py",
+      "nexus_backend/tests/test_plt02_report_modes.py",
+      "nexus_backend/tests/test_posting_api.py",
+      "nexus_backend/tests/test_posting_service.py",
+      "nexus_backend/tests/test_release_deploy_contract.py",
+      "nexus_backend/tests/test_release_gate.py",
+      "nexus_backend/tests/test_review_policy_service.py",
+      "nexus_backend/tests/test_shared47.py",
+      "nexus_backend/tests/test_t01_setup_basis.py",
+      "nexus_backend/tests/test_t02_formal_picker.py",
+      "nexus_backend/tests/test_t04_range.py",
+      "nexus_backend/tests/test_t06_proxy.py",
+      "nexus_backend/tests/test_t07_asset_balance.py",
+      "nexus_backend/tests/test_t07_month.py",
+      "nexus_backend/tests/test_t07_overlap.py",
+      "nexus_backend/tests/test_t07_register.py",
+      "nexus_backend/tests/test_t08_close.py",
+      "nexus_backend/tests/test_t08_closing_workspace.py",
+      "nexus_backend/tests/test_t09_handoff.py",
+      "nexus_backend/tests/test_t09_readback.py",
+      "nexus_backend/tests/test_t10_candidates.py",
+      "nexus_backend/tests/test_t10_observation.py",
+      "nexus_backend/tests/test_t11_formal_controls.py",
+      "nexus_backend/tests/test_t123_foundation.py",
+      "nexus_backend/tests/test_t12_t17_close.py",
+      "nexus_backend/tests/test_t18_delivery_integrity.py",
+      "nexus_backend/tests/test_t19_23_workbench.py",
+      "nexus_backend/tests/test_t19_board.py",
+      "nexus_backend/tests/test_t19_review_progress.py",
+      "nexus_backend/tests/test_t21_intake_progress.py",
+      "nexus_backend/tests/test_t22_register.py",
+      "nexus_backend/tests/test_t23_cash_allocation.py",
+      "nexus_backend/tests/test_t23_fleet_drill.py",
+      "nexus_backend/tests/test_t23_return_sheet.py",
+      "nexus_backend/tests/test_t25_comparison.py",
+      "nexus_backend/tests/test_write_scope_baseline.py"
+    ]
+  },
+  "sqlite": {
+    "sqlite": "3.50.4",
+    "max": 285,
+    "count": 284,
+    "check": "ok",
+    "foreign_key_check": "ok",
+    "matching_checksums": true
+  },
+  "browser_multi": {
+    "passed": 11,
+    "skipped": 0,
+    "failed": 0,
+    "errors": 0,
+    "files": [
+      "multi-ui.xml"
+    ],
+    "id_sha256": "a3f403be5563ec51422936836b70d35ebce052576d8722862c0e923a75b065a5",
+    "note": "7 项也包含在单入口 67 项内。其余 4 项为原有看板用例。"
+  },
+  "delayed_download": {
+    "passed": 2,
+    "skipped": 0,
+    "failed": 0,
+    "errors": 0,
+    "files": [
+      "delayed.xml"
+    ],
+    "id_sha256": "1d3c15b09a0b3e9256c89cbbaa52e0a22e3c88ffaf3060fb507beceab134c55c",
+    "note": "额外本地探针，1366 与 390，刷新期间延迟导出响应，改选单位后仅新请求生成文件，同时检查结账记录跟随筛选。"
+  },
+  "loopback_cases": {
+    "match": [
+      0,
+      "passed",
+      []
+    ],
+    "legacy": [
+      0,
+      "passed",
+      []
+    ],
+    "missing": [
+      1,
+      "blocked",
+      [
+        "required service is missing: migration"
+      ]
+    ],
+    "stale": [
+      1,
+      "blocked",
+      [
+        "migration: commit does not match the gated candidate"
+      ]
+    ],
+    "version": [
+      1,
+      "blocked",
+      [
+        "migration: version does not match the release"
+      ]
+    ],
+    "wrong-role": [
+      1,
+      "blocked",
+      [
+        "migration: reported role does not match the probed role"
+      ]
+    ],
+    "partial": [
+      1,
+      "blocked",
+      [
+        "migration: incomplete build identity"
+      ]
+    ],
+    "unready": [
+      1,
+      "blocked",
+      [
+        "migration: unexpected readiness status"
+      ]
+    ]
+  },
+  "deployment_preflight_exit_codes": {
+    "ok": 0,
+    "empty": 1,
+    "duplicate": 1,
+    "http": 1,
+    "malformed": 1
+  },
+  "static": {
+    "ruff": "pass",
+    "ruff_format": 643,
+    "tsc": "pass via npm run build",
+    "eslint": "pass",
+    "prettier": "pass",
+    "vitest_files": 219,
+    "vitest_passed": 1822,
+    "e2e_gate_tests": 113,
+    "budget_tests": 6,
+    "local_headroom_checks": 8
+  },
+  "builds": {
+    "prod": {
+      "artifact_sha256": "34d68edfc678c7231753c05fbc899278613dd5b8ee327d9ef5e421613a679166",
+      "entry_gzip": 147709,
+      "home_gzip": 168917,
+      "home_css": 130941,
+      "limits": {
+        "initialJs": 570000,
+        "initialGzip": 176000,
+        "homeJs": 625000,
+        "homeGzip": 195000,
+        "initialCss": 110000,
+        "homeCss": 145000
+      }
+    },
+    "multi": {
+      "artifact_sha256": "cf42767fb21e0d0d728a87349981f6fb1f53acb8bf74a77df059556ce9b49ba1",
+      "entry_gzip": 149971,
+      "home_gzip": 171304,
+      "home_css": 130942,
+      "limits": {
+        "initialJs": 570000,
+        "initialGzip": 176000,
+        "homeJs": 625000,
+        "homeGzip": 195000,
+        "initialCss": 110000,
+        "homeCss": 145000
+      }
+    }
+  },
+  "migration_review": {
+    "status": "pending_postgres_apply",
+    "reviewed_migration_sha256": "39ebd12af88d9d77303b7ab6f68d8773ca4a8de9e7482498769ea23d29e15dd4",
+    "gate": "migration review has not passed"
+  },
+  "limitations": [
+    "本地合成数据、离线替身、隔离数据库和 Chromium 桌面手机视口。未运行手机真机、真实模型、远端 CI、真实部署或生产核验。",
+    "仅 T25–T28 和关联回归，不代表发布全量、P01 恢复、容量或客户验收。",
+    "上线前需核准迁移，配置独立 RELEASE_MIGRATION_HEALTH_URL，并在获授权的正式候选上跑远程门禁。"
+  ],
+  "postgres": {
+    "16": {
+      "passed": 60,
+      "skipped": 0,
+      "failed": 0,
+      "errors": 0,
+      "files": [
+        "finalpg16.xml",
+        "t24close16.xml",
+        "mainpg16.xml"
+      ],
+      "id_sha256": "0cfaedcc91e0ab2b3e355e2a1be222aa7fb6b7a97a245954016906c49263b964",
+      "server_version": "160015",
+      "fresh": true,
+      "upgrade_from_380": [
+        381,
+        382,
+        383,
+        384
+      ],
+      "repeat": [],
+      "new_ci_selection": 5
+    },
+    "17": {
+      "passed": 60,
+      "skipped": 0,
+      "failed": 0,
+      "errors": 0,
+      "files": [
+        "finalpg17.xml",
+        "t24close17.xml",
+        "mainpg17.xml"
+      ],
+      "id_sha256": "0cfaedcc91e0ab2b3e355e2a1be222aa7fb6b7a97a245954016906c49263b964",
+      "server_version": "170011",
+      "fresh": true,
+      "upgrade_from_380": [
+        381,
+        382,
+        383,
+        384
+      ],
+      "repeat": [],
+      "new_ci_selection": 5
+    }
+  },
+  "documentation": {
+    "main": "passed",
+    "isolated": "12 links to untracked T24 files missing",
+    "document": "docs/T24_RECHECK_F_20261219.md",
+    "changed_by_this_batch": false
+  },
+  "back_navigation": {
+    "passed": 2,
+    "skipped": 0,
+    "failed": 0,
+    "errors": 0,
+    "files": [
+      "back-ui.xml"
+    ],
+    "id_sha256": "304c00e543a4aa08bca8d49750fc9920d56d7c553577bce896d8ffce402a10d5",
+    "note": "补测浏览器返回、切换月份和下载时 403 撤权。相同反例已纳入五岗门禁中的两个单位筛选用例。"
+  },
+  "red_evidence": {
+    "tmp_test/r28a/tmp_test/red25.log": "f581d7ec295705baeda8085ec707f7af923d20e0dc211b2721876842c6ed953c",
+    "tmp_test/r28a/tmp_test/redmissing.log": "1ce6f22abe6d52fcf6826a3763010b89543222d2b0acd3ffdd00ea5abcd914b7",
+    "tmp_test/r28a/tmp_test/red-ui.log": "a1283e9106fe2fb3703a408da8ce502946d2d292601790d0e62c4aaab9188b6d",
+    "tmp_test/r28a/tmp_test/red28.log": "0c9163ea292ceea4c686f26bd7bd25a928e54677f36a7745439a4609aa210f80",
+    "tmp_test/r28a/tmp_test/red28node.log": "02770e82a2f8b226cf487bd1039bb4e4f0d88baabdfecdc5bbc45f43f82615bb",
+    "tmp_test/r28b/tmp_test/red-mapping.log": "bde2eec51b7536db7ff516207716101c72865adad60d2d26f8c137ec89a0a60c",
+    "tmp_test/r28c/tmp_test/red-ready.log": "cd7213d73af27d410f60e9ac4368e0599413cf1aebcd21471f026f6d676c91c8",
+    "tmp_test/r28c/tmp_test/red-names.log": "12ffe8d96c2d8f932891038a0d769cb1266c14669df5e8d6b6fd983a63d67b5b",
+    "tmp_test/r28d/tmp_test/back-ui.xml": "fbbbfc0e5c2cae4f236b83462534374cb49017fbe9ed77e1035676a771508976",
+    "tmp_test/r28e/tmp_test/red-back.xml": "a6edf7782636c284813056295f6ca04172e0a219112f6d5b4b7850213cbdfae5"
+  },
+  "desk": {
+    "passed": 67,
+    "skipped": 0,
+    "retries": 0,
+    "issues": [],
+    "mode": "preview",
+    "report": "test-reports/e2e-desk/183c395f-f8a3-49bc-b1cc-58d738a1f030/reports/preview.json",
+    "summary": "test-reports/e2e-desk/183c395f-f8a3-49bc-b1cc-58d738a1f030/reports/summary.json",
+    "manifest_sha256": "58971e3d3fccbc724daacdc76923f0301082f28f72477a3eb7a0fea62998e13a",
+    "build_sha256": "8414b85fdecc756a5e45f8b651d83b6617d3837e59ef81f3a65560391a48c85d",
+    "by_file": {
+      "e2e/fsc-fleet.pw.ts": 2,
+      "e2e/fsc-flow.pw.ts": 4,
+      "e2e/fsc-intake-counts.pw.ts": 2,
+      "e2e/fsc-month.pw.ts": 2,
+      "e2e/fsc-operations.pw.ts": 2,
+      "e2e/fsc-roles.pw.ts": 26,
+      "e2e/fsc-settle.pw.ts": 4,
+      "e2e/t19-finance-shell.spec.ts": 10,
+      "e2e/t24-desks.pw.ts": 8,
+      "e2e/t25-firm-comparison.spec.ts": 7
+    },
+    "viewports_px": [
+      1366,
+      1440,
+      768,
+      390,
+      360
+    ]
+  },
+  "last_check": {
+    "live_equals_candidate": true,
+    "all_paths_identical_before_evidence": 4203,
+    "staged": 0,
+    "source_groups_equal": true
+  },
+  "status": "专项回归通过，发布未放行",
+  "reproduction": [
+    "多账套反例最初得到 -92.00 和 +8.00 元。按长期账套关联后两笔都是 +8.00 元。缺映射、缺上期或会计准则不一致不借用其他账套。历史明细限定截至所选月份。",
+    "单位从苏州切到详情时原先会落到宁波。真实本地接口验证选择、明细刷新、筛选导出。再次追加浏览器后退的两例红测，恢复逻辑只记筛选条件，重新加载授权数据。",
+    "旧 CSV 表头 12 列、数据 14 列且 123456 分被当成原值。现为 16 列、金额 1234.56 元。原值真实为零保留 0.00。过期、撤权和已复核报表来源失效时不得下载。",
+    "原门禁遗漏五岗 .pw.ts。新增单入口预览精确清单，检查身份、构建、缺项、跳过、失败和重试。仅将本地冷启动准备时间调至 120 秒，保留业务断言时限与禁止重试。",
+    "原后台部署四个角色仅核验三个。现要求 api、worker、assistant、migration 均匹配实际身份、提交、版本及就绪状态。旧式仅返回状态的接口继续从 /build 取身份，字段残缺不再回退。"
+  ],
+  "recheck_commands": [
+    "npm run typecheck",
+    "npm test -- --run",
+    "npm run lint",
+    "npm run format:check",
+    "npm run test:e2e:gate",
+    "npm run build",
+    "node scripts/run_e2e.mjs --mode preview --suite desk",
+    "python scripts/test_accounting_postgres_isolated.py --config <isolated local regression config> nexus_backend/tests/test_t25_comparison_postgres.py nexus_backend/tests/test_fsc_role_desk_postgres.py nexus_backend/tests/test_five_ops_postgres.py -p scripts.qa_no_skip -q"
+  ]
+}

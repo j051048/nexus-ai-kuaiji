@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # DeepSeek 执行提示词｜批次 D｜TAX07–09｜核销、T+文件与P0办理闭环
 
 请直接执行本提示词指定的批次 D，不是只做审查或给下一轮建议。默认不执行下一批。

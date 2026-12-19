@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # FSC14：租赁待审版本到正式记账、导出与归档
 
 优先级 P0。先读 `docs/FSC_EXECUTION_MASTER_20261116.md` 与 `docs/FSC13_17_SUPPLEMENT_MASTER_20261117.md`。前置 FSC02 和 FSC13 权威契约；FSC05/06 的证据、待办及返回能力直接复用，不新增租赁专用审批引擎。这两项未完成可先推进独立后端修复，但不得把整条办理链标为通过。

@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # FSC15：维修费率卡生命周期与批次版本绑定
 
 优先级 P1。先读 `docs/FSC_EXECUTION_MASTER_20261116.md` 及 `docs/FSC13_17_SUPPLEMENT_MASTER_20261117.md`。前置 FSC04 契约版本机制、FSC05 证据接口；本批先于 FSC16 包干结算。

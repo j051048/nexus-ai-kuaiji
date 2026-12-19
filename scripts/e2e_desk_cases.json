@@ -1,0 +1,274 @@
+{
+  "version": 1,
+  "suite": "desk",
+  "cases": [
+    {
+      "file": "e2e/fsc-fleet.pw.ts",
+      "title": "1366 车队退补后独立复检、领导审批和回执"
+    },
+    {
+      "file": "e2e/fsc-fleet.pw.ts",
+      "title": "390 车队退补后独立复检、领导审批和回执"
+    },
+    {
+      "file": "e2e/fsc-flow.pw.ts",
+      "title": "1366 合同清单必须先修错再登记"
+    },
+    {
+      "file": "e2e/fsc-flow.pw.ts",
+      "title": "1366 出纳放入回单 → 异常复检 → 核算接收 → 核销台"
+    },
+    {
+      "file": "e2e/fsc-flow.pw.ts",
+      "title": "390 合同清单必须先修错再登记"
+    },
+    {
+      "file": "e2e/fsc-flow.pw.ts",
+      "title": "390 出纳放入回单 → 异常复检 → 核算接收 → 核销台"
+    },
+    {
+      "file": "e2e/fsc-intake-counts.pw.ts",
+      "title": "1366 核对212张回单，定位9笔歧义与2笔错误，另查3笔重复"
+    },
+    {
+      "file": "e2e/fsc-intake-counts.pw.ts",
+      "title": "390 核对212张回单，定位9笔歧义与2笔错误，另查3笔重复"
+    },
+    {
+      "file": "e2e/fsc-month.pw.ts",
+      "title": "1366 月末三表核对、凭证文件与逐项回执"
+    },
+    {
+      "file": "e2e/fsc-month.pw.ts",
+      "title": "390 月末三表核对、凭证文件与逐项回执"
+    },
+    {
+      "file": "e2e/fsc-operations.pw.ts",
+      "title": "1366 复核岗核对后交档案岗领取同一批凭证"
+    },
+    {
+      "file": "e2e/fsc-operations.pw.ts",
+      "title": "390 复核岗核对后交档案岗领取同一批凭证"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "1366 出纳 从根路径登录到本岗入口 desk-cash"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "1366 税务会计 从根路径登录到本岗入口 desk-tax"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "1366 档案 从根路径登录到本岗入口 desk-archive"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "1366 财务主管 从根路径登录到本岗入口 reviewer"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "1366 财务主管 从根路径登录到本岗入口 accountant"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "1366 核算会计 从根路径登录到本岗入口 desk-author"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "390 出纳 从根路径登录到本岗入口 desk-cash"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "390 税务会计 从根路径登录到本岗入口 desk-tax"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "390 档案 从根路径登录到本岗入口 desk-archive"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "390 财务主管 从根路径登录到本岗入口 reviewer"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "390 财务主管 从根路径登录到本岗入口 accountant"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "390 核算会计 从根路径登录到本岗入口 desk-author"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "360 出纳 从根路径登录到本岗入口 desk-cash"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "360 税务会计 从根路径登录到本岗入口 desk-tax"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "360 档案 从根路径登录到本岗入口 desk-archive"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "360 财务主管 从根路径登录到本岗入口 reviewer"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "360 财务主管 从根路径登录到本岗入口 accountant"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "360 核算会计 从根路径登录到本岗入口 desk-author"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "1440 出纳 从根路径登录到本岗入口 desk-cash"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "1440 税务会计 从根路径登录到本岗入口 desk-tax"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "1440 档案 从根路径登录到本岗入口 desk-archive"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "1440 财务主管 从根路径登录到本岗入口 reviewer"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "1440 财务主管 从根路径登录到本岗入口 accountant"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "1440 核算会计 从根路径登录到本岗入口 desk-author"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "岗位首页从指定期间经侧栏进入单据时，不能改选其他期间"
+    },
+    {
+      "file": "e2e/fsc-roles.pw.ts",
+      "title": "第二页办理后定位下一项，读取失败不冒充清空"
+    },
+    {
+      "file": "e2e/fsc-settle.pw.ts",
+      "title": "1366 同一笔 14400 元从出纳交接、核算确认到独立复核过账"
+    },
+    {
+      "file": "e2e/fsc-settle.pw.ts",
+      "title": "1366 代付补证 同一笔 14400 元从出纳交接、核算确认到独立复核过账"
+    },
+    {
+      "file": "e2e/fsc-settle.pw.ts",
+      "title": "390 同一笔 14400 元从出纳交接、核算确认到独立复核过账"
+    },
+    {
+      "file": "e2e/fsc-settle.pw.ts",
+      "title": "390 代付补证 同一笔 14400 元从出纳交接、核算确认到独立复核过账"
+    },
+    {
+      "file": "e2e/t19-finance-shell.spec.ts",
+      "title": "正式导航与账套直达 1366"
+    },
+    {
+      "file": "e2e/t19-finance-shell.spec.ts",
+      "title": "数据看板正式入口 1366"
+    },
+    {
+      "file": "e2e/t19-finance-shell.spec.ts",
+      "title": "正式导航与账套直达 390"
+    },
+    {
+      "file": "e2e/t19-finance-shell.spec.ts",
+      "title": "数据看板正式入口 390"
+    },
+    {
+      "file": "e2e/t19-finance-shell.spec.ts",
+      "title": "正式导航与账套直达 1440"
+    },
+    {
+      "file": "e2e/t19-finance-shell.spec.ts",
+      "title": "数据看板正式入口 1440"
+    },
+    {
+      "file": "e2e/t19-finance-shell.spec.ts",
+      "title": "正式导航与账套直达 360"
+    },
+    {
+      "file": "e2e/t19-finance-shell.spec.ts",
+      "title": "数据看板正式入口 360"
+    },
+    {
+      "file": "e2e/t19-finance-shell.spec.ts",
+      "title": "正式导航与账套直达 768"
+    },
+    {
+      "file": "e2e/t19-finance-shell.spec.ts",
+      "title": "数据看板正式入口 768"
+    },
+    {
+      "file": "e2e/t24-desks.pw.ts",
+      "title": "本地受限身份从根路径进入 核算会计"
+    },
+    {
+      "file": "e2e/t24-desks.pw.ts",
+      "title": "本地受限身份从根路径进入 出纳"
+    },
+    {
+      "file": "e2e/t24-desks.pw.ts",
+      "title": "本地受限身份从根路径进入 财务主管"
+    },
+    {
+      "file": "e2e/t24-desks.pw.ts",
+      "title": "本地受限身份从根路径进入 税务会计"
+    },
+    {
+      "file": "e2e/t24-desks.pw.ts",
+      "title": "本地受限身份从根路径进入 档案员"
+    },
+    {
+      "file": "e2e/t24-desks.pw.ts",
+      "title": "用旧名搜索只出现一个新入口"
+    },
+    {
+      "file": "e2e/t24-desks.pw.ts",
+      "title": "主管仅查看授权账套进度 1366"
+    },
+    {
+      "file": "e2e/t24-desks.pw.ts",
+      "title": "主管仅查看授权账套进度 390"
+    },
+    {
+      "file": "e2e/t25-firm-comparison.spec.ts",
+      "title": "单位明细、单位对比和刷新保持所选单位 1366"
+    },
+    {
+      "file": "e2e/t25-firm-comparison.spec.ts",
+      "title": "真实接口下载未复核单位不能填零 1366"
+    },
+    {
+      "file": "e2e/t25-firm-comparison.spec.ts",
+      "title": "单位明细、单位对比和刷新保持所选单位 390"
+    },
+    {
+      "file": "e2e/t25-firm-comparison.spec.ts",
+      "title": "真实接口下载未复核单位不能填零 390"
+    },
+    {
+      "file": "e2e/t25-firm-comparison.spec.ts",
+      "title": "已复核转未复核时刷新、导出和拒绝下载一致"
+    },
+    {
+      "file": "e2e/t25-firm-comparison.spec.ts",
+      "title": "同名单位按编号筛选，多账套待选，无账套不回退到其他单位"
+    },
+    {
+      "file": "e2e/t25-firm-comparison.spec.ts",
+      "title": "下载前报表版本已变，拒绝旧文件并清空旧数据"
+    }
+  ]
+}

@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # V03 员工录入与同屏复核精修
 
 日期：2026-10-23。Git 基线：`b5bedc9c5303d937b1fd27d5de64fe3b0b81b3f9`，包含起始工作区已有的 V01、V02 和其他任务未提交成果。

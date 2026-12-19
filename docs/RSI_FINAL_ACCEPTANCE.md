@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 > 后续更新（2026-11-02）：核销锁冲突已用 196 前向迁移修复，最新组合回归 422 项通过，见 [SETTLEMENT_LOCK_RSI_ACCEPTANCE_20261102](SETTLEMENT_LOCK_RSI_ACCEPTANCE_20261102.md)。下文保留修复前候选的原始验收结论，历史 JSON 不改写。
 
 # RSI01–RSI03 本地实施与验收

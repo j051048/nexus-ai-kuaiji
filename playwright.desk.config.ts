@@ -2,10 +2,13 @@ import { config } from './playwright.config';
 const [api, web] = config.webServer as { command: string; env: Record<string, string> }[];
 export default {
   ...config,
+  // Run all cases in the desk files. The exact gate checks the result identities.
+  grep: /.*/,
   timeout: 75000,
   testMatch: [
     '**/fsc-roles.pw.ts',
     '**/t24-desks.pw.ts',
+    '**/t25-firm-comparison.spec.ts',
     '**/t19-finance-shell.spec.ts',
     '**/fsc-flow.pw.ts',
     '**/fsc-settle.pw.ts',
@@ -17,12 +20,15 @@ export default {
   webServer: [
     {
       ...api,
+      // First boot creates the whole SQLite schema and five isolated identities.
+      // Allow cold setup its own window without retrying or extending any assertion.
+      timeout: 120_000,
       env: { ...api.env, FSC_DESK_E2E: '1' },
       command: api.command.replace(
         'app.main:app --app-dir nexus_backend',
         'desk_local:app --app-dir e2e',
       ),
     },
-    web,
+    { ...web, env: { ...web.env, E2E_DESK_SINGLE_ENTRY: '1' } },
   ],
 };

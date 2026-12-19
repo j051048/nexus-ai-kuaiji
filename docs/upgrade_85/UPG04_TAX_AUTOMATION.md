@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](../CURRENT_STATUS.md) · [术语与核心概念](../TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](../SHARED_CENTER_USER_MANUAL.md)。
+
 # Batch 04：四税种全闭环底稿、进项风控与电子税务局连接器沙箱
 
 - **先读**：`docs/upgrade_85/UPG00_MASTER.md`、`docs/pilot/DEEPSEEK_FIVE_COMPANY_INTEGRATED_WORK_ORDER_20261118.md`（第 05 节）、`nexus_backend/app/tax/policy_items.py`、`workpaper.py`、`filings.py`、`readiness.py`、`nexus_backend/app/invoices/parser.py`、`src/TaxWorkpaperPanel.tsx`、`src/TaxFilingRecords.tsx`

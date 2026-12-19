@@ -139,6 +139,23 @@ jobs:
           assert gate["runtime_verification_required"] is True
           assert gate["candidate"]["head"] == os.environ["COMMIT"], "receipt belongs to another candidate"
           PY
+      - name: Check all required runtime probe URLs before any deployment
+        env:
+          RELEASE_API_HEALTH_URL: ${{ secrets.RELEASE_API_HEALTH_URL }}
+          RELEASE_WORKER_HEALTH_URL: ${{ secrets.RELEASE_WORKER_HEALTH_URL }}
+          RELEASE_ASSISTANT_HEALTH_URL: ${{ secrets.RELEASE_ASSISTANT_HEALTH_URL }}
+          RELEASE_MIGRATION_HEALTH_URL: ${{ secrets.RELEASE_MIGRATION_HEALTH_URL }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from scripts.verify_release_runtime import normalize_services
+          endpoints = normalize_services([
+              f"{role}={os.environ['RELEASE_' + role.upper() + '_HEALTH_URL']}"
+              for role in ('api', 'worker', 'assistant', 'migration')
+          ])
+          if len({entry['url'] for entry in endpoints}) != len(endpoints):
+              raise SystemExit('Runtime probe URLs must be distinct')
+          PY
       - name: Install the deployment key and pinned host identity
         env:
           RELEASE_SSH_KEY: ${{ secrets.RELEASE_SSH_KEY }}
@@ -183,11 +200,14 @@ jobs:
           RELEASE_API_HEALTH_URL: ${{ secrets.RELEASE_API_HEALTH_URL }}
           RELEASE_WORKER_HEALTH_URL: ${{ secrets.RELEASE_WORKER_HEALTH_URL }}
           RELEASE_ASSISTANT_HEALTH_URL: ${{ secrets.RELEASE_ASSISTANT_HEALTH_URL }}
+          RELEASE_MIGRATION_HEALTH_URL: ${{ secrets.RELEASE_MIGRATION_HEALTH_URL }}
         run: |
           python3 scripts/verify_release_runtime.py \
             --service "api=${RELEASE_API_HEALTH_URL}" \
             --service "worker=${RELEASE_WORKER_HEALTH_URL}" \
             --service "assistant=${RELEASE_ASSISTANT_HEALTH_URL}" \
+            --service "migration=${RELEASE_MIGRATION_HEALTH_URL}" \
+            --required-role api --required-role worker --required-role assistant --required-role migration \
             --expected-commit "$COMMIT" \
             --expected-version "$VERSION" \
             --attempts 36 \

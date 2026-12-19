@@ -1,3 +1,6 @@
+<!-- doc-status: reference -->
+> **文档状态：技术/运维参考（非发布结论）。** 本文步骤、字段或运维建议须结合当前候选、实际环境与发布门禁复核；文中旧日期、旧测试数、旧迁移水位或旧候选结论不构成当前验收/发布结论。现行口径：[当前状态索引](CURRENT_STATUS.md) · [当前验收索引](CURRENT_ACCEPTANCE.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md)。
+
 # Supabase 真实登录与试点账号
 
 第二阶段采用 Supabase Email / Password 登录。Supabase 只确认“当前用户是谁”；事务所角色、客户企业范围和账套权限由会计应用数据库管理。用户更改姓名或 JWT metadata，不能因此获得更多账务权限。

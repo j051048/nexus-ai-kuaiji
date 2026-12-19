@@ -1,3 +1,6 @@
+<!-- doc-status: reference -->
+> **文档状态：技术/运维参考（非发布结论）。** 本文步骤、字段或运维建议须结合当前候选、实际环境与发布门禁复核；文中旧日期、旧测试数、旧迁移水位或旧候选结论不构成当前验收/发布结论。现行口径：[当前状态索引](../CURRENT_STATUS.md) · [当前验收索引](../CURRENT_ACCEPTANCE.md) · [术语与核心概念](../TERMINOLOGY_AND_CONCEPTS.md)。
+
 # 生产应急手册（PRODUCTION RUNBOOK）
 
 - **适用版本**：迁移水位 PG `324` / SQLite `231`（本手册随迁移推进更新）

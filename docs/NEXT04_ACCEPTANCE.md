@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # NEXT04 人工接手与任务时间线验收
 
 - 状态：**本地工程通过（税审、批量失败、通知 unknown、交付包四类来源；SQLite + PG16/17 + 统一 HTTP/前端入口）；税审与交付包来源真实浏览器通过；批量/通知两类来源仅 API/DB**

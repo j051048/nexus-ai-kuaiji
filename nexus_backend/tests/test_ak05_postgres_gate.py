@@ -341,3 +341,10 @@ def test_runtime_server_and_role_checks_are_not_manifest_self_reporting(monkeypa
     monkeypatch.setattr(gate, "local_connection", lambda *_: Connection())
     with pytest.raises(GateError):
         gate.assert_server_and_roles(config(), 16)
+
+@pytest.mark.parametrize("major", [16, 17])
+def test_regression_database_is_explicitly_marked_for_five_role_local_checks(major):
+    name = gate.isolated_database_name(major, "abcdef012345", "regression")
+    assert name.startswith(f"ak01_local_ak05_ci_pg{major}_")
+    assert "_test_" in name and name.endswith("_abcdef012345_regression")
+    assert len(name) <= 63

@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # P01 月度交付运营闭环 — 验收记录（2026-10-27）
 
 候选工作树：`tmp_test/qr01-integration`（基线 `32e3042d`）。全部为本地虚构数据，未接真实模型、未外发消息、未提交未推送。

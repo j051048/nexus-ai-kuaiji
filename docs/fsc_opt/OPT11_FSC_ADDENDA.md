@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](../CURRENT_STATUS.md) · [术语与核心概念](../TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](../SHARED_CENTER_USER_MANUAL.md)。
+
 # OPT11：对 FSC07–FSC12 的追加项
 
 先读 `OPT00_MASTER.md`。本文件不是独立批次。执行 FSC07–FSC12 各自的提示词时，把这里对应的条目一并完成，并在 `OPT_STATUS.md` 中以 `OPT11-<编号>` 记录。

@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](../CURRENT_STATUS.md) · [术语与核心概念](../TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](../SHARED_CENTER_USER_MANUAL.md)。
+
 # Batch 05：独立出纳角色、资金支付审批流与成都银行/工商银行双行适配器
 
 - **先读**：`docs/upgrade_85/UPG00_MASTER.md`、`docs/pilot/PLT03_ROLE_HANDOFF.md`、`docs/pilot/DEEPSEEK_FIVE_COMPANY_INTEGRATED_WORK_ORDER_20261118.md`（第 06 节）、`nexus_backend/app/accounting/bank_imports.py`、`nexus_backend/app/reconciliation/`、`nexus_backend/app/tax/variances.py`

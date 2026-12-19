@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # 第七阶段数据库与后台权限
 
 追加迁移，不修改已应用历史文件：PostgreSQL `021–027`，SQLite `010–016`。SQLite 仅用于本地演示和回归；生产仍须显式 PostgreSQL 迁移及受限 API/worker 登录。

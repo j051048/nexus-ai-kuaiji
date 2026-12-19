@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # CI OCR 深层响应边界修复
 
 本轮基线：`df3fface95d1f69c28e859e89015465955c517b4`。仅本地修改和离线测试；未提交、推送、重跑远端 CI 或操作生产。未改 SQL、权限、费用状态机及其他任务的 NEXT 文件和浏览器配置。

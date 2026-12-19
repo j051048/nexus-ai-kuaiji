@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # FSC OPT01–OPT16 第二轮统一冻结验收报告（R2）
 
 - 验收执行：release-engineer（任务 t29，attempt `2da0c193-a2bf-4ceb-a889-9b27239d9fcc`；团队 `fsc-opt01-16`）

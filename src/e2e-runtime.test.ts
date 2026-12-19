@@ -250,3 +250,19 @@ describe('local E2E runtime contract', { timeout: 15_000 }, () => {
     expect(config.envDir).toBe('./config');
   });
 });
+
+it('五岗预览仅用生产入口，空库初始化独立于单个用例的超时', async () => {
+  vi.stubEnv('E2E_FRONTEND_MODE', 'preview');
+  vi.resetModules();
+  const config = (await import('../playwright.desk.config')).default;
+  const [api, web] = config.webServer;
+  expect(web.env).toMatchObject({ E2E_LOCAL_ISOLATION: '1', E2E_DESK_SINGLE_ENTRY: '1' });
+  vi.stubEnv('E2E_LOCAL_ISOLATION', '1');
+  vi.stubEnv('E2E_DESK_SINGLE_ENTRY', '1');
+  const vite = (await import('../vite.config')).default;
+  expect(vite.envDir).toBe(false);
+  expect(vite.build?.rollupOptions?.input).toBeUndefined();
+  expect(api).toMatchObject({ timeout: 120000, reuseExistingServer: false });
+  expect(config.timeout).toBe(75000);
+  expect(config.retries).toBe(0);
+});

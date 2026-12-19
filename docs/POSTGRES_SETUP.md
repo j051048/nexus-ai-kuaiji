@@ -1,3 +1,6 @@
+<!-- doc-status: reference -->
+> **文档状态：技术/运维参考（非发布结论）。** 本文步骤、字段或运维建议须结合当前候选、实际环境与发布门禁复核；文中旧日期、旧测试数、旧迁移水位或旧候选结论不构成当前验收/发布结论。现行口径：[当前状态索引](CURRENT_STATUS.md) · [当前验收索引](CURRENT_ACCEPTANCE.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md)。
+
 # PostgreSQL 与 Supabase 数据库接入
 
 第一阶段的 SQLite 演示继续使用；第二阶段可将同一导入、审核、导出流程切到 PostgreSQL。会计数据保存在独立 `accounting` schema，浏览器通过后端 API 访问。Supabase Auth 提供登录身份，账套权限保存在本项目的成员及授权表；登录成功不会自动获得客户数据。

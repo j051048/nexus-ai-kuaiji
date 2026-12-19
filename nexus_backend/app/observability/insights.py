@@ -846,7 +846,7 @@ class FirmInsightsService:
     @staticmethod
     def _latest_reports(conn, firm_id: str, period: str) -> dict[str, dict]:
         rows = conn.execute(
-            "SELECT rr.book_id,rr.version,rr.status,rr.mode,rr.standard_kind,"
+            "SELECT rr.id,rr.book_id,rr.version,rr.status,rr.mode,rr.standard_kind,"
             "rr.policy_version,rr.policy_approver,rr.created_at,rr.content_json "
             "FROM report_runs rr JOIN books b ON b.id=rr.book_id "
             "WHERE b.firm_id=? AND rr.period=? AND rr.status IN ('reviewed','published') "
@@ -858,6 +858,7 @@ class FirmInsightsService:
             if row["book_id"] not in result:
                 eff_mode, _ = ReportService.effective_mode(row)
                 result[row["book_id"]] = {
+                    "id": row["id"],
                     "version": row["version"],
                     "status": row["status"],
                     "mode": row["mode"],

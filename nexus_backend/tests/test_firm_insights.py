@@ -156,6 +156,20 @@ def test_phase_two_and_three_drilldowns_are_traceable(tmp_path):
                 ),
             )
             conn.commit()
+        path = "/api/firm/observability/insights/companies"
+        params = {"period": book["period"]}
+        missing = client.get(path, headers=manager, params=params).json()["rows"]
+        unmapped = next(row for row in missing if row["book_id"] == book["id"])
+        assert unmapped["previous_known"] is False
+        assert unmapped["revenue_delta_cents"] is None
+        with app.state.service.db.connect() as conn:
+            conn.execute(
+                "INSERT INTO ledger_periods(ledger_id,book_id,firm_id,company_id,period,linked_by,linked_at) "
+                "SELECT ledger_id,?,firm_id,company_id,'2026-09',linked_by,linked_at "
+                "FROM ledger_periods WHERE book_id=?",
+                ("insight-prev-book", book["id"]),
+            )
+            conn.commit()
         detail = client.get(
             "/api/firm/observability/insights/company",
             headers=manager, params={"book_id": book["id"]},

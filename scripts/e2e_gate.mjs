@@ -5,7 +5,7 @@ const nonemptyString = (value) => typeof value === 'string' && value.trim().leng
 const controlCharacters = /[\u0000-\u001f\u007f-\u009f]/u;
 const identityKey = ({ file, title }) => JSON.stringify([file, title]);
 
-function validFile(file) {
+function validFile(file, suite) {
   if (
     !nonemptyString(file) ||
     file.trim() !== file ||
@@ -13,7 +13,7 @@ function validFile(file) {
     file.includes('\\') ||
     file.includes(':') ||
     !file.startsWith('e2e/') ||
-    !file.endsWith('.spec.ts')
+    (!file.endsWith('.spec.ts') && !(suite === 'desk' && file.endsWith('.pw.ts')))
   )
     return false;
   return file.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
@@ -35,7 +35,7 @@ export function validateManifest(manifest) {
   const identities = new Set();
   for (const entry of manifest.cases) {
     if (!isRecord(entry)) fail('MANIFEST_INVALID_CASE');
-    if (!validFile(entry.file)) fail('MANIFEST_INVALID_FILE');
+    if (!validFile(entry.file, manifest.suite)) fail('MANIFEST_INVALID_FILE');
     if (!validTitle(entry.title)) fail('MANIFEST_INVALID_TITLE');
     const key = identityKey(entry);
     if (identities.has(key)) fail('MANIFEST_DUPLICATE_IDENTITY');
@@ -101,7 +101,7 @@ export function validateResults(manifest, results, meta) {
   const required = new Map(cases.map((entry) => [identityKey(entry), entry]));
   const seen = new Set();
   for (const result of results) {
-    if (!isRecord(result) || !validFile(result.file) || !validTitle(result.title)) {
+    if (!isRecord(result) || !validFile(result.file, manifest.suite) || !validTitle(result.title)) {
       issues.add('RESULT_IDENTITY_INVALID');
       continue;
     }

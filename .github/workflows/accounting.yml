@@ -101,6 +101,16 @@ jobs:
           sudo apt-get update
           npx playwright install --with-deps chromium || (sudo apt-get update && npx playwright install --with-deps chromium)
       - run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
+      - name: Five finance roles and dashboard exact single-entry preview gate
+        if: matrix.shard == 2
+        run: node scripts/run_e2e.mjs --mode preview --suite desk
+      - name: Retain sanitized five-role browser evidence
+        if: always() && matrix.shard == 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: five-role-browser-evidence
+          path: test-reports/e2e-desk/*/reports/*.json
+          if-no-files-found: error
       - name: Task journey exact browser gate in dev and preview
         if: matrix.shard == 1
         run: node scripts/run_e2e.mjs --mode both --suite tasks
@@ -253,6 +263,14 @@ jobs:
           assert len(cases) == len(expected) and {case.attrib['name'] for case in cases} == expected
           assert all(not any(case.find(tag) is not None for tag in ('skipped', 'failure', 'error')) for case in cases)
           PY
+      - name: Same-ledger comparison and five-role permission regression
+        run: >-
+          python scripts/test_accounting_postgres_isolated.py
+          --config tmp_test/ak05-ci-config/regression.json
+          nexus_backend/tests/test_t25_comparison_postgres.py
+          nexus_backend/tests/test_fsc_role_desk_postgres.py
+          nexus_backend/tests/test_five_ops_postgres.py
+          -p scripts.qa_no_skip -q --junitxml=tmp_test/ak05-ci-reports/desk-comparison.xml
       # The C01 command owns one fresh database, including outside CI.
       # Source config supplies restricted cluster roles; its data is never reset.
       - name: Fresh C01 exact identity and concurrency gate

@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # Vercel / Zeabur / Supabase Demo 接入验证
 
 本轮提供云端部署底座，没有创建云资源、填写真实密钥、推送代码或调用真实模型。所有业务资料为合成测试资料；模型与 Storage HTTP 响应由明确的测试服务提供。数据库权限测试使用专用 PostgreSQL 14，API 和 worker 使用不同受限登录。

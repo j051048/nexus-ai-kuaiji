@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](../docs/CURRENT_STATUS.md) · [术语与核心概念](../docs/TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](../docs/SHARED_CENTER_USER_MANUAL.md)。
+
 # 辅助记账 API 契约 · v0.2
 
 范围：中国大陆企业、人民币、会计人工审核后导出通用凭证 CSV；没有正式总账、税务计算或已接入 LLM。默认示例数据均为虚构。

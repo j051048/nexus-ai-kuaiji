@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # C01 剩余 PostgreSQL 专项与本地环境证据
 
 日期：2026-10-25。起始候选：`91694bb9`。本报告只记录本地隔离验证；同一冻结候选的原 167 项与新增 34 项已在 PostgreSQL 16／17 全部通过。

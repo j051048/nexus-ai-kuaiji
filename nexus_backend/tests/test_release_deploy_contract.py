@@ -114,8 +114,11 @@ def test_backend_verifies_api_and_every_required_worker_after_triggering():
     assert '--commit "$COMMIT"' in deploy
     assert "all backend deploys queued" not in deploy
     assert "scripts/verify_release_runtime.py" in deploy
-    for role in ("api", "worker", "assistant"):
-        assert f'--service "{role}=' in deploy
+    for role in ("api", "worker", "assistant", "migration"):
+        assert f'--service "{role}=${{RELEASE_{role.upper()}_HEALTH_URL}}"' in deploy
+        assert f"--required-role {role}" in deploy
+        assert f"secrets.RELEASE_{role.upper()}_HEALTH_URL" in deploy.split("scripts/deploy_coolify.py")[0]
+    assert deploy.index("normalize_services") < deploy.index("scripts/deploy_coolify.py")
     assert "--expected-commit" in deploy
     assert "RELEASE_API_HEALTH_URL" in deploy
     assert "RELEASE_WORKER_HEALTH_URL" in deploy
@@ -166,3 +169,16 @@ def test_deploy_requires_an_explicit_operator_confirmation(path):
     deploy = job_block(content, "deploy")
     # Naming a candidate is not enough: the operator must also type DEPLOY.
     assert "if: inputs.confirm_deploy == 'DEPLOY'" in deploy
+
+def test_required_e2e_shard_includes_exact_five_roles_and_ledger_comparison():
+    accounting = text(WORKFLOWS / "accounting.yml")
+    e2e = job_block(accounting, "e2e")
+    assert "shard: [1, 2, 3, 4]" in e2e
+    assert "if: matrix.shard == 2\n        run: node scripts/run_e2e.mjs --mode preview --suite desk" in e2e
+    assert "test-reports/e2e-desk/*/reports/*.json" in e2e
+    assert "continue-on-error" not in e2e
+    assert "e2e" in job_block(accounting,"controlled-candidate-check").split("steps:")[0]
+    pg = job_block(accounting,"ak05-postgres-gate")
+    assert "test_t25_comparison_postgres.py" in pg
+    assert "test_five_ops_postgres.py" in pg
+    assert "test_fsc_role_desk_postgres.py" in pg

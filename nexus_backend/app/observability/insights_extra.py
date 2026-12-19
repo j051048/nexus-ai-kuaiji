@@ -8,6 +8,8 @@ from typing import Any
 
 from ..accounting.access import AccessControl
 from ..accounting.domain import AccountingError
+from ..reports.service import ReportService
+from .insights import FirmInsightsService
 
 
 def _json(value: Any) -> dict:
@@ -27,6 +29,23 @@ def _int(value: Any) -> int:
         return int(value or 0)
     except (TypeError, ValueError):
         return 0
+
+
+def _missing_amounts(balance, profit, cash):
+    # Preserve absent fields from older snapshots separately from actual zeros.
+    fields = {
+        "assets_cents": balance.get("assets"),
+        "liabilities_cents": balance.get("liabilities"),
+        "equity_cents": balance.get("equity"),
+        "revenue_cents": profit.get("revenue_cents"),
+        "expenses_cents": profit.get("expense_cents"),
+        "profit_cents": profit.get("profit_cents"),
+        "cash_closing_cents": cash.get("closing_cash_cents"),
+    }
+    missing = [key for key, value in fields.items() if type(value) is not int]
+    if not isinstance(balance.get("items"), list):
+        missing.extend(("receivables_cents", "payables_cents"))
+    return missing
 
 
 def _period(value: str) -> str:
@@ -58,15 +77,20 @@ class FirmInsightsExtraService:
     @staticmethod
     def _latest(conn, firm_id: str, book_id: str, period: str):
         row = conn.execute(
-            "SELECT rr.version,rr.status,rr.content_json FROM report_runs rr "
+            "SELECT rr.version,rr.status,rr.mode,rr.policy_version,rr.policy_approver,rr.standard_kind,rr.content_json,b.purpose FROM report_runs rr "
             "JOIN books b ON b.id=rr.book_id WHERE b.firm_id=? AND rr.book_id=? "
             "AND rr.period=? AND rr.status IN ('reviewed','published') "
             "ORDER BY rr.version DESC LIMIT 1",
             (firm_id, book_id, period),
         ).fetchone()
-        if not row:
+        if (
+            not row
+            or row["purpose"] != "formal"
+            or ReportService.effective_mode(row)[0] != "formal"
+        ):
             return None
         return {
+            "standard_kind": row["standard_kind"],
             "version": row["version"],
             "status": row["status"],
             "content": _json(row["content_json"]),
@@ -92,13 +116,21 @@ class FirmInsightsExtraService:
                 (book_id,),
             ).fetchall()
             history_books = conn.execute(
-                "SELECT id,period FROM books WHERE company_id=? AND firm_id=? "
-                "ORDER BY period DESC LIMIT 6",
-                (book["company_id"], actor.firm_id),
-            ).fetchall()
+                "SELECT b.id,b.period FROM ledger_periods anchor "
+                "JOIN ledger_periods lp ON lp.ledger_id=anchor.ledger_id "
+                "AND lp.firm_id=anchor.firm_id AND lp.company_id=anchor.company_id "
+                "JOIN books b ON b.id=lp.book_id AND b.period=lp.period "
+                "AND b.company_id=lp.company_id AND b.firm_id=lp.firm_id "
+                "WHERE anchor.book_id=? AND anchor.firm_id=? AND anchor.company_id=? "
+                "AND anchor.period=? AND lp.period<=anchor.period "
+                "ORDER BY b.period DESC LIMIT 6",
+                (book_id, actor.firm_id, book["company_id"], book["period"]),
+            ).fetchall() or [book]
             history = []
             for row in reversed(history_books):
                 entry = self._latest(conn, actor.firm_id, row["id"], row["period"])
+                if entry and report and entry["standard_kind"] != report["standard_kind"]:
+                    entry = None
                 profit = _json(entry["content"].get("profit_statement")) if entry else {}
                 history.append(
                     {
@@ -181,48 +213,90 @@ class FirmInsightsExtraService:
             "history": history,
         }
 
-    def _latest_for_company_period(self, conn, firm_id: str, company_id: str, period: str):
-        row = conn.execute(
-            "SELECT r.id,r.status,r.content_json,r.version FROM report_runs r "
-            "JOIN books b ON b.id=r.book_id WHERE b.firm_id=? AND b.company_id=? AND r.period=? "
-            "AND r.status IN ('reviewed','published') ORDER BY r.version DESC,r.created_at DESC LIMIT 1",
-            (firm_id, company_id, period),
-        ).fetchone()
-        if not row:
-            return None
-        content = _json(row["content_json"])
-        return {
-            "id": row["id"],
-            "status": row["status"],
-            "version": row["version"],
-            "content": content,
-        }
+    def _check_export_source(self, conn, actor, book_id, report):
+        # A reviewed snapshot can become obsolete without changing its status.
+        book = self.access.book(conn, actor, book_id, "export")
+        service = ReportService(self.db)
+        source = service._current_in_transaction(conn, actor, report["id"])
+        if (
+            source["book_id"] != book_id
+            or source["status"] != report["status"]
+            or source["version"] != report["version"]
+        ):
+            raise AccountingError("报表版本已变化，请刷新后再导出", 409)
+        if service._lineage_reasons(conn, book):
+            raise AccountingError("演练或合成数据不能导出", 409)
 
-    def comparison(self, actor, period: str):
+    def comparison(
+        self, actor, period: str, *, company_id: str | None = None, export: bool = False
+    ):
         period = _period(period)
         previous_period = _previous_period(period)
         with self.db.transaction(actor=actor) as conn:
             self.access.require_manager(conn, actor)
+            # ledger_periods is unique by book and by (ledger_id, period).
+            # Never infer a predecessor from a company name or report version.
             books = conn.execute(
-                "SELECT b.id,b.name AS book_name,b.company_id,c.name AS company_name FROM books b "
-                "JOIN companies c ON c.id=b.company_id WHERE b.firm_id=? AND b.period=? "
-                "ORDER BY c.name,b.id",
-                (actor.firm_id, period),
+                "SELECT b.id,b.name AS book_name,b.purpose,b.company_id,c.name AS company_name,"
+                "lp.ledger_id,prev.id AS previous_id FROM books b "
+                "JOIN companies c ON c.id=b.company_id "
+                "LEFT JOIN ledger_periods lp ON lp.book_id=b.id AND lp.period=b.period "
+                "AND lp.company_id=b.company_id AND lp.firm_id=b.firm_id "
+                "LEFT JOIN ledger_periods prior ON prior.ledger_id=lp.ledger_id "
+                "AND prior.firm_id=b.firm_id AND prior.company_id=b.company_id AND prior.period=? "
+                "LEFT JOIN books prev ON prev.id=prior.book_id AND prev.period=prior.period "
+                "AND prev.company_id=b.company_id AND prev.firm_id=b.firm_id AND prev.purpose=b.purpose "
+                "WHERE b.firm_id=? AND b.period=? "
+                + ("AND b.company_id=? " if company_id is not None else "")
+                + "ORDER BY c.name,b.id",
+                (previous_period, actor.firm_id, period)
+                + ((company_id,) if company_id is not None else ()),
             ).fetchall()
+            if company_id is not None and not books:
+                raise AccountingError("本期没有可查看的账套", 404)
+            current = FirmInsightsService._latest_reports(conn, actor.firm_id, period)
+            prior = FirmInsightsService._latest_reports(conn, actor.firm_id, previous_period)
             rows = []
             for book in books:
-                report = self._latest(conn, actor.firm_id, book["id"], period)
+                report = current.get(book["id"])
+                if book["purpose"] != "formal" or (report and report["effective_mode"] != "formal"):
+                    report = None
                 content = report["content"] if report else {}
                 balance = _json(content.get("balance_sheet"))
                 profit = _json(content.get("profit_statement"))
                 cash = _json(content.get("cash_flow"))
                 items = balance.get("items") if isinstance(balance.get("items"), list) else []
-                previous_report = self._latest_for_company_period(
-                    conn, actor.firm_id, book["company_id"], previous_period
-                )
+                previous_report = prior.get(book["previous_id"])
                 previous_content = previous_report["content"] if previous_report else {}
                 previous_profit = _json(previous_content.get("profit_statement"))
-                previous_known = bool(previous_report)
+                reason = ""
+                if book["purpose"] != "formal":
+                    reason = "演练账套"
+                elif not report:
+                    reason = "本期无已复核正式报表"
+                elif not book["ledger_id"] or not book["previous_id"]:
+                    reason = "未关联同一账套的上期"
+                elif not previous_report or previous_report["effective_mode"] != "formal":
+                    reason = "上期无已复核正式报表"
+                elif (
+                    report["standard_kind"] == "unassessed"
+                    or report["standard_kind"] != previous_report["standard_kind"]
+                ):
+                    reason = "两期会计准则未核定或不同"
+                elif any(
+                    type(doc.get(key)) is not int
+                    for doc in (profit, previous_profit)
+                    for key in ("revenue_cents", "profit_cents")
+                ):
+                    reason = "两期收入或利润缺失"
+                previous_known = not reason
+                if export:
+                    if report:
+                        self._check_export_source(conn, actor, book["id"], report)
+                    else:
+                        self.access.book(conn, actor, book["id"], "export")
+                    if previous_known:
+                        self._check_export_source(conn, actor, book["previous_id"], previous_report)
                 rows.append(
                     {
                         "book_id": book["id"],
@@ -231,6 +305,13 @@ class FirmInsightsExtraService:
                         "company_name": book["company_name"],
                         "known": bool(report),
                         "report_status": report["status"] if report else "missing",
+                        "missing_fields": _missing_amounts(balance, profit, cash),
+                        "comparison_reason": reason,
+                        "report_id": report["id"] if report else None,
+                        "previous_report_id": previous_report["id"] if previous_known else None,
+                        "report_version": report["version"] if report else None,
+                        "previous_version": previous_report["version"] if previous_known else None,
+                        "previous_book_id": book["previous_id"] if previous_known else None,
                         "previous_known": previous_known,
                         "previous_revenue_cents": _int(previous_profit.get("revenue_cents"))
                         if previous_known
@@ -272,7 +353,7 @@ class FirmInsightsExtraService:
         with self.db.transaction(actor=actor) as conn:
             self.access.require_manager(conn, actor)
             rows = conn.execute(
-                "SELECT b.id AS book_id,b.period,c.name AS company_name,"
+                "SELECT b.id AS book_id,b.period,b.company_id,c.name AS company_name,"
                 "COALESCE((SELECT lead_user_id FROM service_plan_versions sp WHERE sp.book_id=b.id "
                 "ORDER BY sp.version DESC LIMIT 1),NULL) AS lead_user_id,"
                 "COALESCE((SELECT due_on FROM service_plan_versions sp WHERE sp.book_id=b.id "

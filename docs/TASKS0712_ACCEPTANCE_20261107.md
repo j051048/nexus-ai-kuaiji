@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # 07–12 本地工程验收
 
 > 后续补充：当前同候选的完整恢复、PG16/17 和容量已由 [TASKS0712_RECOVERY_CAPACITY_ACCEPTANCE_20261107.md](TASKS0712_RECOVERY_CAPACITY_ACCEPTANCE_20261107.md) 验收。本文保留原 `82d79c20…` 候选的历史数据；不将后续结果冒充本次旧运行的结果。

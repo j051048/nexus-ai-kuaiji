@@ -1,3 +1,4 @@
+import { csvCell } from './firm-csv';
 import { useMemo, useState } from 'react';
 import { ArrowUpRight, CheckCircle2, Download, Filter, TriangleAlert } from 'lucide-react';
 
@@ -44,11 +45,6 @@ const STEP_COLUMNS: { key: keyof CloseMatrixRow['steps']; title: string }[] = [
   { key: 'report', title: '报表/导出' },
   { key: 'close', title: '关账锁定' },
 ];
-
-function csvCell(raw: string): string {
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
 
 export function buildCloseMatrixCsv(rows: CloseMatrixRow[], period: string): string {
   const header = [

@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](../CURRENT_STATUS.md) · [术语与核心概念](../TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](../SHARED_CENTER_USER_MANUAL.md)。
+
 # Batch 10：五人共享总控队列、集团合并试算与全仓同候选终验
 
 - **先读**：`docs/upgrade_85/UPG00_MASTER.md`、`docs/pilot/PLT07_QUEUE_SUMMARY.md`、`docs/pilot/PLT09_MEASUREMENT.md`、`docs/rework/RWK06_PLT_REMAINING.md`（RWK06-A/D/F）、`nexus_backend/app/observability/insights.py`、`nexus_backend/app/observability/value.py`

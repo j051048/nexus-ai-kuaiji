@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { validateCombined, validateManifest, validateResults } from './e2e_gate.mjs';
 
@@ -477,3 +478,28 @@ for (const [name, mutate, code] of [
     assert.doesNotMatch(JSON.stringify(actual), /PRIVATE_/);
   });
 }
+
+test('五岗清单按身份验收，拒绝漏跑、替换和跳过', () => {
+  const cases = [{ file: 'e2e/fsc-flow.pw.ts', title: '交接' }];
+  const desk = { version: 1, suite: 'desk', cases };
+  assert.throws(() => validateManifest({ ...desk, suite: 'core' }));
+  const result = { ...results()[0], ...cases[0] };
+  assert.equal(validateResults(desk, [result], metadata()).passed, true);
+  for (const rows of [
+    [],
+    [result, result],
+    [{ ...result, title: '其他' }],
+    [{ ...result, expectedStatus: 'skipped' }],
+  ]) {
+    assert.equal(validateResults(desk, rows, metadata()).passed, false);
+  }
+});
+
+test('五岗桌面手机及看板反例不可从验收分母中移除', () => {
+  const cases = validateManifest(
+    JSON.parse(readFileSync(new URL('./e2e_desk_cases.json', import.meta.url), 'utf8')),
+  );
+  assert.equal(cases.filter((row) => row.file.endsWith('.pw.ts')).length, 50);
+  assert.equal(cases.filter((row) => row.file === 'e2e/t19-finance-shell.spec.ts').length, 10);
+  assert.equal(cases.filter((row) => row.file === 'e2e/t25-firm-comparison.spec.ts').length, 7);
+});

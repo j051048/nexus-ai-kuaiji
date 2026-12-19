@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # P0-02B 红字/作废/状态不明票据与无依据税率：本地验收
 
 日期：2026-12-03。候选：HEAD `0d9eb59b38b3d3d90dc7e604df2d1a641c5ccdc5` 加本记录列出的未提交改动（工作区不干净，不能把 HEAD 当作完整候选）。

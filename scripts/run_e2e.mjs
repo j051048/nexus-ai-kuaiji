@@ -86,7 +86,14 @@ async function runProcess(cli, env, root, outDir) {
   return await new Promise((resolveExit) => {
     const child = spawn(
       process.execPath,
-      [cli, 'test', '--config', 'playwright.config.ts', '--output', outDir],
+      [
+        cli,
+        'test',
+        '--config',
+        env.E2E_DESK_ACCEPTANCE === '1' ? 'playwright.desk.config.ts' : 'playwright.config.ts',
+        '--output',
+        outDir,
+      ],
       {
         cwd: root,
         env,
@@ -101,31 +108,41 @@ async function runProcess(cli, env, root, outDir) {
 
 export async function main(args) {
   const taskSuite = args.length === 4 && args[2] === '--suite' && args[3] === 'tasks';
-  const modes = parseModes(taskSuite ? args.slice(0, 2) : args);
+  const deskSuite = args.length === 4 && args[2] === '--suite' && args[3] === 'desk';
+  const modes = parseModes(taskSuite || deskSuite ? args.slice(0, 2) : args);
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const manifestPath = join(
     root,
-    taskSuite ? 'scripts/e2e_task_cases.json' : 'scripts/e2e_core_cases.json',
+    deskSuite
+      ? 'scripts/e2e_desk_cases.json'
+      : taskSuite
+        ? 'scripts/e2e_task_cases.json'
+        : 'scripts/e2e_core_cases.json',
   );
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8').replace(/^\uFEFF/, ''));
   validateManifest(manifest);
   const source = sourceFingerprint(root);
-  const candidate = taskSuite
-    ? JSON.parse(
-        execFileSync(
-          'python',
-          [
-            '-c',
-            'import json; from scripts.release_candidate import candidate_fingerprint; print(json.dumps(candidate_fingerprint()))',
-          ],
-          { cwd: root, encoding: 'utf8', windowsHide: true },
-        ),
-      )
-    : null;
+  const candidate =
+    taskSuite || deskSuite
+      ? JSON.parse(
+          execFileSync(
+            'python',
+            [
+              '-c',
+              'import json; from scripts.release_candidate import candidate_fingerprint; print(json.dumps(candidate_fingerprint()))',
+            ],
+            { cwd: root, encoding: 'utf8', windowsHide: true },
+          ),
+        )
+      : null;
   const suiteId = randomUUID();
   const folder = join(
     root,
-    taskSuite ? 'test-reports/e2e-tasks' : 'test-reports/e2e-core',
+    deskSuite
+      ? 'test-reports/e2e-desk'
+      : taskSuite
+        ? 'test-reports/e2e-tasks'
+        : 'test-reports/e2e-core',
     suiteId,
   );
   const reports = join(folder, 'reports');
@@ -147,6 +164,7 @@ export async function main(args) {
         {
           ...process.env,
           E2E_CORE_ACCEPTANCE: '1',
+          E2E_DESK_ACCEPTANCE: deskSuite ? '1' : '0',
           E2E_TASK_ACCEPTANCE: taskSuite ? '1' : '0',
           E2E_FRONTEND_MODE: mode,
           E2E_GATE_RUN_ID: runId,

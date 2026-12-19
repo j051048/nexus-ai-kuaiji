@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # FSC13：内部与 T+ 损益结转权威及防重复
 
 优先级 P0。先读 `docs/FSC_EXECUTION_MASTER_20261116.md` 和 `docs/FSC13_17_SUPPLEMENT_MASTER_20261117.md`，继承全部执行边界。前置 FSC01 盘点、FSC02 核算/导出基础；本批是 FSC14 和最终 FSC12 的输入。

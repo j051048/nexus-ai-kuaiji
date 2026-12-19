@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 > 历史阶段记录：本文件的候选与数据只描述当时运行，已由 [最终修补验收](IMP_REPAIR_ACCEPTANCE_20261106.md) 取代。请勿把本文旧容量数据当作当前版本结论；后续候选以 [当前验收索引](CURRENT_ACCEPTANCE.md) 为准。
 
 # IMP07–IMP09 整合执行状态（imp0709-r2）

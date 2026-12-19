@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # 第三阶段业务事项数据库
 
 业务原件与账务来源分开保存。员工的事项完成部门审批、企业财务审批后，才在一个事务中生成 `sources.source_kind='business'` 的来源和待会计复核的凭证草稿。`handed_off` 表示已交会计处理，不表示正式过账或已经支付。

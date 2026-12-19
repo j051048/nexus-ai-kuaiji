@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # FSC17：车辆、资产、合同与保单的折旧摊销证据绑定
 
 优先级 P1。先读 `docs/FSC_EXECUTION_MASTER_20261116.md` 及 `docs/FSC13_17_SUPPLEMENT_MASTER_20261117.md`。前置 FSC02 主数据与正式账务、FSC04 版本契约、FSC05 证据政策；复用通用周期计提及现有保险分摊。

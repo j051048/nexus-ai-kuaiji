@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # B4 单据工作台 v1 补全验收（2026-12-16）
 
 范围：`src/DocumentsWorkbench.tsx`、`src/documents-types.ts`、`src/documents-workbench.css`、`nexus_backend/app/documents/`、`nexus_backend/app/documents/models.py`、新迁移 SQLite 247 / PostgreSQL 341，以及前后端与浏览器测试。附带修复 A2 验收记录的既有缺陷（单据详情加载失败时错误提示不可见）。

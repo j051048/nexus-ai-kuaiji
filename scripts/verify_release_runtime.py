@@ -149,7 +149,10 @@ def _probe(service: dict[str, str], expected_commit: str, expected_version: str,
     entry["reachable"] = True
     entry["status"] = payload.get("status") if isinstance(payload.get("status"), str) else None
     identity = _identity_fields(payload)
-    if len(identity) < 3:
+    if any(key in payload for key in ("role", "commit", "version")) and len(identity) != 3:
+        entry["error"] = "incomplete build identity"
+        return entry
+    if not identity:
         # Historical readiness bodies intentionally keep only status/storage/
         # auth.  Build identity lives on the sibling /build endpoint so the old
         # contract is unchanged while a release probe can still reject 200.

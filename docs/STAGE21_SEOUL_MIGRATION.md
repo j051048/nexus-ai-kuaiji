@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # 第二十一阶段：Supabase 首尔迁移与线上验收
 
 日期：2026-10-15。已按用户后续授权，将线上 PostgreSQL、Auth 和私有原件存储切换至用户已创建的首尔 Supabase 项目 `qgzketopnkzquotddwha`（`ap-northeast-2`），Zeabur API 和三个 worker 继续运行于韩国节点。前端域名与 API 域名保持现有入口。本报告取代 [原迁移评估方案](SUPABASE_SEOUL_MIGRATION_PLAN.md) 作为当前实施状态记录。

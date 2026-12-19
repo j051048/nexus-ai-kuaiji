@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](../CURRENT_STATUS.md) · [术语与核心概念](../TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](../SHARED_CENTER_USER_MANUAL.md)。
+
 # OPT05：批量 worker 部署、续租、队列化开账、定时触发、关账恢复
 
 先读 `OPT00_MASTER.md`。无前置。五名财务办理五家单位，依赖批量任务可靠执行和到点自动准备。

@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # N02/N03 PostgreSQL 16/17 持续验收门禁
 
 本门禁复用现有受限角色和本地隔离执行器，不替换 AK05、C01 或独立复核门禁。执行对象是虚构资料所在的独立本机 PostgreSQL 数据库；不连接线上，不调用模型或真实通知。

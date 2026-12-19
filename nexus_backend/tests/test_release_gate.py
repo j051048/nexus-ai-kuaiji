@@ -488,6 +488,7 @@ def services():
         {"role": "api", "url": "https://api.example.test/api/health"},
         {"role": "worker", "url": "https://worker.example.test/healthz"},
         {"role": "assistant", "url": "https://assistant.example.test/healthz"},
+        {"role": "migration", "url": "https://migration.example.test/healthz"},
     ]
 
 
@@ -533,6 +534,8 @@ def test_historical_readiness_bodies_get_identity_from_the_split_build_endpoint(
         "https://api.example.test/api/health/build": runtime_payload("api"),
         "https://worker.example.test/healthz/build": runtime_payload("worker"),
         "https://assistant.example.test/healthz/build": runtime_payload("assistant"),
+        "https://migration.example.test/healthz": json.dumps({"status": "process_running"}).encode(),
+        "https://migration.example.test/healthz/build": runtime_payload("migration"),
     }
     result = runtime_verify(fetch=fetcher(readiness))
     assert result["status"] == "passed", result["errors"]
@@ -777,3 +780,14 @@ def test_verify_cli_imports_the_raw_report_rehash_without_the_repo_on_sys_path(t
     assert "blocked" in completed.stdout
     assert "ModuleNotFoundError" not in completed.stderr
     assert "Traceback" not in completed.stderr
+
+def test_migration_probe_must_match_before_and_after_split_health():
+    url = services()[-1]["url"]
+    for wrong in ({"role": "worker"}, {"commit": COMMIT_B}, {"version": "0.1.0"}, {"status": "ok"}):
+        payloads = good_payloads()
+        payloads[url] = json.dumps({"status": "process_running", **wrong}).encode()
+        payloads[url + "/build"] = runtime_payload("migration")
+        assert runtime_verify(fetch=fetcher(payloads))["status"] == "blocked"
+        payloads[url] = json.dumps({**json.loads(runtime_payload("migration")), **wrong}).encode()
+        assert runtime_verify(fetch=fetcher(payloads))["status"] == "blocked"
+    assert runtime_verify(services=services()[:-1], required_roles=("migration",))["status"] == "blocked"

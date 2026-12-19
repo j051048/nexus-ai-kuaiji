@@ -41,6 +41,8 @@ export function FinanceBoard({
   const all = selectBooks(data, company, 'all');
   const rows = selectBooks(data, company, filter);
   const units = new Map((data.close_matrix ?? []).map((r) => [r.company_id, r.company_name]));
+  const names = new Map<string, number>();
+  for (const name of units.values()) names.set(name, (names.get(name) ?? 0) + 1);
   const valid = !company || units.has(company);
   const n = all.filter((r) => r.book_id).length;
   const reports = (data.financial?.included_companies ?? []).filter(
@@ -112,7 +114,7 @@ export function FinanceBoard({
           {!valid && <option value={company}>请重新选择单位</option>}
           {Array.from(units, ([id, name]) => (
             <option key={id} value={id}>
-              {name}
+              {names.get(name) === 1 ? name : name + '（单位编号 ' + id + '）'}
             </option>
           ))}
         </select>

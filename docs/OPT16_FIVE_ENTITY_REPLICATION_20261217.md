@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # OPT16 五法人复制验证与参数化模板试点（本地合成演练）
 
 - 日期：2026-12-17；任务：t16 / OPT16；执行：pilot-verifier（attempt `d74f58e2-bc23-4a9b-91f0-927f442d145a`）。

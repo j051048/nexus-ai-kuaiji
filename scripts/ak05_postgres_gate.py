@@ -205,6 +205,11 @@ def private_json(path, value):
         stream.write("\n")
 
 
+def isolated_database_name(major, run, group):
+    # Keep the explicit local test marker required by the five-role pilot harness.
+    return f"ak01_local_ak05_ci_pg{major}_test_{run}_{group}"
+
+
 def prepare(source, major, destination, *, allow_create=False, groups=None):
     if not allow_create:
         raise GateError("创建隔离库必须显式提供 --allow-create-local-databases")
@@ -242,7 +247,7 @@ def prepare(source, major, destination, *, allow_create=False, groups=None):
     run = uuid4().hex[:12]
     configs = {}
     for group in groups:
-        name = f"ak01_local_ak05_ci_pg{major}_{run}_{group}"
+        name = isolated_database_name(major, run, group)
         admin = with_database(source["admin"], name)
         with local_connection(source["admin"], autocommit=True) as conn:
             conn.execute(

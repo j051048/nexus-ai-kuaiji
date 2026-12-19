@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # R5 UX-R2B 本地验收
 
 日期：2026-10-20。仅合成数据、本地隔离 SQLite、浏览器拦截及 fake identity adapter；未访问线上、未发送邮件、未接真实模型、未执行生产迁移。

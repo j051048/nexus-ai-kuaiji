@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # UX01 执行报告：角色体验与企业上下文统一
 
 > 历史阶段报告：其中“UX02–UX05 未开始”已被后续 R1 工作取代。当前状态、测试数量和候选哈希以 [UX_R1_CLOSURE_REPORT.md](UX_R1_CLOSURE_REPORT.md) 为准；本文件不重写历史结论。

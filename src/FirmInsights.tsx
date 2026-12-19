@@ -13,6 +13,7 @@ import {
   TrendingUp,
   Wallet,
 } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
 import { api, clearApiReadCache, errorMessage } from './api';
 import { Spinner } from './AppPrimitives';
 import { bookOptionLabel } from './desk-books';
@@ -40,7 +41,7 @@ import {
   MissingCompanies,
   StandardBreakdown,
 } from './firm-insights-coverage';
-import { buildSubsidiaryCards, type SubsidiaryComparisonRow } from './firm-insights-subsidiaries';
+import { buildSubsidiaryCards } from './firm-insights-subsidiaries';
 import { FirmCloseMatrix, type CloseMatrixRow } from './FirmCloseMatrix';
 import './firm-insights.css';
 import './firm-insights-executive.css';
@@ -81,16 +82,7 @@ type Staff = {
   blocked: number;
   overdue: number;
 };
-type ComparisonRow = SubsidiaryComparisonRow & {
-  assets_cents: number;
-  liabilities_cents: number;
-  equity_cents: number;
-  previous_known: boolean;
-  previous_revenue_cents: number | null;
-  previous_profit_cents: number | null;
-  receivables_cents: number;
-  payables_cents: number;
-};
+import type { ComparisonRow } from './firm-comparison';
 export type Insights = {
   risk_total?: number;
   period: string;
@@ -205,7 +197,20 @@ const STAGE_COLORS = ['#246b4f', '#3c8568', '#68a48c', '#98c3b3', '#c1dad0', '#d
 
 import { FinanceBoard, emptyBoard, type BoardSelection } from './FinanceBoard';
 let lastBoard:
-  { scope: string; period: string; selection: BoardSelection; money: boolean } | undefined;
+  | { scope: string; period: string; selection: BoardSelection; money: boolean; entry: string }
+  | undefined;
+
+// A history entry without a period in its URL may still represent a resolved month.
+// Only restore the selection, never carry amounts or permissions between visits.
+function useBoardPeriod(scope: string, initialPeriod?: string) {
+  const { key: entry } = useLocation();
+  const [period, setPeriod] = useState(
+    () =>
+      initialPeriod ||
+      (lastBoard?.scope === scope && lastBoard.entry === entry ? lastBoard.period : ''),
+  );
+  return { period, setPeriod, entry };
+}
 import { useScopedQuery } from './useScopedQuery';
 
 type BoardProps = {
@@ -216,12 +221,16 @@ type BoardProps = {
   restricted?: boolean;
 };
 export function FirmInsights(props: BoardProps) {
-  return props.restricted ? <ReviewProgress {...props} /> : <ManagementBoard {...props} />;
+  return props.restricted ? (
+    <ReviewProgress {...props} />
+  ) : (
+    <ManagementBoard key={props.session.scope_key} {...props} />
+  );
 }
 
 function ReviewProgress({ session, initialPeriod, onPeriodChange }: BoardProps) {
-  const [period, setPeriod] = useState(initialPeriod || '');
   const scope = 'review-progress:' + session.scope_key;
+  const { period, setPeriod, entry } = useBoardPeriod(scope, initialPeriod);
   const [selection, select] = useState<BoardSelection>(
     lastBoard?.scope === scope && lastBoard.period === period ? lastBoard.selection : emptyBoard,
   );
@@ -291,7 +300,7 @@ function ReviewProgress({ session, initialPeriod, onPeriodChange }: BoardProps) 
           selection={selection}
           change={(next) => {
             select(next);
-            lastBoard = { scope, period: current, selection: next, money: false };
+            lastBoard = { entry, scope, period: current, selection: next, money: false };
           }}
           onDetail={() => {}}
         />
@@ -310,19 +319,23 @@ function ManagementBoard({
   onPeriodChange?: (period: string) => void;
   onOpenBook?: (bookId: string) => void;
 }) {
-  const [period, setPeriod] = useState(initialPeriod || '');
+  const { period, setPeriod, entry } = useBoardPeriod(session.scope_key, initialPeriod);
   const restored =
     lastBoard?.scope === session.scope_key && lastBoard.period === period ? lastBoard : undefined;
   const [selection, setSelection] = useState<BoardSelection>(restored?.selection ?? emptyBoard);
   const [money, setMoney] = useState(restored?.money ?? false);
   function change(next: BoardSelection, finance = money) {
+    if (next.company !== selection.company) {
+      setBookId('');
+      setDrilldown(null);
+    }
     setSelection(next);
     setMoney(finance);
-    lastBoard = { scope: session.scope_key, period, selection: next, money: finance };
+    lastBoard = { entry, scope: session.scope_key, period, selection: next, money: finance };
   }
   const [ready, setReady] = useState(Boolean(initialPeriod));
-  const [data, setData] = useState<Insights | null>(null);
-  const [companyRows, setCompanyRows] = useState<ComparisonRow[]>([]);
+  const [snapshot, setData] = useState<Insights | null>(null);
+  const [comparison, setCompanyRows] = useState<ComparisonRow[]>([]);
   const [companiesError, setCompaniesError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -330,7 +343,18 @@ function ManagementBoard({
   const [view, setView] = useState<'overview' | 'matrix' | 'company' | 'compare' | 'timeline'>(
     'overview',
   );
-  const books = (data?.close_matrix ?? []).flatMap((r) =>
+  const [loaded, setLoaded] = useState('');
+  const requestKey = JSON.stringify([session.scope_key, period, revision]);
+  const fresh = loaded === requestKey && !loading;
+  const data = fresh ? snapshot : null;
+  const companyRows = useMemo(
+    () => (fresh && snapshot ? comparison : []),
+    [fresh, snapshot, comparison],
+  );
+  const scopedRows = (data?.close_matrix ?? []).filter(
+    (row) => !selection.company || row.company_id === selection.company,
+  );
+  const books = scopedRows.flatMap((r) =>
     r.book_id && r.period === period
       ? [
           {
@@ -343,7 +367,13 @@ function ManagementBoard({
       : [],
   );
   const [bookId, setBookId] = useState('');
-  const currentBook = (bookId ? books.find((b) => b.id === bookId) : books[0])?.id ?? '';
+  const currentBook =
+    (bookId
+      ? books.find((b) => b.id === bookId)
+      : selection.company && books.length > 1
+        ? undefined
+        : books[0]
+    )?.id ?? '';
 
   // 图表交互状态
   const [trendMode, setTrendMode] = useState<'finance' | 'operations'>('finance');
@@ -368,7 +398,12 @@ function ManagementBoard({
 
   useEffect(() => {
     if (initialPeriod && /^\d{4}-(0[1-9]|1[0-2])$/.test(initialPeriod)) {
-      setPeriod(initialPeriod);
+      if (initialPeriod !== period) {
+        setPeriod(initialPeriod);
+        setBookId('');
+        setSelection(emptyBoard);
+        setDrilldown(null);
+      }
       setReady(true);
     }
   }, [initialPeriod]);
@@ -405,20 +440,23 @@ function ManagementBoard({
     if (!period) return undefined;
     const controller = new AbortController();
     setLoading(true);
+    setDrilldown(null);
     setError('');
     setCompaniesError('');
     void Promise.allSettled([
       api<Insights>(`/firm/observability/insights?period=${encodeURIComponent(period)}`, session, {
         signal: controller.signal,
+        force: true,
       }),
       api<{ rows: ComparisonRow[] }>(
         `/firm/observability/insights/companies?period=${encodeURIComponent(period)}`,
         session,
-        { signal: controller.signal },
+        { signal: controller.signal, force: true },
       ),
     ])
       .then(([overviewResult, companiesResult]) => {
         if (controller.signal.aborted) return;
+        setLoaded(requestKey);
         if (overviewResult.status === 'fulfilled') {
           setData(overviewResult.value);
         } else {
@@ -437,7 +475,7 @@ function ManagementBoard({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [period, revision, session]);
+  }, [period, revision, session, requestKey]);
 
   const enterWallMode = useCallback(() => {
     setView('overview');
@@ -625,12 +663,12 @@ function ManagementBoard({
   );
 
   const handlePeriodChange = (next: string) => {
-    if (!next) return;
+    if (!next || next === period) return;
     setData(null);
     setBookId('');
     setCompanyRows([]);
     setDrilldown(null);
-    setSelection((old) => ({ ...old, row: '' }));
+    setSelection(emptyBoard);
     setPeriod(next);
     onPeriodChange?.(next);
   };
@@ -1081,7 +1119,13 @@ function ManagementBoard({
                 <RefreshCw size={15} />
                 刷新
               </button>
-              <button type="button" className="firm-insights-wall-btn" onClick={enterWallMode}>
+              <button
+                type="button"
+                className="firm-insights-wall-btn"
+                disabled={!!selection.company}
+                title={selection.company ? '选择全部单位后可全屏展示' : undefined}
+                onClick={enterWallMode}
+              >
                 <Maximize2 size={15} />
                 全屏展示
               </button>
@@ -1124,13 +1168,18 @@ function ManagementBoard({
                 </button>
               ))}
             </nav>
-            {view === 'company' ? (
+            {view !== 'overview' && data && selection.company && (
+              <button type="button" className="secondary-button" onClick={() => change(emptyBoard)}>
+                {scopedRows[0]?.company_name || '单位不可用'} · 查看全部单位
+              </button>
+            )}
+            {view === 'company' && data ? (
               <label>
                 选择账套
                 <select value={currentBook} onChange={(event) => setBookId(event.target.value)}>
                   {!currentBook && (
                     <option value="" disabled>
-                      本期无可查看的账套
+                      {books.length ? '请选择账套' : '本期无可查看的账套'}
                     </option>
                   )}
                   {books.map((book) => (
@@ -1571,33 +1620,57 @@ function ManagementBoard({
 
       {!wallMode && view === 'matrix' && data ? (
         <div className="firm-insights-view">
-          <FirmCloseMatrix rows={data.close_matrix ?? []} period={period} onOpenBook={onOpenBook} />
+          <FirmCloseMatrix rows={scopedRows} period={period} onOpenBook={onOpenBook} />
         </div>
       ) : null}
-      {!wallMode && view === 'company' ? (
+      {!wallMode && data && view === 'company' ? (
         <div className="firm-insights-view">
           {currentBook ? (
             <CompanyProfile session={session} bookId={currentBook} key={currentBook} />
           ) : (
-            <p role="status">请核对月份及账套权限。</p>
+            <p role="status">
+              {books.length
+                ? '该单位有多套账，请先选择账套。'
+                : '本期无可查看的账套，请核对单位、月份及权限。'}
+            </p>
           )}
         </div>
       ) : null}
-      {!wallMode && view === 'compare' ? (
+      {!wallMode && data && view === 'compare' ? (
         <div className="firm-insights-view">
-          <CompanyComparison session={session} period={period} />
+          <CompanyComparison
+            key={selection.company}
+            session={session}
+            period={period}
+            company={selection.company}
+            rows={companyRows.filter(
+              (row) => !selection.company || row.company_id === selection.company,
+            )}
+            error={companiesError}
+            onInvalidate={(message) => {
+              clearApiReadCache();
+              setData(null);
+              setCompanyRows([]);
+              setError(message);
+            }}
+          />
         </div>
       ) : null}
-      {!wallMode && view === 'timeline' ? (
+      {!wallMode && data && view === 'timeline' ? (
         <div className="firm-insights-view">
-          <DeliveryTimeline session={session} period={period} />
+          <DeliveryTimeline
+            key={selection.company}
+            session={session}
+            period={period}
+            company={selection.company}
+          />
         </div>
       ) : null}
       {!loading && !data && !error ? (
         <p className="firm-insights-empty">当前会计期间没有可显示的经营数据。</p>
       ) : null}
 
-      {drilldown && (
+      {data && drilldown && (
         <CompanyDrilldownDrawer
           session={session}
           companyName={drilldown.companyName}

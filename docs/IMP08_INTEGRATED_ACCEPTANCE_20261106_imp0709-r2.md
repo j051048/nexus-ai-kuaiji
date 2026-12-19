@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # IMP08 整合验收（2026-11-06 / imp0709-r2）
 
 状态：本地后端/HTTP/UI 通过；PG16/17 仅无上期 smoke；完整动态授权与三类正向 PG 仍待补。真实 API 浏览器成功链已通过。

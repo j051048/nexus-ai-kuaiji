@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from './api';
 import { Spinner } from './AppPrimitives';
 import type { Session } from './types';
@@ -42,28 +42,17 @@ type CompanyProfileData = {
   history: History[];
 };
 
-type ComparisonRow = {
-  book_id: string;
-  company_name: string;
-  known: boolean;
-  report_status: string;
-  assets_cents: number;
-  liabilities_cents: number;
-  equity_cents: number;
-  revenue_cents: number;
-  expenses_cents: number;
-  profit_cents: number;
-  previous_known: boolean;
-  previous_revenue_cents: number | null;
-  previous_profit_cents: number | null;
-  revenue_delta_cents: number | null;
-  profit_delta_cents: number | null;
-  cash_closing_cents: number;
-  receivables_cents: number;
-  payables_cents: number;
-};
+import {
+  type ComparisonRow,
+  comparisonCsv,
+  comparisonStatus,
+  comparisonNote,
+  amountColumns,
+  amountFor,
+} from './firm-comparison';
 
 type TimelineRow = {
+  company_id: string;
   book_id: string;
   company_name: string;
   period: string;
@@ -84,9 +73,11 @@ export function CompanyProfile({ session, bookId }: { session: Session; bookId: 
     void api<CompanyProfileData>(
       `/firm/observability/insights/company?book_id=${encodeURIComponent(bookId)}`,
       session,
-      { signal: controller.signal },
+      { signal: controller.signal, force: true },
     )
-      .then(setData)
+      .then((next) => {
+        if (!controller.signal.aborted) setData(next);
+      })
       .catch((reason) => {
         if (!controller.signal.aborted) setError(errorMessage(reason));
       });
@@ -256,55 +247,56 @@ export function CompanyProfile({ session, bookId }: { session: Session; bookId: 
   );
 }
 
-export function CompanyComparison({ session, period }: { session: Session; period: string }) {
-  const [rows, setRows] = useState<ComparisonRow[] | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
+export function CompanyComparison({
+  session,
+  period,
+  company,
+  rows,
+  error,
+  onInvalidate,
+}: {
+  session: Session;
+  period: string;
+  company: string;
+  rows: ComparisonRow[];
+  error: string;
+  onInvalidate: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  async function download() {
+    if (request.current || busy || error) return;
     const controller = new AbortController();
-    setRows(null);
-    setError('');
-    void api<{ rows: ComparisonRow[] }>(
-      `/firm/observability/insights/companies?period=${encodeURIComponent(period)}`,
-      session,
-      { signal: controller.signal },
-    )
-      .then((value) => setRows(value.rows))
-      .catch((reason) => {
-        if (!controller.signal.aborted) setError(errorMessage(reason));
-      });
-    return () => controller.abort();
-  }, [period, session]);
-  const csv = useMemo(() => {
-    const header = '企业,期间,报表状态,资产,负债,权益,收入,费用,利润,期末现金,应收,应付';
-    const lines = (rows ?? []).map((row) =>
-      [
-        row.company_name,
-        period,
-        row.report_status,
-        row.assets_cents,
-        row.liabilities_cents,
-        row.equity_cents,
-        row.revenue_cents,
-        row.expenses_cents,
-        row.profit_cents,
-        row.revenue_delta_cents ?? '—',
-        row.profit_delta_cents ?? '—',
-        row.cash_closing_cents,
-        row.receivables_cents,
-        row.payables_cents,
-      ]
-        .map((value) => `"${String(value).replace(/"/g, '""')}"`)
-        .join(','),
-    );
-    return [header, ...lines].join('\n');
-  }, [period, rows]);
-  function download() {
-    const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `firm-comparison-${period}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    request.current = controller;
+    setBusy(true);
+    try {
+      const query = new URLSearchParams({ period, export: 'true' });
+      if (company) query.set('company_id', company);
+      const checked = await api<{ period: string; rows: ComparisonRow[] }>(
+        '/firm/observability/insights/companies?' + query,
+        session,
+        { force: true, signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      if (checked.period !== period || JSON.stringify(checked.rows) !== JSON.stringify(rows)) {
+        onInvalidate('报表或可见范围已变动，未导出。请刷新后核对。');
+        return;
+      }
+      const url = URL.createObjectURL(
+        new Blob([comparisonCsv(period, checked.rows)], { type: 'text/csv;charset=utf-8' }),
+      );
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'firm-comparison-' + period + '.csv';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (reason) {
+      if (!controller.signal.aborted) onInvalidate(errorMessage(reason) + ' 请刷新后重试。');
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
   }
   if (error)
     return (
@@ -312,80 +304,63 @@ export function CompanyComparison({ session, period }: { session: Session; perio
         {error}
       </p>
     );
-  if (!rows)
-    return (
-      <div className="firm-insights-state">
-        <Spinner />
-        <span>正在读取企业对比…</span>
-      </div>
-    );
   return (
     <section className="firm-insights-detail" aria-label="企业对比">
       <div className="firm-insights-detail-head">
         <div>
-          <span className="eyebrow">多企业横向对比</span>
           <h2>企业对比</h2>
-          <p>{period} · 只列已复核报表；未复核企业保留在表中但不按 0 参与经营判断。</p>
+          <p>{period} · 金额单位为元，环比为较上期增减额。未复核及不可比金额在文件中留空。</p>
         </div>
-        <button type="button" onClick={download} disabled={!rows.length}>
-          导出 CSV
+        <button type="button" onClick={download} disabled={busy || !rows.length}>
+          {busy ? '核对中…' : '导出 CSV'}
         </button>
       </div>
-      <div className="firm-insights-table-scroll">
-        <table className="firm-insights-compare">
-          <thead>
-            <tr>
-              <th>企业</th>
-              <th>状态</th>
-              <th>资产</th>
-              <th>负债</th>
-              <th>权益</th>
-              <th>收入</th>
-              <th>费用</th>
-              <th>利润</th>
-              <th>收入环比</th>
-              <th>利润环比</th>
-              <th>应收</th>
-              <th>应付</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.book_id}>
-                <td>{row.company_name}</td>
-                <td>{row.known ? '已复核' : '未复核'}</td>
-                <td>{row.known ? cny(row.assets_cents) : '—'}</td>
-                <td>{row.known ? cny(row.liabilities_cents) : '—'}</td>
-                <td>{row.known ? cny(row.equity_cents) : '—'}</td>
-                <td>{row.known ? cny(row.revenue_cents) : '—'}</td>
-                <td>{row.known ? cny(row.expenses_cents) : '—'}</td>
-                <td>{row.known ? cny(row.profit_cents) : '—'}</td>
-                <td>
-                  {row.known
-                    ? row.previous_known && row.revenue_delta_cents !== null
-                      ? cny(row.revenue_delta_cents)
-                      : '—'
-                    : '—'}
-                </td>
-                <td>
-                  {row.known
-                    ? row.previous_known && row.profit_delta_cents !== null
-                      ? cny(row.profit_delta_cents)
-                      : '—'
-                    : '—'}
-                </td>
-                <td>{row.known ? cny(row.receivables_cents) : '—'}</td>
-                <td>{row.known ? cny(row.payables_cents) : '—'}</td>
+      {!rows.length ? (
+        <p>本期没有可对比的账套。</p>
+      ) : (
+        <div className="firm-insights-table-scroll">
+          <table className="firm-insights-compare">
+            <thead>
+              <tr>
+                <th>单位</th>
+                <th>账套</th>
+                <th>报表状态</th>
+                {amountColumns.map(([key, label]) => (
+                  <th key={key}>{label}</th>
+                ))}
+                <th>环比说明</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.book_id}>
+                  <td>{row.company_name}</td>
+                  <td>{row.book_name || row.book_id}</td>
+                  <td>{comparisonStatus(row)}</td>
+                  {amountColumns.map(([key]) => {
+                    const value = amountFor(row, key);
+                    return <td key={key}>{value === null ? '—' : cny(value)}</td>;
+                  })}
+                  <td>{comparisonNote(row)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }
 
-export function DeliveryTimeline({ session, period }: { session: Session; period: string }) {
+export function DeliveryTimeline({
+  session,
+  period,
+  company,
+}: {
+  session: Session;
+  period: string;
+  company: string;
+}) {
   const [rows, setRows] = useState<TimelineRow[] | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -395,14 +370,17 @@ export function DeliveryTimeline({ session, period }: { session: Session; period
     void api<{ rows: TimelineRow[] }>(
       `/firm/observability/insights/timeline?period=${encodeURIComponent(period)}`,
       session,
-      { signal: controller.signal },
+      { signal: controller.signal, force: true },
     )
-      .then((value) => setRows(value.rows))
+      .then((value) => {
+        if (!controller.signal.aborted)
+          setRows(value.rows.filter((r) => !company || r.company_id === company));
+      })
       .catch((reason) => {
         if (!controller.signal.aborted) setError(errorMessage(reason));
       });
     return () => controller.abort();
-  }, [period, session]);
+  }, [period, session, company]);
   if (error)
     return (
       <p className="firm-insights-error" role="alert">

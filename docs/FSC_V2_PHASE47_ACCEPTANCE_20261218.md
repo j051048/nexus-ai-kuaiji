@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # 第四至第七阶段本地验收记录
 
 2026-12-18。本轮按[执行单](FSC_SAAS_10_OPT_FIX_INTEGRATED_DEEPSEEK_20261217.md)的 P0-06 至 P2-01 核查。沿用[第四阶段原验收](FSC_V2_MONTH_END_ACCEPTANCE_20261218.md)，本记录更新其中的建批预览、到期提醒和再签认。以下均为本地虚构数据。严格五人独立办理未通过，有治理支援的跨期演练通过。暂不放行现场切换或发布。

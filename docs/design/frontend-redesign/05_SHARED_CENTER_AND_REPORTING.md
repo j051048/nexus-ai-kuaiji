@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](../../CURRENT_STATUS.md) · [术语与核心概念](../../TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](../../SHARED_CENTER_USER_MANUAL.md)。
+
 # FE05：五企工作台、账套工作区、批量、报表与交付
 
 先读 `00_EXECUTION_MASTER.md`。前置：FE02，以及 `OPT_STATUS.md` 中 OPT09-C、OPT09-D 为"完成"。未完成则本阶段不开工。

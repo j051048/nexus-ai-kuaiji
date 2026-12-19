@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](../CURRENT_STATUS.md) · [术语与核心概念](../TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](../SHARED_CENTER_USER_MANUAL.md)。
+
 # Batch 06：出租车全链断点清零、五行业专用处理器与 PLT05 完整收口
 
 - **先读**：`docs/upgrade_85/UPG00_MASTER.md`、`docs/pilot/TAXI_CHAIN.md`、`docs/rework/RWK06_PLT_REMAINING.md`（RWK06-B）、`docs/pilot/DEEPSEEK_FIVE_COMPANY_INTEGRATED_WORK_ORDER_20261118.md`（第 03/04/07 节）、`nexus_backend/app/fsc/`、`nexus_backend/app/integrations/`

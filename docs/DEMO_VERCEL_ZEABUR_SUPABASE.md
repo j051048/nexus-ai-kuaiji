@@ -1,3 +1,6 @@
+<!-- doc-status: reference -->
+> **文档状态：技术/运维参考（非发布结论）。** 本文步骤、字段或运维建议须结合当前候选、实际环境与发布门禁复核；文中旧日期、旧测试数、旧迁移水位或旧候选结论不构成当前验收/发布结论。现行口径：[当前状态索引](CURRENT_STATUS.md) · [当前验收索引](CURRENT_ACCEPTANCE.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md)。
+
 # Vercel + Zeabur + Supabase Demo 部署
 
 本配置用于 2–3 家企业的辅助记账试点：Vercel 提供前端与同域 API 网关，Zeabur 提供常驻 API 和三个独立后台进程，Supabase 提供 PostgreSQL、真实登录和私有原件存储。API/worker 不依赖共享磁盘；`/tmp` 只存放短期处理数据。代码和本地测试不等同于已部署云资源或已验证真实供应商。

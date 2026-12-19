@@ -1,3 +1,6 @@
+<!-- doc-status: reference -->
+> **文档状态：技术/运维参考（非发布结论）。** 本文步骤、字段或运维建议须结合当前候选、实际环境与发布门禁复核；文中旧日期、旧测试数、旧迁移水位或旧候选结论不构成当前验收/发布结论。现行口径：[当前状态索引](CURRENT_STATUS.md) · [当前验收索引](CURRENT_ACCEPTANCE.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md)。
+
 # Vercel 前端与 API 网关
 
 按用户确认的分工：Vercel 部署 Vite 前端与轻量 API 网关，实际会计 FastAPI、PostgreSQL、私有持久附件及 OCR／迁移／对话 worker 保留在持久服务器。`app` 与 `api_gateway` 已完成真实云端构建和正式域名验证，公开路径及调用关系见下表。

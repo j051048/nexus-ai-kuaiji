@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](CURRENT_STATUS.md) · [术语与核心概念](TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](SHARED_CENTER_USER_MANUAL.md)。
+
 # 财务办理 P0–P2 改良验收
 
 日期：2026-11-09。**本轮约定的 P0–P2 本地验收通过。** 全部门槛绑定下述同一候选；机器可核对的结果与证据摘要见 `FINANCE_REFINEMENT_ACCEPTANCE_20261109.json`。本文只描述本地虚构数据验证，不是发布批准。

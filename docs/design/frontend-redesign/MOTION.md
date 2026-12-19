@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](../../CURRENT_STATUS.md) · [术语与核心概念](../../TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](../../SHARED_CENTER_USER_MANUAL.md)。
+
 # FE01 动效规格
 
 本表只定义 FE01 原型与后续实现可用的动效时长：**120ms（即时反馈）或 180ms（结构变化）**，不使用循环装饰动画。`prefers-reduced-motion: reduce` 时全部改为即时或直接消失，不保留位移、缩放和旋转。

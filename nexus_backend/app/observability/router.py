@@ -43,9 +43,13 @@ def build_observability_router(actor_dependency):
     def insight_companies(
         request: Request,
         period: str = Query(min_length=7, max_length=7),
+        company_id: str | None = Query(default=None, min_length=1, max_length=100),
+        export: bool = False,
         current=Depends(actor_dependency),
     ):
-        return request.app.state.firm_insights_extra.comparison(current, period)
+        return request.app.state.firm_insights_extra.comparison(
+            current, period, company_id=company_id, export=export
+        )
 
     @router.get("/insights/timeline")
     def insight_timeline(

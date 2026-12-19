@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](../CURRENT_STATUS.md) · [术语与核心概念](../TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](../SHARED_CENTER_USER_MANUAL.md)。
+
 # OPT06：不相容职务分离与断号巡检
 
 先读 `OPT00_MASTER.md`。前置：OPT03（策略变更需要可靠审计）。本批对应 FSC03 的追加项，不改变 FSC03 "指派不授权"的原则。

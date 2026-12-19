@@ -31,7 +31,7 @@ export default defineConfig({
     sourcemap: false,
     // The real component harness is built only by the isolated local E2E runner.
     // Ordinary production builds must never contain synthetic identities or pages.
-    ...(process.env.E2E_LOCAL_ISOLATION === '1'
+    ...(process.env.E2E_LOCAL_ISOLATION === '1' && process.env.E2E_DESK_SINGLE_ENTRY !== '1'
       ? {
           rollupOptions: {
             input: {

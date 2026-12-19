@@ -1,3 +1,6 @@
+<!-- doc-status: historical -->
+> **文档状态：历史快照（非现行口径）。** 本文是阶段工作记录或历史快照，其中的时间、测试数字、候选、旧角色/旧术语、功能与发布判断仅作沿革证据，不代表当前实现。当前口径：[当前状态索引](../CURRENT_STATUS.md) · [术语与核心概念](../TERMINOLOGY_AND_CONCEPTS.md) · [共享中心使用说明书](../SHARED_CENTER_USER_MANUAL.md)。
+
 # Batch 01B：GPT 审计 P0/P1 残余财务正确性清零与同候选校验
 
 - **先读**：`docs/upgrade_85/UPG00_MASTER.md`、`docs/rework/UPGRADE_85_STATUS.md`、`nexus_backend/migrations/postgres/300_plt05_return_files.sql`、`309_plt05_return_rls_outer_qualify.sql`、`293_plt02_reconciliation_notes.sql`、`307_plt04_source_relations.sql`、`nexus_backend/app/integrations/router.py`、`nexus_backend/app/tax/relations.py`、`nexus_backend/app/tax/variances.py`、`e2e/plt04-fee-variance-target.spec.ts`
