@@ -119,6 +119,7 @@ def test_backend_verifies_api_and_every_required_worker_after_triggering():
         assert f"--required-role {role}" in deploy
         assert f"secrets.RELEASE_{role.upper()}_HEALTH_URL" in deploy.split("scripts/deploy_coolify.py")[0]
     assert deploy.index("normalize_services") < deploy.index("scripts/deploy_coolify.py")
+    assert "backend=True" in deploy.split("scripts/deploy_coolify.py")[0]
     assert "--expected-commit" in deploy
     assert "RELEASE_API_HEALTH_URL" in deploy
     assert "RELEASE_WORKER_HEALTH_URL" in deploy

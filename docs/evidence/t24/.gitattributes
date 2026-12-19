@@ -1,0 +1,2 @@
+# Preserve the exact bytes of the historical T24 reproductions.
+*.txt -text

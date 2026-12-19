@@ -791,3 +791,32 @@ def test_migration_probe_must_match_before_and_after_split_health():
         payloads[url] = json.dumps({**json.loads(runtime_payload("migration")), **wrong}).encode()
         assert runtime_verify(fetch=fetcher(payloads))["status"] == "blocked"
     assert runtime_verify(services=services()[:-1], required_roles=("migration",))["status"] == "blocked"
+
+
+@pytest.mark.parametrize("target", [
+    "https://example.invalid:bad/healthz",
+    "https://example.invalid:0/healthz",
+    "https://example.invalid:99999/healthz",
+    "https://example.invalid/healthz/build",
+    "https://example.invalid/healthz?key=private",
+    "https://WORKER.example.invalid:443/healthz/",
+    "https://example.invalid/api/health",
+    "http://127.0.0.1/healthz",
+])
+def test_backend_runtime_target_must_fail_before_deploy(target):
+    from scripts import verify_release_runtime as runtime
+
+    with pytest.raises(runtime.ProbeError):
+        runtime.normalize_services(
+            ["worker=https://worker.example.invalid/healthz", "migration=" + target],
+            backend=True,
+        )
+
+
+def test_backend_runtime_target_allows_separate_proxy_paths():
+    from scripts import verify_release_runtime as runtime
+
+    targets = ["api=https://demo.invalid/api/health"] + [
+        f"{role}=https://demo.invalid/{role}/healthz" for role in ("worker", "assistant", "migration")
+    ]
+    assert len(runtime.normalize_services(targets, backend=True)) == 4

@@ -42,10 +42,16 @@ class ProbeError(RuntimeError):
 def _validate_url(url: str) -> str:
     if not isinstance(url, str) or not url.strip():
         raise ProbeError("service URL is empty")
-    parts = urlsplit(url.strip())
+    try:
+        parts = urlsplit(url.strip())
+        port = parts.port
+    except ValueError:
+        raise ProbeError("invalid service URL or port") from None
+    if port == 0 or parts.netloc.endswith(":"):
+        raise ProbeError("invalid service URL port")
     if parts.scheme not in {"http", "https"}:
         raise ProbeError("service URL must use http or https")
-    if parts.username or parts.password:
+    if parts.username is not None or parts.password is not None:
         raise ProbeError("service URL must not embed credentials")
     if not parts.hostname:
         raise ProbeError("service URL has no host")
@@ -56,7 +62,24 @@ def _validate_url(url: str) -> str:
     return url.strip()
 
 
-def normalize_services(services) -> list[dict[str, str]]:
+def _backend_target(role: str, url: str) -> tuple[str, int, str]:
+    parts = urlsplit(url)
+    path = parts.path.rstrip("/")
+    suffix = "/api/health" if role == "api" else "/healthz"
+    if (
+        parts.scheme != "https"
+        or "?" in url
+        or "#" in url
+        or any(c.isspace() for c in url)
+        or not path.endswith(suffix)
+        or any(segment in {".", ".."} for segment in path.split("/"))
+    ):
+        raise ProbeError(f"{role} requires a clean HTTPS health endpoint ending in {suffix}")
+    return (parts.hostname or "").rstrip("."), parts.port or 443, path
+
+
+def normalize_services(services, *, backend: bool = False) -> list[dict[str, str]]:
+    targets: set[tuple[str, int, str]] = set()
     normalized: list[dict[str, str]] = []
     seen: set[str] = set()
     for item in services:
@@ -74,7 +97,13 @@ def normalize_services(services) -> list[dict[str, str]]:
         if role in seen:
             raise ProbeError(f"duplicate service role: {role}")
         seen.add(role)
-        normalized.append({"role": role, "url": _validate_url(url)})
+        url = _validate_url(url)
+        if backend:
+            target = _backend_target(role, url)
+            if target in targets:
+                raise ProbeError("Runtime probe URLs must be distinct")
+            targets.add(target)
+        normalized.append({"role": role, "url": url})
     if not normalized:
         raise ProbeError("at least one service is required")
     return normalized

@@ -1,0 +1,64 @@
+import {expect,test} from '@playwright/test';
+import {readFileSync,writeFileSync} from 'node:fs';
+
+const endpoint = /\/api\/firm\/observability\/insights\/companies\?period=/;
+async function open(page,width=1366){
+ await page.setViewportSize({width,height:width===390?844:768});
+ await page.goto('/workspace/insights');
+ const main=page.locator('main[aria-label="数据看板"]');
+ await expect(main.getByLabel('选择会计期间',{exact:true}).first()).toHaveValue(/^\d{4}-\d{2}$/);
+ await expect(main.locator('.fb-sheet tbody tr').first()).toBeVisible();
+ await main.getByRole('button',{name:'单位对比',exact:true}).click();
+ await expect(main.locator('.firm-insights-compare tbody tr').first()).toBeVisible();
+ return main;
+}
+async function save(page,main,name) {
+ const [file]=await Promise.all([page.waitForEvent('download'),main.getByRole('button',{name:'导出 CSV'}).click()]);
+ const path='tmp_test/'+name+'.csv';
+ await file.saveAs(path);
+ const lines=readFileSync(path,'utf8').replace(/^\uFEFF/,'').trim().split(/\r?\n/);
+ return lines.map(line=>line.split(',').map(s=>s.replace(/^"|"$/g,'')));
+}
+for(const width of [1366,390]) test('未复核单位的下载列必须与表头一致且金额不填零 '+width,async({page})=>{
+ const main=await open(page,width);
+ const trs=main.locator('.firm-insights-compare tbody tr');
+ const unreviewed=trs.filter({hasText:'未复核'}).first();
+ await expect(unreviewed).toBeVisible();
+ const label=await unreviewed.locator('td').first().textContent();
+ expect(await unreviewed.locator('td').nth(2).textContent()).toBe('—');
+ const data=await save(page,main,'live-'+width);
+ const row=data.slice(1).find(r=>r[0]===label)!;
+ expect(row).toBeTruthy();
+ await page.screenshot({path:'tmp_test/live-'+width+'.png'});
+ console.log('download',width,'cols',data[0].length,row.length,'status',row[2],'assets',row[3]);
+ expect.soft(row.length,'CSV 列数').toBe(data[0].length);
+ expect.soft(['','—'],'未复核单位资产留空或横线').toContain(row[3]);
+});
+test('合成已复核金额下载后应指向正确的表头，刷新为未复核后不能继续导出旧金额',async({page})=>{
+ let newer=false,responded=0;
+ await page.route(endpoint,async(route)=>{
+  const period=new URL(route.request().url()).searchParams.get('period');
+  const j={period,rows:[{company_id:"local-a",book_id:"book-a",book_name:"本地账套",liabilities_cents:456,equity_cents:123000,revenue_cents:400,expenses_cents:50,profit_cents:350}]};
+  j.rows=[{...j.rows[0],company_name:'本地对照单位',known:!newer,report_status:newer?'missing':'reviewed',assets_cents:newer?0:123456,previous_known:true,revenue_delta_cents:newer?null:111,profit_delta_cents:newer?null:222,cash_closing_cents:newer?0:333,receivables_cents:newer?0:444,payables_cents:newer?0:555}];
+  if(newer)responded++;
+  await route.fulfill({status:200,json:j});
+ });
+ const main=await open(page);
+ const tr=main.locator('.firm-insights-compare tbody tr').first();
+ await expect(tr).toContainText('已复核');
+ await page.screenshot({path:'tmp_test/known-before.png'});
+ const [header,first]=await save(page,main,'known-before');
+ console.log('assets display=',await tr.locator('td').nth(2).textContent(),'csv=',first[3],'cash field=',first[header.indexOf('期末现金')]);
+ expect(first[1]).toMatch(/^\d{4}-\d{2}$/);
+ expect.soft(first[header.indexOf('期末现金')],'期末现金不应输出收入环比').not.toBe('111');
+ newer=true;
+ const [resp]=await Promise.all([page.waitForResponse(endpoint),main.getByRole('button',{name:'刷新',exact:true}).first().click()]);
+ expect((await resp.json()).rows[0].known).toBe(false);
+ await expect(main.getByText('正在读取集团经营数据…')).toHaveCount(0);
+ expect(responded).toBeGreaterThan(0);
+ await expect.soft(tr).toContainText('未复核');
+ await page.screenshot({path:'tmp_test/known-after.png'});
+ const after=await save(page,main,'known-after');
+ console.log('refreshed',responded,after[1][2],after[1][3]);
+ expect.soft(after[1][3],'刷新后的下载不应继续输出过期数据').not.toBe('123456');
+});

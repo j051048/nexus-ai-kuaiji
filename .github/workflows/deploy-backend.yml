@@ -149,12 +149,10 @@ jobs:
           python3 - <<'PY'
           import os
           from scripts.verify_release_runtime import normalize_services
-          endpoints = normalize_services([
+          normalize_services([
               f"{role}={os.environ['RELEASE_' + role.upper() + '_HEALTH_URL']}"
               for role in ('api', 'worker', 'assistant', 'migration')
-          ])
-          if len({entry['url'] for entry in endpoints}) != len(endpoints):
-              raise SystemExit('Runtime probe URLs must be distinct')
+          ], backend=True)
           PY
       - name: Install the deployment key and pinned host identity
         env:

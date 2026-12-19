@@ -437,3 +437,16 @@ def test_scheduler_role_is_a_dedicated_system_worker_without_api():
     assert "scheduler:" in compose
     assert "ACCOUNTING_SERVICE_ROLE: scheduler" in compose
     assert "ACCOUNTING_SCHEDULER_DATABASE_URL" in compose
+
+
+@pytest.mark.parametrize("role", ["worker", "assistant", "migration"])
+def test_explicit_service_role_is_reported_even_with_api_image_default(monkeypatch, role):
+    monkeypatch.setattr(runner.os, "environ", configured(role) | {"ACCOUNTING_SERVICE_ROLE": "api"})
+    observed = []
+
+    def run(ready_callback):
+        observed.append(json.loads(ready_callback.__self__._body())["role"])
+
+    monkeypatch.setattr(runner, "importlib", SimpleNamespace(import_module=lambda name: SimpleNamespace(main=run)))
+    assert runner.main(["--role", role]) == 0
+    assert observed == [role]

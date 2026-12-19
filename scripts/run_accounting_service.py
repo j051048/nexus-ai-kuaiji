@@ -182,6 +182,9 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 1
+    # The image defaults to api. Keep the process identity in sync with CLI routing.
+    if args.role:
+        os.environ["ACCOUNTING_SERVICE_ROLE"] = role
     if role == "api":
         import uvicorn
 

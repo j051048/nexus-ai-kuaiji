@@ -1,0 +1,27 @@
+"""T24 isolation check for period comparisons. Synthetic reports only."""
+import json
+from test_directory import case
+from app.accounting.models import BookCreate
+from app.ledgers.models import PeriodCreate
+from app.observability.insights_extra import FirmInsightsExtraService
+
+def test_previous_amounts_must_follow_same_ledger(case):
+    expected={}
+    for i in [1,2]:
+        prior=case.service.create_book(case.actor,BookCreate(company_id=case.company['id'],name=f'同一单位第{i}套',period='2026-11'))['id']
+        current=case.service.ledgers.create_period(case.actor,prior,PeriodCreate(name=f'同一单位第{i}套-12',source_book_id=prior,period='2026-12',idempotency_key=f't24-ledger-{i}'))
+        with case.db.transaction(write=True,actor=case.actor) as conn:
+            for period,book,amount in [('2026-11',prior,10000*i),('2026-12',current['book_id'],10000*i+800)]:
+                row=conn.execute("SELECT ledger_id FROM ledger_periods WHERE book_id=?",(book,)).fetchone()
+                assert row['ledger_id']==current['ledger_id']
+                doc={'balance_sheet':{'assets':amount,'liabilities':0,'equity':amount,'items':[]},'profit_statement':{'revenue_cents':amount,'expense_cents':0,'profit_cents':amount,'items':[]},'cash_flow':{'closing_cash_cents':amount},'checks':{}}
+                conn.execute(
+                  "INSERT INTO report_runs(id,book_id,period,template_id,template_version,status,version,inputs_fingerprint,content_json,content_hash,created_by,created_at,mode,standard_kind,policy_version,policy_approver) "
+                  "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'formal','small_enterprise',1,?)",
+                  (f't24-test-{i}-{period}',book,period,'synthetic',1,'reviewed',1,'synthetic',json.dumps(doc),'synthetic',case.actor.user_id,f'{period}-28T0{i}:00:00+00:00',case.actor.user_id))
+        expected[current['book_id']]=(10000*i,800)
+    result=FirmInsightsExtraService(case.db).comparison(case.actor,'2026-12')['rows']
+    assert len(result)==2
+    actual={r['book_id']:(r['previous_revenue_cents'],r['revenue_delta_cents']) for r in result}
+    print("previous & change (cents) expected",sorted(expected.values()),"actual",sorted(actual.values()))
+    assert actual==expected

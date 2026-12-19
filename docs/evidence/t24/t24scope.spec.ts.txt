@@ -1,0 +1,21 @@
+import {expect,test} from '@playwright/test';
+for(const width of [1366,390]) test('筛选单位后进入单位明细应保留单位 '+width, async({page})=>{
+ await page.setViewportSize({width,height:width===390?844:768});
+ await page.goto('/workspace/insights');
+ const main=page.locator('main[aria-label="数据看板"]');
+ await expect(main.locator('.fb-sheet tbody tr').first()).toBeVisible();
+ const picker=main.getByRole('combobox',{name:'筛选单位'});
+ const names=await picker.locator('option').allTextContents();
+ expect(names.length).toBeGreaterThan(2);
+ const picked=names[names.length-1];
+ await picker.selectOption({label:picked});
+ await expect(main.locator('.fb-sheet tbody')).toContainText(picked);
+ await page.screenshot({path:'tmp_test/filter-'+width+'.png'});
+ await main.getByRole('button',{name:'单位明细',exact:true}).click();
+ const title=main.locator('section[aria-label*="财务情况"] h2');
+ await expect(title).toBeVisible();
+ const opened=await title.textContent();
+ await page.screenshot({path:'tmp_test/detail-'+width+'.png'});
+ console.log('scope',picked,opened);
+ expect(opened).toBe(picked);
+});
