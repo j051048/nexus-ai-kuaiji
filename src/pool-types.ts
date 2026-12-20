@@ -20,6 +20,12 @@ export const poolSourceTypes = [
   'automation',
   'tplus_export',
 ] as const;
+export function inspectionCaption(sourceLabel: string | undefined, text: string) {
+  return sourceLabel === '主动检查'
+    ? text.replace(/批次 [0-9a-f]{24}([0-9a-f]{8})\b/gi, '批次尾号 $1')
+    : text;
+}
+
 export type PoolSourceType = (typeof poolSourceTypes)[number];
 
 export const poolSourceLabels: Record<PoolSourceType, string> = {
@@ -165,7 +171,33 @@ export type PoolTraceDocument = {
 };
 
 export type PoolTrace = {
-  trace_type: 'document' | 'document_voucher' | 'case' | 'intelligence' | 'manual';
+  trace_type:
+    | 'document'
+    | 'document_voucher'
+    | 'case'
+    | 'intelligence'
+    | 'manual'
+    | 'connector_record'
+    | 'connector_error'
+    | 'writeoff'
+    | 'automation'
+    | 'tplus_export';
+  batch_id?: string;
+  batch_version?: number;
+  receipt_id?: string;
+  item_key?: string;
+  result_label?: string;
+  import_id?: string;
+  error_id?: string;
+  channel?: string;
+  row_number?: number;
+  data_row?: number;
+  file_id?: string;
+  filename?: string;
+  exception_id?: string;
+  line_id?: string;
+  task_type?: string;
+  suggestion_id?: string;
   available: boolean;
   label: string;
   record_id?: string;
@@ -194,6 +226,7 @@ export type PoolTrace = {
   event_description?: string;
   event_created_at?: string | null;
   source_ref?: string;
+  invoice_rows?: { batch_id: string; line: number; duplicate: boolean }[];
   detail?: string;
   document?: PoolTraceDocument;
 };
@@ -533,7 +566,19 @@ export function poolTraceSummary(trace: PoolTrace): string {
   } else if (trace.trace_type === 'intelligence') {
     if (trace.code) parts.push(trace.code);
     if (trace.event_description) parts.push(trace.event_description);
-  } else if (trace.trace_type === 'manual') {
+  } else if (trace.trace_type === 'tplus_export') {
+    if (trace.batch_version) parts.push('第 ' + trace.batch_version + ' 版');
+    if (trace.item_key) parts.push(trace.item_key);
+    if (trace.result_label) parts.push(trace.result_label);
+  } else if (trace.trace_type === 'connector_error' || trace.trace_type === 'connector_record') {
+    if (trace.row_number) parts.push('第 ' + trace.row_number + ' 行');
+    if (trace.source_ref) parts.push(trace.source_ref);
+    if (trace.state === 'resolved') parts.push('已处理，请复查');
+  } else if (trace.trace_type === 'writeoff') {
+    if (trace.filename) parts.push(trace.filename);
+    if (trace.data_row) parts.push('第 ' + trace.data_row + ' 条数据');
+    if (trace.source_ref) parts.push(trace.source_ref);
+  } else if (trace.trace_type === 'automation' || trace.trace_type === 'manual') {
     if (trace.source_ref) parts.push(trace.source_ref);
     if (trace.detail) parts.push(trace.detail);
   }
@@ -572,4 +617,38 @@ export function newIdempotencyKey(): string {
       ? crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   return `pool-${random}`.slice(0, 120);
+}
+
+/** These labels describe the next step. Only the source API can authorize access. */
+export function poolSourceAction(trace: PoolTrace, bookId: string) {
+  if (!trace.available || (trace.book_id && trace.book_id !== bookId)) return null;
+  const owner = trace.channel?.startsWith('bank_')
+    ? '出纳'
+    : trace.channel?.startsWith('tax_')
+      ? '税务会计'
+      : '核算会计';
+  switch (trace.trace_type) {
+    case 'connector_error':
+      return trace.error_id && trace.import_id ? { text: '核对导入错误行', owner } : null;
+    case 'connector_record':
+      return trace.record_id && trace.import_id ? { text: '查看导入原行', owner } : null;
+    case 'writeoff':
+      return trace.file_id && trace.exception_id ? { text: '核对银行记录', owner: '出纳' } : null;
+    case 'automation':
+      return trace.suggestion_id
+        ? { text: '核对建议依据', owner: trace.task_type === 'bank_match' ? '出纳' : '核算会计' }
+        : null;
+    case 'tplus_export':
+      return trace.batch_id && trace.batch_version && trace.receipt_id && trace.item_key
+        ? { text: '核对 T+ 回执差异', owner: '交付归档' }
+        : null;
+    case 'intelligence':
+      return trace.event_id ? { text: '核对识别结果和原件', owner: '核算会计' } : null;
+    case 'case':
+      return trace.case_id ? { text: '打开工单补件', owner: '工单经办人' } : null;
+    case 'manual':
+      return { text: '补充处理依据', owner: '经办人' };
+    default:
+      return null;
+  }
 }

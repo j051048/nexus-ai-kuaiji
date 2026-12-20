@@ -398,6 +398,9 @@ class LedgersService:
                     "rules_published": False,
                 },
             )
+            from ..exception_pool.inspections import schedule
+
+            schedule(conn, actor, {"id": target})
             return {"ledger_id": ledger["id"], "book_id": target, "replayed": False}
 
     def link_period(self, actor, book_id, request):

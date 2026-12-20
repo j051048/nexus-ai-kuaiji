@@ -13,6 +13,15 @@ function servers(config: PlaywrightTestConfig) {
   return config.webServer as Exclude<WebServer, unknown[]>[];
 }
 
+it('selects the project Python and checks the web stack before starting the API', async () => {
+  const { e2ePython } = await import('../scripts/e2e_runtime');
+  expect(e2ePython('win32', () => true)).toBe('.venv/Scripts/python.exe');
+  expect(e2ePython('linux', () => true)).toBe('.venv/bin/python');
+  expect(e2ePython('linux', () => false)).toBe('python');
+  const api = servers(await readPlaywrightConfig())[0];
+  expect(api.command).toContain('-I scripts/e2e_api.py app.main:app --app-dir nexus_backend');
+});
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();

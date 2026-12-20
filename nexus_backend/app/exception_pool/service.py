@@ -17,6 +17,7 @@ from ..accounting.access import AccessControl
 from ..accounting.domain import AccountingError, Actor
 from ..accounting.service import now
 from ..intelligence.service import IntelligenceService
+from .locators import source_locator
 from .models import (
     OPEN_STATUSES,
     POOL_ACTIONS,
@@ -124,10 +125,45 @@ class ExceptionPoolService:
             sql += " FOR UPDATE"
         return conn.execute(sql, (item_id,)).fetchone()
 
+    def _require_item_scope(self, conn, actor, row):
+        if row["firm_id"] != actor.firm_id:
+            raise AccountingError("异常不存在或无权访问", 404)
+        if row["book_id"]:
+            book = self.access.book(conn, actor, row["book_id"])
+            if book["company_id"] != row["company_id"] or (
+                row["dedup_key"].startswith("inspection:materials:")
+                and not book["permissions"]["edit"]
+            ):
+                raise AccountingError("异常不存在或无权访问", 404)
+
+    def visible_rows(self, conn, actor, rows):
+        """Apply the same book and material-request scope in listings and metrics."""
+        allowed = {}
+        for row in rows:
+            scope = (
+                row["firm_id"],
+                row["company_id"],
+                row["book_id"],
+                row["dedup_key"].startswith("inspection:materials:"),
+            )
+            if scope not in allowed:
+                try:
+                    self._require_item_scope(conn, actor, row)
+                    allowed[scope] = True
+                except AccountingError:
+                    allowed[scope] = False
+            if allowed[scope]:
+                yield row
+
     def _require_item(self, conn, item_id, for_update=False):
         row = self._fetch_item(conn, item_id, for_update=for_update)
         if row is None:
             raise AccountingError("异常不存在或无权访问", 404)
+        return row
+
+    def _require_visible_item(self, conn, actor, item_id, for_update=False):
+        row = self._require_item(conn, item_id, for_update=for_update)
+        self._require_item_scope(conn, actor, row)
         return row
 
     def _surviving_item(self, conn, item):
@@ -185,7 +221,7 @@ class ExceptionPoolService:
     def _item_company(self, actor, item_id):
         with self.db.transaction(actor=actor) as conn:
             self.access.require_user(conn, actor.user_id)
-            row = self._require_item(conn, item_id)
+            row = self._require_visible_item(conn, actor, item_id)
             self.access.company(conn, actor, row["company_id"])
             return row["company_id"]
 
@@ -219,7 +255,7 @@ class ExceptionPoolService:
         due = parse_timestamp(row["due_at"])
         return bool(due is not None and due < now_dt)
 
-    def _serialize_item(self, conn, row, now_dt, *, detail=False):
+    def _serialize_item(self, conn, row, now_dt, *, detail=False, actor=None):
         data = {
             "id": row["id"],
             "firm_id": row["firm_id"],
@@ -227,7 +263,9 @@ class ExceptionPoolService:
             "book_id": row["book_id"],
             "dedup_key": row["dedup_key"],
             "source_type": row["source_type"],
-            "source_type_label": POOL_SOURCE_TYPES.get(row["source_type"], row["source_type"]),
+            "source_type_label": "主动检查"
+            if row["dedup_key"].startswith("inspection:")
+            else POOL_SOURCE_TYPES.get(row["source_type"], row["source_type"]),
             "source_id": row["source_id"],
             "source_ref": row["source_ref"],
             "title": row["title"],
@@ -282,9 +320,13 @@ class ExceptionPoolService:
             sources_view = [
                 self._source_view(conn, source, merged_from_item_id=None) for source in sources
             ]
-            traces = [self._source_trace(conn, source) for source in sources]
+            traces = [self._source_trace(conn, source, row) for source in sources]
             merged_items = []
             for merged in merged_rows:
+                try:
+                    self._require_item_scope(conn, actor, merged)
+                except AccountingError:
+                    continue
                 merged_sources = conn.execute(
                     "SELECT * FROM exception_pool_sources WHERE item_id = ? ORDER BY linked_at, id",
                     (merged["id"],),
@@ -293,10 +335,12 @@ class ExceptionPoolService:
                     sources_view.append(
                         self._source_view(conn, source, merged_from_item_id=merged["id"])
                     )
-                    trace = self._source_trace(conn, source)
+                    trace = self._source_trace(conn, source, merged)
                     trace["merged_from_item_id"] = merged["id"]
                     traces.append(trace)
-                merged_items.append(self._serialize_item(conn, merged, now_dt, detail=True))
+                merged_items.append(
+                    self._serialize_item(conn, merged, now_dt, detail=True, actor=actor)
+                )
             data["sources"] = sources_view
             data["traces"] = traces
             data["merged_items"] = merged_items
@@ -324,9 +368,9 @@ class ExceptionPoolService:
             "item_id": source["item_id"],
             "merged_from_item_id": merged_from_item_id,
             "source_type": source["source_type"],
-            "source_type_label": POOL_SOURCE_TYPES.get(
-                source["source_type"], source["source_type"]
-            ),
+            "source_type_label": "主动检查"
+            if source["source_id"].startswith("inspection:")
+            else POOL_SOURCE_TYPES.get(source["source_type"], source["source_type"]),
             "source_id": source["source_id"],
             "source_ref": source["source_ref"],
             "detail": source["detail"],
@@ -348,7 +392,7 @@ class ExceptionPoolService:
             "book_id": row["document_book_id"],
         }
 
-    def _source_trace(self, conn, source):
+    def _source_trace(self, conn, source, item):
         kind = source["source_type"]
         firm_id = source["firm_id"]
         company_id = source["company_id"]
@@ -513,17 +557,52 @@ class ExceptionPoolService:
                 "period": row["period"],
                 "book_id": row["batch_book_id"],
             }
-        return {
-            "trace_type": "manual",
-            "available": True,
-            "label": "人工登记",
-            "source_ref": source["source_ref"],
-            "detail": source["detail"],
-        }
+        if kind == "manual" and source["source_id"].startswith("inspection:"):
+            trace = {
+                "trace_type": "manual",
+                "available": True,
+                "label": "主动检查",
+                "source_ref": source["source_ref"],
+                "detail": source["detail"],
+            }
+            if source["source_id"].startswith("inspection:invoice:"):
+                from .inspection_rules import matching_invoice_rows
+
+                trace["invoice_rows"] = matching_invoice_rows(
+                    conn, item["book_id"], source["source_id"], source["source_ref"]
+                )
+            if (
+                item["dedup_key"].startswith("inspection:materials:")
+                and item["dedup_key"] == source["source_id"]
+            ):
+                row = conn.execute(
+                    "SELECT id,title,due_on FROM material_requests WHERE id=? AND book_id=? AND firm_id=? AND company_id=?",
+                    (
+                        source["source_id"].removeprefix("inspection:materials:"),
+                        item["book_id"],
+                        firm_id,
+                        company_id,
+                    ),
+                ).fetchone()
+                if row:
+                    trace.update(
+                        material_id=row["id"],
+                        detail=f"{row['title']} · 截止 {row['due_on']} · {source['detail']}",
+                    )
+            return trace
+        if kind == "manual" and item["dedup_key"].startswith("manual:"):
+            return {
+                "trace_type": "manual",
+                "available": True,
+                "label": "人工登记",
+                "source_ref": source["source_ref"],
+                "detail": source["detail"],
+            }
+        return source_locator(conn, source, item["book_id"])
 
     def _detail_in_tx(self, conn, actor, item, now_dt=None):
         now_dt = now_dt or datetime.now(timezone.utc)
-        detail = self._serialize_item(conn, item, now_dt, detail=True)
+        detail = self._serialize_item(conn, item, now_dt, detail=True, actor=actor)
         manageable = self._can_manage(conn, actor, item["company_id"])
         is_assignee = item["assignee_id"] == actor.user_id
         merged_into = item["merged_into"]
@@ -552,6 +631,10 @@ class ExceptionPoolService:
         if merged_into:
             target = self._fetch_item(conn, merged_into)
             if target is not None:
+                try:
+                    self._require_item_scope(conn, actor, target)
+                except AccountingError:
+                    return detail
                 detail["merged_target"] = {
                     "id": target["id"],
                     "title": target["title"],
@@ -592,6 +675,7 @@ class ExceptionPoolService:
         q=None,
         limit=20,
         offset=0,
+        source_id=None,
     ):
         if type(limit) is not int or not 1 <= limit <= 100 or type(offset) is not int or offset < 0:
             raise AccountingError("分页参数无效")
@@ -626,13 +710,32 @@ class ExceptionPoolService:
             for column, value in (
                 ("book_id", book_id),
                 ("status", status),
-                ("source_type", source_type),
+                ("source_type", None if source_id else source_type),
                 ("category", category),
                 ("assignee_id", assignee_id),
             ):
                 if value:
                     parts.append(f"{column} = ?")
                     values.append(value)
+            if source_id:
+                if not source_type or not company_id:
+                    raise AccountingError("请指定来源单位与类型")
+                # Match the actual relation, including secondary sources of a merged item.
+                # Findings use the event identifier followed by ':' and the check code.
+                if source_type == "intelligence":
+                    condition = "substr(s.source_id,1,?)=?"
+                    args = [len(source_id) + 1, source_id + ":"]
+                else:
+                    condition = "s.source_id=?"
+                    args = [source_id]
+                parts.append(
+                    "EXISTS (SELECT 1 FROM exception_pool_sources s "
+                    "WHERE s.item_id=exception_pool_items.id AND s.firm_id=exception_pool_items.firm_id "
+                    "AND s.company_id=exception_pool_items.company_id AND s.source_type=? AND "
+                    + condition
+                    + ")"
+                )
+                values.extend([source_type, *args])
             if q:
                 like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
                 parts.append("(title LIKE ? ESCAPE '\\' OR source_ref LIKE ? ESCAPE '\\')")
@@ -644,7 +747,7 @@ class ExceptionPoolService:
                 tuple(values),
             ).fetchall()
             items = []
-            for row in rows:
+            for row in self.visible_rows(conn, actor, rows):
                 is_overdue = self._is_overdue(row, now_dt)
                 if overdue and not is_overdue:
                     continue
@@ -674,7 +777,7 @@ class ExceptionPoolService:
     def get(self, actor, item_id):
         with self.db.transaction(actor=actor) as conn:
             self.access.require_user(conn, actor.user_id)
-            row = self._require_item(conn, item_id)
+            row = self._require_visible_item(conn, actor, item_id)
             self.access.company(conn, actor, row["company_id"])
             return self._detail_in_tx(conn, actor, row)
 
@@ -945,7 +1048,8 @@ class ExceptionPoolService:
                 "collected",
                 actor,
                 at,
-                note=f"汇聚自{POOL_SOURCE_TYPES.get(source['source_type'], source['source_type'])}：{source['source_ref']}",
+                note=source.get("collection_note")
+                or f"汇聚自{POOL_SOURCE_TYPES.get(source['source_type'], source['source_type'])}：{source['source_ref']}",
                 from_status=None,
                 to_status="open",
                 payload={
@@ -1056,6 +1160,10 @@ class ExceptionPoolService:
                 if not self._can_manage(conn, actor, company):
                     warnings.append(f"{company}: 缺少异常池管理权限，已跳过")
                     continue
+                if book_id:
+                    from .inspections import schedule
+
+                    schedule(conn, actor, self.access.book(conn, actor, book_id))
                 sources = self._document_sources(conn, actor.firm_id, company, book_id, actor)
                 sources.extend(self._case_sources(conn, actor.firm_id, company, book_id))
                 intelligence_sources = self._intelligence_sources(
@@ -1221,7 +1329,7 @@ class ExceptionPoolService:
             self.access.require_user(conn, actor.user_id)
             self.access.company(conn, actor, company_id)
             self._require_manage(conn, actor, company_id)
-            row = self._require_item(conn, item_id, for_update=True)
+            row = self._require_visible_item(conn, actor, item_id, for_update=True)
             self._check_version(row, payload.expected_version)
             self._check_manual_item(row)
             if row["status"] == "resolved":
@@ -1270,7 +1378,7 @@ class ExceptionPoolService:
         ) as conn:
             self.access.require_user(conn, actor.user_id)
             self.access.company(conn, actor, company_id)
-            row = self._require_item(conn, item_id, for_update=True)
+            row = self._require_visible_item(conn, actor, item_id, for_update=True)
             self._check_version(row, payload.expected_version)
             self._check_manual_item(row)
             if row["status"] != "open":
@@ -1313,7 +1421,7 @@ class ExceptionPoolService:
         ) as conn:
             self.access.require_user(conn, actor.user_id)
             self.access.company(conn, actor, company_id)
-            row = self._require_item(conn, item_id, for_update=True)
+            row = self._require_visible_item(conn, actor, item_id, for_update=True)
             self._check_version(row, payload.expected_version)
             self._check_manual_item(row)
             if row["status"] not in ("open", "acknowledged"):
@@ -1352,7 +1460,7 @@ class ExceptionPoolService:
         ) as conn:
             self.access.require_user(conn, actor.user_id)
             self.access.company(conn, actor, company_id)
-            row = self._require_item(conn, item_id, for_update=True)
+            row = self._require_visible_item(conn, actor, item_id, for_update=True)
             self._check_version(row, payload.expected_version)
             conn.execute(
                 "UPDATE exception_pool_items SET version = version + 1, updated_by = ?, "
@@ -1381,7 +1489,7 @@ class ExceptionPoolService:
         ) as conn:
             self.access.require_user(conn, actor.user_id)
             self.access.company(conn, actor, company_id)
-            row = self._require_item(conn, item_id, for_update=True)
+            row = self._require_visible_item(conn, actor, item_id, for_update=True)
             self._check_version(row, payload.expected_version)
             self._check_manual_item(row)
             if row["status"] == "resolved":
@@ -1440,7 +1548,7 @@ class ExceptionPoolService:
             self.access.require_user(conn, actor.user_id)
             self.access.company(conn, actor, company_id)
             self._require_manage(conn, actor, company_id)
-            row = self._require_item(conn, item_id, for_update=True)
+            row = self._require_visible_item(conn, actor, item_id, for_update=True)
             self._check_version(row, payload.expected_version)
             self._check_manual_item(row)
             if row["status"] != "resolved":
@@ -1492,7 +1600,7 @@ class ExceptionPoolService:
             self.access.require_user(conn, actor.user_id)
             self.access.company(conn, actor, company_id)
             self._require_manage(conn, actor, company_id)
-            target = self._require_item(conn, item_id, for_update=True)
+            target = self._require_visible_item(conn, actor, item_id, for_update=True)
             self._check_version(target, payload.expected_version)
             self._check_manual_item(target)
             if target["merged_into"]:
@@ -1510,6 +1618,7 @@ class ExceptionPoolService:
                 or duplicate["company_id"] != target["company_id"]
             ):
                 raise AccountingError("被合并的异常不存在或不属于同一企业", 404)
+            self._require_item_scope(conn, actor, duplicate)
             self._check_version(duplicate, payload.duplicate_version)
             if duplicate["merged_into"]:
                 raise AccountingError("该异常已被合并，不能重复合并", 409)

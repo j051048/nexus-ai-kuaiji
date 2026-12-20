@@ -36,7 +36,7 @@ export function TaxReadinessList({ data }: { data: FilingReadiness | null }) {
         ))}
       </ul>
       <p className="tax-readiness-note">
-        这里只反映内部底稿与复核状态；外部办理结果需人工登记，登记前一律视为「未申报」。
+        这里只反映内部底稿与复核状态。外部办理结果需人工登记，请核对实际回执。
       </p>
     </section>
   );

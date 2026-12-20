@@ -1,3 +1,4 @@
+import { PoolSourceLink } from './PoolItemLink';
 import { formatTaskAmount } from './workspace-types';
 import './desk-density.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,7 +16,6 @@ import {
   Plus,
   RefreshCw,
   Send,
-  ShieldCheck,
   Trash2,
   Upload,
   Undo2,
@@ -81,8 +81,6 @@ import {
   type DocumentTodoItem,
   type DocumentTodoListResponse,
   type DocumentType,
-  type DocumentVoucherRole,
-  type DocumentVoucherRoleList,
   type DocumentVoucherView,
   type DocumentsJumpTarget,
   type DocumentVoucherBatchKind,
@@ -95,7 +93,7 @@ import {
   visibleDemoBusinessMenus,
 } from './documents-types';
 import { LedgersWorkbench } from './LedgersWorkbench';
-import { ExceptionPoolWorkbench } from './ExceptionPoolWorkbench';
+import { ExceptionPoolWorkbench, type PoolPosition } from './ExceptionPoolWorkbench';
 import { ConnectorsWorkbench } from './ConnectorsWorkbench';
 import { AutomationWorkbench } from './AutomationWorkbench';
 import { TplusWorkbench } from './TplusWorkbench';
@@ -107,8 +105,9 @@ import { AgentEvaluationWorkbench } from './AgentEvaluationWorkbench';
 import { MonthEvidence } from './MonthEvidence';
 import { VoucherReconciliationPanel } from './VoucherReconciliationPanel';
 import { ledgerSections, type LedgerSection } from './ledgers-types';
-import type { Book, Member, Session, Workbench } from './types';
+import type { Book, Session, Workbench } from './types';
 import { attachmentForm, prepareDirectUpload } from './upload-client';
+import { VoucherRolesPanel } from './VoucherRolesPanel';
 import './documents-workbench.css';
 
 type EditorState = { mode: 'create' } | { mode: 'edit'; version: number };
@@ -116,12 +115,6 @@ type EditorState = { mode: 'create' } | { mode: 'edit'; version: number };
 const PAGE_SIZE = 20;
 const MAX_ATTACHMENT_FILE_BYTES = 10 * 1024 * 1024;
 const EMPTY_VOUCHER_PERMISSIONS = { voucher_prepare: false, voucher_review: false };
-
-function voucherRoleLabel(value: string): string {
-  if (value === 'voucher_maker') return '凭证制单';
-  if (value === 'voucher_reviewer') return '凭证复核';
-  return value || '—';
-}
 
 function bookLabel(book: Book): string {
   const company = book.company_name?.trim() || book.name;
@@ -606,264 +599,6 @@ function EvidenceAttachments({
   );
 }
 
-function VoucherRolesPanel({ session, bookId }: { session: Session; bookId: string }) {
-  const [roles, setRoles] = useState<DocumentVoucherRoleList | null>(null);
-  const [members, setMembers] = useState<Member<string>[]>([]);
-  const [roleUserId, setRoleUserId] = useState('');
-  const [roleValue, setRoleValue] = useState('voucher_maker');
-  const [grantReason, setGrantReason] = useState('');
-  const [revokeReason, setRevokeReason] = useState('');
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [revision, setRevision] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setRoles(null);
-    setMembers([]);
-    api<DocumentVoucherRoleList>(`/books/${bookId}/document-voucher-roles`, session, {
-      signal: controller.signal,
-    })
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        setRoles(data);
-        setError('');
-      })
-      .catch((failure) => {
-        if (!controller.signal.aborted) setError(errorMessage(failure));
-      });
-    return () => controller.abort();
-  }, [bookId, revision, session]);
-
-  useEffect(() => {
-    if (!roles?.can_grant) {
-      setMembers([]);
-      setRoleUserId('');
-      return;
-    }
-    const controller = new AbortController();
-    api<{ members: Member<string>[] }>(`/books/${bookId}/members`, session, {
-      signal: controller.signal,
-    })
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        setMembers(data.members);
-        setRoleUserId((current) =>
-          data.members.some((member) => member.user_id === current)
-            ? current
-            : (data.members[0]?.user_id ?? ''),
-        );
-      })
-      .catch((failure) => {
-        if (!controller.signal.aborted) setError(errorMessage(failure));
-      });
-    return () => controller.abort();
-  }, [bookId, roles?.can_grant, session]);
-
-  const supportedRoles = roles?.roles_supported?.length
-    ? roles.roles_supported
-    : [
-        { value: 'voucher_maker', label: '凭证制单' },
-        { value: 'voucher_reviewer', label: '凭证复核' },
-      ];
-  const selectedRole = supportedRoles.some((role) => role.value === roleValue)
-    ? roleValue
-    : (supportedRoles[0]?.value ?? 'voucher_maker');
-  const activeRoles = roles?.roles.filter((role) => role.state === 'active') ?? [];
-
-  async function grant() {
-    if (!roleUserId) {
-      setError('请选择要授予凭证岗位的账套成员。');
-      return;
-    }
-    if (grantReason.trim().length < 3) {
-      setError('岗位授权理由不少于 3 个字。');
-      return;
-    }
-    setBusy(true);
-    setError('');
-    setNotice('');
-    try {
-      const roleLabel =
-        supportedRoles.find((role) => role.value === selectedRole)?.label ??
-        voucherRoleLabel(selectedRole);
-      await api<DocumentVoucherRole>(
-        `/books/${bookId}/document-voucher-roles/${encodeURIComponent(roleUserId)}`,
-        session,
-        { method: 'PUT', body: { role: selectedRole, reason: grantReason.trim() } },
-      );
-      setGrantReason('');
-      setNotice(`已授予${roleLabel}岗位。`);
-      setRevision((value) => value + 1);
-    } catch (failure) {
-      setError(errorMessage(failure));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function revoke(role: DocumentVoucherRole) {
-    if (revokeReason.trim().length < 3) {
-      setError('撤销理由不少于 3 个字。');
-      return;
-    }
-    setBusy(true);
-    setError('');
-    setNotice('');
-    try {
-      await api<DocumentVoucherRole>(
-        `/books/${bookId}/document-voucher-roles/${encodeURIComponent(role.id)}/revoke`,
-        session,
-        { method: 'POST', body: { reason: revokeReason.trim() } },
-      );
-      setRevokeReason('');
-      setNotice(`已撤销${role.user_name || role.user_id}的${voucherRoleLabel(role.role)}岗位。`);
-      setRevision((value) => value + 1);
-    } catch (failure) {
-      setError(errorMessage(failure));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <details className="dw-roles">
-      <summary>
-        <span className="dw-roles-title">
-          <ShieldCheck size={15} aria-hidden="true" /> 单据凭证岗位授权
-        </span>
-        <span className="dw-count">{activeRoles.length} 项生效</span>
-      </summary>
-      <div className="dw-roles-body">
-        <p className="dw-hint">
-          单据生成凭证和红冲采用独立岗位授权，与账套通用编辑/复核权限同时生效。授权只追加记录，撤销保留历史。
-        </p>
-        {!roles && !error ? <p className="dw-hint">正在读取凭证岗位…</p> : null}
-        {error ? (
-          <p className="dw-form-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {notice ? (
-          <p className="dw-note" role="status">
-            {notice}
-          </p>
-        ) : null}
-        {roles?.can_grant ? (
-          <div className="dw-role-form">
-            <label className="dw-field">
-              <span>账套成员</span>
-              <select
-                aria-label="选择凭证岗位成员"
-                value={roleUserId}
-                disabled={busy || !members.length}
-                onChange={(event) => setRoleUserId(event.target.value)}
-              >
-                {members.length ? (
-                  members.map((member) => (
-                    <option key={member.user_id} value={member.user_id}>
-                      {member.name}（{member.role}）
-                    </option>
-                  ))
-                ) : (
-                  <option value="">暂无可授权成员</option>
-                )}
-              </select>
-            </label>
-            <label className="dw-field">
-              <span>授予岗位</span>
-              <select
-                aria-label="选择授予的凭证岗位"
-                value={selectedRole}
-                disabled={busy}
-                onChange={(event) => setRoleValue(event.target.value)}
-              >
-                {supportedRoles.map((role) => (
-                  <option key={role.value} value={role.value}>
-                    {role.label || voucherRoleLabel(role.value)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="dw-field dw-role-reason">
-              <span>授权理由（不少于 3 个字）</span>
-              <input
-                type="text"
-                aria-label="岗位授权理由"
-                value={grantReason}
-                maxLength={1000}
-                placeholder="例如：负责 10 月单据生成凭证"
-                disabled={busy}
-                onChange={(event) => setGrantReason(event.target.value)}
-              />
-            </label>
-            <button
-              type="button"
-              className="dw-button dw-primary"
-              disabled={busy || !roleUserId}
-              onClick={() => void grant()}
-            >
-              <ShieldCheck size={14} aria-hidden="true" /> 授予岗位
-            </button>
-          </div>
-        ) : roles ? (
-          <p className="dw-hint">仅账套管理者可以授予或撤销凭证岗位。</p>
-        ) : null}
-        {roles?.roles.length ? (
-          <ul className="dw-role-list" aria-label="单据凭证岗位列表">
-            {roles.roles.map((role) => (
-              <li
-                key={role.id}
-                className={`dw-role${role.state === 'active' ? '' : ' is-revoked'}`}
-              >
-                <div className="dw-role-main">
-                  <strong>{role.user_name || role.user_id}</strong>
-                  <span className="dw-role-badge">{voucherRoleLabel(role.role)}</span>
-                  <span className={`dw-role-state is-${role.state}`}>
-                    {role.state === 'active' ? '生效中' : '已撤销'}
-                  </span>
-                </div>
-                <small>
-                  理由：{role.reason || '—'} · 授予 {formatDocumentTime(role.granted_at)}
-                  {role.revoked_at ? ` · 撤销 ${formatDocumentTime(role.revoked_at)}` : ''}
-                </small>
-                {role.state === 'active' && roles.can_grant ? (
-                  <button
-                    type="button"
-                    className="dw-button dw-danger"
-                    disabled={busy}
-                    aria-label={`撤销 ${role.user_name || role.user_id} 的 ${voucherRoleLabel(role.role)}岗位`}
-                    onClick={() => void revoke(role)}
-                  >
-                    <Ban size={13} aria-hidden="true" /> 撤销
-                  </button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        ) : roles ? (
-          <p className="dw-hint">尚未配置单据凭证岗位。</p>
-        ) : null}
-        {roles?.can_grant && activeRoles.length ? (
-          <label className="dw-field dw-role-reason">
-            <span>撤销理由（不少于 3 个字）</span>
-            <input
-              type="text"
-              aria-label="撤销岗位理由"
-              value={revokeReason}
-              maxLength={1000}
-              placeholder="请填写撤销原因，再点击对应成员的撤销按钮"
-              disabled={busy}
-              onChange={(event) => setRevokeReason(event.target.value)}
-            />
-          </label>
-        ) : null}
-      </div>
-    </details>
-  );
-}
-
 export function DocumentsWorkbench({
   session,
   onNavigate,
@@ -874,7 +609,9 @@ export function DocumentsWorkbench({
   initialTarget,
   onDocumentScope,
   onReturnDesk,
+  onBusyChange,
 }: {
+  onBusyChange?: (busy: boolean) => void;
   onDocumentScope?: (
     book: Book | undefined,
     section: string,
@@ -902,6 +639,24 @@ export function DocumentsWorkbench({
   const [bookSearch, setBookSearch] = useState('');
   const [books, setBooks] = useState<Book[]>([]);
   const [bookId, setBookId] = useState('');
+  const [poolOrigin, setPoolOrigin] = useState<PoolPosition>();
+  const [poolResume, setPoolResume] = useState<PoolPosition | undefined>(() =>
+    entry?.bookId && entry.poolItemId
+      ? {
+          scope: session.scope_key,
+          bookId: entry.bookId,
+          selectedId: entry.poolItemId,
+          focusDetail: true,
+          statusFilter: 'all',
+          sourceFilter: 'all',
+          overdueOnly: false,
+          mineOnly: false,
+          keyword: '',
+          appliedKeyword: '',
+          offset: 0,
+        }
+      : undefined,
+  );
   const [fleetJump, setFleetJump] = useState<{ book: string; id: string } | null>(null);
   const [requestedSection, setRequestedSection] = useState<LedgerSection>(() => {
     if (initialTarget?.section && ledgerSections.some((s) => s.id === initialTarget.section))
@@ -943,6 +698,8 @@ export function DocumentsWorkbench({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [selectedId, setSelectedId] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [detailLoading, setDetailLoading] = useState(false);
   const [detail, setDetail] = useState<DocumentDetail | null>(null);
   const detailPanel = useRef<HTMLDivElement>(null);
   const selectedTab = useRef<HTMLButtonElement>(null);
@@ -955,8 +712,15 @@ export function DocumentsWorkbench({
     if (item.right > bounds.right || item.left < bounds.left)
       strip.scrollLeft += item.left - bounds.left - 10;
   }, [section]);
+  const lookupFailure = !!(
+    entry?.lookupEntry &&
+    selectedId &&
+    !detail &&
+    !detailLoading &&
+    actionError
+  );
   useEffect(() => {
-    if (!detail?.id || section !== 'documents') return;
+    if ((!detail?.id && !lookupFailure) || section !== 'documents') return;
     const frame = requestAnimationFrame(() => {
       const panel = detailPanel.current;
       if (!panel) return;
@@ -965,16 +729,14 @@ export function DocumentsWorkbench({
         panel.scrollIntoView({ block: 'start' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [detail?.id, section]);
+  }, [detail?.id, section, lookupFailure]);
   const [detailRevision, setDetailRevision] = useState(0);
-  const [detailLoading, setDetailLoading] = useState(false);
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [draft, setDraft] = useState<DocumentFormDraft>(() => emptyDocumentDraft(''));
   const [formError, setFormError] = useState('');
   const [actionNote, setActionNote] = useState('');
   const [voucherNote, setVoucherNote] = useState('');
   const [voucherError, setVoucherError] = useState('');
-  const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
   const [listMode, setListMode] = useState<'all' | 'todos' | 'reconcile'>('all');
   const [todos, setTodos] = useState<DocumentTodoListResponse | null>(null);
@@ -1009,6 +771,11 @@ export function DocumentsWorkbench({
   const [exceptionError, setExceptionError] = useState('');
   const [exceptionNotice, setExceptionNotice] = useState('');
   const [exceptionBusy, setExceptionBusy] = useState(false);
+  const editing = !!editor || busy || exceptionBusy || batchBusy || voucherBatchBusy;
+  useEffect(() => {
+    onBusyChange?.(editing);
+    return () => onBusyChange?.(false);
+  }, [editing, onBusyChange]);
 
   const selectedBook = useMemo(() => books.find((book) => book.id === bookId), [books, bookId]);
   const demoMenus = visibleDemoBusinessMenus({ canOpenAccounting, canOpenOperations }).filter(
@@ -1030,11 +797,12 @@ export function DocumentsWorkbench({
   const reversalPreparedByMe = detail?.vouchers?.reversal?.prepared_by === session.user_id;
   const canReviewGeneration = voucherActions.reviewGeneration && !generationPreparedByMe;
   const canReviewReversal = voucherActions.reviewReversal && !reversalPreparedByMe;
+  // A posted voucher has no pending action. Lack of permission to start an
+  // optional reversal does not mean the posting or the reviewer's setup failed.
   const voucherPermissionBlocked =
     detail?.status === 'approved' &&
     ((stateVoucherActions.generate && !voucherActions.generate) ||
       (stateVoucherActions.reviewGeneration && !voucherActions.reviewGeneration) ||
-      (stateVoucherActions.reverse && !voucherActions.reverse) ||
       (stateVoucherActions.reviewReversal && !voucherActions.reviewReversal));
   const todoPeriodValid = todoPeriod === '' || /^20\d{2}-(0[1-9]|1[0-2])$/.test(todoPeriod);
   const companyOptions = useMemo(() => {
@@ -1086,18 +854,24 @@ export function DocumentsWorkbench({
           if (!data.pagination?.has_more || !data.books.length) break;
         }
         const wanted = currentBookId.current;
+        const choices = result.filter(
+          (b) =>
+            (!entry?.bookId || entry.bookId === b.id) &&
+            (!entry?.companyId || entry.companyId === b.company_id) &&
+            (!entry?.period || entry.period === b.period),
+        );
+        const choose = !wanted && entry?.fromDesk && choices.length > 1;
         const found = wanted
           ? result.find((b) => b.id === wanted)
-          : result.find(
-              (b) =>
-                (!entry?.bookId || entry.bookId === b.id) &&
-                (!entry?.companyId || entry.companyId === b.company_id) &&
-                (!entry?.period || entry.period === b.period),
-            );
+          : choose
+            ? undefined
+            : choices[0];
         setEntryError('');
         setBooks(result);
         setBookId(found?.id ?? '');
-        if (!found && (wanted || entry?.bookId || entry?.companyId || entry?.period)) {
+        if (choose) {
+          setEntryError('当前有多个账套，请先选择本次办理的单位和期间。');
+        } else if (!found && (wanted || entry?.bookId || entry?.companyId || entry?.period)) {
           setEntryError('指定账套或期间已不可用，请核对授权后重新选择。');
           setSelectedId('');
           setDetail(null);
@@ -1202,10 +976,17 @@ export function DocumentsWorkbench({
         if (
           data.id !== selectedId ||
           data.book_id !== bookId ||
+          (entry?.lookupEntry &&
+            expected.current &&
+            (data.company_id !== entry.companyId || data.period !== entry.period)) ||
           (expected.current && String(data.version) !== expected.current)
         ) {
           setDetail(null);
-          setActionError('单据版本或账套已变化，请返回待办重新核对。');
+          setActionError(
+            entry?.lookupEntry
+              ? '单据版本或账套已变化，请重新查找后核对。'
+              : '单据版本或账套已变化，请返回待办重新核对。',
+          );
           return;
         }
         expected.current = undefined;
@@ -1223,7 +1004,7 @@ export function DocumentsWorkbench({
         if (!controller.signal.aborted) setDetailLoading(false);
       });
     return () => controller.abort();
-  }, [bookId, selectedId, detailRevision, session]);
+  }, [bookId, selectedId, detailRevision, session, entry]);
 
   useEffect(() => {
     if (listMode !== 'todos') return;
@@ -1867,7 +1648,13 @@ export function DocumentsWorkbench({
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <section className="dw" aria-label="业务单据">
+    <section
+      className="dw"
+      aria-label="业务单据"
+      data-work-book={selectedBook?.id}
+      data-work-source="business"
+      data-work-busy={busy || exceptionBusy}
+    >
       <header className="dw-header">
         <div>
           <p className="dw-eyebrow">单据处理与台账</p>
@@ -1921,6 +1708,21 @@ export function DocumentsWorkbench({
           当前岗位无法办理所选业务，请切换到有权岗位。
         </p>
       )}
+      {poolOrigin?.bookId === bookId &&
+        poolOrigin.scope === session.scope_key &&
+        (section === 'documents' || section === 'arrears') && (
+          <button
+            type="button"
+            className="dw-button"
+            onClick={() => {
+              setPoolResume(poolOrigin);
+              setPoolOrigin(undefined);
+              setRequestedSection('exceptions');
+            }}
+          >
+            返回异常并复查
+          </button>
+        )}
       <div className="dw-switch">
         <nav className="dw-tabs" aria-label="台账分区">
           {visibleAreas.map((area) => (
@@ -1946,7 +1748,11 @@ export function DocumentsWorkbench({
                     className={section === item.id ? 'dw-chip is-active' : 'dw-chip'}
                     title={item.hint}
                     disabled={!!editor}
-                    onClick={() => setRequestedSection(item.id)}
+                    onClick={() => {
+                      setPoolOrigin(undefined);
+                      setPoolResume(undefined);
+                      setRequestedSection(item.id);
+                    }}
                   >
                     {item.label}
                   </button>
@@ -1961,7 +1767,11 @@ export function DocumentsWorkbench({
             aria-label="全部台账分区"
             value={section}
             disabled={!!editor}
-            onChange={(event) => setRequestedSection(event.target.value as LedgerSection)}
+            onChange={(event) => {
+              setPoolOrigin(undefined);
+              setPoolResume(undefined);
+              setRequestedSection(event.target.value as LedgerSection);
+            }}
           >
             {visibleAreas.map((area) => (
               <optgroup key={area.id} label={area.label}>
@@ -2575,7 +2385,11 @@ export function DocumentsWorkbench({
                   ) : !bookId ? (
                     <div className="dw-empty">
                       <FileText size={22} aria-hidden="true" />
-                      <p>当前没有可用账套。请先在“总账与凭证”中创建账套。</p>
+                      <p>
+                        {books.length
+                          ? '请先选择办理账套。'
+                          : '当前没有可用账套。请先在“总账与凭证”中创建账套。'}
+                      </p>
                     </div>
                   ) : !list || list.items.length === 0 ? (
                     <div className="dw-empty">
@@ -2931,6 +2745,12 @@ export function DocumentsWorkbench({
                   </div>
 
                   <dl className="dw-meta">
+                    {entry?.lookupEntry && selectedBook && (
+                      <div className="dw-meta-wide">
+                        <dt>单位</dt>
+                        <dd>{selectedBook.company_name || selectedBook.name}</dd>
+                      </div>
+                    )}
                     <div>
                       <dt>单据日期</dt>
                       <dd>{detail.document_date}</dd>
@@ -3043,7 +2863,15 @@ export function DocumentsWorkbench({
                     onChanged={refreshAfterEvidence}
                   />
 
-                  <div className="dw-exceptions" id="dw-exceptions">
+                  <div
+                    className="dw-exceptions"
+                    id="dw-exceptions"
+                    data-work-book={selectedBook?.id}
+                    data-work-source="business"
+                    data-work-complexity="exception"
+                    data-work-activity="supplement"
+                    data-work-busy={exceptionBusy}
+                  >
                     <h3>异常记录</h3>
                     {(detail.exceptions ?? []).length ? (
                       <ul className="dw-exception-list">
@@ -3053,6 +2881,12 @@ export function DocumentsWorkbench({
                               {documentExceptionCategoryLabel(record.category)}
                             </span>{' '}
                             <strong>{record.reason}</strong>
+                            <PoolSourceLink
+                              session={session}
+                              companyId={selectedBook?.company_id}
+                              kind="document"
+                              sourceId={record.id}
+                            />
                             <small>
                               {record.registered_by} · {formatDocumentTime(record.registered_at)}
                             </small>
@@ -3120,7 +2954,15 @@ export function DocumentsWorkbench({
                   detail.status === 'reversed' ||
                   detail.vouchers?.generation ||
                   detail.vouchers?.reversal ? (
-                    <div className="dw-vouchers">
+                    <div
+                      className="dw-vouchers"
+                      data-work-book={selectedBook?.id}
+                      data-work-source="voucher"
+                      data-work-activity={
+                        canReviewGeneration || canReviewReversal ? 'review' : 'prepare'
+                      }
+                      data-work-busy={busy}
+                    >
                       <h3>凭证与红冲</h3>
                       {detail.status === 'approved' ? (
                         <p className="dw-voucher-hint">
@@ -3416,7 +3258,8 @@ export function DocumentsWorkbench({
                             <time>{formatDocumentTime(event.created_at)}</time>
                           </div>
                           <small>
-                            {event.from_status || '—'} → {event.to_status || '—'} · 操作人{' '}
+                            {documentStatusLabel(event.from_status || '—')} →{' '}
+                            {documentStatusLabel(event.to_status || '—')} · 操作人{' '}
                             <span title={event.actor_id}>{shortActorLabel(event.actor_id)}</span>
                             {event.note ? ` · ${event.note}` : ''}
                           </small>
@@ -3426,7 +3269,7 @@ export function DocumentsWorkbench({
                   </div>
                 </div>
               ) : (
-                <div className="dw-panel dw-panel-empty">
+                <div className="dw-panel dw-panel-empty" ref={detailPanel} tabIndex={-1}>
                   {detailLoading ? (
                     <p>正在加载单据…</p>
                   ) : selectedId && actionError ? (
@@ -3472,7 +3315,10 @@ export function DocumentsWorkbench({
           books={books}
           bookId={bookId}
           onBookChange={changeBook}
-          onOpenDocument={(documentId, fleet) => {
+          resume={poolResume}
+          onOpenDocument={(documentId, fleet, position) => {
+            setPoolOrigin(position);
+            setPoolResume(undefined);
             if (fleet) {
               setFleetJump({ book: bookId, id: documentId });
               setRequestedSection('arrears');
@@ -3498,13 +3344,24 @@ export function DocumentsWorkbench({
         />
       ) : section === 'automation' ? (
         <AutomationWorkbench
+          onOpenDocument={(id) => {
+            selectDocument({ id });
+            setRequestedSection('documents');
+            setDetailRevision((value) => value + 1);
+          }}
           session={session}
           books={books}
           bookId={bookId}
           onBookChange={changeBook}
         />
       ) : section === 'tplus' ? (
-        <TplusWorkbench session={session} books={books} bookId={bookId} onBookChange={changeBook} />
+        <TplusWorkbench
+          initialTab={entry?.tplusTab}
+          session={session}
+          books={books}
+          bookId={bookId}
+          onBookChange={changeBook}
+        />
       ) : section === 'tax' ? (
         <TaxWorkbench session={session} books={books} bookId={bookId} onBookChange={changeBook} />
       ) : section === 'analytics' ? (

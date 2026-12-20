@@ -13,6 +13,7 @@ import {
 import type { EfficiencyOverview, WorkActivity, WorkSession } from './efficiency-helpers';
 import './efficiency.css';
 import { EfficiencyPortfolio } from './EfficiencyPortfolio';
+import { ObservedWork } from './ObservedWork';
 
 const encoded = encodeURIComponent;
 const message = (error: unknown) =>
@@ -150,6 +151,7 @@ function BookEfficiencyWorkbench({
       try {
         await action();
         if (active.current && captured === scopeRef.current) await load();
+        return true;
       } catch (failure) {
         if (active.current && captured === scopeRef.current) {
           await load();
@@ -226,7 +228,7 @@ function BookEfficiencyWorkbench({
           <p className="eyebrow">人工投入与工时统计</p>
           <h1>用真实处理时间，衡量自动化。</h1>
           <p className="page-description">
-            主动开始、暂停和完成计时；未计时的工作不推算，等待员工补件单独记录。
+            可查看自动记录，或为其他工作手动计时。未计时的工作不推算，等待员工补件单独记录。
           </p>
         </div>
         <div className="efficiency-actions">
@@ -251,11 +253,25 @@ function BookEfficiencyWorkbench({
           {error}
         </p>
       )}
+      {bookId && overview?.observed && (
+        <ObservedWork
+          disabled={busy || loading}
+          observed={overview.observed}
+          onSave={async (entry) =>
+            !!(await run(() =>
+              api('/efficiency/observations', session, {
+                method: 'POST',
+                body: { book_id: bookId, ...entry },
+              }),
+            ))
+          }
+        />
+      )}
       <section className="efficiency-timer" aria-label="人工工作计时">
         <div className="efficiency-clock">
           <Timer size={25} />
           <div>
-            <span>{current ? workStates[current.state] : '尚未开启'}</span>
+            <span>手动计时 · {current ? workStates[current.state] : '尚未开启'}</span>
             <strong>{durationLabel(current?.credited_seconds ?? 0)}</strong>
             <small>仅展示服务器已确认时间</small>
           </div>
@@ -335,7 +351,7 @@ function BookEfficiencyWorkbench({
         <>
           <section className="efficiency-summary" aria-label="账套效率统计">
             <article>
-              <span>明确记录的人工时间</span>
+              <span>手动计时（已确认）</span>
               <strong>
                 {overview.pilot.human_seconds === null
                   ? '暂无计时样本'

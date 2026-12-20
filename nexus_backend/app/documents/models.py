@@ -100,6 +100,11 @@ def canonical_payload(payload: dict) -> str:
     return text
 
 
+class DocumentNumberLookup(InputModel):
+    number: StrictStr = Field(pattern=r"^记-2[0-9]{3}(0[1-9]|1[0-2])-[0-9]{4,18}$")
+    offset: int = Field(default=0, strict=True, ge=0, le=1_000_000)
+
+
 class DocumentLineInput(InputModel):
     summary: StrictStr = Field(min_length=1, max_length=200)
     account_code: StrictStr = Field(default="", max_length=40)

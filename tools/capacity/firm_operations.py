@@ -104,7 +104,6 @@ def run(config, major, out, companies=200, seconds=60, mixed=False):
     from tools.capacity import dcp10_capacity as seed_tool
     from c01_bank_fixture import reviewed_export_draft
     from test_monthly_delivery_postgres import package_case
-    from pytest import MonkeyPatch
 
     if (
         type(companies) is not int
@@ -189,8 +188,7 @@ def run(config, major, out, companies=200, seconds=60, mixed=False):
             )
             # Existing acceptance fixture interleaves real applicability after
             # opening approval and before report/close; no guard is bypassed.
-            with MonkeyPatch.context() as patch:
-                package_case.__wrapped__(c, patch)
+            package_case.__wrapped__(c)
             if number % 25 == 0:
                 print(
                     json.dumps({"phase": phase, "prepared": number + 1, "total": companies}),

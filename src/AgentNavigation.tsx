@@ -253,6 +253,7 @@ export function AgentNavigation({
             onAccess={onAccess}
             close={() => setMobileOpen(false)}
             expand={() => setMobileOpen(true)}
+            onHome={() => go('home')}
           />
         )}
         <details className={finance ? 'finance-more' : 'plain-nav'} open={!finance || undefined}>

@@ -1,10 +1,13 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { DraftLines } from './DraftPaths';
+import { inspectionCaption } from './pool-types';
 import { AutomationWorkbench } from './AutomationWorkbench';
 import {
   automationDocumentTypes,
   automationRateText,
+  suggestionHeading,
   automationReasonText,
   automationSuggestionStatusTone,
   automationSuggestionsQuery,
@@ -39,6 +42,58 @@ const book: Book = {
 };
 
 describe('C7/C8 自动化建议工作台', () => {
+  it('同名单位与账套只展示一次，异名账套保留名称', () => {
+    const title = (name: string) =>
+      renderToStaticMarkup(
+        createElement(AutomationWorkbench, {
+          session,
+          books: [{ ...book, name }],
+          bookId: book.id,
+          onBookChange: () => undefined,
+        }),
+      );
+    expect(title('虚构公司')).toContain('虚构公司 · 2026-10');
+    expect(title('虚构公司')).not.toContain('虚构公司 · 虚构公司');
+    expect(title('主账套')).toContain('虚构公司 · 主账套 · 2026-10');
+  });
+  it('含税收入建议标题说明价税合计和不含税金额，不把原提示的净额当作应收', () => {
+    const title = '收入确认单草稿建议：合成甲 1000.00';
+    const document = { document_type: 'income_confirmation', counterparty: '合成甲' };
+    const fields = { amount_cents: 100000, tax_cents: 13000, total_cents: 113000 };
+    expect(suggestionHeading({ title, payload: { document, fields } })).toBe(
+      '收入确认单草稿建议：合成甲 · 价税合计 ¥1130.00（不含税 ¥1000.00，税额 ¥130.00）',
+    );
+    expect(
+      suggestionHeading({ title, payload: { document, fields: { ...fields, total_cents: null } } }),
+    ).not.toContain('¥');
+    expect(suggestionHeading({ title: '请人工核对', payload: { document: null, fields } })).toBe(
+      '请人工核对',
+    );
+  });
+  it('确认建议前可以直接复核借贷科目和金额，不补造异常行', () => {
+    const html = renderToStaticMarkup(
+      createElement(DraftLines, {
+        document: {
+          lines: [
+            { direction: 'debit', account_code: '1122', amount: '100.00' },
+            { direction: 'credit', account_code: '6001', amount: '100.00' },
+            { direction: 'other', account_code: '0000', amount: '0.00' },
+          ],
+        },
+      }),
+    );
+    expect(html).toContain('借方 1122');
+    expect(html).toContain('贷方 6001');
+    expect(html.match(/100.00/g)).toHaveLength(2);
+    expect(html).not.toContain('0000');
+  });
+  it('巡检标题保留行号与批次尾号，普通来源按原样显示', () => {
+    const raw = '第 3 行 · 批次 0123456789abcdef0123456789abcdef，发票代码与号码重复';
+    expect(inspectionCaption('主动检查', raw)).toBe(
+      '第 3 行 · 批次尾号 89abcdef，发票代码与号码重复',
+    );
+    expect(inspectionCaption('人工登记', raw)).toBe(raw);
+  });
   it('在业务单据登记“自动化建议”分区并保持三分区任务类型与已确认单据类型', () => {
     expect(ledgerSections.some((item) => item.id === 'automation')).toBe(true);
     expect(automationTaskTypes).toEqual([
@@ -116,9 +171,12 @@ describe('C7/C8 自动化建议工作台', () => {
         onBookChange: () => undefined,
       }),
     );
-    expect(html).toContain('运行单据分类（L2）');
+    expect(html).toContain('来源单号');
+    expect(html).toContain('核对单据并生成建议');
     expect(html).toContain('运行银行流水精确匹配建议（L2）');
     expect(html).toContain('运行发票转凭证建议（L2）');
+    expect(html).toContain('选择发票批次');
+    expect(html).not.toContain('发票导入批次 ID');
     expect(html).toContain('失败不自动重发');
   });
 });

@@ -26,50 +26,72 @@ export interface TaxFiling {
   } | null;
 }
 
-export function parseFilings(raw: unknown): TaxFiling[] {
-  const list = Array.isArray((raw as { filings?: unknown })?.filings)
-    ? (raw as { filings: unknown[] }).filings
-    : [];
-  const rows: TaxFiling[] = [];
-  for (const item of list) {
-    if (!item || typeof item !== 'object') continue;
-    const row = item as Record<string, unknown>;
-    if (row.status !== 'filed' && row.status !== 'paid') continue;
-    if (typeof row.external_ref !== 'string' || !row.external_ref) continue;
-    const attachment = row.attachment as Record<string, unknown> | null | undefined;
-    rows.push({
-      id: typeof row.id === 'string' ? row.id : '',
-      period: typeof row.period === 'string' ? row.period : '',
-      kind: typeof row.kind === 'string' ? row.kind : '',
-      kind_label: typeof row.kind_label === 'string' ? row.kind_label : '税种',
-      status: row.status,
-      status_label: typeof row.status_label === 'string' ? row.status_label : row.status,
-      external_ref: row.external_ref,
-      occurred_at: typeof row.occurred_at === 'string' ? row.occurred_at : '',
-      amount_cents: typeof row.amount_cents === 'number' ? row.amount_cents : 0,
-      evidence_note: typeof row.evidence_note === 'string' ? row.evidence_note : '',
-      entry_kind:
-        row.entry_kind === 'correction' || row.entry_kind === 'void'
-          ? row.entry_kind
-          : 'registration',
-      supersedes_id: typeof row.supersedes_id === 'string' ? row.supersedes_id : null,
-      correction_reason: typeof row.correction_reason === 'string' ? row.correction_reason : '',
-      workpaper_version: typeof row.workpaper_version === 'number' ? row.workpaper_version : null,
-      workpaper_status: typeof row.workpaper_status === 'string' ? row.workpaper_status : null,
-      amount_check: typeof row.amount_check === 'string' ? row.amount_check : 'no_workpaper',
-      current: row.current !== false,
-      attachment:
-        attachment && typeof attachment.id === 'string'
-          ? {
-              id: attachment.id,
-              filename: typeof attachment.filename === 'string' ? attachment.filename : '回执原件',
-              sha256: typeof attachment.sha256 === 'string' ? attachment.sha256 : '',
-              size_bytes: typeof attachment.size_bytes === 'number' ? attachment.size_bytes : 0,
-            }
-          : null,
-    });
+// Reject the entire list if any record is unreadable. Dropping a row can hide
+// a correction or make an existing registration look like a new one.
+export function parseFilings(raw: unknown, bookId?: string, period?: string): TaxFiling[] {
+  const page = raw as { book_id?: unknown; period?: unknown; filings?: unknown } | null;
+  if (
+    !Array.isArray(page?.filings) ||
+    (bookId !== undefined && page.book_id !== bookId) ||
+    (period !== undefined && page.period !== period)
+  ) {
+    throw new Error('办理记录范围或格式异常');
   }
-  return rows;
+  const ids = new Set<string>();
+  return page.filings.map((item: unknown) => {
+    const row = item as Partial<TaxFiling> | null;
+    const a = row?.attachment;
+    if (
+      !row ||
+      typeof row.id !== 'string' ||
+      !row.id ||
+      ids.has(row.id) ||
+      typeof row.period !== 'string' ||
+      !/^20\d{2}-(0[1-9]|1[0-2])$/.test(row.period) ||
+      (period !== undefined && row.period !== period) ||
+      (row.kind !== 'vat' && row.kind !== 'surtax') ||
+      (row.status !== 'filed' && row.status !== 'paid') ||
+      (row.entry_kind !== 'registration' &&
+        row.entry_kind !== 'correction' &&
+        row.entry_kind !== 'void') ||
+      typeof row.current !== 'boolean' ||
+      (row.current && row.entry_kind === 'void') ||
+      typeof row.external_ref !== 'string' ||
+      !row.external_ref.trim() ||
+      typeof row.occurred_at !== 'string' ||
+      typeof row.amount_cents !== 'number' ||
+      !Number.isSafeInteger(row.amount_cents) ||
+      row.amount_cents < 0 ||
+      (row.amount_check !== 'match' &&
+        row.amount_check !== 'mismatch' &&
+        row.amount_check !== 'no_workpaper') ||
+      (row.workpaper_version !== null &&
+        (!Number.isSafeInteger(row.workpaper_version) ||
+          !row.workpaper_version ||
+          row.workpaper_version < 1)) ||
+      (row.workpaper_status !== null && typeof row.workpaper_status !== 'string') ||
+      (row.supersedes_id !== null && typeof row.supersedes_id !== 'string') ||
+      typeof row.correction_reason !== 'string' ||
+      typeof row.evidence_note !== 'string' ||
+      (a !== null &&
+        (!a ||
+          typeof a.id !== 'string' ||
+          !a.id ||
+          typeof a.filename !== 'string' ||
+          typeof a.sha256 !== 'string' ||
+          !/^[a-f0-9]{64}$/i.test(a.sha256) ||
+          !Number.isSafeInteger(a.size_bytes) ||
+          a.size_bytes < 1))
+    ) {
+      throw new Error('办理记录不完整，请重新读取');
+    }
+    ids.add(row.id);
+    return {
+      ...row,
+      kind_label: row.kind === 'vat' ? '增值税' : '附加税费',
+      status_label: row.status === 'paid' ? '已缴款' : '已申报',
+    } as TaxFiling;
+  });
 }
 
 export function formatYuan(cents: number): string {

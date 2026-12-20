@@ -41,23 +41,48 @@ class SubledgerService:
             raise AccountingError("账套未关联长期账套", 409)
         return book, ledger["ledger_id"]
 
-    def _remaining(self, conn, item_id, as_of=None):
-        allocation_sql = (
-            "SELECT COALESCE(SUM(a.amount_cents),0) FROM subledger_allocations a WHERE a.item_id=? "
+    @staticmethod
+    def _settlements(conn, item_id, as_of=None):
+        # A red voucher cancels the receivable. It must never be reported as
+        # cash collected. Use the same mapping as the period bridge.
+        query = (
+            "SELECT COALESCE((SELECT SUM(a.amount_cents) FROM subledger_allocations a "
+            "WHERE a.item_id=i.id AND NOT EXISTS(SELECT 1 FROM subledger_allocation_reversals r "
+            "WHERE r.allocation_id=a.id"
         )
-        reversal_sql = (
-            "SELECT COALESCE(SUM(a.amount_cents),0) FROM subledger_allocations a "
-            "JOIN subledger_allocation_reversals r ON r.allocation_id=a.id "
-            "WHERE a.item_id=? "
-        )
-        params = [item_id]
+        params = []
         if as_of:
-            allocation_sql += "AND a.allocated_on<=? "
-            reversal_sql += "AND SUBSTR(r.created_at,1,10)<=? "
+            query += " AND SUBSTR(r.created_at,1,10)<=?"
             params.append(as_of)
-        allocated = conn.execute(allocation_sql, tuple(params)).fetchone()[0]
-        reversed_amount = conn.execute(reversal_sql, tuple(params)).fetchone()[0]
-        return int(allocated) - int(reversed_amount)
+        query += ")"
+        if as_of:
+            query += " AND a.allocated_on<=?"
+            params.append(as_of)
+        query += (
+            "),0), CASE WHEN i.source_kind='voucher' AND EXISTS (SELECT 1 FROM "
+            "c01_income_receivables ar WHERE ar.item_id=i.id AND ar.book_id=i.book_id "
+            "AND ar.reversed_on IS NOT NULL"
+        )
+        if as_of:
+            query += " AND ar.reversed_on<=?"
+            params.append(as_of)
+        query += ") THEN i.amount_cents ELSE 0 END FROM subledger_items i WHERE i.id=?"
+        row = conn.execute(query, (*params, item_id)).fetchone()
+        if not row:
+            raise AccountingError("未结事项不存在", 404)
+        return int(row[0]), int(row[1])
+
+    def _remaining(self, conn, item_id, as_of=None):
+        # Legacy callers subtract this value from the original amount.
+        return sum(self._settlements(conn, item_id, as_of))
+
+    def _balance(self, conn, item, as_of=None):
+        allocated, cancelled = self._settlements(conn, item["id"], as_of)
+        return {
+            "status": "cancelled" if cancelled else item["status"],
+            "allocated_cents": allocated,
+            "remaining_cents": int(item["amount_cents"]) - allocated - cancelled,
+        }
 
     def _control_state(self, conn, ledger_id, period):
         period = period[:7]
@@ -292,92 +317,104 @@ class SubledgerService:
 
     def create_item(self, actor, request: OpenItemCreate):
         with self.db.transaction(write=True, actor=actor) as conn:
-            book, ledger_id = self._book(conn, actor, request.book_id, write=True)
-            if date.fromisoformat(request.original_date).strftime("%Y-%m") > book["period"]:
-                raise AccountingError("未结事项原始日期不能晚于当前账套期末", 422)
-            state = self._control_state(conn, ledger_id, request.original_date)
-            if not state or state["status"] != "configured":
-                raise AccountingError("控制科目配置待确认，不能新建子账事项", 409)
-            configs = self._control_configs(conn, ledger_id, request.kind, request.original_date)
-            if not configs:
-                raise AccountingError("当前期间缺少该子账类型的控制科目配置", 409)
-            matched = next(
-                (
-                    row
-                    for row in configs
-                    if row["control_account_id"] == request.control_account_id
-                    and int(row["control_account_version"]) == request.control_account_version
-                ),
-                None,
-            )
-            if not matched:
-                raise AccountingError("控制科目未在核算配置中声明或版本不匹配", 409)
-            from .auxiliary import validate_auxiliary_entities
+            if request.source_id:
+                self._book(conn, actor, request.book_id, write=True)
+                if conn.execute(
+                    "SELECT 1 FROM c01_income_receivables i JOIN connector_records r ON r.id=i.record_id "
+                    "WHERE i.book_id=? AND ? IN (i.voucher_id,i.document_id,i.record_id,r.external_key)",
+                    (request.book_id, request.source_id),
+                ).fetchone():
+                    raise AccountingError("该出管应收已有往来记录，不能重复挂账", 409)
+            return self._create_item(conn, actor, request)
 
-            auxiliary = validate_auxiliary_entities(
-                conn,
-                book,
-                json.loads(matched["required_aux_json"] or "[]"),
-                request.aux,
-                request.counterparty_id,
-            )
-            account = conn.execute(
-                "SELECT a.current_version,v.code,v.name,v.is_leaf FROM ledger_accounts a "
-                "JOIN ledger_account_versions v ON v.account_id=a.id AND v.version=? "
-                "WHERE a.id=? AND a.ledger_id=?",
-                (request.control_account_version, request.control_account_id, ledger_id),
-            ).fetchone()
-            if not account or int(account["current_version"]) != request.control_account_version:
-                raise AccountingError("控制科目版本已变化或不属于当前账套", 409)
-            if not account["is_leaf"]:
-                raise AccountingError("控制科目必须是末级科目", 422)
-            party = conn.execute(
-                "SELECT 1 FROM company_master_entities WHERE id=? AND firm_id=? "
-                "AND company_id=? AND kind='counterparty' AND active=1",
-                (request.counterparty_id, book["firm_id"], book["company_id"]),
-            ).fetchone()
-            if not party:
-                raise AccountingError("往来方不存在、停用或不属于本企业", 404)
-            item_id = uuid4().hex
-            conn.execute(
-                "INSERT INTO subledger_items(id,firm_id,company_id,ledger_id,book_id,period,kind,"
-                "counterparty_id,control_account_id,control_account_version,original_date,due_date,"
-                "amount_cents,source_kind,source_id,source_version,status,aux_json,created_by,created_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open',?,?,?)",
-                (
-                    item_id,
-                    book["firm_id"],
-                    book["company_id"],
-                    ledger_id,
-                    book["id"],
-                    book["period"],
-                    request.kind,
-                    request.counterparty_id,
-                    request.control_account_id,
-                    request.control_account_version,
-                    request.original_date,
-                    request.due_date,
-                    money_to_cents(request.amount),
-                    request.source_kind,
-                    request.source_id,
-                    request.source_version,
-                    json.dumps(auxiliary, ensure_ascii=False, sort_keys=True),
-                    actor.user_id,
-                    now(),
-                ),
-            )
-            self._audit(
-                conn,
-                actor,
-                book["id"],
-                "subledger.item.create",
+    def _create_item(self, conn, actor, request: OpenItemCreate):
+        """Record an item on the same transaction as its reviewed source."""
+        book, ledger_id = self._book(conn, actor, request.book_id, write=True)
+        if date.fromisoformat(request.original_date).strftime("%Y-%m") > book["period"]:
+            raise AccountingError("未结事项原始日期不能晚于当前账套期末", 422)
+        state = self._control_state(conn, ledger_id, request.original_date)
+        if not state or state["status"] != "configured":
+            raise AccountingError("控制科目配置待确认，不能新建子账事项", 409)
+        configs = self._control_configs(conn, ledger_id, request.kind, request.original_date)
+        if not configs:
+            raise AccountingError("当前期间缺少该子账类型的控制科目配置", 409)
+        matched = next(
+            (
+                row
+                for row in configs
+                if row["control_account_id"] == request.control_account_id
+                and int(row["control_account_version"]) == request.control_account_version
+            ),
+            None,
+        )
+        if not matched:
+            raise AccountingError("控制科目未在核算配置中声明或版本不匹配", 409)
+        from .auxiliary import validate_auxiliary_entities
+
+        auxiliary = validate_auxiliary_entities(
+            conn,
+            book,
+            json.loads(matched["required_aux_json"] or "[]"),
+            request.aux,
+            request.counterparty_id,
+        )
+        account = conn.execute(
+            "SELECT a.current_version,v.code,v.name,v.is_leaf FROM ledger_accounts a "
+            "JOIN ledger_account_versions v ON v.account_id=a.id AND v.version=? "
+            "WHERE a.id=? AND a.ledger_id=?",
+            (request.control_account_version, request.control_account_id, ledger_id),
+        ).fetchone()
+        if not account or int(account["current_version"]) != request.control_account_version:
+            raise AccountingError("控制科目版本已变化或不属于当前账套", 409)
+        if not account["is_leaf"]:
+            raise AccountingError("控制科目必须是末级科目", 422)
+        party = conn.execute(
+            "SELECT 1 FROM company_master_entities WHERE id=? AND firm_id=? "
+            "AND company_id=? AND kind='counterparty' AND active=1",
+            (request.counterparty_id, book["firm_id"], book["company_id"]),
+        ).fetchone()
+        if not party:
+            raise AccountingError("往来方不存在、停用或不属于本企业", 404)
+        item_id = uuid4().hex
+        conn.execute(
+            "INSERT INTO subledger_items(id,firm_id,company_id,ledger_id,book_id,period,kind,"
+            "counterparty_id,control_account_id,control_account_version,original_date,due_date,"
+            "amount_cents,source_kind,source_id,source_version,status,aux_json,created_by,created_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open',?,?,?)",
+            (
                 item_id,
-                {
-                    "kind": request.kind,
-                    "amount_cents": money_to_cents(request.amount),
-                },
-            )
-            return self._item_view(conn, item_id)
+                book["firm_id"],
+                book["company_id"],
+                ledger_id,
+                book["id"],
+                book["period"],
+                request.kind,
+                request.counterparty_id,
+                request.control_account_id,
+                request.control_account_version,
+                request.original_date,
+                request.due_date,
+                money_to_cents(request.amount),
+                request.source_kind,
+                request.source_id,
+                request.source_version,
+                json.dumps(auxiliary, ensure_ascii=False, sort_keys=True),
+                actor.user_id,
+                now(),
+            ),
+        )
+        self._audit(
+            conn,
+            actor,
+            book["id"],
+            "subledger.item.create",
+            item_id,
+            {
+                "kind": request.kind,
+                "amount_cents": money_to_cents(request.amount),
+            },
+        )
+        return self._item_view(conn, item_id)
 
     def _item_view(self, conn, item_id):
         row = conn.execute("SELECT * FROM subledger_items WHERE id=?", (item_id,)).fetchone()
@@ -385,8 +422,7 @@ class SubledgerService:
             raise AccountingError("未结事项不存在", 404)
         result = dict(row)
         result["aux"] = json.loads(result.get("aux_json") or "{}")
-        result["allocated_cents"] = self._remaining(conn, item_id)
-        result["remaining_cents"] = int(row["amount_cents"]) - result["allocated_cents"]
+        result.update(self._balance(conn, row))
         return result
 
     def list_items(self, actor, book_id, kind=None, as_of=None):
@@ -407,9 +443,7 @@ class SubledgerService:
                 if as_of and row["original_date"] > as_of:
                     continue
                 value = dict(row)
-                allocated = self._remaining(conn, row["id"], as_of)
-                value["allocated_cents"] = allocated
-                value["remaining_cents"] = int(row["amount_cents"]) - allocated
+                value.update(self._balance(conn, row, as_of))
                 result.append(value)
             return result
 

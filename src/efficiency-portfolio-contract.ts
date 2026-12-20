@@ -1,4 +1,5 @@
 import type { EfficiencyPortfolioPage } from './EfficiencyPortfolio';
+import { readObserved } from './work-observations';
 
 /** Validate the complete page before displaying any enterprise measurements. */
 export function parseEfficiencyPortfolio(
@@ -63,6 +64,14 @@ export function parseEfficiencyPortfolio(
       company_name: text(item.company_name),
       period: request.period,
       books,
+      ...(item.observed === undefined
+        ? {}
+        : {
+            observed: readObserved(
+              item.observed,
+              books.map((b) => b.book_id),
+            ),
+          }),
       ...total,
     };
   });

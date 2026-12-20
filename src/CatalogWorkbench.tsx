@@ -13,7 +13,6 @@ import {
 import { api } from './api';
 import {
   auxiliaryLabels,
-  businessTypeLabels,
   categoryLabels,
   chartImportText,
   parseAccountImport,
@@ -30,6 +29,7 @@ import type {
 } from './catalog-types';
 import type { Session } from './types';
 import CatalogSheetEditor from './CatalogSheetEditor';
+import { CopyReview, ruleLabel } from './TemplateReuse';
 import './catalog.css';
 
 const FoundationPanel = lazy(() => import('./FoundationPanel'));
@@ -110,7 +110,18 @@ export function CatalogWorkbench({
   const path = `/books/${encoded(bookId)}/catalog`;
   useEffect(() => {
     active.current = true;
+    const invalidate = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== session.scope_key) return;
+      generation.current += 1;
+      setCatalog(null);
+      setLoading(false);
+      setEditor(null);
+      setNotice('');
+      setError('当前授权可能已变更，请读取最新配置。');
+    };
+    window.addEventListener('accounting:forbidden', invalidate);
     return () => {
+      window.removeEventListener('accounting:forbidden', invalidate);
       active.current = false;
       generation.current += 1;
     };
@@ -242,6 +253,37 @@ export function CatalogWorkbench({
       }
     } catch (failure) {
       if (current()) setError(failureMessage(failure));
+    } finally {
+      locked.current = false;
+      if (current()) setBusy(false);
+    }
+  }
+  async function review(template: CatalogTemplate, approve: boolean, reason: string) {
+    if (locked.current || !catalog?.can_manage || !template.copy_review?.can_review) return;
+    const current = () => active.current && target === targetRef.current;
+    locked.current = true;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api(path + '/templates/' + encoded(template.id) + '/review', session, {
+        method: 'POST',
+        body: { approve, reason, expected_version: template.version },
+      });
+      if (current()) {
+        await load();
+        if (current()) {
+          setNotice(
+            approve ? '已审核并启用。仅后续制单使用，既有凭证不变。' : '已退回，模板保持停用。',
+          );
+          onChanged?.();
+        }
+      }
+    } catch (failure) {
+      if (current()) {
+        setCatalog(null);
+        setError(failureMessage(failure));
+      }
     } finally {
       locked.current = false;
       if (current()) setBusy(false);
@@ -493,21 +535,16 @@ export function CatalogWorkbench({
                   {catalog.templates.map((template) => (
                     <article key={template.id}>
                       <div>
-                        <strong>{template.name}</strong>
+                        <strong>
+                          {template.copy_review
+                            ? '复用候选 · ' + template.lines[0].account_code
+                            : template.name}
+                        </strong>
                         <span className={`badge ${template.active ? 'approved' : 'exception'}`}>
                           {template.active ? '启用' : '停用'} · v{template.version}
                         </span>
                       </div>
-                      <p>
-                        {businessTypeLabels[template.business_type]} ·{' '}
-                        {template.direction === 'income' ? '收入' : '支出'} ·{' '}
-                        {template.category ?? '全部费用类别'} ·{' '}
-                        {template.payment_status === 'paid'
-                          ? '已付款'
-                          : template.payment_status === 'unpaid'
-                            ? '未付款'
-                            : '全部付款状态'}
-                      </p>
+                      <p>{ruleLabel(template)}</p>
                       <div className="catalog-formula">
                         {template.lines.map((line, index) => (
                           <span key={index}>
@@ -522,15 +559,23 @@ export function CatalogWorkbench({
                           </span>
                         ))}
                       </div>
-                      {catalog.can_manage && (
-                        <button
-                          className="text-button"
-                          onClick={() =>
-                            openEditor({ kind: 'template', template }, templateText(template))
-                          }
-                        >
-                          查看并修订模板
-                        </button>
+                      {template.copy_review ? (
+                        <CopyReview
+                          review={template.copy_review}
+                          busy={busy || loading}
+                          onDecide={(approve, reason) => void review(template, approve, reason)}
+                        />
+                      ) : (
+                        catalog.can_manage && (
+                          <button
+                            className="text-button"
+                            onClick={() =>
+                              openEditor({ kind: 'template', template }, templateText(template))
+                            }
+                          >
+                            查看并修订模板
+                          </button>
+                        )
                       )}
                     </article>
                   ))}

@@ -616,6 +616,9 @@ class DocumentService:
             if document is None:
                 raise AccountingError("单据已不可用", 409)
             self._check_receivable(conn, actor, document)
+            from ..subledger.income import register_posted_receivable
+
+            register_posted_receivable(self.db, conn, actor, document, voucher_id)
         updated = conn.execute(
             "UPDATE accounting_document_vouchers SET voucher_id=? "
             "WHERE id=? AND voucher_id IS NULL",
@@ -876,6 +879,52 @@ class DocumentService:
             book = self.access.book(conn, actor, book_id, "read")
             row = self._require_document(conn, book, document_id)
             return self._detail(conn, row)
+
+    def lookup_number(self, actor, number: str, *, offset: int = 0):
+        """Find matching documents in the shared centre, including completed items.
+
+        Number sequences are per company and period. Never collapse equal numbers
+        or use a number as a global object identifier. Return only routing fields.
+        """
+        with self.db.transaction(actor=actor) as conn:
+            rows = conn.execute(
+                """SELECT d.id AS document_id,d.document_no,d.document_type,d.status,
+                          d.version,d.book_id,d.company_id,d.period,b.name AS book_name,
+                          c.name AS company_name,m.role AS firm_role,a.role AS book_role
+                   FROM accounting_documents d
+                   JOIN books b ON b.id=d.book_id AND b.company_id=d.company_id
+                       AND b.firm_id=d.firm_id AND b.period=d.period
+                   JOIN companies c ON c.id=b.company_id AND c.status='active'
+                   JOIN firm_clients fc ON fc.company_id=b.company_id
+                       AND fc.firm_id=b.firm_id AND fc.status='active'
+                   JOIN memberships m ON m.firm_id=b.firm_id AND m.user_id=?
+                   JOIN users u ON u.id=m.user_id AND u.active=1
+                   LEFT JOIN effective_book_access a ON a.book_id=b.id
+                       AND a.firm_id=b.firm_id AND a.user_id=m.user_id
+                   WHERE d.firm_id=? AND d.document_no=?
+                       AND (a.role IS NOT NULL OR m.role IN ('owner','admin'))
+                   ORDER BY c.name,b.name,d.id LIMIT 21 OFFSET ?""",
+                (actor.user_id, actor.firm_id, number, offset),
+            ).fetchall()
+            matches = []
+            for row in rows:
+                if not self.access.permissions(row["firm_role"], row["book_role"], None)["read"]:
+                    continue
+                matches.append(
+                    {
+                        "document_id": row["document_id"],
+                        "document_no": row["document_no"],
+                        "version": row["version"],
+                        "company_id": row["company_id"],
+                        "company_name": row["company_name"],
+                        "book_id": row["book_id"],
+                        "book_name": row["book_name"],
+                        "period": row["period"],
+                        "type_label": DOCUMENT_TYPES[row["document_type"]],
+                        "status_label": STATUS_LABELS[row["status"]],
+                    }
+                )
+            return {"items": matches[:20], "has_more": len(matches) > 20}
 
     def todos(
         self,
@@ -1406,6 +1455,9 @@ class DocumentService:
             )
             row = self._require_document(conn, book, document_id)
             result = self._detail(conn, row)
+            from ..automation.draft_control import compare
+
+            compare(conn, actor, book, row, result["lines"])
         self._emit_metric_safe(
             actor,
             "document_approved" if approve else "document_rejected",

@@ -64,6 +64,7 @@ describe('invoice accrual eligibility', () => {
 
   it('accepts a complete unmatched invoice', () => {
     expect(invoiceAccrualEligible(ready)).toBe(true);
+    expect(invoiceAccrualEligible({ ...ready, payment_overlap: true })).toBe(false);
   });
 
   it.each([

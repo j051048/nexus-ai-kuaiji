@@ -37,7 +37,18 @@ for (const width of [1365, 390]) {
     await palette.getByLabel('查找企业或工作入口', { exact: true }).fill(tag);
     await palette.getByRole('button').filter({ hasText: name }).click();
     await expect(palette).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp('book=' + book.id));
+    const selector = page.locator('details.book-focus-selector');
+    const summary = selector.locator(':scope > summary');
+    await expect(summary).toBeVisible();
+    if ((await selector.getAttribute('open')) === null) await summary.click();
+    await expect(summary).toContainText(name);
     await expect(page.getByRole('listitem').filter({ hasText: name })).toBeVisible();
+    await expect(selector.getByRole('listitem').filter({ hasText: name })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page).toHaveURL(new RegExp('book=' + book.id));
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
       true,
     );

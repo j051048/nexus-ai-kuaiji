@@ -19,6 +19,21 @@ CHANNELS = {
     "weaver_oa_paid": "泛微 OA 已付款清单",
     "weaver_oa_approval": "泛微 OA 审批结果",
 }
+# Daily file handlers are independent of the contact who oversees a source.
+DUTY_FOR_POSITION = {"B": "accounting_operator", "C": "tax_operator", "D": "funds_operator"}
+CHANNEL_POSITIONS = {
+    "tax_invoice_list": "C",
+    "tplus_opening": "B",
+    "chuguan_contract": "B",
+    "chuguan_receivable": "B",
+    "chuguan_receipt": "D",
+    "chuguan_settlement": "B",
+    "chuguan_payment": "D",
+    "bank_statement": "D",
+    "bank_receipt": "D",
+    "weaver_oa_paid": "D",
+    "weaver_oa_approval": "D",
+}
 Channel = Literal[
     "tax_invoice_list",
     "tplus_opening",

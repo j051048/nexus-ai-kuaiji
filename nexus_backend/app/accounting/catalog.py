@@ -14,6 +14,7 @@ from .catalog_models import (
 from .domain import AccountingError
 from .models import cents_to_money, money_to_cents
 from .service import fingerprint, now
+from .template_reuse import attach_reviews, guard_activation, guard_edit
 
 DIMENSIONS = {"department", "counterparty", "employee", "project"}
 DIMENSION_NAMES = {
@@ -84,7 +85,9 @@ class CatalogService:
                     "SELECT * FROM accounts WHERE book_id=? ORDER BY code", (book_id,)
                 )
             ]
-            templates = [self._template(row) for row in self._templates(conn, book_id)]
+            rows = self._templates(conn, book_id)
+            templates = [self._template(row) for row in rows]
+            attach_reviews(conn, actor, book, rows, templates)
             return {
                 "book_id": book_id,
                 "company_id": book["company_id"],
@@ -229,6 +232,7 @@ class CatalogService:
         self._book(conn, actor, book_id, True)
         self._validate_template(conn, book_id, request)
         definition = request.model_dump(exclude={"expected_version"})
+        guard_activation(conn, book_id, definition)
         if template_id:
             previous = conn.execute(
                 "SELECT * FROM journal_templates WHERE id=? AND book_id=?",
@@ -241,6 +245,7 @@ class CatalogService:
                 or previous["current_version"] != request.expected_version
             ):
                 raise AccountingError("模板版本已变化，请读取最新配置", 409)
+            guard_edit(conn, book_id, previous)
             version = previous["current_version"] + 1
             conn.execute(
                 "UPDATE journal_templates SET active=?,current_version=? WHERE id=? AND book_id=?",

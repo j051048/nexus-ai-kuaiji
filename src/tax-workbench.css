@@ -114,6 +114,28 @@
   font-size: 13px;
 }
 
+.tw-action-note {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.tw-handling .tw-row > strong {
+  min-width: 5em;
+}
+
+.tw-handling .tw-row > .button:last-child {
+  margin-inline-start: auto;
+}
+
+.tw-handling .tw-row > .tw-action-note {
+  flex: 1 1 14em;
+}
+
+.tw-panel .tax-filings {
+  min-width: 0;
+  background: white;
+}
+
 .tw-row-block {
   flex-direction: column;
   align-items: stretch;

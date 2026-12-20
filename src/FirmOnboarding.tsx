@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Copy, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import { api, ApiError, errorMessage } from './api';
+import { CopyDifferences, type Difference } from './TemplateReuse';
 import { Spinner } from './AppPrimitives';
 import type { Session } from './types';
 import './firm-onboarding.css';
@@ -13,6 +14,7 @@ type Step = {
   required: boolean;
   detail: string;
 };
+type BookChoice = { id: string; name: string; purpose: 'formal' | 'rehearsal' };
 type Preview = {
   company_id: string;
   period: string;
@@ -24,6 +26,11 @@ type Preview = {
   checklist: { steps: Step[]; ready: boolean; note: string };
   resources?: {
     journal_templates: number;
+    can_copy: boolean;
+    source_books: BookChoice[];
+    target_books: BookChoice[];
+    purpose_issue: string | null;
+    differences: Difference[];
     preview_digest: string | null;
     service_plan: boolean;
     material_templates: number;
@@ -68,6 +75,12 @@ function OnboardingWorkspace({
   const [companies, setCompanies] = useState<Company[]>([]);
   const [target, setTarget] = useState(initialCompanyId || '');
   const [source, setSource] = useState('');
+  const [sourceBook, setSourceBook] = useState('');
+  const [targetBook, setTargetBook] = useState('');
+  const resetBooks = () => {
+    setSourceBook('');
+    setTargetBook('');
+  };
   const [preview, setPreview] = useState<Preview | null>(null);
   const [run, setRun] = useState<Run | null>(null);
   const [newName, setNewName] = useState('');
@@ -82,7 +95,7 @@ function OnboardingWorkspace({
   const previewEpoch = useRef(0);
   const mutationEpoch = useRef(0);
   const command = useRef(false);
-  const selection = JSON.stringify([target, source, period]);
+  const selection = JSON.stringify([target, source, period, sourceBook, targetBook]);
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
 
@@ -110,6 +123,7 @@ function OnboardingWorkspace({
     setCompanies([]);
     setTarget('');
     setSource('');
+    resetBooks();
     setPreview(null);
     setRun(null);
     setLoading(false);
@@ -178,6 +192,8 @@ function OnboardingWorkspace({
           company_id: target,
           period,
           source_company_id: source && source !== target ? source : '',
+          source_book_id: sourceBook,
+          target_book_id: targetBook,
         }),
       session,
       { signal: controller.signal },
@@ -193,7 +209,7 @@ function OnboardingWorkspace({
         if (current()) setBusy('');
       });
     return () => controller.abort();
-  }, [session, target, source, period, revision, companies, selection]);
+  }, [session, target, source, period, revision, companies, selection, sourceBook, targetBook]);
 
   async function mutate(name: string, action: (current: () => boolean) => Promise<void>) {
     if (command.current || loading || busy) return;
@@ -226,6 +242,7 @@ function OnboardingWorkspace({
       setNewName('');
       setNewTaxId('');
       setRevision((current) => current + 1);
+      resetBooks();
       setTarget(value.id);
     });
   }
@@ -239,6 +256,8 @@ function OnboardingWorkspace({
           company_id: target,
           period,
           source_company_id: source && source !== target ? source : '',
+          source_book_id: sourceBook,
+          target_book_id: targetBook,
           reason: '客户标准化开通',
         },
       });
@@ -266,7 +285,15 @@ function OnboardingWorkspace({
 
   async function copyTemplates() {
     const digest = preview?.resources?.preview_digest;
-    if (!source || !target || source === target || !digest || copyNotice) return;
+    if (
+      !source ||
+      !target ||
+      source === target ||
+      !digest ||
+      !preview.resources?.can_copy ||
+      copyNotice
+    )
+      return;
     await mutate('copy', async (current) => {
       const value = await api<{
         copied: number;
@@ -282,6 +309,8 @@ function OnboardingWorkspace({
           source_company_id: source,
           target_company_id: target,
           period,
+          source_book_id: sourceBook,
+          target_book_id: targetBook,
           preview_digest: digest,
           reason: '标准化开通仅复制停用候选',
         },
@@ -292,7 +321,7 @@ function OnboardingWorkspace({
           value.copied +
           ' 个停用候选，跳过 ' +
           value.skipped +
-          ' 个相同规则。请到目标账套的「制单科目与模板」核对后再启用。',
+          ' 个相同规则。请交另一名复核人，在目标账套的「制单科目与模板」审核启用。',
       );
     });
   }
@@ -323,6 +352,7 @@ function OnboardingWorkspace({
             onChange={(event) => {
               setPreview(null);
               setRun(null);
+              resetBooks();
               setPeriod(event.target.value);
             }}
           />
@@ -379,6 +409,7 @@ function OnboardingWorkspace({
                   setPreview(null);
                   setRun(null);
                   if (event.target.value === source) setSource('');
+                  resetBooks();
                   setTarget(event.target.value);
                 }}
               >
@@ -397,6 +428,7 @@ function OnboardingWorkspace({
                 onChange={(event) => {
                   setPreview(null);
                   setRun(null);
+                  setSourceBook('');
                   setSource(event.target.value);
                 }}
               >
@@ -410,6 +442,36 @@ function OnboardingWorkspace({
                   ))}
               </select>
             </label>
+            {(['target', 'source'] as const).map((kind) => {
+              const books =
+                preview?.resources?.[kind === 'source' ? 'source_books' : 'target_books'];
+              if (!books || books.length <= 1) return null;
+              return (
+                <label key={kind}>
+                  {kind === 'source' ? '来源账套' : '目标账套'}
+                  <select
+                    value={kind === 'source' ? sourceBook : targetBook}
+                    disabled={!!busy || loading}
+                    onChange={(event) => {
+                      setPreview(null);
+                      setRun(null);
+                      if (kind === 'source') setSourceBook(event.target.value);
+                      else setTargetBook(event.target.value);
+                    }}
+                  >
+                    <option value="">同月有多套账，请选择</option>
+                    {books.map((book) => (
+                      <option key={book.id} value={book.id}>
+                        {book.name} · {book.purpose === 'rehearsal' ? '演练' : '正式'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              );
+            })}
+            {preview?.resources?.purpose_issue && (
+              <p className="form-error">{preview.resources.purpose_issue}</p>
+            )}
             {source && preview?.resources?.preview_digest && (
               <div className="candidate-scope" role="group" aria-label="复制范围">
                 <strong>
@@ -418,6 +480,7 @@ function OnboardingWorkspace({
                 <span>
                   {companies.find((item) => item.id === source)?.name} → {selected?.name}
                 </span>
+                <CopyDifferences rows={preview.resources.differences ?? []} />
                 <span>仅复制分录规则。银行账户、人员分工、原件和业务数据均不带入。</span>
               </div>
             )}
@@ -430,7 +493,7 @@ function OnboardingWorkspace({
                 busy !== '' ||
                 loading ||
                 !preview?.resources?.preview_digest ||
-                !preview.resources.journal_templates ||
+                !preview.resources.can_copy ||
                 !!copyNotice
               }
               onClick={() => void copyTemplates()}
@@ -506,7 +569,13 @@ function OnboardingWorkspace({
             <div>
               <p className="eyebrow">{selected?.name || '目标企业'}</p>
               <h2>
-                {preview?.ready ? '基础条件已就绪' : `待完成 ${required.length - completed} 项检查`}
+                {!preview
+                  ? '请选择单位和期间并检查'
+                  : preview.ready
+                    ? '基础条件已就绪'
+                    : required.length === completed
+                      ? '开通明细待核对'
+                      : `待完成 ${required.length - completed} 项检查`}
               </h2>
             </div>
             {busy === 'preview' && <Spinner />}

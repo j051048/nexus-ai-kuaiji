@@ -115,7 +115,14 @@ export function Reviewer({
   const balanced = !amountError && debit === credit && debit > 0n;
   const parsedOa = parseOaRef(description);
   return (
-    <div className="review-content">
+    <div
+      className="review-content"
+      data-work-book={detail.book.id}
+      data-work-source="voucher"
+      data-work-activity={eligibleReview ? 'review' : 'prepare'}
+      data-work-complexity={draft.issues.length ? 'exception' : 'standard'}
+      data-work-busy={!!busy || externalBusy}
+    >
       <section className="fsc-voucher-plain-summary" aria-label="业务大白话速览与纯手工兜底">
         <div className="fsc-voucher-plain-head">
           <strong>业务大白话速览</strong>

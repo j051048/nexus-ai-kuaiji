@@ -1,3 +1,4 @@
+import { PoolSourceLink } from './PoolItemLink';
 import './queue-panels.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -125,7 +126,9 @@ export function IntelligencePanel({
   onOpenBatch,
   disableProposal = false,
   compact = false,
+  fromPool = false,
 }: {
+  fromPool?: boolean;
   session: Session;
   eventId: string;
   event?: BusinessEvent;
@@ -616,6 +619,14 @@ export function IntelligencePanel({
                   </button>
                 )}
               </div>
+              {!fromPool && event && detail.findings.length > 0 && (
+                <PoolSourceLink
+                  session={session}
+                  companyId={event.company_id}
+                  kind="intelligence"
+                  sourceId={event.id}
+                />
+              )}
               {!detail.findings.length && (
                 <p className="field-help">当前没有已记录的异常。票据与流水仍需人工核对。</p>
               )}

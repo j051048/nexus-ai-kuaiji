@@ -499,7 +499,26 @@ test('五岗桌面手机及看板反例不可从验收分母中移除', () => {
   const cases = validateManifest(
     JSON.parse(readFileSync(new URL('./e2e_desk_cases.json', import.meta.url), 'utf8')),
   );
-  assert.equal(cases.filter((row) => row.file.endsWith('.pw.ts')).length, 50);
+  assert.equal(cases.filter((row) => row.file.endsWith('.pw.ts')).length, 58);
+  for (const width of [1366, 390]) {
+    const settlements = cases.filter(
+      (row) => row.file === 'e2e/fsc-settle.pw.ts' && row.title.startsWith(width + ' '),
+    );
+    assert.equal(settlements.length, 3);
+    assert.equal(settlements.filter((row) => row.title.includes('T67 出管应收立账')).length, 1);
+  }
+  for (const name of [
+    't41-access-scope.spec',
+    't42-filing-reliability.spec',
+    't44-sources.pw',
+    't58-work-observations.pw',
+    't62-draft-controls.pw',
+    't57-onboarding.spec',
+    'opt15-five-role-pilot.spec',
+    't32-admin-staffing.spec',
+  ]) {
+    assert.equal(cases.filter((row) => row.file === 'e2e/' + name + '.ts').length, 2, name);
+  }
   assert.equal(cases.filter((row) => row.file === 'e2e/t19-finance-shell.spec.ts').length, 10);
   assert.equal(cases.filter((row) => row.file === 'e2e/t25-firm-comparison.spec.ts').length, 7);
 });

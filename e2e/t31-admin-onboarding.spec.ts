@@ -30,6 +30,8 @@ for (const width of [1366, 390]) {
       const month = page.getByLabel('开通检查月份');
       await month.fill('2026-12');
       const popup = page.getByRole('dialog');
+      await expect(check.getByText(/请先完成配置/)).toBeVisible();
+      await expect(check.getByText(/可选设置/)).toBeVisible();
       await check.getByRole('button', { name: '去开账' }).click();
       await expect(popup.locator('#book-company')).toHaveValue(id);
       await expect(popup.locator('#book-company')).toBeDisabled();

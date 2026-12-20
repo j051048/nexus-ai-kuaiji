@@ -1,10 +1,12 @@
 import { useEffect, useState, useRef } from 'react';
 import { api, errorMessage } from './api';
 import type { Session } from './types';
-import type { WorkspaceTasks, WorkspaceBucket } from './workspace-types';
+import type { WorkspaceTasks, WorkspaceBucket, WorkspaceTask } from './workspace-types';
 import type { WorkPerspectiveId } from './work-perspectives';
 import type { DocumentTodoListResponse } from './documents-types';
 
+export type DeskTask = WorkspaceTask | (Omit<WorkspaceTask, 'kind'> & { kind: 'inspection' });
+type DeskTasks = Omit<WorkspaceTasks, 'tasks'> & { tasks: DeskTask[]; review_count?: number };
 type Queue = WorkspaceBucket | 'documents';
 type Position = { queue: Queue; offset: number; query: string; key: string; y: number };
 const pageSize = 8;
@@ -24,7 +26,7 @@ export function useDeskQueue(
   const [search, setSearch] = useState(position.query);
   const [tick, setTick] = useState(0);
   const [snapshot, setSnapshot] = useState<{
-    tasks: WorkspaceTasks;
+    tasks: DeskTasks;
     docs?: DocumentTodoListResponse;
   }>();
   const [error, setError] = useState('');
@@ -68,7 +70,7 @@ export function useDeskQueue(
     params.set('bucket', docTab ? 'action' : queue);
     params.set('sort', 'priority');
     Promise.all([
-      api<WorkspaceTasks>('/workspace/tasks?' + params, session, options),
+      api<DeskTasks>('/workspace/tasks?' + params, session, options),
       docsEnabled
         ? api<DocumentTodoListResponse>('/documents/todos?' + docsParams, session, options)
         : Promise.resolve(undefined),
@@ -115,7 +117,12 @@ export function useDeskQueue(
       const actions = Array.from(
         document.querySelectorAll<HTMLButtonElement>('.role-workbench [data-desk-key]'),
       );
-      const target = actions.find((b) => b.dataset.deskKey === pending.key);
+      const target =
+        pending.key === 'exception-pool'
+          ? document.querySelector<HTMLButtonElement>(
+              '.role-workbench [data-pool-link="exception-pool"]',
+            )
+          : actions.find((b) => b.dataset.deskKey === pending.key);
       (
         target ??
         actions[0] ??
@@ -145,6 +152,7 @@ export function useDeskQueue(
     docs: visibleDocs ? (snapshot?.docs?.items ?? []) : [],
     tasks: docTab ? [] : (snapshot?.tasks.tasks ?? []),
     counts: snapshot?.tasks.counts,
+    reviewCount: snapshot?.tasks.review_count,
     due: snapshot?.tasks.queue_lanes?.due_soon_total,
   };
 }

@@ -166,7 +166,6 @@ def _validate_bounds(seconds, clients):
 def run(config, major, out, *, seconds=60, clients=8):
     from PIL import Image
     import psycopg
-    from pytest import MonkeyPatch
     from app.accounting.database import Database
     from app.accounting.domain import AccountingError, Actor
     from app.accounting.models import BookCreate, ImportRequest
@@ -312,8 +311,7 @@ def run(config, major, out, *, seconds=60, clients=8):
                     business=business,
                     store=store,
                 )
-                with MonkeyPatch.context() as patch:
-                    package_case.__wrapped__(package_case_fixture, patch)
+                package_case.__wrapped__(package_case_fixture)
                 package = package_case_fixture.monthly.create(
                     reviewer, main_book["id"], package_case_fixture.request
                 )

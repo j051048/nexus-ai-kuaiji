@@ -59,6 +59,41 @@ def exercise_staffing(env):
     assert saved.status_code == 200, saved.text
     assert saved.json() == {"mode": "file", "version": 1}
     assert client.put(mode, headers=owner, json=req).status_code == 409
+    # T43: ordinary review does not allow reviewing a document voucher or reversal.
+    book_id = selected["id"]
+    roles = f"/api/books/{book_id}/document-voucher-roles"
+    review_user = case.team["E"].id
+
+    def check_gap():
+        incomplete = client.get(status, headers=owner).json()
+        assert not incomplete["can_start"] and not incomplete["ready"]
+        step = next(s for s in incomplete["steps"] if s["id"] == "books")
+        assert "单据凭证" in step["detail"] and step["action_target"]["book_id"] == book_id
+        row = next(
+            b for b in client.get(view, headers=owner).json()["rows"] if b["book_id"] == book_id
+        )
+        assert row["voucher_review_gap"] and not row["independent"]
+
+    check_gap()
+    for b in case.books:
+        endpoint = f"/api/books/{b['id']}/document-voucher-roles/{review_user}"
+        role = dict(role="voucher_reviewer", reason="单据及冲红须有独立凭证复核人")
+        assert client.put(endpoint, headers=case.team["B"].headers, json=role).status_code == 403
+        granted = client.put(endpoint, headers=owner, json=role)
+        assert granted.status_code == 200, granted.text
+        if b["id"] == book_id:
+            assert client.get(status, headers=owner).json()["can_start"]
+            grant_id = granted.json()["id"]
+            assert (
+                client.post(
+                    f"{roles}/{grant_id}/revoke",
+                    headers=owner,
+                    json={"reason": "撤回专项独立复核资格"},
+                ).status_code
+                == 200
+            )
+            check_gap()
+            assert client.put(endpoint, headers=owner, json=role).status_code == 200
     current = client.get(status, headers=owner).json()
     assert current["can_start"] and not current["trial_verified"] and not current["ready"], current
     assert {"members", "approval", "policy"}.isdisjoint(s["id"] for s in current["steps"])

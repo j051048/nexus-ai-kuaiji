@@ -9,15 +9,19 @@ import { SubmissionPolicySettings } from './SubmissionPolicySettings';
 export function BusinessOrganization({
   session,
   companies,
+  initialCompanyId,
   onChanged,
   onBusyChange,
 }: {
   session: Session;
   companies: Company[];
+  initialCompanyId?: string;
   onChanged: () => Promise<void>;
   onBusyChange: (busy: boolean) => void;
 }) {
-  const [companyId, setCompanyId] = useState(companies[0]?.id ?? '');
+  const [companyId, setCompanyId] = useState(
+    initialCompanyId ?? (companies.length === 1 ? companies[0].id : ''),
+  );
   const [departments, setDepartments] = useState<Department[]>([]);
   const [members, setMembers] = useState<Member<CompanyRole>[]>([]);
   const [approvers, setApprovers] = useState<Record<string, Member<string>[]>>({});
@@ -261,20 +265,24 @@ export function BusinessOrganization({
           </div>
         </form>
       )}
-      <SubmissionPolicySettings
-        key={`submission:${companyId}`}
-        session={session}
-        companyId={companyId}
-        onChanged={onChanged}
-        onBusyChange={setPolicyBusy}
-      />
-      <IntelligenceCompanySettings
-        key={companyId}
-        session={session}
-        companyId={companyId}
-        onBusyChange={changeSettingsBusy}
-      />
-      {!companyId && <p className="field-help">先建立客户企业，再配置部门和审批人。</p>}
+      {companyId && (
+        <>
+          <SubmissionPolicySettings
+            key={`submission:${companyId}`}
+            session={session}
+            companyId={companyId}
+            onChanged={onChanged}
+            onBusyChange={setPolicyBusy}
+          />
+          <IntelligenceCompanySettings
+            key={companyId}
+            session={session}
+            companyId={companyId}
+            onBusyChange={changeSettingsBusy}
+          />
+        </>
+      )}
+      {!companyId && <p className="field-help">请先选择单位，再配置部门和审批人。</p>}
     </div>
   );
 }

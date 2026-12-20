@@ -1,5 +1,7 @@
+import { ImportReview } from './ImportReview';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useScopedQuery } from './useScopedQuery';
+import { RecordOffline } from './ObservedWork';
 import { ArrowLeft, UploadCloud } from 'lucide-react';
 import { api, ApiError, errorMessage } from './api';
 import type { Book, Session } from './types';
@@ -27,6 +29,7 @@ const Connectors = lazy(() =>
 type Props = {
   initialBook?: string;
   stockBook?: string;
+  receipts?: boolean;
   session: Session;
   company: string;
   period: string;
@@ -64,6 +67,7 @@ type Row = {
   date?: string;
 };
 type Result = {
+  preview_only?: string;
   book_id: string;
   period: string;
   rows: Row[];
@@ -86,6 +90,17 @@ const tabs = [
   '本月进度',
 ];
 const kindName = (k: string) => (k === 'bank_receipt' ? '银行回单' : '银行流水');
+const workSources = [
+  'bank',
+  'invoice',
+  'tax',
+  'business',
+  'bank',
+  'tplus',
+  'oa',
+  'workbook',
+  'assets',
+] as const;
 const route = '/writeoff/intake';
 export default function ImportCenter(props: Props) {
   const { session, company, period, onClose, onBusyChange, onDeskOpen } = props;
@@ -95,7 +110,7 @@ export default function ImportCenter(props: Props) {
   const [error, setError] = useState('');
   const { stockBook, initialBook } = props;
   const requested = stockBook || initialBook;
-  const [tab, setTab] = useState(stockBook ? 8 : 0);
+  const [tab, setTab] = useState(stockBook ? 8 : props.receipts ? 4 : 0);
   const [loaded, setLoaded] = useState(false);
   const book = books.find((b) => b.id === active);
   useEffect(() => {
@@ -192,7 +207,12 @@ export default function ImportCenter(props: Props) {
             )}
           </nav>
           <Suspense fallback={<p role="status">正在读取资料…</p>}>
-            <div key={[session.scope_key, active, tab].join(':')}>
+            <div
+              key={[session.scope_key, active, tab].join(':')}
+              data-work-book={book.id}
+              data-work-source={workSources[tab]}
+              data-work-busy={busy}
+            >
               {tab === 9 && (
                 <History book={book} session={session} onOpen={onDeskOpen} onSource={setTab} />
               )}
@@ -233,26 +253,21 @@ export default function ImportCenter(props: Props) {
                   )}
                 </section>
               )}
-              {tab === 6 && (
-                <MonthEvidence
+              {(tab === 0 || tab === 1) && (
+                <FormatChoice
+                  book={book}
                   session={session}
-                  bookId={book.id}
-                  kind="paid"
-                  onBusyChange={block}
+                  onBusy={block}
+                  busy={busy}
+                  bank={tab === 0}
+                  onNext={() => setTab(4)}
                 />
               )}
-              {tab === 6 && (
-                <p>仅导入已付清单。付款申请、购置和处置审批待提供样表，审批单不能作为实付依据。</p>
-              )}
-              {tab === 0 && (
-                <BankPanel book={book} session={session} onBusy={block} onNext={() => setTab(4)} />
-              )}
-              {tab === 1 && <Invoices session={session} bookId={active} onBusyChange={block} />}
               {tab === 2 && <Tax session={session} bookId={active} />}
               {(tab === 3 || tab === 6) && (
                 <>
-                  <BusinessImport
-                    oa={tab === 6}
+                  <FileChannels
+                    source={tab === 6 ? 'oa' : 'business'}
                     book={book}
                     session={session}
                     onBusy={block}
@@ -289,21 +304,14 @@ export default function ImportCenter(props: Props) {
               )}
             </div>
           </Suspense>
-          {onDeskOpen && tab === 3 && (
-            <button
-              className="rw-btn"
+          {workSources[tab] && (
+            <RecordOffline
+              key={JSON.stringify([session.scope_key, book.id, tab])}
+              bookId={book.id}
+              source={workSources[tab]}
+              session={session}
               disabled={busy}
-              onClick={() =>
-                onDeskOpen({
-                  section: 'documents',
-                  bookId: active,
-                  companyId: book.company_id,
-                  period: book.period,
-                })
-              }
-            >
-              到核算岗核对收入确认单
-            </button>
+            />
           )}
         </>
       )}
@@ -319,6 +327,9 @@ const channels = [
   ['chuguan_payment', '出管付款'],
   ['weaver_oa_paid', '已付清单'],
   ['weaver_oa_approval', '审批结果'],
+  ['bank_statement', '银行流水'],
+  ['bank_receipt', '银行回单'],
+  ['tax_invoice_list', '发票清单'],
 ];
 type IncomeSource = {
   id: string;
@@ -334,26 +345,146 @@ type IncomeSource = {
   document_id: string | null;
   fingerprint: string;
 };
+type FileTemplate = {
+  preview_only?: string;
+  channel: string;
+  operator: 'B' | 'C' | 'D';
+  version: number;
+  headers: string[];
+};
+type ChannelProps = {
+  session: Session;
+  book: Book;
+  onBusy: (busy: boolean) => void;
+  onOpen?: Props['onDeskOpen'];
+};
+function FormatChoice({
+  busy,
+  bank,
+  onNext,
+  ...props
+}: ChannelProps & { busy: boolean; bank: boolean; onNext: () => void }) {
+  const [mapped, choose] = useState(false);
+  return (
+    <>
+      <div className="fic-actions">
+        <button
+          type="button"
+          className="rw-btn"
+          aria-pressed={!mapped}
+          disabled={busy}
+          onClick={() => choose(false)}
+        >
+          {bank ? '银行专用格式' : '发票专用格式'}
+        </button>
+        <button
+          type="button"
+          className="rw-btn"
+          aria-pressed={mapped}
+          disabled={busy}
+          onClick={() => choose(true)}
+        >
+          按单位模板导入
+        </button>
+      </div>
+      {mapped ? (
+        <FileChannels {...props} source={bank ? 'bank' : 'invoice'} />
+      ) : bank ? (
+        <BankPanel {...props} onNext={onNext} />
+      ) : (
+        <Invoices session={props.session} bookId={props.book.id} onBusyChange={props.onBusy} />
+      )}
+    </>
+  );
+}
+
+function FileChannels({
+  source,
+  ...props
+}: ChannelProps & { source: 'business' | 'oa' | 'bank' | 'invoice' }) {
+  const { session, book } = props;
+  const query = useScopedQuery(async (signal) => {
+    const result = await api<{
+      company_id: string;
+      book_id: string;
+      period: string;
+      templates: FileTemplate[];
+    }>('/connectors/import-options?book_id=' + encodeURIComponent(book.id), session, {
+      force: true,
+      signal,
+    });
+    if (
+      result.book_id !== book.id ||
+      result.company_id !== book.company_id ||
+      result.period !== book.period
+    )
+      throw new Error('单位或账套已变，请重新选择');
+    const prefix = {
+      business: 'chuguan_',
+      oa: 'weaver_oa_',
+      bank: 'bank_',
+      invoice: 'tax_invoice_',
+    }[source];
+    return result.templates.filter((t) => t.channel.startsWith(prefix));
+  }, [session.scope_key, book.id, source].join(':'));
+  if (query.loading) return <p role="status">正在核对文件经办权限…</p>;
+  if (query.error)
+    return (
+      <p role="alert">
+        {query.error}{' '}
+        <button className="rw-btn" onClick={query.reload}>
+          重新读取
+        </button>
+      </p>
+    );
+  if (!query.data?.length)
+    return (
+      <p role="status">
+        当前账号没有此类文件的导入权限，请交由
+        {source === 'invoice' ? '税务会计' : source === 'business' ? '核算会计或出纳' : '出纳'}
+        办理。
+      </p>
+    );
+  return (
+    <>
+      {source === 'oa' && (
+        <>
+          <MonthEvidence
+            session={session}
+            bookId={book.id}
+            kind="paid"
+            onBusyChange={props.onBusy}
+          />
+          <p>付款申请、购置和处置审批待提供样表，审批单不能作为实付依据。</p>
+        </>
+      )}
+      {source === 'bank' && (
+        <p>通用 CSV 使用单位配置的表头。银行原件交接请选择银行专用格式，同一笔业务请勿重复导入。</p>
+      )}
+      {source === 'invoice' && <p>通用 CSV 仅登记来源。进销项核对请选择发票专用格式。</p>}
+      <BusinessImport {...props} templates={query.data} />
+    </>
+  );
+}
+
 function BusinessImport({
-  oa,
+  templates,
   onOpen,
   session,
   book,
   onBusy,
-}: {
-  session: Session;
-  book: Book;
-  onBusy: (b: boolean) => void;
-  oa: boolean;
-  onOpen?: Props['onDeskOpen'];
-}) {
-  const [channel, choose] = useState(oa ? 'weaver_oa_paid' : channels[0][0]);
+}: ChannelProps & { templates: FileTemplate[] }) {
+  const [channel, choose] = useState(templates[0].channel);
+  const current = templates.find((t) => t.channel === channel)!;
+  const oa = channel.startsWith('weaver_oa_');
+  const handler = { B: '核算会计', C: '税务会计', D: '出纳' }[current.operator];
   const [dates, setDates] = useState(() => monthBounds(book.period));
   const [content, change] = useState('');
   const [filename, setName] = useState('');
   const [preview, show] = useState<Result>();
   const [busy, block] = useState(false);
   const [note, report] = useState('');
+  const [checkedBatch, setCheckedBatch] = useState<string>();
   const [unknown, hold] = useState(false);
   const lock = useRef(false);
   const [sources, rows] = useState<IncomeSource[]>();
@@ -416,24 +547,28 @@ function BusinessImport({
         change(new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()));
         setName(file.name);
       } else if (confirm && preview) {
-        const saved = await api<{ accepted_rows: number; duplicate_rows: number }>(
-          '/connectors/imports',
-          session,
-          {
-            method: 'POST',
-            body: {
-              ...payload,
-              idempotency_key: 'desk-' + preview.fingerprint,
-              preview_fingerprint: preview.fingerprint,
-            },
+        const saved = await api<{
+          id: string;
+          accepted_rows: number;
+          duplicate_rows: number;
+          rows: { code: string }[];
+        }>('/connectors/imports', session, {
+          method: 'POST',
+          body: {
+            ...payload,
+            idempotency_key: 'desk-' + preview.fingerprint,
+            preview_fingerprint: preview.fingerprint,
           },
-        );
+        });
+        setCheckedBatch(channel.startsWith('bank_') && saved.accepted_rows ? saved.id : undefined);
         report(
           '已登记 ' +
             saved.accepted_rows +
             ' 行，重复 ' +
             saved.duplicate_rows +
-            ' 行。请查看原任务核对业务联动及异常，尚未记账。',
+            ' 行，待核对异常 ' +
+            saved.rows.filter((r) => r.code === 'exception').length +
+            ' 行。请在本月进度核对，尚未记账。',
         );
         show(undefined);
         change('');
@@ -489,7 +624,7 @@ function BusinessImport({
             }}
           >
             {channels
-              .filter(([k]) => oa === k.startsWith('weaver_oa_'))
+              .filter(([k]) => templates.some((t) => t.channel === k))
               .map(([code, label]) => (
                 <option key={code} value={code}>
                   {label}
@@ -497,6 +632,14 @@ function BusinessImport({
               ))}
           </select>
         </label>
+        <details>
+          <summary>
+            {handler}办理 · {current.version ? '单位模板 v' + current.version : '标准表头'} · 查看
+            CSV 列名
+          </summary>
+          <p>{current.headers.join('、')}</p>
+        </details>
+        {current.preview_only && !preview && <p>{current.preview_only}</p>}
         <label>
           选择业务文件
           <input
@@ -607,14 +750,33 @@ function BusinessImport({
         </>
       )}
       {note && <p role="status">{note}</p>}
+      {note && checkedBatch && (
+        <ImportReview session={session} bookId={book.id} sourceId={checkedBatch} group="bank" />
+      )}
       {preview && (
         <Results
           result={preview}
           key={preview.fingerprint}
-          business
+          business={handler}
           disabled={busy || unknown}
           confirm={() => void run(true)}
         />
+      )}
+      {onOpen && templates.some((t) => t.channel === 'chuguan_receivable') && (
+        <button
+          className="rw-btn"
+          disabled={busy || unknown}
+          onClick={() =>
+            onOpen({
+              section: 'documents',
+              bookId: book.id,
+              companyId: book.company_id,
+              period: book.period,
+            })
+          }
+        >
+          到核算岗核对收入确认单
+        </button>
       )}
     </section>
   );
@@ -657,6 +819,7 @@ function BankPanel({
   const [task, setTask] = useState<Task>();
   const [stage, setStage] = useState('');
   const [note, setNote] = useState('');
+  const [registered, setRegistered] = useState<string>();
   const [error, setError] = useState('');
   const [unknown, setUnknown] = useState(false);
   const lock = useRef(false);
@@ -756,10 +919,18 @@ function BankPanel({
     void run(
       task ? '正在登记' : '正在交接',
       async () => {
-        await api(task ? route + '/' + task.id + '/register' : route, session, {
-          method: 'POST',
-          body: { fingerprint: result.fingerprint, ...(task ? { book_id: book.id } : { upload }) },
-        });
+        const saved = await api<{ file?: { id: string } }>(
+          task ? route + '/' + task.id + '/register' : route,
+          session,
+          {
+            method: 'POST',
+            body: {
+              fingerprint: result.fingerprint,
+              ...(task ? { book_id: book.id } : { upload }),
+            },
+          },
+        );
+        setRegistered(task ? saved.file?.id : undefined);
         setContent('');
         setName('');
         setResult(undefined);
@@ -778,7 +949,8 @@ function BankPanel({
     );
   }
   const busy = !!stage;
-  const pending = queue?.items.filter((i) => !i.registered) ?? [];
+  const pending = queue?.items.filter((i) => !i.registered && i.can_register) ?? [];
+  const waiting = queue?.items.filter((i) => !i.registered && !i.can_register).length ?? 0;
   return (
     <>
       {error && <p role="alert">{error}</p>}
@@ -802,6 +974,14 @@ function BankPanel({
                   <p className="fic-ok" role="status">
                     {note}
                   </p>
+                  {registered && (
+                    <ImportReview
+                      bookId={book.id}
+                      sourceId={registered}
+                      session={session}
+                      group="bank"
+                    />
+                  )}
                   <button className="rw-btn" disabled={busy} onClick={reset}>
                     继续上传
                   </button>
@@ -960,7 +1140,8 @@ function BankPanel({
             </section>
             <aside>
               <div className="fic-actions">
-                <h2>我的任务 · {pending.length} 待登记</h2>
+                <h2>我的任务 · {pending.length} 待我登记</h2>
+                {waiting > 0 && <span>等待其他岗位登记 {waiting} 项</span>}
                 <button
                   className="rw-btn"
                   disabled={busy}
@@ -1019,7 +1200,7 @@ function Results({
   confirm,
   business,
 }: {
-  business?: boolean;
+  business?: string;
   result: Result;
   task?: Task;
   disabled: boolean;
@@ -1037,7 +1218,8 @@ function Results({
       <h2>
         已核对 {count - stats.pending} 笔 ·{' '}
         {business
-          ? '可登记 ' + result.rows.filter((r) => r.status === 'ready').length
+          ? (result.preview_only ? '试导入有效 ' : '可登记 ') +
+            result.rows.filter((r) => r.status === 'ready').length
           : '建议匹配 ' + result.rows.filter((r) => r.status === 'suggested').length}{' '}
         笔
       </h2>
@@ -1045,7 +1227,7 @@ function Results({
         通过 {stats.passed} · 异常 {stats.problem} · 重复 {stats.duplicate} · 未处理 {stats.pending}
       </p>
       <p>
-        币种　人民币（元） · {business ? '核算会计' : '出纳'}核对{' '}
+        币种　人民币（元） · {business || '出纳'}核对{' '}
         {'template_version' in result ? ' · 模板 v' + String(result.template_version) : ''}
       </p>
       {pct && <progress value={pct.percent} max={100} aria-label="核对进度" />}
@@ -1104,7 +1286,8 @@ function Results({
           再看 20 行
         </button>
       )}
-      {(!task || task.can_register) && (
+      {result.preview_only && <p role="status">{result.preview_only}</p>}
+      {!result.preview_only && (!task || task.can_register) && (
         <div className="fic-actions">
           <button className="rw-action" disabled={disabled || blocked} onClick={confirm}>
             {task || business ? '确认登记' : '确认并交接'}

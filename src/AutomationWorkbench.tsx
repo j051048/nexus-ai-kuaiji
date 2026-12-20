@@ -1,3 +1,5 @@
+import { bookTitle } from './ledgers-types';
+import { PoolItemLink } from './PoolItemLink';
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage } from './api';
 import {
@@ -5,6 +7,7 @@ import {
   automationDocumentTypes,
   automationLevelLabels,
   automationRateText,
+  suggestionHeading,
   automationReasonText,
   automationSuggestionStatusLabels,
   automationSuggestionStatusTone,
@@ -21,13 +24,10 @@ import {
 import { newIdempotencyKey } from './pool-types';
 import type { Book, Session } from './types';
 import './automation.css';
+import { DraftLines, DraftPaths } from './DraftPaths';
 
 function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
-}
-
-function bookTitle(book: Book): string {
-  return `${book.company_name ? `${book.company_name} · ` : ''}${book.name} · ${book.period}`;
 }
 
 /** 业务单据内的 C7/C8 自动化建议分区：只出建议/草稿，金额税额由确定性引擎计算，人工负责确认。 */
@@ -36,11 +36,13 @@ export function AutomationWorkbench({
   books,
   bookId,
   onBookChange,
+  onOpenDocument,
 }: {
   session: Session;
   books: Book[];
   bookId: string;
   onBookChange: (bookId: string) => void;
+  onOpenDocument?: (documentId: string) => void;
 }) {
   const book = books.find((item) => item.id === bookId);
   return (
@@ -49,11 +51,8 @@ export function AutomationWorkbench({
         <div>
           <h2>自动化建议</h2>
           <p className="dw-sub">
-            C7/C8 L2
-            自动化任务：单据分类与字段补全（收入确认/计提模板匹配）、银行流水精确匹配与核销建议、
-            发票转凭证建议。模型与规则只输出建议和草稿，金额、税额与科目映射由确定性引擎计算；低置信、缺字段、
-            歧义或多候选一律转人工并入异常池；不自动审批、不自动核销、不自动过账。L2 为默认级别，L3
-            白名单 默认关闭，仅对白名单单据类型自动生成草稿（不提交、不审批、不过账）。
+            默认由人工确认建议。自动草稿（L3
+            白名单）须单独批准，不自动审批、不自动核销、不自动过账。
           </p>
         </div>
         <label className="dw-field ep-book-select">
@@ -75,13 +74,26 @@ export function AutomationWorkbench({
       {!book || !book.company_id ? (
         <p className="dw-empty">尚未选择账套，请先在上方选择可访问的账套。</p>
       ) : (
-        <AutomationPanel key={book.id} session={session} book={book} />
+        <AutomationPanel
+          key={session.scope_key + ':' + book.id}
+          session={session}
+          book={book}
+          onOpenDocument={onOpenDocument}
+        />
       )}
     </div>
   );
 }
 
-function AutomationPanel({ session, book }: { session: Session; book: Book }) {
+function AutomationPanel({
+  session,
+  book,
+  onOpenDocument,
+}: {
+  session: Session;
+  book: Book;
+  onOpenDocument?: (documentId: string) => void;
+}) {
   const bookId = book.id;
   const [revision, setRevision] = useState(0);
   const [settings, setSettings] = useState<AutomationSettings | null>(null);
@@ -91,6 +103,7 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sourceRef, setSourceRef] = useState('');
   const [sourceText, setSourceText] = useState('');
   const [documentType, setDocumentType] = useState('');
   const [documentDate, setDocumentDate] = useState('');
@@ -98,6 +111,31 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
   const [amount, setAmount] = useState('');
   const [taxAmount, setTaxAmount] = useState('');
   const [batchId, setBatchId] = useState('');
+  const [batchPage, setBatchPage] = useState<number | null>(null);
+  const [batches, setBatches] = useState<{
+    items: { id: string; filename: string; row_count: number; created_at: string }[];
+    total: number;
+  } | null>(null);
+  const [batchFailure, setBatchFailure] = useState(false);
+  useEffect(() => {
+    if (batchPage === null) return;
+    const controller = new AbortController();
+    setBatchFailure(false);
+    setBatches(null);
+    setBatchId('');
+    api<NonNullable<typeof batches>>(
+      '/books/' + encodeURIComponent(bookId) + '/invoice-imports?limit=20&offset=' + batchPage,
+      session,
+      { signal: controller.signal, force: true },
+    )
+      .then((r) => {
+        if (!controller.signal.aborted) setBatches(r);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setBatchFailure(true);
+      });
+    return () => controller.abort();
+  }, [bookId, batchPage, session]);
   const [rejectReason, setRejectReason] = useState('人工驳回自动化建议');
 
   useEffect(() => {
@@ -147,20 +185,18 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
       setNotice('');
       try {
         const result = await api<AutomationRunResult>(
-          `/automation/tasks/${taskType}/runs`,
+          `/automation/tasks/${taskType.replace(/_/g, '-')}/runs`,
           session,
           {
             method: 'POST',
             body: { book_id: bookId, idempotency_key: newIdempotencyKey(), ...body },
           },
         );
-        const summary = result.summary ?? result.run?.summary ?? {};
+        const drafts = result.l3_auto_drafts?.filter((x) => x.status === 'confirmed').length ?? 0;
         setNotice(
           `已执行「${automationTaskTypeLabels[taskType]}」：生成建议 ${
             Array.isArray(result.suggestions) ? result.suggestions.length : 0
-          } 条${result.idempotent_replay ? '（幂等重放，未重复写入）' : ''}。摘要：${JSON.stringify(
-            summary,
-          )}`,
+          } 条，生成草稿 ${drafts} 份${result.idempotent_replay ? '（已显示上次结果，未重复写入）' : ''}`,
         );
         setRevision((value) => value + 1);
         return result;
@@ -178,6 +214,7 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
     }
     try {
       await runTask('document_classification', {
+        source_ref: sourceRef.trim(),
         source_text: sourceText.trim(),
         document_type: documentType || undefined,
         document_date: documentDate || undefined,
@@ -200,7 +237,7 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
 
   const runInvoiceVoucher = async () => {
     if (batchId.trim().length < 2) {
-      setError('请填写发票导入批次 ID。');
+      setError('请先选择要复查的发票批次。');
       return;
     }
     try {
@@ -221,7 +258,9 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
         { method: 'POST', body: { expected_version: item.version } },
       );
       setNotice(
-        `已确认建议 ${result.id}：${result.status_label ?? result.status}（只生成草稿/建议，不提交、不审批、不过账、不核销）。`,
+        result.result?.document_no
+          ? `草稿 ${result.result.document_no} 已生成，请核对后提交复核。`
+          : '已记录确认结果，未自动审批、过账或核销。',
       );
       setRevision((value) => value + 1);
     } catch (cause: unknown) {
@@ -246,7 +285,7 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
         session,
         { method: 'POST', body: { expected_version: item.version, reason } },
       );
-      setNotice(`已驳回建议 ${result.id}：${result.status_label ?? result.status}。`);
+      setNotice(`已驳回「${result.title}」。`);
       setRevision((value) => value + 1);
     } catch (cause: unknown) {
       setError(errorMessage(cause));
@@ -269,6 +308,9 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
       ) : null}
       {loading ? <p className="dw-empty">正在加载自动化设置与建议…</p> : null}
 
+      {settings && (
+        <DraftPaths session={session} book={book} settings={settings} onChange={setSettings} />
+      )}
       <section className="au-section" aria-label="自动化任务运行">
         <h3>运行任务</h3>
         <div className="au-form">
@@ -277,11 +319,20 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
             <textarea
               value={sourceText}
               rows={3}
-              placeholder="粘贴业务说明/单据文本（合成数据）；金额与税额由确定性引擎复核"
+              placeholder="粘贴业务说明，填写原单金额和税额"
               onChange={(event) => setSourceText(event.target.value)}
             />
           </label>
           <div className="au-row">
+            <label className="dw-field">
+              <span>来源单号</span>
+              <input
+                maxLength={200}
+                placeholder="自动草稿需填写"
+                value={sourceRef}
+                onChange={(e) => setSourceRef(e.target.value)}
+              />
+            </label>
             <label className="dw-field">
               <span>单据类型（可留空由规则识别）</span>
               <select
@@ -326,21 +377,65 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
             disabled={busy}
             onClick={runDocumentClassification}
           >
-            运行单据分类（L2）
+            {settings?.l3_enabled ? '核对单据（符合条件会生成草稿）' : '核对单据并生成建议'}
           </button>
         </div>
         <div className="au-form">
           <div className="au-row">
-            <label className="dw-field">
-              <span>发票导入批次 ID</span>
-              <input value={batchId} onChange={(event) => setBatchId(event.target.value)} />
-            </label>
+            <p className="dw-hint">导入成功后后台自动核对。仅在补齐资料或核对失败时手动复查。</p>
+            {batchPage === null ? (
+              <button type="button" className="dw-button" onClick={() => setBatchPage(0)}>
+                选择发票批次
+              </button>
+            ) : batchFailure ? (
+              <button type="button" className="dw-button" onClick={() => setBatchPage(null)}>
+                批次读取失败，重新选择
+              </button>
+            ) : !batches ? (
+              <span role="status">正在读取批次…</span>
+            ) : (
+              <>
+                <label className="dw-field">
+                  <span>选择发票批次</span>
+                  <select
+                    value={batchId}
+                    disabled={busy}
+                    onChange={(event) => setBatchId(event.target.value)}
+                  >
+                    <option value="">
+                      {batches.total ? '请选择批次' : '当前账套暂无发票批次'}
+                    </option>
+                    {batches.items.map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {row.created_at.slice(0, 16).replace('T', ' ')} · {row.filename} ·{' '}
+                        {row.row_count} 行
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {batchPage > 0 && (
+                  <button type="button" onClick={() => setBatchPage(batchPage - 20)}>
+                    上一页
+                  </button>
+                )}
+                {batchPage + 20 < batches.total && (
+                  <button type="button" onClick={() => setBatchPage(batchPage + 20)}>
+                    下一页
+                  </button>
+                )}
+              </>
+            )}
           </div>
           <div className="au-row">
             <button type="button" className="dw-button" disabled={busy} onClick={runBankMatch}>
               运行银行流水精确匹配建议（L2）
             </button>
-            <button type="button" className="dw-button" disabled={busy} onClick={runInvoiceVoucher}>
+            <button
+              type="button"
+              className="dw-button"
+              disabled={busy || !batchId || !batches?.items.some((i) => i.id === batchId)}
+              onClick={runInvoiceVoucher}
+            >
               运行发票转凭证建议（L2）
             </button>
           </div>
@@ -368,7 +463,7 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
             {suggestions.map((item) => (
               <li key={item.id} className="au-card">
                 <div className="au-card-head">
-                  <strong>{item.title}</strong>
+                  <strong>{suggestionHeading(item)}</strong>
                   <span
                     className={`au-badge au-badge-${automationSuggestionStatusTone[item.status]}`}
                   >
@@ -386,11 +481,28 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
                 {item.evidence?.auto_eligible === false ? (
                   <p className="au-hint">
                     低置信或证据不完整，已转人工处理
-                    {item.exception_item_id ? `，异常池编号 ${item.exception_item_id}` : ''}；
+                    <PoolItemLink session={session} itemId={item.exception_item_id} book={book} />；
                     不提供自动确认。
                   </p>
                 ) : null}
-                <pre className="au-payload">{JSON.stringify(item.payload, null, 2)}</pre>
+                <DraftLines document={item.payload.document} />
+                {item.source_ref && <p className="au-meta">来源单号 {item.source_ref}</p>}
+                {item.status === 'confirmed' &&
+                  onOpenDocument &&
+                  typeof item.result?.document_id === 'string' &&
+                  typeof item.result.document_no === 'string' && (
+                    <button
+                      type="button"
+                      className="dw-button"
+                      onClick={() => onOpenDocument(String(item.result?.document_id))}
+                    >
+                      打开单据 {item.result.document_no}
+                    </button>
+                  )}
+                <details>
+                  <summary>查看原始核对记录</summary>
+                  <pre className="au-payload">{JSON.stringify(item.payload, null, 2)}</pre>
+                </details>
                 {item.last_error ? (
                   <p className="dw-form-error">最近错误：{item.last_error}</p>
                 ) : null}
@@ -427,11 +539,7 @@ function AutomationPanel({ session, book }: { session: Session; book: Book }) {
       <section className="au-section" aria-label="自动化设置与基线">
         <h3>级别设置与评测基线</h3>
         <p className="au-hint">
-          默认级别：{settings?.default_level ?? 'L2'} · L3 白名单：
-          {settings?.l3_enabled
-            ? (settings.l3_whitelist ?? []).join('、') || '已启用但未配置'
-            : '关闭（默认）'}
-          {' · '}模型参与评估：
+          模型参与评估：
           {evaluation?.model_used ? '是' : '否（规则基线与合成数据）'}
         </p>
         {evaluation ? (

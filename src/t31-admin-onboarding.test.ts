@@ -105,6 +105,10 @@ describe('T31 企业开通', () => {
     const html = render({});
     expect(html).toContain('文件导入');
     expect(html).toContain('可开工');
+    expect(html).toContain('仅可试办');
+    expect(render({ can_start: false })).toContain('请先完成配置');
+    expect(render({ trial_verified: true, ready: true })).toContain('可正式办理');
+    expect(render({ can_start: false, trial_verified: true })).not.toContain('可正式办理');
     expect(html).toContain('首单待验证');
     expect(html).toContain('修改资料来源');
     expect(render({ trial_verified: true })).toContain('首单已验证');

@@ -13,6 +13,7 @@ type Props = {
 };
 type Template = {
   label: string;
+  operator: keyof typeof positions;
   channel: string;
   version: number;
   mapping: Record<string, string>;
@@ -175,7 +176,9 @@ export default function AdminSettings(props: Props) {
       {!data && !error && <p role="status">正在读取设置…</p>}
       {data && 'items' in data && (
         <>
-          <p>此处维护导入要求。资料上传、分析和核对在工作台的资料采集办理。</p>
+          <p>
+            设置来源及表头后，请在“资料导入”选择本单位账套试导入。点击“一键检查”只预览，不登记。
+          </p>
           <div className="source-select">
             {data.items.map((s) => (
               <button
@@ -289,7 +292,7 @@ function SourceEditor({
             </select>
           </label>
           <label>
-            责任岗位
+            来源负责人
             <select name="position" defaultValue={item.position}>
               {options(positions)}
             </select>
@@ -309,6 +312,19 @@ function SourceEditor({
             </select>
           </label>
         </div>
+        <p>
+          文件经办 · {current.label}由{positions[current.operator]}
+          导入。来源负责人只负责协调，不会自动获得导入权限。
+        </p>
+        {item.source === 'bank' && (
+          <p>
+            此处配置通用 CSV 表头。请在“银行网银 →
+            按单位模板导入”核对。通用流水登记须有账套复核权限。成都银行、工商银行专用格式另走原件交接，表头不通用。
+          </p>
+        )}
+        {item.source === 'invoice' && (
+          <p>通用 CSV 请在“税务数字账户 → 按单位模板导入”登记。进销项核对使用发票专用格式。</p>
+        )}
         {mode !== 'file' && (
           <p className="admin-caution">仅登记接口需求，未连接外部系统，不会自动取数。</p>
         )}

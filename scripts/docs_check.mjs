@@ -35,6 +35,8 @@ const CURRENT = [
   'docs/T19_T23_FOLLOWUP_20261219.md',
   'docs/T24_FRONTEND_FOLLOWUP_20261219.md',
   'docs/T24_RECHECK_F_20261219.md',
+  'docs/T66_T71_ACCEPTANCE_20261220.md',
+  'docs/T72_ACCEPTANCE_20261220.md',
 ];
 
 const CURRENT_NOTICES = {
@@ -45,7 +47,11 @@ const CURRENT_NOTICES = {
   'docs/T24_FRONTEND_FOLLOWUP_20261219.md':
     '> **文档状态：现行专项证据（仅对应所述范围）。** 本文是 T24 前端专项证据（单测、浏览器、预算），不是后端/PostgreSQL/发布准入结论；总体状态见 [当前状态索引](CURRENT_STATUS.md)。',
   'docs/T24_RECHECK_F_20261219.md':
-    '> **文档状态：现行专项证据（仅对应所述范围）。** 本文复验中记录的看板/单位对比缺陷仍是当前阻断项；在取得同候选修复复验证据前，相关页面不得用于经营判断、对账或客户交付。总体状态见 [当前状态索引](CURRENT_STATUS.md)。',
+    '> **文档状态：现行专项证据（仅对应所述范围）。** 下文保留复验 F 当时的失败及结论。四项后续本地复验见[当前验收索引](CURRENT_ACCEPTANCE.md)，对外发布状态以[当前状态索引](CURRENT_STATUS.md)为准。',
+  'docs/T66_T71_ACCEPTANCE_20261220.md':
+    '> **文档状态：现行专项证据（仅对应所述范围）。** 本文记录 T66–T71 五岗日常办理的本地合成验收，不外推到真实客户资料、外部系统或生产发布；总体状态见 [当前状态索引](CURRENT_STATUS.md)。',
+  'docs/T72_ACCEPTANCE_20261220.md':
+    '> **文档状态：现行专项证据（仅对应所述范围）。** 本文记录 T72 的本地合成综合验收与性能保留风险，不外推到真实客户资料、外部系统或生产发布；总体状态见 [当前状态索引](CURRENT_STATUS.md)。',
 };
 
 /** 技术/运维参考：步骤可供参考，但不能作为当前验收/发布结论。 */
@@ -246,7 +252,9 @@ function buildIndex() {
     'docs/T10_PILOT_FIELD_GUIDE_20261218.md': '专项证据：合成试点现场指南与证据链',
     'docs/T19_T23_FOLLOWUP_20261219.md': '专项证据：T19–T23 本地合成验收与能力补齐',
     'docs/T24_FRONTEND_FOLLOWUP_20261219.md': '专项证据：T24 前端单测、浏览器与预算',
-    'docs/T24_RECHECK_F_20261219.md': '专项证据：T24 复验 F 发现的当前业务阻断',
+    'docs/T24_RECHECK_F_20261219.md': 'T24 看板四项旧反例，后续结果见[当前验收索引](CURRENT_ACCEPTANCE.md)',
+    'docs/T66_T71_ACCEPTANCE_20261220.md': '专项证据：T66–T71 五岗日常办理、本地合成验收与使用边界',
+    'docs/T72_ACCEPTANCE_20261220.md': '专项证据：T72 本地综合验收、压缩回收修复、性能保留风险与发布阻断',
   };
   // 根 README 在 docs 目录外，用人可读的链接形式。
   lines.push(`| [README.md](../README.md) | ${purposes['README.md']} |`);

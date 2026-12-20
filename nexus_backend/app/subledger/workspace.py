@@ -102,6 +102,14 @@ def item_workspace(service, conn, actor, book_id, item_id):
                 (item["source_id"], book["id"], item["source_version"]),
             ).fetchone()
         )
+        if not source["verified"] and item["kind"] == "receivable":
+            source["verified"] = bool(
+                conn.execute(
+                    "SELECT 1 FROM c01_income_receivables WHERE book_id=? AND item_id=? AND voucher_id=?",
+                    (book["id"], item_id, item["source_id"]),
+                ).fetchone()
+            )
+    cancelled = item["status"] == "cancelled"
     result = {
         "scope": {
             "firm_id": book["firm_id"],
@@ -112,9 +120,9 @@ def item_workspace(service, conn, actor, book_id, item_id):
         "item": item,
         "source": source,
         "allocations": histories,
-        "vouchers": available,
+        "vouchers": [] if cancelled else available,
         "locked": locked,
-        "can_allocate": bool(book["permissions"]["review"]) and not locked,
+        "can_allocate": bool(book["permissions"]["review"]) and not locked and not cancelled,
     }
     from .service import _fingerprint
 

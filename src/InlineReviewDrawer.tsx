@@ -622,7 +622,13 @@ export function InlineReviewDrawer({
     return () => window.removeEventListener('keydown', keydown);
   });
   return (
-    <div className="inline-review-backdrop">
+    <div
+      className="inline-review-backdrop"
+      data-work-book={detail?.book.id}
+      data-work-source="voucher"
+      data-work-activity="review"
+      data-work-busy={!!busy}
+    >
       <div
         className={`inline-review-drawer ${assistantOpen ? 'assistant-open' : ''}`}
         ref={panel}

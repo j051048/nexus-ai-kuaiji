@@ -287,6 +287,8 @@
   gap: var(--space-2);
 }
 .tax-filing-list li {
+  min-width: 0;
+  overflow-wrap: anywhere;
   border: 1px solid var(--line);
   border-radius: var(--radius-2);
   padding: var(--space-3);
@@ -306,11 +308,16 @@
   font-size: 0.8125rem;
 }
 .tax-filing-form {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
   display: grid;
   gap: var(--space-3);
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .tax-filing-form label {
+  min-width: 0;
   display: grid;
   gap: 4px;
   font-size: 0.875rem;
@@ -319,7 +326,25 @@
   grid-column: 1 / -1;
   justify-self: start;
 }
+.tax-filing-supplement {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: 0.875rem;
+}
+.tax-filing-supplement label {
+  min-width: 0;
+}
+.tax-filing-form p {
+  grid-column: 1 / -1;
+}
 @media (max-width: 720px) {
+  .tax-filing-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
   .tax-filing-form {
     grid-template-columns: minmax(0, 1fr);
   }

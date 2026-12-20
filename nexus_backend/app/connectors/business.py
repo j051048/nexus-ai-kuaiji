@@ -721,23 +721,26 @@ def _line_ref(record):
     return f"{record['account_no']}|{record['serial_no']}"
 
 
-def _candidate_lines(conn, book_id):
-    used = {
-        row["statement_line_id"]
-        for row in conn.execute(
-            "SELECT statement_line_id FROM connector_bank_matches WHERE book_id = ? "
-            "AND status = 'matched' AND statement_line_id IS NOT NULL",
-            (book_id,),
-        ).fetchall()
-    }
+def _candidate_lines(conn, book_id, *, external_key=None):
+    clause = "AND l.external_ref = ? " if external_key is not None else ""
+    params = (book_id, external_key) if clause else (book_id,)
     lines = []
     for row in conn.execute(
-        "SELECT id, external_ref, line_date, description, amount_cents FROM "
-        "bank_statement_lines WHERE book_id = ? AND status = 'unmatched' "
-        "AND external_ref IS NOT NULL ORDER BY line_date, id",
-        (book_id,),
+        "SELECT l.id, l.external_ref, l.line_date, l.description, l.amount_cents, r.record_json FROM "
+        "bank_statement_lines l LEFT JOIN connector_record_links k "
+        "ON k.book_id=l.book_id AND k.entity_id=l.id AND k.engine='bank_statement' "
+        "AND k.entity_type='bank_statement_line' AND k.channel='bank_statement' "
+        "LEFT JOIN connector_records r ON r.id=k.record_id AND r.channel=k.channel "
+        "WHERE l.book_id = ? AND l.status = 'unmatched' "
+        "AND l.external_ref IS NOT NULL "
+        + clause
+        + "AND NOT EXISTS (SELECT 1 FROM connector_bank_matches m WHERE m.book_id=l.book_id "
+        "AND m.status='matched' AND m.statement_line_id=l.id) ORDER BY l.line_date, l.id",
+        params,
     ).fetchall():
-        if row["id"] in used:
+        # An explicit proxy hint requires human evidence, even when all five
+        # fields match. The line description alone omits the bank summary.
+        if row["record_json"] and "代付" in json.loads(row["record_json"]).get("summary", ""):
             continue
         reference = row["external_ref"] or ""
         if "|" not in reference:
@@ -840,6 +843,13 @@ def _apply_bank_statement(
             },
         }
     )
+    if "代付" in record.get("summary", ""):
+        return _result(
+            links,
+            [("other", "银行摘要标注代付，请核实代付依据")],
+            source_ref=external_key,
+            title=f"流水 {external_key} 标注代付，转人工核对",
+        )
     return {
         "links": links,
         "exception": None,
@@ -861,7 +871,7 @@ def _apply_bank_receipt(
             title=f"银行回单 {external_key} 缺少账套",
         )
     receipt = _receipt_from_record(record, record_id)
-    result = match_receipts([receipt], _candidate_lines(conn, book_id))
+    result = match_receipts([receipt], _candidate_lines(conn, book_id, external_key=external_key))
     match_id = uuid4().hex
     if result.matched:
         _, line_id = result.matched[0]
@@ -968,7 +978,7 @@ def _apply_bank_receipt(
     )
 
 
-def retry_pending_matches(conn, actor, *, company_id, book_id, at):
+def retry_pending_matches(conn, actor, *, company_id, book_id, external_key, at):
     """Re-evaluate manual bank-receipt matches after new statement lines arrive.
 
     Only exact unique matches are converted; the exception item stays open and
@@ -978,8 +988,8 @@ def retry_pending_matches(conn, actor, *, company_id, book_id, at):
     updated = 0
     manual = conn.execute(
         "SELECT * FROM connector_bank_matches WHERE firm_id = ? AND company_id = ? "
-        "AND book_id = ? AND status = 'manual' ORDER BY created_at, id",
-        (firm_id, company_id, book_id),
+        "AND book_id = ? AND receipt_external_key = ? AND status = 'manual' ORDER BY created_at, id",
+        (firm_id, company_id, book_id, external_key),
     ).fetchall()
     for row in manual:
         record_row = conn.execute(
@@ -989,7 +999,9 @@ def retry_pending_matches(conn, actor, *, company_id, book_id, at):
             continue
         record = json.loads(record_row["record_json"])
         receipt = _receipt_from_record(record, row["receipt_record_id"])
-        result = match_receipts([receipt], _candidate_lines(conn, book_id))
+        result = match_receipts(
+            [receipt], _candidate_lines(conn, book_id, external_key=external_key)
+        )
         if not result.matched:
             continue
         _, line_id = result.matched[0]

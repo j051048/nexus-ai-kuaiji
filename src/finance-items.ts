@@ -138,12 +138,14 @@ export function financeItems(caps: Caps): FinanceItem[] {
     }),
   );
 }
-export function financeUrl(entry: FinanceItem, b?: Book) {
+export function financeUrl(entry: FinanceItem, b?: Book, bookOnly = false) {
   const q = new URLSearchParams();
   if (b) {
     q.set('book', b.id);
-    if (b.company_id) q.set('company', b.company_id);
-    q.set('period', b.period);
+    if (!bookOnly) {
+      if (b.company_id) q.set('company', b.company_id);
+      q.set('period', b.period);
+    }
   }
   if (entry.panel) {
     if (entry.slot) q.set('item', entry.slot);

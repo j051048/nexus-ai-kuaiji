@@ -622,6 +622,10 @@ export function ReviewWorkbench({
                 <div
                   key={item.draft_id}
                   className={`review-table-row risk-${item.risk}`}
+                  data-work-book={item.book_id}
+                  data-work-source="voucher"
+                  data-work-activity="review"
+                  data-work-complexity={item.risk === 'low' ? 'standard' : 'exception'}
                   role="row"
                 >
                   <input

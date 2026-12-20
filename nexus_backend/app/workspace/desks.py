@@ -89,7 +89,7 @@ def task_scope(conn, actor, role, desk, company_id, period, book_id=None):
     clauses, params = [], []
     if desk:
         books = require_desk(conn, actor, role, desk)
-        kinds = DESKS[desk]
+        kinds = (*DESKS[desk], "inspection")
         clauses.append("kind IN (" + ",".join("?" for _ in kinds) + ")")
         params.extend(kinds)
         if books is not None:
@@ -113,3 +113,59 @@ def task_scope(conn, actor, role, desk, company_id, period, book_id=None):
         clauses.append("book_id IN (SELECT id FROM books WHERE firm_id=? AND period=?)")
         params.extend((actor.firm_id, period))
     return " AND ".join(clauses) or "1=1", params
+
+
+def live_inspections(actor, desk):
+    """Include live findings before counts and pagination in both query paths.
+
+    task_scope applies the active desk grant, including book revocations.
+    Material requests additionally require edit access, as in the pool.
+    """
+    codes, role = {
+        "tax": (("invoice", "followup_invoice"), "税务会计"),
+        "cashier": (("bank", "followup_bank_import"), "出纳"),
+        "accountant": (("materials", "followup_bank_intake", "followup_auto_draft"), "核算会计"),
+        "reviewer": (("close",), "财务主管"),
+        "archive": (("tplus",), "档案员"),
+    }[desk]
+    filters = ["p.dedup_key LIKE ?" for _ in codes]
+    args = [
+        role,
+        actor.firm_id,
+        actor.user_id,
+        "inspection:materials:%",
+        *(f"inspection:{code}:%" for code in codes),
+    ]
+    if desk == "cashier":
+        filters.append("""EXISTS(SELECT 1 FROM connector_bank_matches m
+          WHERE m.book_id=b.id AND m.exception_item_id=p.id)""")
+        filters.append("""EXISTS(SELECT 1 FROM writeoff_exceptions x
+          WHERE x.book_id=b.id AND x.pool_item_id=p.id)""")
+    if desk == "archive":
+        filters.append("""EXISTS(SELECT 1 FROM tplus_export_receipt_items r
+          JOIN tplus_export_batches x ON x.id=r.batch_id AND x.current_version=r.batch_version
+          WHERE x.book_id=b.id AND x.status='receipt_diff' AND r.exception_item_id=p.id
+          AND r.receipt_id=(SELECT id FROM tplus_export_receipts t WHERE t.batch_id=x.id
+          AND t.batch_version=x.current_version ORDER BY t.received_at DESC,t.id DESC LIMIT 1))""")
+    sql = (
+        """SELECT 'inspection',p.id,b.company_id,b.id,NULL,NULL,NULL,p.title,p.status,
+          3,NULL,p.updated_at,'action','核对异常',?,NULL
+          FROM exception_pool_items p JOIN books b ON b.id=p.book_id AND p.company_id=b.company_id
+          AND b.firm_id=p.firm_id JOIN firm_clients fc ON fc.company_id=b.company_id AND fc.firm_id=b.firm_id
+          AND fc.status='active' JOIN companies c ON c.id=b.company_id AND c.status='active'
+          WHERE p.firm_id=? AND p.merged_into IS NULL AND p.status<>'resolved'
+          AND (p.assignee_id IS NULL OR p.assignee_id=?)
+          AND (p.dedup_key NOT LIKE ? OR EXISTS(SELECT 1 FROM edit_books e WHERE e.id=b.id))
+          AND ("""
+        + " OR ".join(filters)
+        + ")"
+    )
+    if desk == "accountant":
+        sql += """ UNION ALL SELECT 'inspection','watch:'||b.id,b.company_id,b.id,NULL,NULL,NULL,
+            CASE WHEN w.state='attention' THEN '账套巡检暂停，请接手复查' ELSE '本期尚未登记巡检，请复查' END,
+            'watch',2,NULL,COALESCE(w.next_at,b.period),'action','接手复查','核算会计',NULL
+            FROM edit_books b JOIN periods t ON t.book_id=b.id
+            LEFT JOIN inspection_watches w ON w.book_id=b.id AND w.firm_id=b.firm_id
+            WHERE b.firm_id=? AND t.status='open' AND (w.book_id IS NULL OR w.state='attention')"""
+        args.append(actor.firm_id)
+    return sql, args

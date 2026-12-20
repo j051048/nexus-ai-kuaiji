@@ -14,6 +14,7 @@ import type { Session } from './types';
 import { directUploadLimitLabel, directUploadSizeError } from './transport-limits';
 import { caseCanClose, caseMissingFields, caseReasonError, caseStateLabels } from './case-types';
 import type { CaseTask } from './case-types';
+import { PoolSourceLink } from './PoolItemLink';
 import { QuickPhraseChips } from './QuickPhraseChips';
 import './cases.css';
 
@@ -40,9 +41,11 @@ export function CasePanel({
   caseId,
   onChanged,
   onClose,
+  fromPool = false,
 }: {
   session: Session;
   caseId: string;
+  fromPool?: boolean;
   onChanged?: () => void;
   onClose?: () => void;
 }) {
@@ -317,6 +320,14 @@ export function CasePanel({
                 {task.overdue ? ' · 已逾期' : ''}
               </span>
               <span>版本 {task.version}</span>
+              {!fromPool && task.kind === 'exception' && task.permissions.manage && (
+                <PoolSourceLink
+                  session={session}
+                  companyId={task.company_id}
+                  kind="case"
+                  sourceId={task.id}
+                />
+              )}
             </div>
             <blockquote className="case-request">{task.request_reason}</blockquote>
             {task.source_summary && (

@@ -1,3 +1,5 @@
+import { PoolItemLink } from './PoolItemLink';
+import type { PoolTrace } from './pool-types';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -115,6 +117,7 @@ export function WriteoffWorkbench({
   onBusyChange,
   onChanged,
   initialOrderId = '',
+  focusIssue,
 }: {
   session: Session;
   bookId: string;
@@ -123,6 +126,7 @@ export function WriteoffWorkbench({
   onBusyChange?: (busy: boolean) => void;
   onChanged?: () => void;
   initialOrderId?: string;
+  focusIssue?: PoolTrace;
 }) {
   const [overview, setOverview] = useState<WriteoffOverview | null>(null);
   const [accounts, setAccounts] = useState<WriteoffBankAccount[]>([]);
@@ -132,7 +136,13 @@ export function WriteoffWorkbench({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [tab, setTab] = useState<Tab>('receipts');
+  const entryTab = focusIssue?.line_id
+    ? 'statements'
+    : focusIssue?.receipt_id || !focusIssue
+      ? 'receipts'
+      : 'imports';
+  const [tab, setTab] = useState<Tab>(entryTab);
+  const [focus, setFocus] = useState(!!focusIssue);
   const [order, setOrder] = useState<WriteoffOrder | null>(null);
   const [proofOpen, setProofOpen] = useState(false);
   const [orderLoading, setOrderLoading] = useState(false);
@@ -174,7 +184,8 @@ export function WriteoffWorkbench({
     setBanks([]);
     setProposals([]);
     setOrder(null);
-    setTab('receipts');
+    setTab(entryTab);
+    setFocus(!!focusIssue);
     setCreateOpen(false);
     setCreateForm(null);
     setImportOpen(false);
@@ -186,7 +197,7 @@ export function WriteoffWorkbench({
     busyRef.current = false;
     lastInitialOrder.current = '';
     loadedOrderId.current = '';
-  }, [scope]);
+  }, [scope, entryTab, focusIssue]);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -644,12 +655,16 @@ export function WriteoffWorkbench({
   }
 
   const Wrapper = embedded ? 'div' : 'main';
-  const receipts = overview?.receipts ?? [];
-  const pairing = coverage(receipts);
-  const statementLines = overview?.statement_lines ?? [];
+  const receipts = (overview?.receipts ?? []).filter(
+    (r) => !focus || r.id === focusIssue?.receipt_id,
+  );
+  const pairing = coverage(overview?.receipts ?? []);
+  const statementLines = (overview?.statement_lines ?? []).filter(
+    (r) => !focus || r.id === focusIssue?.line_id,
+  );
   const orders = overview?.orders ?? [];
   const exceptions = overview?.exceptions ?? [];
-  const files = overview?.files ?? [];
+  const files = (overview?.files ?? []).filter((f) => !focus || f.id === focusIssue?.file_id);
   const proposalByReceipt = new Map(proposals.map((item) => [item.receipt_id, item]));
   const createAllocated = createForm ? allocatedCents(createForm, createContext) : 0;
   const createTotal = createForm ? (parseCents(createForm.total) ?? 0) : 0;
@@ -659,7 +674,12 @@ export function WriteoffWorkbench({
     : null;
 
   return (
-    <Wrapper className={'writeoff-workbench' + (embedded ? ' embedded' : '')}>
+    <Wrapper
+      className={'writeoff-workbench' + (embedded ? ' embedded' : '')}
+      data-work-book={bookId}
+      data-work-source="bank"
+      data-work-busy={busy || loading || orderLoading || suggesting}
+    >
       {embedded ? (
         <section className="book-embedded-heading">
           <div>
@@ -826,6 +846,14 @@ export function WriteoffWorkbench({
             ))}
           </section>
 
+          {focus && (
+            <p role="status">
+              当前只显示异常对应记录{' '}
+              <button type="button" onClick={() => setFocus(false)}>
+                查看全部记录
+              </button>
+            </p>
+          )}
           <div className="writeoff-tabs" role="tablist" aria-label="核销工作区">
             {(
               [
@@ -851,7 +879,10 @@ export function WriteoffWorkbench({
                 role="tab"
                 aria-selected={tab === key}
                 className={'writeoff-tab' + (tab === key ? ' active' : '')}
-                onClick={() => setTab(key)}
+                onClick={() => {
+                  setFocus(false);
+                  setTab(key);
+                }}
               >
                 {label}
               </button>
@@ -1345,7 +1376,20 @@ export function WriteoffWorkbench({
                             <small>{item.dedup_key}</small>
                           </td>
                           <td>{exceptionKindLabel(item.kind)}</td>
-                          <td>{poolStatusLabel(item.pool_status)}</td>
+                          <td>
+                            {poolStatusLabel(item.pool_status)}
+                            {!focusIssue && (
+                              <PoolItemLink
+                                session={session}
+                                itemId={item.pool_item_id}
+                                book={{
+                                  id: bookId,
+                                  company_id: item.company_id,
+                                  period: overview.period,
+                                }}
+                              />
+                            )}
+                          </td>
                           <td>{item.severity}</td>
                           <td>{item.source_ref || '—'}</td>
                           <td>{formatTime(item.created_at)}</td>
@@ -2099,6 +2143,8 @@ export function WriteoffWorkbench({
 
 function exceptionKindLabel(kind: string): string {
   const labels: Record<string, string> = {
+    proxy_review: '核对代付',
+    incomplete_statement: '补充流水信息',
     duplicate_receipt: '重复回单',
     duplicate_statement: '重复流水',
     cross_period: '跨期',

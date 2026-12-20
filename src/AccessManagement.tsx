@@ -12,6 +12,7 @@ import {
 import { api, errorMessage } from './api';
 import { AccessPolicyPanel, ContactAccessPanel } from './AccessPolicyPanel';
 import './access-policy.css';
+import { bookOptionLabel, deskBooks } from './desk-books';
 import { BusinessOrganization } from './BusinessOrganization';
 import { DutyRolePanel } from './DutyRolePanel';
 import type { Department } from './business-types';
@@ -40,12 +41,12 @@ const assignable: Record<Tab, AccessRole[]> = {
 
 export function AccessManagement({
   session,
-  books,
+  scope,
   onClose,
   onChanged,
 }: {
   session: Session;
-  books: Book[];
+  scope: { companyId: string; bookId: string; period: string };
   onClose: () => void;
   onChanged: () => Promise<void>;
 }) {
@@ -58,7 +59,11 @@ export function AccessManagement({
   const [companyId, setCompanyId] = useState('');
   const [departments, setDepartments] = useState<Department[]>([]);
   const [departmentId, setDepartmentId] = useState('');
-  const [bookId, setBookId] = useState(books[0]?.id ?? '');
+  const [books, setBooks] = useState<Book[]>([]);
+  const [bookId, setBookId] = useState('');
+  const [loadingBooks, setLoadingBooks] = useState(true);
+  const [scopeError, setScopeError] = useState('');
+  const [refresh, setRefresh] = useState(0);
   const [members, setMembers] = useState<Member<AccessRole>[]>([]);
   const [companyMembers, setCompanyMembers] = useState<Member<CompanyRole>[]>([]);
   const [loadedTarget, setLoadedTarget] = useState('');
@@ -73,7 +78,9 @@ export function AccessManagement({
   const [notice, setNotice] = useState('');
   const lock = useRef(false);
   const activeBook = books.find((book) => book.id === bookId);
-  const target = tab === 'firm' ? 'firm' : tab === 'company' ? companyId : bookId;
+  const target = tab === 'firm' ? 'firm' : tab === 'company' ? companyId : (activeBook?.id ?? '');
+  const scopeLabel = activeBook ? bookOptionLabel(activeBook) : '';
+
   const route =
     tab === 'firm'
       ? '/firm/members'
@@ -87,25 +94,44 @@ export function AccessManagement({
 
   useEffect(() => {
     const controller = new AbortController();
+    setLoadingBooks(true);
+    setScopeError('');
+    setBooks([]);
+    setBookId('');
+    setCompanyId('');
     void Promise.all([
       session.role === 'owner' || session.role === 'admin'
         ? api<{ members: Member<FirmRole>[] }>('/firm/members', session, {
             signal: controller.signal,
           })
         : Promise.resolve({ members: [] as Member<FirmRole>[] }),
+      deskBooks(session, '', '', controller.signal),
       api<{ companies: Company[] }>('/companies', session, { signal: controller.signal }),
     ])
-      .then(([firmResult, companyResult]) => {
+      .then(([firmResult, available, companyResult]) => {
         if (controller.signal.aborted) return;
         setFirms(firmResult.members);
         setCompanies(companyResult.companies);
-        setCompanyId(companyResult.companies[0]?.id ?? '');
+        const book = available.find(
+          (b) =>
+            b.id === scope.bookId &&
+            (!scope.companyId || b.company_id === scope.companyId) &&
+            (!scope.period || b.period === scope.period),
+        );
+        setBooks(available);
+        setBookId(book?.id ?? '');
+        const unit = scope.companyId || book?.company_id;
+        setCompanyId(companyResult.companies.some((c) => c.id === unit) ? (unit ?? '') : '');
+        if (scope.bookId && !book) setScopeError('原账套已失效或不在授权范围，请重新选择。');
       })
       .catch((failure) => {
-        if (!controller.signal.aborted) setError(errorMessage(failure));
+        if (!controller.signal.aborted) setScopeError(errorMessage(failure));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingBooks(false);
       });
     return () => controller.abort();
-  }, [session]);
+  }, [session, scope.bookId, scope.companyId, scope.period, refresh]);
 
   const reload = useCallback(
     async (signal?: AbortSignal) => {
@@ -120,10 +146,13 @@ export function AccessManagement({
         return;
       }
       setLoading(true);
-      const result = await api<{ members: Member<AccessRole>[] }>(route, session, { signal });
+      setLoadedTarget('');
+      const result = await api<{ members: Member<AccessRole>[] }>(route, session, {
+        signal,
+        force: true,
+      });
       if (signal?.aborted) return;
       setMembers(result.members);
-      setLoadedTarget(`${tab}:${target}`);
       if (tab === 'firm') setFirms(result.members as Member<FirmRole>[]);
       if (tab === 'company') {
         const data = await api<{ departments: Department[] }>(
@@ -141,7 +170,10 @@ export function AccessManagement({
         );
         if (!signal?.aborted) setCompanyMembers(eligible.members);
       }
-      if (!signal?.aborted) setLoading(false);
+      if (!signal?.aborted) {
+        setLoadedTarget(`${tab}:${target}`);
+        setLoading(false);
+      }
     },
     [route, session, tab, target, activeBook?.company_id, companyId],
   );
@@ -181,11 +213,12 @@ export function AccessManagement({
   }
 
   function switchTab(next: Tab) {
-    if (busy) return;
+    if (busy || next === tab) return;
     setTab(next);
-    setRole(assignable[next][0]);
+    setRole(next === 'company' ? 'employee' : assignable[next][0]);
     setMembers([]);
     setLoadedTarget('');
+    setDepartments([]);
     setEmail('');
     setUserId('');
     setDepartmentId('');
@@ -208,7 +241,7 @@ export function AccessManagement({
       ? '事务所成员还需账套分工授权。负责人和管理员可以管理本事务所的全部账套。'
       : tab === 'company'
         ? '企业员工可录入本人业务事项，部门归属决定默认业务范围；财务成员仍需单独授权账套，才能查看或处理账务。'
-        : '经办员准备草稿，复核员审核并导出，只读成员查看资料。最终能力还受事务所或企业财务身份限制。';
+        : '经办员准备草稿，复核员独立审核，档案岗按授权导出。只读成员查看资料。最终能力还受事务所或企业财务身份限制。';
 
   return (
     <dialog
@@ -256,6 +289,14 @@ export function AccessManagement({
         ))}
       </div>
       <div className="access-content">
+        {scopeError && (
+          <p className="form-error" role="alert">
+            {scopeError}{' '}
+            <button type="button" disabled={busy} onClick={() => setRefresh((n) => n + 1)}>
+              重新读取授权范围
+            </button>
+          </p>
+        )}
         {tab === 'firm' && (session.role === 'owner' || session.role === 'admin') && (
           <AccessPolicyPanel
             session={session}
@@ -264,19 +305,10 @@ export function AccessManagement({
             onChanged={onChanged}
           />
         )}
-        {tab === 'book' && bookId && activeBook?.permissions.review && (
-          <ContactAccessPanel
-            key={`${session.scope_key}:${bookId}`}
-            session={session}
-            bookId={bookId}
-            members={companyMembers}
-          />
-        )}
-        {tab === 'book' && bookId && (
-          <DutyRolePanel key={`${session.scope_key}:${bookId}`} session={session} bookId={bookId} />
-        )}
         {tab === 'departments' ? (
           <BusinessOrganization
+            key={companyId}
+            initialCompanyId={companyId}
             session={session}
             companies={companies}
             onChanged={onChanged}
@@ -310,10 +342,18 @@ export function AccessManagement({
                   value={companyId}
                   disabled={busy}
                   onChange={(event) => {
+                    if (event.target.value === companyId) return;
                     setCompanyId(event.target.value);
+                    setBookId('');
+                    setEmail('');
+                    setDepartmentId('');
+                    setUserId('');
+                    setRole('employee');
+                    setDepartments([]);
                     setLoadedTarget('');
                   }}
                 >
+                  <option value="">请选择单位</option>
                   {companies.map((company) => (
                     <option key={company.id} value={company.id}>
                       {company.name}
@@ -330,26 +370,64 @@ export function AccessManagement({
                 <select
                   id="access-book"
                   value={bookId}
-                  disabled={busy}
+                  disabled={busy || loadingBooks}
                   onChange={(event) => {
-                    setBookId(event.target.value);
+                    // A repeated selection does not trigger the scoped reload effect.
+                    if (event.target.value === bookId) return;
+                    const selected = books.find((b) => b.id === event.target.value);
+                    setBookId(selected?.id ?? '');
+                    setCompanyId(selected?.company_id ?? '');
+                    setCompanyMembers([]);
+                    setScopeError('');
+                    setRole('editor');
                     setLoadedTarget('');
                     setUserId('');
                   }}
                 >
+                  <option value="">{loadingBooks ? '读取授权范围…' : '请选择分工账套'}</option>
                   {books.map((book) => (
                     <option key={book.id} value={book.id}>
-                      {book.name} · {book.period}
+                      {bookOptionLabel(book)} · {book.id.slice(-6)}
                     </option>
                   ))}
                 </select>
               </>
+            )}
+            {tab === 'book' &&
+              activeBook &&
+              loadedTarget === 'book:' + bookId &&
+              activeBook?.permissions.review && (
+                <ContactAccessPanel
+                  key={`${session.scope_key}:${bookId}`}
+                  session={session}
+                  bookId={bookId}
+                  members={companyMembers}
+                  bookLabel={scopeLabel + ' · ' + bookId.slice(-6)}
+                  onBusy={setBusy}
+                />
+              )}
+            {tab === 'book' && activeBook && loadedTarget === 'book:' + bookId && (
+              <DutyRolePanel
+                key={`${session.scope_key}:${bookId}`}
+                session={session}
+                bookId={bookId}
+                bookLabel={scopeLabel}
+                onBusy={setBusy}
+              />
             )}
             {loading ? (
               <div className="loading-block">
                 <LoaderCircle className="spinner" size={16} />
                 正在载入授权…
               </div>
+            ) : target && error && !loadedTarget ? (
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => setRefresh((v) => v + 1)}
+              >
+                重新核对授权范围
+              </button>
             ) : target ? (
               <div className="member-list">
                 {rows.length ? (
@@ -368,7 +446,21 @@ export function AccessManagement({
                         disabled={
                           busy || member.role === 'owner' || member.user_id === session.user_id
                         }
-                        onChange={(event) =>
+                        onChange={(event) => {
+                          if (
+                            tab === 'book' &&
+                            !window.confirm(
+                              scopeLabel +
+                                ' · ' +
+                                bookId.slice(-6) +
+                                '\n确认将 ' +
+                                (member.name || member.email) +
+                                ' 的权限改为' +
+                                labels[event.target.value as AccessRole] +
+                                '？',
+                            )
+                          )
+                            return;
                           void change(
                             () =>
                               api(
@@ -391,8 +483,8 @@ export function AccessManagement({
                                 },
                               ),
                             '权限已更新，后续请求按最新授权执行。',
-                          )
-                        }
+                          );
+                        }}
                       >
                         {member.role === 'owner' && <option value="owner">负责人</option>}
                         {assignable[tab]
@@ -447,15 +539,27 @@ export function AccessManagement({
                           busy || member.role === 'owner' || member.user_id === session.user_id
                         }
                         aria-label={`撤销 ${member.email || member.name} 的授权`}
-                        onClick={() =>
+                        onClick={() => {
+                          if (
+                            tab === 'book' &&
+                            !window.confirm(
+                              scopeLabel +
+                                ' · ' +
+                                bookId.slice(-6) +
+                                '\n确认撤销 ' +
+                                (member.name || member.email) +
+                                ' 的授权？',
+                            )
+                          )
+                            return;
                           void change(
                             () =>
                               api(`${route}/${encodeURIComponent(member.user_id)}`, session, {
                                 method: 'DELETE',
                               }),
                             '已撤销授权，后续请求将不再允许访问。',
-                          )
-                        }
+                          );
+                        }}
                       >
                         <Trash2 size={16} />
                       </button>
@@ -471,15 +575,29 @@ export function AccessManagement({
             ) : (
               <p className="field-help">
                 {tab === 'company'
-                  ? '先创建客户企业，再分配成员。'
-                  : '先创建账套，再分配具体成员。'}
+                  ? '选择需分配成员的单位。'
+                  : '先选择单位和账套，再分配具体成员。'}
               </p>
             )}
-            {target && (
+            {target && loadedTarget === tab + ':' + target && (
               <form
                 className="grant-form"
                 onSubmit={(event) => {
                   event.preventDefault();
+                  if (
+                    tab === 'book' &&
+                    !window.confirm(
+                      scopeLabel +
+                        ' · ' +
+                        bookId.slice(-6) +
+                        '\n确认授予 ' +
+                        (eligible.find((m) => m.user_id === userId)?.name || userId) +
+                        ' ' +
+                        labels[role] +
+                        ' 权限？',
+                    )
+                  )
+                    return;
                   void change(
                     () =>
                       api(

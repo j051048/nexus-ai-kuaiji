@@ -1,3 +1,5 @@
+import { PoolItemLink, type PoolBook } from './PoolItemLink';
+import type { PoolTrace } from './pool-types';
 import { useEffect, useState } from 'react';
 import { api, errorMessage } from './api';
 import {
@@ -142,7 +144,19 @@ export function ConnectorsWorkbench({
   );
 }
 
-function ConnectorPanel({ session, book, books }: { session: Session; book: Book; books: Book[] }) {
+export function ConnectorPanel({
+  session,
+  book,
+  books = [],
+  focusError,
+  onBusyChange,
+}: {
+  session: Session;
+  book: PoolBook;
+  books?: Book[];
+  focusError?: PoolTrace;
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const companyId = book.company_id ?? '';
   const [tab, setTab] = useState<ConnectorTab>('overview');
   const [revision, setRevision] = useState(0);
@@ -172,6 +186,23 @@ function ConnectorPanel({ session, book, books }: { session: Session; book: Book
   const refresh = () => setRevision((value) => value + 1);
   const adapters = overview?.adapters ?? [];
   const canManage = overview?.can_manage === true;
+
+  if (focusError) {
+    if (overviewError) return <p role="alert">{overviewError}</p>;
+    if (!overview) return <p role="status">正在核对操作权限…</p>;
+    return (
+      <ConnectorErrorsPanel
+        session={session}
+        companyId={companyId}
+        adapters={adapters}
+        canManage={canManage}
+        refreshKey={0}
+        onRefresh={() => {}}
+        focusError={focusError}
+        onBusyChange={onBusyChange}
+      />
+    );
+  }
 
   return (
     <div className="cn-panel">
@@ -222,6 +253,7 @@ function ConnectorPanel({ session, book, books }: { session: Session; book: Book
       ) : null}
       {tab === 'errors' ? (
         <ConnectorErrorsPanel
+          books={books}
           session={session}
           companyId={companyId}
           adapters={adapters}
@@ -1571,9 +1603,13 @@ function ConnectorRecordsPanel({
                       <td>{item.status_label}</td>
                       <td>
                         {item.reason || '—'}
-                        {item.exception_item_id
-                          ? `（异常池：${item.exception_title ?? item.exception_item_id}，${item.exception_status ?? '—'}）`
-                          : ''}
+                        {item.exception_item_id && (
+                          <PoolItemLink
+                            session={session}
+                            itemId={item.exception_item_id}
+                            book={books.find((b) => b.id === item.book_id)}
+                          />
+                        )}
                       </td>
                       <td>{poolTimeText(item.created_at)}</td>
                     </tr>
@@ -1608,8 +1644,66 @@ function ConnectorRecordsPanel({
   );
 }
 
+export function ConnectorSourceFields({
+  fields,
+  raw,
+}: {
+  fields: ConnectorAdapter['fields'];
+  raw: ConnectorError['raw'];
+}) {
+  const values = fields.filter(({ field }) => Object.prototype.hasOwnProperty.call(raw, field));
+  return values.length ? (
+    <dl className="ep-meta">
+      {values.map(({ field, label }) => (
+        <div key={field}>
+          <dt>{label}</dt>
+          <dd>{raw[field] || '未填写'}</dd>
+        </div>
+      ))}
+    </dl>
+  ) : (
+    <p className="lw-muted">未匹配导入模板字段，请核对原始文件。</p>
+  );
+}
+
+export function ConnectorCorrectionFields({
+  fields,
+  value,
+  onChange,
+  disabled,
+}: {
+  fields: ConnectorAdapter['fields'];
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  // The direct route only receives JSON initialized from the adapter. Keep the
+  // same correction parser and retry protocol used by the full import editor.
+  const parsed = parseCorrectionsJson(value, undefined);
+  if (!parsed.ok) return <p role="alert">{parsed.message}</p>;
+  return (
+    <div className="lw-form-grid">
+      {fields.map(({ field, label }) => (
+        <label key={field} className="dw-field">
+          <span>更正{label}</span>
+          <input
+            disabled={disabled}
+            value={parsed.value[field] ?? ''}
+            onChange={(event) =>
+              onChange(JSON.stringify({ ...parsed.value, [field]: event.target.value }))
+            }
+          />
+        </label>
+      ))}
+    </div>
+  );
+}
+
 function ConnectorErrorsPanel({
   session,
+  books,
+  focusError,
+  onBusyChange,
   companyId,
   adapters,
   canManage,
@@ -1617,6 +1711,9 @@ function ConnectorErrorsPanel({
   onRefresh,
 }: {
   session: Session;
+  books?: Book[];
+  focusError?: PoolTrace;
+  onBusyChange?: (busy: boolean) => void;
   companyId: string;
   adapters: ConnectorAdapter[];
   canManage: boolean;
@@ -1636,7 +1733,7 @@ function ConnectorErrorsPanel({
   const [stateFilter, setStateFilter] = useState('all');
   const [channelFilter, setChannelFilter] = useState<'all' | ConnectorChannel>('all');
   const [offset, setOffset] = useState(0);
-  const [selectedId, setSelectedId] = useState('');
+  const [selectedId, setSelectedId] = useState(focusError?.error_id ?? '');
   const [detail, setDetail] = useState<ConnectorError | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
@@ -1648,6 +1745,12 @@ function ConnectorErrorsPanel({
   const [resolveNote, setResolveNote] = useState('');
 
   useEffect(() => {
+    onBusyChange?.(busy);
+    return () => onBusyChange?.(false);
+  }, [busy, onBusyChange]);
+
+  useEffect(() => {
+    if (focusError) return;
     const controller = new AbortController();
     setLoading(true);
     setError('');
@@ -1674,7 +1777,7 @@ function ConnectorErrorsPanel({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [session, companyId, stateFilter, channelFilter, offset, refreshKey]);
+  }, [session, companyId, stateFilter, channelFilter, offset, refreshKey, focusError]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -1685,15 +1788,35 @@ function ConnectorErrorsPanel({
       signal: controller.signal,
       force: true,
     })
-      .then((data) => setDetail(data))
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (
+          data.company_id !== companyId ||
+          data.id !== selectedId ||
+          (focusError &&
+            (data.import_id !== focusError.import_id || data.row_number !== focusError.row_number))
+        )
+          throw new Error('来源已变化，请返回复查。');
+        setDetail(data);
+        if (focusError)
+          setCorrectionsText(
+            errorCorrectionText(
+              data,
+              adapters.find((a) => a.channel === data.channel),
+            ),
+          );
+      })
       .catch((failure: unknown) => {
-        if (!isAbort(failure)) setDetailError(errorMessage(failure));
+        if (!controller.signal.aborted && !isAbort(failure)) {
+          setDetail(null);
+          setDetailError(errorMessage(failure));
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setDetailLoading(false);
       });
     return () => controller.abort();
-  }, [selectedId, session, refreshKey]);
+  }, [selectedId, session, refreshKey, companyId, focusError, adapters]);
 
   function adapterFor(channel: string): ConnectorAdapter | undefined {
     return adapters.find((item) => item.channel === channel);
@@ -1807,119 +1930,124 @@ function ConnectorErrorsPanel({
         </div>
       ) : null}
 
-      <div className="lw-section">
-        <div className="lw-section-head">
-          <h3>错误列表</h3>
-          <div className="lw-filters">
-            <label className="dw-field">
-              <span>通道</span>
-              <select
-                value={channelFilter}
-                onChange={(event) => {
-                  setChannelFilter(event.target.value as 'all' | ConnectorChannel);
-                  setOffset(0);
-                }}
-              >
-                <option value="all">全部通道</option>
-                {connectorChannels.map((channel) => (
-                  <option key={channel} value={channel}>
-                    {connectorChannelLabels[channel]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="dw-field">
-              <span>状态</span>
-              <select
-                value={stateFilter}
-                onChange={(event) => {
-                  setStateFilter(event.target.value);
-                  setOffset(0);
-                }}
-              >
-                <option value="all">全部状态</option>
-                {Object.entries(connectorErrorStateLabels).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
+      {!focusError && (
+        <div className="lw-section">
+          <div className="lw-section-head">
+            <h3>错误列表</h3>
+            <div className="lw-filters">
+              <label className="dw-field">
+                <span>通道</span>
+                <select
+                  value={channelFilter}
+                  onChange={(event) => {
+                    setChannelFilter(event.target.value as 'all' | ConnectorChannel);
+                    setOffset(0);
+                  }}
+                >
+                  <option value="all">全部通道</option>
+                  {connectorChannels.map((channel) => (
+                    <option key={channel} value={channel}>
+                      {connectorChannelLabels[channel]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="dw-field">
+                <span>状态</span>
+                <select
+                  value={stateFilter}
+                  onChange={(event) => {
+                    setStateFilter(event.target.value);
+                    setOffset(0);
+                  }}
+                >
+                  <option value="all">全部状态</option>
+                  {Object.entries(connectorErrorStateLabels).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
           </div>
-        </div>
-        <div className="ep-counts">
-          <span>待处理 {counts.open}</span>
-          <span>已接管 {counts.taken_over}</span>
-          <span>已解决 {counts.resolved}</span>
-          <span>当前筛选共 {total} 条</span>
-        </div>
-        {loading && errors.length === 0 ? (
-          <p className="dw-empty">正在加载错误列表…</p>
-        ) : errors.length === 0 ? (
-          <p className="dw-empty">暂无符合条件的错误行。</p>
-        ) : (
-          <div className="lw-table-wrap">
-            <table className="lw-table">
-              <thead>
-                <tr>
-                  <th>通道</th>
-                  <th>行号</th>
-                  <th>错误信息</th>
-                  <th>状态</th>
-                  <th>尝试次数</th>
-                  <th>创建时间</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {errors.map((item) => (
-                  <tr key={item.id} className={item.id === selectedId ? 'is-selected' : undefined}>
-                    <td>
-                      {connectorChannelLabels[item.channel as ConnectorChannel] ??
-                        item.channel_label ??
-                        item.channel}
-                    </td>
-                    <td>{item.row_number}</td>
-                    <td>{item.message}</td>
-                    <td>
-                      <span className={`cn-tag cn-tone-${connectorErrorTone(item.state)}`}>
-                        {item.state_label ?? connectorErrorStateLabels[item.state] ?? item.state}
-                      </span>
-                    </td>
-                    <td>{item.attempts}</td>
-                    <td>{poolTimeText(item.created_at)}</td>
-                    <td>
-                      <button type="button" className="lw-link" onClick={() => selectError(item)}>
-                        查看并处理
-                      </button>
-                    </td>
+          <div className="ep-counts">
+            <span>待处理 {counts.open}</span>
+            <span>已接管 {counts.taken_over}</span>
+            <span>已解决 {counts.resolved}</span>
+            <span>当前筛选共 {total} 条</span>
+          </div>
+          {loading && errors.length === 0 ? (
+            <p className="dw-empty">正在加载错误列表…</p>
+          ) : errors.length === 0 ? (
+            <p className="dw-empty">暂无符合条件的错误行。</p>
+          ) : (
+            <div className="lw-table-wrap">
+              <table className="lw-table">
+                <thead>
+                  <tr>
+                    <th>通道</th>
+                    <th>行号</th>
+                    <th>错误信息</th>
+                    <th>状态</th>
+                    <th>尝试次数</th>
+                    <th>创建时间</th>
+                    <th>操作</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {errors.map((item) => (
+                    <tr
+                      key={item.id}
+                      className={item.id === selectedId ? 'is-selected' : undefined}
+                    >
+                      <td>
+                        {connectorChannelLabels[item.channel as ConnectorChannel] ??
+                          item.channel_label ??
+                          item.channel}
+                      </td>
+                      <td>{item.row_number}</td>
+                      <td>{item.message}</td>
+                      <td>
+                        <span className={`cn-tag cn-tone-${connectorErrorTone(item.state)}`}>
+                          {item.state_label ?? connectorErrorStateLabels[item.state] ?? item.state}
+                        </span>
+                      </td>
+                      <td>{item.attempts}</td>
+                      <td>{poolTimeText(item.created_at)}</td>
+                      <td>
+                        <button type="button" className="lw-link" onClick={() => selectError(item)}>
+                          查看并处理
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="ep-pager">
+            <button
+              type="button"
+              disabled={offset === 0}
+              onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))}
+            >
+              上一页
+            </button>
+            <span>
+              第 {total === 0 ? 0 : offset + 1}–{Math.min(offset + errors.length, total)} 条，共{' '}
+              {total} 条
+            </span>
+            <button
+              type="button"
+              disabled={offset + errors.length >= total}
+              onClick={() => setOffset((value) => value + PAGE_SIZE)}
+            >
+              下一页
+            </button>
           </div>
-        )}
-        <div className="ep-pager">
-          <button
-            type="button"
-            disabled={offset === 0}
-            onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))}
-          >
-            上一页
-          </button>
-          <span>
-            第 {total === 0 ? 0 : offset + 1}–{Math.min(offset + errors.length, total)} 条，共{' '}
-            {total} 条
-          </span>
-          <button
-            type="button"
-            disabled={offset + errors.length >= total}
-            onClick={() => setOffset((value) => value + PAGE_SIZE)}
-          >
-            下一页
-          </button>
         </div>
-      </div>
+      )}
 
       {selectedId ? (
         <div className="lw-section">
@@ -1977,9 +2105,23 @@ function ConnectorErrorsPanel({
                   </dd>
                 </div>
               </dl>
-              <details className="lw-details">
+              {!focusError && (
+                <PoolItemLink
+                  session={session}
+                  itemId={detail.exception_item_id}
+                  book={books?.find((b) => b.id === detail.book_id)}
+                />
+              )}
+              <details className="lw-details" open={!!focusError}>
                 <summary>原始行数据</summary>
-                <pre className="cn-json">{JSON.stringify(detail.raw, null, 2)}</pre>
+                {focusError ? (
+                  <ConnectorSourceFields
+                    fields={adapterFor(detail.channel)?.fields ?? []}
+                    raw={detail.raw}
+                  />
+                ) : (
+                  <pre className="cn-json">{JSON.stringify(detail.raw, null, 2)}</pre>
+                )}
               </details>
               {actions?.blockedReason ? <p className="lw-muted">{actions.blockedReason}</p> : null}
               {actions?.canTakeover ? (
@@ -2005,20 +2147,36 @@ function ConnectorErrorsPanel({
               {actions?.canRetry ? (
                 <div className="cn-edit">
                   <h4>更正字段并重试</h4>
-                  <p className="lw-sub">
-                    更正内容为字段到字符串值的 JSON
-                    对象，字段名须属于该通道适配器契约；行数据会按模板重新解析与校验。
-                  </p>
-                  <label className="dw-field">
-                    <span>更正值（JSON 对象）</span>
-                    <textarea
-                      aria-label="更正值（JSON 对象）"
-                      rows={7}
-                      value={correctionsText}
-                      spellCheck={false}
-                      onChange={(event) => setCorrectionsText(event.target.value)}
-                    />
-                  </label>
+                  {focusError && adapterFor(detail.channel)?.fields.length ? (
+                    <>
+                      <p className="lw-sub">
+                        请按原件核对下列字段，只修改有误的值。更正后系统会重新校验并保留原始行。
+                      </p>
+                      <ConnectorCorrectionFields
+                        fields={adapterFor(detail.channel)!.fields}
+                        value={correctionsText}
+                        onChange={setCorrectionsText}
+                        disabled={busy}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <p className="lw-sub">
+                        更正内容为字段到字符串值的 JSON
+                        对象，字段名须属于该通道适配器契约；行数据会按模板重新解析与校验。
+                      </p>
+                      <label className="dw-field">
+                        <span>更正值（JSON 对象）</span>
+                        <textarea
+                          aria-label="更正值（JSON 对象）"
+                          rows={7}
+                          value={correctionsText}
+                          spellCheck={false}
+                          onChange={(event) => setCorrectionsText(event.target.value)}
+                        />
+                      </label>
+                    </>
+                  )}
                   <div className="lw-form-grid">
                     <label className="dw-field">
                       <span>重试说明（可选）</span>

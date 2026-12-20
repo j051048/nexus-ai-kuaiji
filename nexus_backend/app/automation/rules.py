@@ -1,11 +1,8 @@
 """Deterministic rule engine behind the L2 automation suggestions.
 
-The rules only classify documents, extract literal fields (dates, amounts,
-tax amounts, counterparty names) and map fixed/template accounts. Amount and
-tax values are never computed or guessed: they must be present either as
-structured input or as explicit literal text patterns, and all arithmetic is
-integer-cents arithmetic performed by deterministic code. Ambiguity or missing
-facts always lower confidence and route the item to manual review.
+Only explicit, consistent money fields are eligible. An explicitly labelled
+gross total and tax uniquely determine net in integer cents. The rules never
+infer a tax rate, guess an ambiguous amount or round an invalid literal.
 """
 
 from __future__ import annotations
@@ -59,23 +56,22 @@ ACCOUNT_MAPPING = {
 }
 
 DATE_RE = re.compile(r"(20\d{2})\s*[-/年]\s*(\d{1,2})\s*[-/月]\s*(\d{1,2})\s*日?")
-AMOUNT_RE = re.compile(
-    r"(价税合计|合计金额|金额|总额|原值|本金)\s*[：:为]?\s*[¥￥]?\s*"
-    r"([0-9][0-9,]*(?:\.[0-9]{1,2})?)"
+# Capture the entire token before validating it. In particular, never accept the
+# first two decimal places of a longer value. Chinese commas delimit fields.
+_MONEY_LABEL = re.compile(
+    r"金额[（(](?:不含税|含税)[）)]|(?:不含税|未税|含税)(?:总金额|金额|合计|总额|总价|价款|价)?|"
+    r"价税合计(?:[（(]小写[）)])?|增值税额|税额|合计金额|总金额|金额|总额|原值|本金"
 )
-TAX_RE = re.compile(r"(税额|增值税额)\s*[：:为]?\s*[¥￥]?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)")
+_MONEY_VALUE = re.compile(
+    r"(?:人民币\s*)?[¥￥]?\s*(?P<number>[0-9.]+(?:,[0-9.]+)*)"
+    r"(?![\d.]|,[0-9.])"
+)
+_STRICT_VALUE = re.compile(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]{1,2})?")
+_REVERSAL = re.compile(r"退款|退回款|退货|退费|退票|冲销|冲回|红冲|红字|负数|作废|撤销|折让")
 PARTY_RE = re.compile(
     r"(客户|供应商|对方户名|对方|收款方|付款方|往来单位|承租方|出租方)"
     r"\s*[：:]\s*([^\s，,；;。]{1,60})"
 )
-
-
-def _literal_amount(raw: str) -> int | None:
-    cleaned = raw.replace(",", "").strip()
-    try:
-        return money_to_cents(cleaned)
-    except ValueError:
-        return None
 
 
 def parse_date_from_text(text: str) -> list[str]:
@@ -91,15 +87,6 @@ def parse_date_from_text(text: str) -> list[str]:
     return found
 
 
-def _extract_values(pattern: re.Pattern, text: str) -> list[int]:
-    values: list[int] = []
-    for match in pattern.finditer(text or ""):
-        cents = _literal_amount(match.group(2))
-        if cents is not None and cents not in values:
-            values.append(cents)
-    return values
-
-
 def _reason(code: str, message: str) -> dict:
     return {"code": code, "message": message}
 
@@ -109,6 +96,103 @@ def infer_template_kinds(text: str) -> list[str]:
     return [
         kind for kind, words in SOURCE_KIND_KEYWORDS.items() if any(word in body for word in words)
     ]
+
+
+def _money_inputs(data, text, document_type, reasons):
+    """Reconcile structured net/tax fields with all labelled source values."""
+    before = len(reasons)
+    values = {"net": set(), "gross": set(), "tax": set(), "unspecified": set()}
+    labels = []
+    for field, kind in (("amount", "net"), ("tax_amount", "tax")):
+        if data.get(field) is not None:
+            values[kind].add(money_to_cents(data[field]))
+    if _REVERSAL.search(text) or _REVERSAL.search(data.get("summary") or ""):
+        reasons.append(_reason("reversal", "涉及退款、冲销或更正，须核对原单，不生成正数草稿"))
+
+    invalid = False
+    for match in _MONEY_LABEL.finditer(text):
+        label = match.group()
+        tail = text[match.end() :].lstrip().lstrip("：:为").lstrip()
+        token = _MONEY_VALUE.match(tail)
+        if not token:
+            # A label used in prose is not evidence. Reject signed, malformed or
+            # unsupported numeric text even when a form field was also supplied.
+            if re.match(r"(?:人民币\s*)?[¥￥]?\s*[-+−－＋负（(.\d]", tail):
+                invalid = True
+            continue
+        raw = token["number"]
+        if not _STRICT_VALUE.fullmatch(raw) or re.match(
+            r"\s*(?:[万亿千百十%％‰]|[eE][+-]?\d|[,，]+\s*\d|\d)", tail[token.end() :]
+        ):
+            invalid = True
+            continue
+        try:
+            cents = money_to_cents(raw.replace(",", ""))
+        except ValueError:
+            invalid = True
+            continue
+        if label in ("税额", "增值税额"):
+            kind = "tax"
+        elif "不含税" in label or "未税" in label:
+            kind = "net"
+        elif "含税" in label or label.startswith("价税合计"):
+            kind = "gross"
+        else:
+            kind = "unspecified"
+        values[kind].add(cents)
+        labels.append({"label": label, "kind": kind, "cents": cents})
+
+    if invalid:
+        reasons.append(_reason("money_format", "金额或税额格式异常，请核对正负号、单位和小数位"))
+    for kind, amounts in values.items():
+        if len(amounts) > 1:
+            reasons.append(
+                _reason(
+                    "tax_ambiguous" if kind == "tax" else "amount_ambiguous",
+                    "原文与填入的税额不一致或存在多个税额"
+                    if kind == "tax"
+                    else "原文与填入的金额不一致或存在多个金额",
+                )
+            )
+
+    def single(kind):
+        return next(iter(values[kind])) if len(values[kind]) == 1 else None
+
+    net, gross = single("net"), single("gross")
+    tax, unspecified = single("tax"), single("unspecified")
+
+    if document_type == "accrual_amortization":
+        if tax not in (None, 0) or (gross is not None and tax is None):
+            reasons.append(_reason("tax_unsupported", "计提摊销模板不包含税额，含税项目请人工核对"))
+        if not values["tax"]:
+            tax = 0
+    elif not values["tax"]:
+        reasons.append(_reason("tax_missing", "未提供或未抽取到税额，系统不臆造税额，转人工核对"))
+
+    if gross is not None and tax is not None:
+        if net is None and not values["net"]:
+            net = gross - tax
+        elif net is not None and net + tax != gross:
+            reasons.append(_reason("gross_conflict", "价税合计与不含税金额加税额不符，请核对原单"))
+    if unspecified is not None:
+        if net is None and (document_type == "accrual_amortization" or tax == 0):
+            net = unspecified
+        elif net != unspecified:
+            reasons.append(
+                _reason("amount_ambiguous", "金额未标明是否含税或与不含税金额不符，请核对原单")
+            )
+    if net is None and not any(values[k] for k in ("net", "gross", "unspecified")):
+        reasons.append(_reason("amount_missing", "未提供或未抽取到金额"))
+    if net is not None and net <= 0:
+        reasons.append(_reason("amount_not_positive", "不含税金额必须大于零"))
+        net = None
+    total = None
+    if net is not None and tax is not None:
+        total = net + tax
+        if total > MAX_CENTS:
+            reasons.append(_reason("amount_overflow", "价税合计超出允许金额范围"))
+            total = None
+    return net, tax, total, {"version": 2, "labels": labels, "consistent": len(reasons) == before}
 
 
 def classify_document_request(data: dict) -> dict:
@@ -177,70 +261,7 @@ def classify_document_request(data: dict) -> dict:
         else:
             reasons.append(_reason("date_missing", "未提供或未抽取到单据日期"))
 
-    amount_cents: int | None = None
-    raw_amount = data.get("amount")
-    if raw_amount is not None:
-        amount_cents = money_to_cents(raw_amount)
-        if amount_cents <= 0:
-            reasons.append(_reason("amount_not_positive", "金额必须大于零"))
-            amount_cents = None
-    else:
-        values = _extract_values(AMOUNT_RE, text)
-        if len(values) == 1:
-            amount_cents = values[0]
-        elif len(values) > 1:
-            reasons.append(
-                _reason(
-                    "amount_ambiguous",
-                    "描述中出现多个金额，不按其中任一金额制单，转人工核对",
-                )
-            )
-        else:
-            reasons.append(_reason("amount_missing", "未提供或未抽取到金额"))
-        if amount_cents == 0:
-            reasons.append(_reason("amount_not_positive", "金额必须大于零"))
-            amount_cents = None
-
-    tax_cents: int | None = None
-    raw_tax = data.get("tax_amount")
-    if raw_tax is not None:
-        tax_cents = money_to_cents(raw_tax)
-    else:
-        values = _extract_values(TAX_RE, text)
-        if len(values) == 1:
-            tax_cents = values[0]
-        elif len(values) > 1:
-            reasons.append(
-                _reason(
-                    "tax_ambiguous",
-                    "描述中出现多个税额，不按其中任一税额制单，转人工核对",
-                )
-            )
-
-    if document_type == "accrual_amortization":
-        if tax_cents not in (None, 0):
-            reasons.append(
-                _reason(
-                    "tax_unsupported",
-                    "计提摊销模板不包含税额，含税额场景转人工处理",
-                )
-            )
-        if "tax_ambiguous" not in {item["code"] for item in reasons}:
-            tax_cents = 0 if tax_cents is None else tax_cents
-    elif tax_cents is None and "tax_ambiguous" not in {item["code"] for item in reasons}:
-        reasons.append(
-            _reason(
-                "tax_missing",
-                "未提供或未抽取到税额，系统不臆造税额，转人工核对",
-            )
-        )
-
-    total_cents: int | None = None
-    if amount_cents is not None and tax_cents is not None:
-        total_cents = amount_cents + tax_cents
-        if total_cents > MAX_CENTS:
-            reasons.append(_reason("amount_overflow", "价税合计超出允许金额范围"))
-            total_cents = None
+    amount_cents, tax_cents, total_cents, money = _money_inputs(data, text, document_type, reasons)
 
     counterparty = (data.get("counterparty") or "").strip()
     if not counterparty:
@@ -299,6 +320,7 @@ def classify_document_request(data: dict) -> dict:
             "template_id": data.get("template_id"),
         },
         "signals": {
+            "money": money,
             "keyword_types": type_hits,
             "method": method,
         },
@@ -363,6 +385,28 @@ def build_document_lines(
             },
         ]
     raise ValueError(f"不支持的自动化单据类型：{document_type}")
+
+
+def source_matches(data: dict, payload: dict) -> bool:
+    """A balanced document can still disagree with the amounts on the original."""
+    original = classify_document_request(data)
+    fields = original["fields"]
+    document = payload.get("document") or {}
+    if (
+        not original["auto_eligible"]
+        or fields != payload.get("fields")
+        or document.get("document_type") != original["document_type"]
+    ):
+        return False
+    template = payload.get("template") or {}
+    expected = build_document_lines(
+        original["document_type"],
+        fields["amount_cents"],
+        fields["tax_cents"],
+        debit_code=template.get("debit_account_code"),
+        credit_code=template.get("credit_account_code"),
+    )
+    return expected == document.get("lines")
 
 
 def income_required_account_codes(tax_cents: int) -> list[str]:

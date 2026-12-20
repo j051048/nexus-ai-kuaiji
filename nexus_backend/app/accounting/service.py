@@ -215,6 +215,9 @@ class AccountingService:
 
                 self.ledgers = LedgersService(self.db)
             self.ledgers.ensure_book_in_transaction(conn, actor, self._book(conn, actor, book_id))
+            from ..exception_pool.inspections import schedule
+
+            schedule(conn, actor, {"id": book_id})
             return self._book_summary(conn, self._book(conn, actor, book_id), actor)
 
     def _effective_evidence(self, conn, source):

@@ -183,3 +183,32 @@ def test_required_e2e_shard_includes_exact_five_roles_and_ledger_comparison():
     assert "test_t25_comparison_postgres.py" in pg
     assert "test_five_ops_postgres.py" in pg
     assert "test_fsc_role_desk_postgres.py" in pg
+
+
+def test_desk_required_gate_includes_admin_and_filing_regressions():
+    pg = job_block(text(WORKFLOWS / "accounting.yml"), "ak05-postgres-gate")
+    command = pg.split("--junitxml=tmp_test/ak05-ci-reports/desk-comparison.xml")[0].rsplit("python scripts/test_accounting_postgres_isolated.py", 1)[1]
+    assert "-p scripts.qa_no_skip" in command
+    for target in (
+        "t30_admin_readiness_postgres.py",
+        "t44_sources_postgres.py",
+        "t45_current_work_postgres.py",
+        "t58_work_observations_postgres.py",
+        "t59_followups_postgres.py",
+        "t60_invoice_guard_postgres.py",
+        "t60_bank_recheck_postgres.py",
+        "t61_source_links_postgres.py",
+        "t62_draft_control_postgres.py",
+        "t63_inspections_postgres.py",
+        "t64_template_reuse_postgres.py",
+        "t64_document_lookup_postgres.py",
+        "t66_automation_amounts_postgres.py",
+        "t67_receivable_posting_postgres.py",
+        "t68_queue_postgres.py",
+        "t69_archive_postgres.py",
+        "t71_tax_actions_postgres.py",
+        "next_p0_receipts_postgres.py::test_tax_receipt_upload_has_real_pg_consumed_binding_and_original",
+        "dcp_r123_postgres.py::test_restricted_filings_and_handoff_success",
+        "dcp_r123_postgres.py::test_native_filing_scope_identity_and_date",
+    ):
+        assert "nexus_backend/tests/test_" + target in command

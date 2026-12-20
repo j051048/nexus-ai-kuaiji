@@ -15,11 +15,13 @@ def test_desk_filter_before_paging_and_counting(business, monkeypatch):
     def projected(*args):
         return (
             """WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<62),
+        edit_books AS (SELECT b.* FROM books b WHERE 1=0),
         tasks AS (SELECT CASE WHEN n<=60 THEN 'review' ELSE 'writeoff' END AS kind,
-        CAST(n AS TEXT) AS ref, ? AS company_id, ? AS book_id, '流水' AS title,
-        CASE WHEN n<=60 THEN 0 ELSE 1 END AS priority, 'action' AS bucket,
-        '2026-10-01' AS updated_at, NULL AS due_on, -123 AS amount_cents, 'open' AS state,
-        '核销' AS action_label, '出纳' AS responsible FROM seq) """,
+        CAST(n AS TEXT) AS ref, ? AS company_id, ? AS book_id,
+        NULL AS event_id, NULL AS draft_id, NULL AS batch_id, '流水' AS title, 'open' AS state,
+        CASE WHEN n<=60 THEN 0 ELSE 1 END AS priority, NULL AS due_on,
+        '2026-10-01' AS updated_at, 'action' AS bucket, '核销' AS action_label,
+        '出纳' AS responsible, -123 AS amount_cents FROM seq) """,
             [c.company["id"], c.book["id"]],
         )
 

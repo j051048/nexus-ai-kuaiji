@@ -1,0 +1,205 @@
+import { useEffect, useRef, useState } from 'react';
+import { api, errorMessage } from './api';
+import type { Session } from './types';
+import type { PoolBook } from './PoolItemLink';
+import { poolTimeText } from './pool-types';
+import './draft-paths.css';
+
+type Check = {
+  code: string;
+  label: string;
+  owner_role: string;
+  next_action: string;
+  checked: number;
+  count: number | null;
+  summary_only?: boolean;
+  resolved: number;
+  pool_ids: string[];
+  unexamined: string | null;
+};
+export function CheckStatus({
+  count,
+  checked,
+  summary_only,
+}: Pick<Check, 'count' | 'checked' | 'summary_only'>) {
+  const text = summary_only
+    ? count == null
+      ? '未检查'
+      : '待核对 ' + count + ' 项'
+    : count
+      ? '待核对 ' + count
+      : checked
+        ? '已查 ' + checked
+        : '未检查';
+  return <span data-alert={(count ?? 0) > 0}>{text}</span>;
+}
+
+const scheduling = {
+  not_registered: '尚未登记，复查后定时检查',
+  scheduled: '已登记定时检查',
+  pending: '等待后台检查',
+  attention: '后台暂停，请核对权限后复查',
+};
+type Inspection = {
+  book_id: string;
+  period: string;
+  checked_at: string;
+  last_background_at: string | null;
+  background_state: keyof typeof scheduling;
+  checks: Check[];
+};
+export function BookChecks({
+  book,
+  session,
+  revision,
+  refreshList,
+  open,
+  canEdit,
+}: {
+  book: PoolBook;
+  session: Session;
+  revision: number;
+  refreshList: () => void;
+  open: (id: string) => void;
+  canEdit: boolean;
+}) {
+  const [data, setData] = useState<Inspection | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const post = useRef<AbortController | null>(null);
+  const endpoint = '/exception-pool/inspections?book_id=' + encodeURIComponent(book.id);
+  useEffect(() => {
+    const controller = new AbortController();
+    setError('');
+    api<Inspection>(endpoint, session, { signal: controller.signal, force: true })
+      .then((r) => {
+        if (controller.signal.aborted) return;
+        if (r.book_id !== book.id || r.period !== book.period)
+          throw Error('账套或期间变化，请重新核查');
+        setData(r);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) {
+          setError(errorMessage(e));
+          setData(null);
+          setDone(false);
+        }
+      });
+    return () => controller.abort();
+  }, [endpoint, book.id, book.period, session, revision, retry]);
+  useEffect(() => () => post.current?.abort(), [session, book.id]);
+  async function inspect() {
+    if (busy) return;
+    const controller = new AbortController();
+    post.current = controller;
+    setBusy(true);
+    setDone(false);
+    setError('');
+    try {
+      const r = await api<Inspection>(endpoint, session, {
+        method: 'POST',
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      if (r.book_id !== book.id || r.period !== book.period)
+        throw Error('账套或期间变化，请重新核查');
+      setData(r);
+      setDone(true);
+      refreshList();
+    } catch (e) {
+      if (!controller.signal.aborted) {
+        setError(errorMessage(e));
+        setData(null);
+      }
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+  return (
+    <section className="book-checks" aria-label="账套巡检">
+      <header>
+        <div>
+          <h3>账套巡检</h3>
+          <span role="status">
+            {busy
+              ? '正在复查'
+              : done
+                ? '复查完成'
+                : data
+                  ? scheduling[data.background_state]
+                  : error
+                    ? '未能检查'
+                    : '正在核对'}
+          </span>
+          {data?.last_background_at && (
+            <small>上次后台检查 {poolTimeText(data.last_background_at)}</small>
+          )}
+        </div>
+        {canEdit ? (
+          <button className="dw-button" disabled={busy} onClick={() => void inspect()}>
+            立即复查
+          </button>
+        ) : (
+          <button className="dw-button" onClick={() => setRetry((n) => n + 1)}>
+            刷新检查结果
+          </button>
+        )}
+      </header>
+      {error && (
+        <p className="dw-form-error" role="alert">
+          {error}
+        </p>
+      )}
+      {data && (
+        <ul>
+          {data.checks.map((check) => (
+            <li key={check.code} data-inspection={check.code}>
+              <strong>{check.label}</strong>
+              <CheckStatus {...check} />
+              <span>
+                {check.owner_role} · {check.next_action}
+                {check.unexamined && <small>{check.unexamined}</small>}
+                {check.resolved > 0 && <small>已有处理记录 {check.resolved} 项</small>}
+              </span>
+              <div className="check-links">
+                {check.pool_ids.length > 0 && (
+                  <button
+                    type="button"
+                    className="dw-button"
+                    onClick={() => open(check.pool_ids[0])}
+                  >
+                    查看{check.label}
+                  </button>
+                )}
+                {check.pool_ids.length > 1 && (
+                  <label>
+                    其他事项{' '}
+                    <select
+                      aria-label={check.label + '其他事项'}
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) open(e.target.value);
+                      }}
+                    >
+                      <option value="">选择</option>
+                      {check.pool_ids.slice(1).map((id, i) => (
+                        <option key={id} value={id}>
+                          第 {i + 2} 项
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {!check.summary_only && (check.count ?? 0) > check.pool_ids.length && (
+                  <small>{canEdit ? '复查后登记待办' : '请经办人复查登记'}</small>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

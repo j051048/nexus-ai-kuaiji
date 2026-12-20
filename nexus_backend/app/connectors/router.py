@@ -89,6 +89,10 @@ def build_connectors_router(actor_dependency):
     ):
         return Income(connectors.db).prepare(actor, payload.book_id, record_id, payload.fingerprint)
 
+    @router.get("/import-options")
+    def import_options(book_id: str, actor=Depends(actor_dependency), connectors=Depends(service)):
+        return connectors.import_options(actor, book_id)
+
     @router.post("/imports/preview")
     def preview_import(
         payload: ImportCreate, actor=Depends(actor_dependency), connectors=Depends(service)

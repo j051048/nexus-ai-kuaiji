@@ -151,7 +151,13 @@ function roleText(value: string | null | undefined): string {
   return ROLE_TEXT[value] ?? value;
 }
 
-export function DutyRolePanel({ session, bookId }: { session: Session; bookId: string }) {
+type ScopeProps = { bookLabel?: string; onBusy?: (busy: boolean) => void };
+export function DutyRolePanel({
+  session,
+  bookId,
+  bookLabel,
+  onBusy,
+}: { session: Session; bookId: string } & ScopeProps) {
   const query = useScopedQuery(
     (signal) =>
       Promise.all([
@@ -181,6 +187,8 @@ export function DutyRolePanel({ session, bookId }: { session: Session; bookId: s
       roles={query.data?.roles ?? null}
       error={query.error}
       onChanged={query.reload}
+      bookLabel={bookLabel && bookLabel + ' · ' + bookId.slice(-6)}
+      onBusy={onBusy}
     />
   );
 }
@@ -192,7 +200,9 @@ export function DutyRoleMatrix({
   roles,
   error,
   onChanged,
-}: {
+  bookLabel,
+  onBusy,
+}: ScopeProps & {
   session: Session;
   bookId: string;
   matrix: DutyMatrix | null;
@@ -215,6 +225,7 @@ export function DutyRoleMatrix({
   async function change(action: () => Promise<unknown>, message: string) {
     if (busy || reason.trim().length < 3) return;
     setBusy(true);
+    onBusy?.(true);
     setFailure('');
     setNotice('');
     try {
@@ -226,11 +237,24 @@ export function DutyRoleMatrix({
       setFailure(errorMessage(problem));
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   }
 
   function grant() {
     if (!userId || !role) return;
+    if (
+      bookLabel &&
+      !window.confirm(
+        bookLabel +
+          '\n确认授予 ' +
+          (matrix?.users.find((u) => u.user_id === userId)?.user_name || userId) +
+          ' ' +
+          (ROLE_TEXT[role] ?? role) +
+          ' 职责？',
+      )
+    )
+      return;
     void change(
       () =>
         api(
@@ -247,6 +271,18 @@ export function DutyRoleMatrix({
 
   function revoke() {
     if (!selectedGrant) return;
+    if (
+      bookLabel &&
+      !window.confirm(
+        bookLabel +
+          '\n确认撤销 ' +
+          selectedGrant.user_name +
+          ' ' +
+          selectedGrant.role_label +
+          ' 职责？',
+      )
+    )
+      return;
     void change(
       () =>
         api(
@@ -386,6 +422,8 @@ export function DutyRoleMatrix({
           bookId={bookId}
           matrix={matrix}
           onChanged={onChanged}
+          bookLabel={bookLabel}
+          onBusy={onBusy}
         />
       ) : null}
 
@@ -488,7 +526,9 @@ function FundingPolicyAdmin({
   bookId,
   matrix,
   onChanged,
-}: {
+  bookLabel,
+  onBusy,
+}: ScopeProps & {
   session: Session;
   bookId: string;
   matrix: DutyMatrix;
@@ -551,6 +591,7 @@ function FundingPolicyAdmin({
   async function runFunding(action: () => Promise<unknown>, message: string) {
     if (busy) return;
     setBusy(true);
+    onBusy?.(true);
     setFailure('');
     setNotice('');
     try {
@@ -562,6 +603,7 @@ function FundingPolicyAdmin({
       setFailure(errorMessage(problem));
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   }
 
@@ -570,6 +612,7 @@ function FundingPolicyAdmin({
       setFailure('变更资金策略必须写明理由（至少 3 个字）。');
       return;
     }
+    if (bookLabel && !window.confirm(bookLabel + '\n确认变更资金授权方式？')) return;
     void runFunding(
       () =>
         api(`/treasury/funding/policy/${encodeURIComponent(bookId)}`, session, {
@@ -589,6 +632,18 @@ function FundingPolicyAdmin({
       setFailure('授予或撤销资金授权必须写明理由（至少 3 个字）。');
       return;
     }
+    if (
+      bookLabel &&
+      !window.confirm(
+        bookLabel +
+          '\n确认授予 ' +
+          (matrix.users.find((u) => u.user_id === authUserId)?.user_name || authUserId) +
+          ' ' +
+          (ROLE_TEXT[authRole] ?? authRole) +
+          ' 权限？',
+      )
+    )
+      return;
     void runFunding(
       () =>
         api(
@@ -605,6 +660,13 @@ function FundingPolicyAdmin({
       setFailure('授予或撤销资金授权必须写明理由（至少 3 个字）。');
       return;
     }
+    if (
+      bookLabel &&
+      !window.confirm(
+        bookLabel + ' · 确认撤销 ' + row.user_name + ' 的' + row.role_label + '权限？',
+      )
+    )
+      return;
     void runFunding(
       () =>
         api(

@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 from ..accounting.access import AccessControl
 from ..accounting.domain import AccountingError
+from ..accounting.queries import inactive_source_sql
 from ..posting.integrity import VoucherGapService
 
 
@@ -40,7 +41,9 @@ class ClosingRadarService:
             items = []
             for book in books:
                 drafts = conn.execute(
-                    "SELECT count(*) FROM drafts WHERE book_id=? AND status='draft'",
+                    "SELECT count(*) FROM drafts d JOIN sources s "
+                    "ON s.book_id=d.book_id AND s.id=d.source_id "
+                    f"WHERE d.book_id=? AND d.status='draft' AND NOT ({inactive_source_sql(self.db.dialect)})",
                     (book["id"],),
                 ).fetchone()[0]
                 materials = conn.execute(

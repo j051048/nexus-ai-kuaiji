@@ -19,6 +19,8 @@ export async function taxFullFixture(request: APIRequestContext) {
       data: {
         name: f.company.name,
         tax_id: taxId,
+        tax_id_action: 'replace',
+        confirm_tax_id: true,
         expected_version: info.company.version,
         reason: '本地虚构发票确定所属企业',
       },

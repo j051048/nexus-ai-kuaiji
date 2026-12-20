@@ -49,6 +49,15 @@ function renderWorkbench(overrides: Partial<Parameters<typeof RoleWorkbench>[0]>
 }
 
 describe('P0 我的工作与蓝色外壳入口', () => {
+  it('T61 五个财务岗从我的工作打开异常池，非账务人员不显示', () => {
+    for (const perspective of ['cashier', 'accountant', 'tax', 'reviewer', 'archive'] as const) {
+      const html = renderWorkbench({ perspective, onDeskOpen: () => {} });
+      expect(html).toContain('data-pool-link="exception-pool"');
+    }
+    expect(
+      renderWorkbench({ onDeskOpen: () => {}, profile: { ...profile, can_accounting: false } }),
+    ).not.toContain('data-pool-link="exception-pool"');
+  });
   it('工作台路由独立于账套，导航注册表与路由表对应', () => {
     expect(workspaceViews).toContain('workbench');
     expect(workspaceUsesBook('workbench')).toBe(false);

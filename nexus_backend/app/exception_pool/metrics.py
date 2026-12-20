@@ -791,19 +791,21 @@ class AutomationMetricsService:
 
             # --- snapshot metrics (as of now)
             all_marks = _placeholders(len(company_ids))
-            pool_where = [f"p.company_id IN ({all_marks})"]
-            pool_params = list(company_ids)
+            from .service import ExceptionPoolService
+
+            pool_where = ["p.firm_id=?", f"p.company_id IN ({all_marks})"]
+            pool_params = [actor.firm_id, *company_ids]
             if book_id:
                 pool_where.append("p.book_id=?")
                 pool_params.append(book_id)
             pool_rows = conn.execute(
-                "SELECT p.id, p.status, p.due_at FROM exception_pool_items p WHERE "
+                "SELECT p.id, p.status, p.due_at,p.firm_id,p.company_id,p.book_id,p.dedup_key FROM exception_pool_items p WHERE "
                 + " AND ".join(pool_where),
                 tuple(pool_params),
             ).fetchall()
             pool_open = 0
             pool_overdue = 0
-            for row in pool_rows:
+            for row in ExceptionPoolService(self.db).visible_rows(conn, actor, pool_rows):
                 if row["status"] == "resolved":
                     continue
                 pool_open += 1

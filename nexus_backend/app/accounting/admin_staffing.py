@@ -77,7 +77,15 @@ def _positions(person):
     if person["firm_role"] not in ("operator", "reviewer") or not p["read"] or person["conflicts"]:
         return
     duty = {entry["role"] for entry in person["duty_roles"]}
-    if p["voucher_prepare"] and "accounting_operator" in duty:
+    # A duty label alone cannot open the receivable register. Match the
+    # effective operator and editor required for preparing and recording it.
+    if (
+        person["firm_role"] == "operator"
+        and person["book_role"] == "editor"
+        and p["edit"]
+        and p["voucher_prepare"]
+        and "accounting_operator" in duty
+    ):
         yield "B"
     if p["edit"] and "tax_operator" in duty:
         yield "C"
@@ -158,6 +166,13 @@ def book_coverage(service, conn, actor, company_id, period, *, external, recipie
                         "temporary": person["delegated_reviewer"],
                     }
                 )
+        # External documents and their reversals need an explicit voucher reviewer.
+        # Keep ordinary ledger review separate, including when simulating leave.
+        voucher_review_gap = False
+        if external and positions["E"]:
+            qualified = {u["user_id"] for u in users if u["capabilities"]["voucher_review"]}
+            positions["E"] = [e for e in positions["E"] if e["user_id"] in qualified]
+            voucher_review_gap = not positions["E"]
         missing = _coverage(positions)
         independent = bool(
             policy["mode"] == "independent"
@@ -193,6 +208,8 @@ def book_coverage(service, conn, actor, company_id, period, *, external, recipie
             reason = "共享中心已禁止单人办理，请调整复核政策"
         elif external and single:
             reason = "外部供数须设置独立复核"
+        elif voucher_review_gap:
+            reason = "财务主管缺少单据凭证及红冲复核授权，请配置单据凭证复核岗"
         elif external and missing:
             reason = "缺少可独立办理的" + "、".join(POSITIONS[k] for k in missing)
         elif external and payment_gap:
@@ -220,6 +237,7 @@ def book_coverage(service, conn, actor, company_id, period, *, external, recipie
                 "missing": missing,
                 "independent": independent,
                 "reason": reason,
+                "voucher_review_gap": voucher_review_gap,
                 "payment_gap": payment_gap,
                 "manager_dependent": bool(pairs)
                 and (

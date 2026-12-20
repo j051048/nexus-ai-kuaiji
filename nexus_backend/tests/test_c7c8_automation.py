@@ -484,6 +484,8 @@ def test_l3_whitelist_default_off_permission_and_draft_only(docs):
         )
     assert error.value.status == 422
 
+    from test_t62_draft_control import prime,trial_id
+    prime(service,docs.creator,docs.reviewer,_income_request(book_id))
     enabled = service.update_settings(
         docs.manager,
         SettingsUpdate(
@@ -491,6 +493,7 @@ def test_l3_whitelist_default_off_permission_and_draft_only(docs):
             l3_enabled=True,
             l3_whitelist=["income_confirmation"],
             reason="开启收入确认单 L3 白名单自动草稿",
+            trial_ids=trial_id(service,docs.manager,book_id),
             expected_version=0,
         ),
     )

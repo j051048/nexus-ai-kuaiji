@@ -7,7 +7,7 @@ from hashlib import sha256
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
 from ..connectors.service import ConnectorService
 from ..connectors.adapters import get_adapter
-from ..connectors.models import CHANNELS, TemplateCreate
+from ..connectors.models import CHANNELS, CHANNEL_POSITIONS, TemplateCreate
 from ..fsc.caliber import CaliberRuleWrite, FscCaliberService, PRESET_SUBJECT
 from .admin_service import _audit_reason
 from .directory import DirectoryService
@@ -28,7 +28,7 @@ SOURCES = {
             "chuguan_payment",
         ),
     ),
-    "oa": ("泛微 OA", "monthly", "B", ("weaver_oa_paid", "weaver_oa_approval")),
+    "oa": ("泛微 OA", "monthly", "D", ("weaver_oa_paid", "weaver_oa_approval")),
     "bank": ("银行网银", "daily", "D", ("bank_statement", "bank_receipt")),
     "invoice": ("税务数字账户", "monthly", "C", ("tax_invoice_list",)),
     "workbook": ("计提摊销底稿", "monthly", "B", ("workbook",)),
@@ -63,12 +63,19 @@ def _scope(service, conn, actor, cid):
 def _template(channel, row):
     if channel == "workbook":
         return dict(
-            channel=channel, label="计提摊销标准底稿", version=0, mapping={}, options={}, fields=[]
+            channel=channel,
+            operator="B",
+            label="计提摊销标准底稿",
+            version=0,
+            mapping={},
+            options={},
+            fields=[],
         )
     adapter = get_adapter(channel)
     return dict(
         channel=channel,
         label=CHANNELS[channel],
+        operator=CHANNEL_POSITIONS[channel],
         version=row["version"] if row else 0,
         mapping=json.loads(row["mapping_json"]) if row else adapter.default_mapping,
         options=json.loads(row["options_json"]) if row else adapter.default_options,
@@ -77,6 +84,27 @@ def _template(channel, row):
             for k, label in adapter.fields.items()
         ],
     )
+
+
+def intake_advice(conn, actor, cid, mode):
+    """Show discrepancies without changing the unit policy or implying live connectivity."""
+    settings = conn.execute(
+        "SELECT source,mode FROM admin_source_settings WHERE firm_id=? AND company_id=? ORDER BY source",
+        (actor.firm_id, cid),
+    ).fetchall()
+    mismatch = [
+        SOURCES[r["source"]][0]
+        for r in settings
+        if mode == "internal"
+        or (mode == "interface" and r["mode"] != "interface")
+        or (mode == "file" and r["mode"] != "file")
+    ]
+    notes = []
+    if mismatch:
+        notes.append("请核对单位接入方式与" + "、".join(mismatch) + "的来源设置。")
+    if mode in ("interface", "mixed") or any(r["mode"] != "file" for r in settings):
+        notes.append("接口需求仅登记，未连接外部系统，请按文件导入核对。")
+    return "".join(notes)
 
 
 def _entries(conn, actor, cid):
@@ -88,12 +116,7 @@ def _entries(conn, actor, cid):
             scope,
         ).fetchall()
     }
-    rows = conn.execute(
-        "SELECT channel,version,mapping_json,options_json FROM connector_templates t WHERE firm_id=? AND company_id=? "
-        "AND version=(SELECT MAX(v.version) FROM connector_templates v WHERE v.company_id=t.company_id AND v.firm_id=t.firm_id AND v.channel=t.channel)",
-        scope,
-    ).fetchall()
-    templates = {row["channel"]: row for row in rows}
+    templates = ConnectorService.latest_templates(conn, actor, cid)
     for source, (name, freq, pos, channels) in SOURCES.items():
         current = saved.get(
             source,

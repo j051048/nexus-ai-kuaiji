@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { resolveE2ERuntime } from './scripts/e2e_runtime';
+import { e2ePython, resolveE2ERuntime } from './scripts/e2e_runtime';
 
 const runtime = resolveE2ERuntime();
 const database = `tmp_test/next-p1/browser-${randomUUID()}.db`;
@@ -18,7 +18,7 @@ export default defineConfig({
   use: { baseURL: runtime.baseURL, trace: 'retain-on-failure' },
   webServer: [
     {
-      command: `python scripts/seed_next_p1_browser.py && python -m uvicorn app.main:app --app-dir nexus_backend --host 127.0.0.1 --port ${new URL(runtime.backendURL).port}`,
+      command: `"${e2ePython()}" scripts/seed_next_p1_browser.py && "${e2ePython()}" -I scripts/e2e_api.py app.main:app --app-dir nexus_backend --host 127.0.0.1 --port ${new URL(runtime.backendURL).port}`,
       url: `${runtime.backendURL}/api/session`,
       timeout: 60_000,
       reuseExistingServer: false,

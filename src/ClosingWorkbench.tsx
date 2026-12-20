@@ -113,7 +113,13 @@ export function ClosingWorkbench({
   const report = snapshot?.report ?? data?.current_report;
   const Wrapper = embedded ? 'div' : 'main';
   return (
-    <Wrapper className={'closing-workbench' + (embedded ? ' embedded' : '')}>
+    <Wrapper
+      className={'closing-workbench' + (embedded ? ' embedded' : '')}
+      data-work-book={bookId}
+      data-work-source="close"
+      data-work-activity="month_close"
+      data-work-busy={busy}
+    >
       {embedded ? (
         <section className="book-embedded-heading">
           <div>

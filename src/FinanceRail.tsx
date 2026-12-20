@@ -16,9 +16,19 @@ type Props = {
   locked: boolean;
   close: () => void;
   expand: () => void;
+  onHome: () => void;
   onAccess?: () => void;
 };
-export function FinanceRail({ session, caps, state, locked, close, expand, onAccess }: Props) {
+export function FinanceRail({
+  session,
+  caps,
+  state,
+  locked,
+  close,
+  expand,
+  onHome,
+  onAccess,
+}: Props) {
   const location = useLocation(),
     go = useNavigate(),
     params = new URLSearchParams(location.search);
@@ -82,7 +92,14 @@ export function FinanceRail({ session, caps, state, locked, close, expand, onAcc
     }
     waitFor(undefined);
     close();
-    void go(financeUrl(item, item.book || item === home ? book : undefined));
+    // Book-required pages need the full accounting context. Company-level
+    // pages (insights, archive, monthly, ...) only remember which book the
+    // user came from, so returning to a book page does not become a dead end.
+    // Company and period stay cleared there to keep their existing aggregate
+    // scope semantics.
+    void go(
+      financeUrl(item, item.book || item === home ? book : current, !item.book && item !== home),
+    );
   }
   useEffect(() => {
     if (waiting && current && !locked) {
@@ -114,9 +131,19 @@ export function FinanceRail({ session, caps, state, locked, close, expand, onAcc
   return (
     <div className="finance-rail">
       <div className="finance-ribbon">
-        <b>
-          <i>衡</i>衡账
-        </b>
+        <a
+          className={'finance-brand' + (locked ? ' is-locked' : '')}
+          href="/workspace/home"
+          aria-label="衡账，返回工作台"
+          aria-disabled={locked || undefined}
+          onClick={(event) => {
+            event.preventDefault();
+            if (!locked) onHome();
+          }}
+        >
+          <i>衡</i>
+          <span className="finance-brand-name">衡账</span>
+        </a>
         <nav aria-label="财务模块">
           {modules
             .filter((m) => options.some((i) => i.module === m.label))
@@ -160,11 +187,28 @@ export function FinanceRail({ session, caps, state, locked, close, expand, onAcc
         <button onClick={books.reload}>重新读取账套</button>
       ) : (
         waiting && (
-          <p role="status">
-            {!books.loading && !available.length
-              ? '没有已授权的账套'
-              : '请先选择账套，再打开' + waiting.name}
-          </p>
+          <div className="finance-book-prompt" role="group" aria-label="选择账套">
+            {!books.loading && !available.length ? (
+              <p role="status">没有已授权的账套</p>
+            ) : (
+              <>
+                <p role="status">请先选择账套，再打开{waiting.name}</p>
+                <p className="finance-book-prompt-hint">选择后将直接打开：{waiting.name}</p>
+                <div className="finance-book-choices">
+                  {available.map((b) => (
+                    <button
+                      type="button"
+                      key={b.id}
+                      disabled={locked}
+                      onClick={() => selectBook(b.id)}
+                    >
+                      {bookOptionLabel(b)}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
         )
       )}
       <nav aria-label="常用功能">{options.filter((i) => i.module === '常用').map(button)}</nav>

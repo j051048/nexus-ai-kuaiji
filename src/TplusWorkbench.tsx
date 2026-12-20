@@ -1,3 +1,4 @@
+import { PoolItemLink, type PoolBook } from './PoolItemLink';
 import { useEffect, useRef, useState } from 'react';
 import { ExternalTransfer } from './ExternalTransfer';
 import { ReviewRelief } from './ReviewRelief';
@@ -136,7 +137,7 @@ export function TplusWorkbench({
 }) {
   const book = books.find((item) => item.id === bookId);
   return (
-    <div className="ep cn tp">
+    <div className="ep cn tp" data-work-book={book?.id} data-work-source="tplus">
       <div className="ep-head">
         <div>
           <h2>主账设置与 T+ 交接</h2>
@@ -149,7 +150,7 @@ export function TplusWorkbench({
             disabled={books.length === 0}
             onChange={(event) => onBookChange(event.target.value)}
           >
-            {books.length === 0 ? <option value="">暂无可访问账套</option> : null}
+            {!bookId && <option value="">{books.length ? '请选择账套' : '暂无可访问账套'}</option>}
             {books.map((item) => (
               <option key={item.id} value={item.id}>
                 {bookTitle(item)}
@@ -1438,7 +1439,15 @@ function BatchesPanel({
   );
 }
 
-function ReceiptItemsTable({ items }: { items: TplusReceiptItem[] }) {
+function ReceiptItemsTable({
+  items,
+  session,
+  book,
+}: {
+  items: TplusReceiptItem[];
+  session: Session;
+  book: PoolBook;
+}) {
   if (items.length === 0) return <p className="dw-empty">无逐项明细。</p>;
   return (
     <div className="lw-table-wrap">
@@ -1471,9 +1480,14 @@ function ReceiptItemsTable({ items }: { items: TplusReceiptItem[] }) {
               <td>{item.reported_closing ?? '—'}</td>
               <td>{item.receipt_status || '—'}</td>
               <td>
-                {item.exception_item_id
-                  ? `${item.exception_status_label ?? item.exception_status ?? '已入池'}（${shortHash(item.exception_item_id)}）`
-                  : '—'}
+                {item.exception_item_id ? (
+                  <>
+                    {item.exception_status_label ?? item.exception_status ?? '已入池'}{' '}
+                    <PoolItemLink session={session} itemId={item.exception_item_id} book={book} />
+                  </>
+                ) : (
+                  '—'
+                )}
               </td>
               <td>{item.note || '—'}</td>
             </tr>
@@ -1484,7 +1498,15 @@ function ReceiptItemsTable({ items }: { items: TplusReceiptItem[] }) {
   );
 }
 
-function ReceiptSummary({ receipt }: { receipt: TplusReceipt }) {
+function ReceiptSummary({
+  receipt,
+  session,
+  book,
+}: {
+  receipt: TplusReceipt;
+  session: Session;
+  book: PoolBook;
+}) {
   return (
     <div className="tp-receipt">
       <div className="tp-receipt-head">
@@ -1499,7 +1521,7 @@ function ReceiptSummary({ receipt }: { receipt: TplusReceipt }) {
         </span>
       </div>
       {receipt.note ? <p className="tp-hint">备注：{receipt.note}</p> : null}
-      <ReceiptItemsTable items={receipt.items ?? []} />
+      <ReceiptItemsTable session={session} book={book} items={receipt.items ?? []} />
     </div>
   );
 }
@@ -1904,7 +1926,7 @@ function ReceiptsPanel({
               <p className="dw-empty">该批次尚未登记回执。</p>
             ) : (
               detail.receipts.map((receipt) => (
-                <ReceiptSummary key={receipt.id} receipt={receipt} />
+                <ReceiptSummary session={session} book={book} key={receipt.id} receipt={receipt} />
               ))
             )}
           </div>

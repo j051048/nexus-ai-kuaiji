@@ -199,6 +199,8 @@ class TaxFilingWrite(BaseModel):
 class TaxFilingAttach(BaseModel):
     model_config = ConfigDict(extra="forbid")
     upload_id: str = Field(min_length=1, max_length=100)
+    book_id: str | None = Field(default=None, min_length=1, max_length=100)
+    period: str | None = Field(default=None, pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")
 
 
 class PilotConfigWrite(BaseModel):
@@ -458,7 +460,7 @@ def build_tax_router(actor_dependency):
         current=Depends(actor_dependency),
         tax=Depends(service),
     ):
-        return {"filings": filings.list_for(tax, current, book_id, period)}
+        return filings.list_page(tax, current, book_id, period)
 
     @router.post("/filings/{filing_id}/attachments", status_code=201)
     def attach_filing_original(
@@ -468,7 +470,15 @@ def build_tax_router(actor_dependency):
         current=Depends(actor_dependency),
         tax=Depends(service),
     ):
-        return filings.attach(request.app.state.uploads, tax, current, filing_id, payload.upload_id)
+        return filings.attach(
+            request.app.state.uploads,
+            tax,
+            current,
+            filing_id,
+            payload.upload_id,
+            book_id=payload.book_id,
+            period=payload.period,
+        )
 
     @router.get("/filings/{filing_id}/attachments/{attachment_id}")
     def download_filing_original(

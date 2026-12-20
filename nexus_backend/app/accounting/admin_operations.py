@@ -9,6 +9,7 @@ from ..operations.meter import MeterService
 from ..operations.pricing import micro_decimal
 from ..operations.service import HELD_STATES
 from .domain import AccountingError
+from .queries import inactive_source_sql
 
 
 # Each group retains its own last activity. A later successful import must never
@@ -38,7 +39,9 @@ _FACTS = """
  UNION ALL
  SELECT b.id,'voucher',d.status,COALESCE(d.exported_at,d.approved_at,p.updated_at)
  FROM scoped b JOIN drafts d ON d.book_id=b.id
+ JOIN sources s ON s.book_id=d.book_id AND s.id=d.source_id
  LEFT JOIN draft_preparations p ON p.book_id=b.id AND p.draft_id=d.id
+ WHERE NOT ({inactive})
  UNION ALL
  SELECT b.id,'posted_voucher',v.status,v.posted_at FROM scoped b
  JOIN vouchers v ON v.book_id=b.id AND v.firm_id=b.firm_id AND v.company_id=b.company_id AND v.period=b.period
@@ -218,7 +221,8 @@ def operations(service, actor, period, company_id=None):
                 )
             )
 
-        for row in conn.execute(cte + _FACTS, params).fetchall():
+        facts = _FACTS.format(inactive=inactive_source_sql(service.db.dialect))
+        for row in conn.execute(cte + facts, params).fetchall():
             add(**dict(row))
         for row in conn.execute(
             cte

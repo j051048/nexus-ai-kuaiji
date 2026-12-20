@@ -20,6 +20,16 @@ def build_automation_router(actor_dependency):
     def service(request: Request):
         return request.app.state.automation
 
+    @router.get("/followups")
+    def followups(
+        book_id: str,
+        source_id: str | None = None,
+        group: str | None = None,
+        actor=Depends(actor_dependency),
+        automation=Depends(service),
+    ):
+        return automation.followups(actor, book_id, source_id=source_id, group=group)
+
     @router.get("/overview")
     def overview(
         book_id: str,

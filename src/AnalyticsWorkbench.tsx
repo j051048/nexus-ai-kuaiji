@@ -1,3 +1,4 @@
+import { bookTitle } from './ledgers-types';
 import { useEffect, useState } from 'react';
 import { api, apiBlob, errorMessage } from './api';
 import {
@@ -54,10 +55,6 @@ import { BusinessInvestigationPanel } from './BusinessInvestigationPanel';
 
 function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
-}
-
-function bookTitle(book: Book): string {
-  return `${book.company_name ? `${book.company_name} · ` : ''}${book.name} · ${book.period}`;
 }
 
 function Tag({

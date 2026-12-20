@@ -139,6 +139,11 @@ export async function openAccountCatalog(page: Page, name: string) {
 
 export async function openAccounting(page: Page) {
   await openNavigation(page);
+  const shell = page.locator('details').filter({ has: page.locator('nav[aria-label="主导航"]') });
+  await expect(shell).toBeAttached({ timeout: 30_000 });
+  if ((await shell.getAttribute('open')) === null) {
+    await shell.locator(':scope > summary').filter({ hasText: '更多功能' }).click();
+  }
   const nav = page.getByRole('navigation', { name: '主导航', exact: true });
   // 身份尚未返回时导航壳可能是空的：先等真实菜单项出现，再决定主入口。
   const primary = nav.getByRole('button', {
@@ -166,7 +171,11 @@ export async function openAccounting(page: Page) {
     const target = (await primary.count()) ? primary.first() : professional.first();
     await target.click();
   }
-  await expect(page.getByLabel('搜索企业名称').first()).toBeVisible({ timeout: 30_000 });
+  const picker = page.locator('.books-panel').getByLabel('搜索企业名称', { exact: true });
+  const switchBook = page.locator('.book-focus-selector:not([open]) > summary');
+  await expect(picker.or(switchBook).first()).toBeVisible({ timeout: 30_000 });
+  if (await switchBook.isVisible()) await switchBook.click();
+  await expect(picker).toBeVisible({ timeout: 30_000 });
 }
 
 /** The firm-owner primary menu has no home item; use its real brand link. */

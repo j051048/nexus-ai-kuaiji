@@ -29,6 +29,7 @@ def build_exception_pool_router(actor_dependency):
         book_id: str | None = None,
         status: PoolStatus | None = None,
         source_type: PoolSourceType | None = None,
+        source_id: str | None = Query(default=None, min_length=1, max_length=160),
         category: PoolCategory | None = None,
         assignee_id: str | None = None,
         overdue: bool = False,
@@ -45,6 +46,7 @@ def build_exception_pool_router(actor_dependency):
             book_id=book_id,
             status=status,
             source_type=source_type,
+            source_id=source_id,
             category=category,
             assignee_id=assignee_id,
             overdue=overdue,
@@ -53,6 +55,18 @@ def build_exception_pool_router(actor_dependency):
             limit=limit,
             offset=offset,
         )
+
+    @router.get("/inspections")
+    def inspection_report(book_id: str, actor=Depends(actor_dependency), pool=Depends(service)):
+        from .inspections import inspections
+
+        return inspections(pool.db, actor, book_id)
+
+    @router.post("/inspections")
+    def inspect_now(book_id: str, actor=Depends(actor_dependency), pool=Depends(service)):
+        from .inspections import inspections
+
+        return inspections(pool.db, actor, book_id, refresh=True)
 
     @router.post("/sync")
     def sync(

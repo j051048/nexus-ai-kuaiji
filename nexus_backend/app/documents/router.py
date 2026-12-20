@@ -18,6 +18,7 @@ from .models import (
     DocumentCreate,
     DocumentCrossBookBatchRetry,
     DocumentExceptionCreate,
+    DocumentNumberLookup,
     DocumentReject,
     DocumentReversalRequest,
     DocumentStatus,
@@ -354,6 +355,19 @@ def build_document_router(actor_dependency):
 def build_document_todos_router(actor_dependency):
     """Cross-book personal todo list for the document workbench."""
     router = APIRouter(prefix="/api/documents", tags=["单据工作台"])
+
+    @router.post("/lookup")
+    def document_lookup(
+        request: Request,
+        response: Response,
+        payload: DocumentNumberLookup,
+        current=Depends(actor_dependency),
+    ):
+        # Read only. Keep the number out of URLs, browser history and access logs.
+        response.headers["Cache-Control"] = "private, no-store"
+        return request.app.state.documents.lookup_number(
+            current, payload.number, offset=payload.offset
+        )
 
     @router.get("/todos")
     def document_todos(

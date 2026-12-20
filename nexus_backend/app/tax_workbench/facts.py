@@ -469,6 +469,57 @@ EXTERNAL_REASONS = {
 # ---- projection: vat / surtax -----------------------------------------
 
 
+def _filing_status(wp, ret, history, filings, receipts, valid, external_state, duplicates):
+    """Cross-check the current manual record against independently verified receipts.
+
+    Payment evidence never proves filing. Superseded references are retained for
+    audit only, even when their original verification remains in the ledger.
+    """
+    changed = any(not row["current"] for row in history)
+    current_refs = {row["external_ref"] for row in filings}
+    outdated = {row["external_ref"] for row in history if not row["current"]}
+    if ret is not None and (
+        wp is None
+        or wp["id"] != ret["workpaper_id"]
+        or wp["version"] != ret["workpaper_version"]
+        or wp["source_digest"] != ret["workpaper_source_digest"]
+        or wp["status"] != "reviewed"
+    ):
+        return "difference", "底稿已更新，请核对最新底稿和申报表版本"
+    if changed and not current_refs:
+        return "corrected", "本期申报登记已作废，旧回执不能继续作为申报依据"
+    if len(filings) > 1 or any(
+        row["amount_check"] == "mismatch"
+        or (
+            wp is not None
+            and (row["workpaper_id"] != wp["id"] or row["workpaper_digest"] != wp["source_digest"])
+        )
+        for row in filings
+    ):
+        return "difference", "申报登记存在多个有效版本或与本期底稿不一致，请核对办理记录"
+    active = [rc for rc in receipts if rc["external_ref"] not in outdated]
+    if any(
+        rc["amount_cents"] != ret["total_cents"] or rc["external_ref"].strip().upper() in duplicates
+        for rc in active
+    ):
+        return "difference", "回执金额与申报表不一致或编号重复，请核对回执"
+    if len(active) > 1 or (
+        active and current_refs and active[0]["external_ref"] not in current_refs
+    ):
+        return "difference", "申报回执与当前人工登记不能唯一对应，请核对编号"
+    if changed and not active:
+        return "corrected", "本期申报登记已更正，请补充更正后的回执并独立核验"
+    if valid:
+        if filings and any(row["verified_by"] == filings[0]["registered_by"] for _, row in valid):
+            return "difference", "核验人与申报登记人相同，请交另一位复核人核对"
+        return "verified", ""
+    if external_state in ("stale", "rejected", "revoked"):
+        return "difference", ""
+    if filings or active:
+        return "registered", ""
+    return ("unregistered" if wp is not None or ret is not None else "unexamined"), ""
+
+
 def _vat_like_fact(conn, book, period, kind, ctx):
     wp = ctx["workpaper"]
     all_returns = ctx["returns"]
@@ -487,7 +538,15 @@ def _vat_like_fact(conn, book, period, kind, ctx):
     total = int(ret["total_cents"]) if ret is not None else None
 
     # ---- external filing receipt state ----
-    current_filing_receipts = [rc for rc in receipts if rc["receipt_type"] == "filing"]
+    history = [item for item in ctx["filings"] if item["kind"] == kind]
+    filing_rows = [item for item in history if item["current"]]
+    retired_refs = {item["external_ref"] for item in history if not item["current"]}
+    registrars = {item["external_ref"]: item["registered_by"] for item in filing_rows}
+    current_filing_receipts = [
+        rc
+        for rc in receipts
+        if rc["receipt_type"] == "filing" and rc["external_ref"] not in retired_refs
+    ]
     pairs = []
     for receipt in current_filing_receipts:
         row = effective.get((receipt["id"], "filing_receipt"))
@@ -535,7 +594,7 @@ def _vat_like_fact(conn, book, period, kind, ctx):
         external_state = "rejected"
     elif revoked_on_current:
         external_state = "revoked"
-    elif any(rc["receipt_type"] == "filing" for rc in receipts):
+    elif current_filing_receipts:
         external_state = "stale" if old_verified else "unverified"
     elif old_verified:
         external_state = "stale"
@@ -555,6 +614,24 @@ def _vat_like_fact(conn, book, period, kind, ctx):
             "已核验的外部回执存在重复编号或与最新已确认申报表版本不一致，"
             "需重新登记并核验；不能作为已申报事实"
         )
+    # A rejected or withdrawn alternative remains in the audit record, but
+    # cannot invalidate an independent, valid replacement receipt.
+    inactive = {row["receipt_id"] for row in rejected_on_current + revoked_on_current}
+    handling, mismatch = _filing_status(
+        wp,
+        ret,
+        history,
+        filing_rows,
+        [rc for rc in current_filing_receipts if rc["id"] not in inactive],
+        valid_filing,
+        external_state,
+        duplicate_filing,
+    )
+    if mismatch:
+        valid_filing = []
+        if external_state == "verified":
+            external_state = "stale"
+        external_reason = mismatch
     external_verified = external_state == "verified"
     filing_state = (
         "external_verified"
@@ -586,9 +663,6 @@ def _vat_like_fact(conn, book, period, kind, ctx):
         paid_state = "partial"
     else:
         paid_state = "unpaid"
-
-    # ---- manual filing registration (tax_filings) ----
-    filing_rows = [item for item in ctx["filings"] if item.get("kind") == kind]
 
     # ---- stages ----
     stages = {}
@@ -643,7 +717,11 @@ def _vat_like_fact(conn, book, period, kind, ctx):
                 else "尚未生成申报表"
             )
         ),
-        action=_act("edit", "return", "生成并确认申报表"),
+        action=(
+            _act("review", "return", "独立确认申报表")
+            if ret is not None
+            else _act("edit", "return", "生成申报表")
+        ),
     )
     stages["manual_filing"] = _stage(
         "manual_filing",
@@ -660,7 +738,7 @@ def _vat_like_fact(conn, book, period, kind, ctx):
             else ""
         ),
         reason="" if filing_rows else "尚未完成人工申报登记（系统不代申报、不自动确认申报成功）",
-        action=_act("edit", "filing", "人工登记申报记录"),
+        action=_act("review", "filing", "登记申报结果"),
     )
     stages["external_receipt"] = _stage(
         "external_receipt",
@@ -683,7 +761,11 @@ def _vat_like_fact(conn, book, period, kind, ctx):
             else ""
         ),
         reason="" if external_verified else external_reason,
-        action=_act("review", "receipt", "核验外部申报回执"),
+        action=(
+            _act("review", "receipt", "核验申报回执")
+            if current_filing_receipts
+            else _act("edit", "receipt", "补充申报回执")
+        ),
     )
     payment_receipts = [rc for rc in receipts if rc["receipt_type"] == "payment"]
     if not confirmed:
@@ -846,6 +928,7 @@ def _vat_like_fact(conn, book, period, kind, ctx):
 
     return {
         "kind": kind,
+        "handling": handling,
         "label": KIND_LABELS[kind],
         "supported": True,
         "supported_items": [
@@ -863,7 +946,16 @@ def _vat_like_fact(conn, book, period, kind, ctx):
         "return_total_cents": total,
         "return_fingerprint": ret["fingerprint"] if ret is not None else "",
         "return": _run_brief(ret),
-        "receipts": [_receipt_view(receipt) for receipt in receipts],
+        "receipts": [
+            {
+                **_receipt_view(receipt),
+                "registered_by": registrars.get(receipt["external_ref"]),
+                "superseded": receipt["external_ref"] in retired_refs,
+            }
+            if receipt["receipt_type"] == "filing"
+            else _receipt_view(receipt)
+            for receipt in receipts
+        ],
         "external_verified": external_verified,
         "external_state": external_state,
         "external_state_label": EXTERNAL_STATE_LABELS[external_state],
@@ -1076,6 +1168,16 @@ def _stamp_duty_fact(conn, book, period):
 
     return {
         "kind": "stamp_duty",
+        "handling": (
+            "difference"
+            if len(filing_records) > 1
+            or any(row["amount_cents"] != total for row in filing_records)
+            else "registered"
+            if filing_records
+            else "unregistered"
+            if run is not None
+            else "unexamined"
+        ),
         "label": KIND_LABELS["stamp_duty"],
         "supported": False,
         "supported_items": [
@@ -1170,15 +1272,16 @@ def _cit_fact():
     }
     stages = {}
     for key in STAGE_ORDER:
-        reason, label = pending[key]
+        reason, _ = pending[key]
         stages[key] = _stage(
             key,
             "pending",
             reason=reason,
-            action=_act("edit", "filing", label),
+            action=_act("edit", "accrual", "核对所得税计提") if key == "calculation" else None,
         )
     return {
         "kind": "cit",
+        "handling": "unexamined",
         "label": KIND_LABELS["cit"],
         "supported": False,
         "supported_items": [
@@ -1240,7 +1343,7 @@ def _summary(kinds) -> dict:
 
 def project(conn, book, period) -> dict:
     """统一税务事实投影：读多表只读汇总，不写库、不改变任何权威状态。"""
-    from ..tax.filings import current_for as current_filings
+    from ..tax.filings import filing_history
 
     workpaper = _latest_workpaper(conn, book["id"], period)
     returns = conn.execute(
@@ -1278,7 +1381,7 @@ def project(conn, book, period) -> dict:
         "effective_grouped": effective_grouped,
         "verification_return_kind": return_kind,
         "duplicates": duplicates,
-        "filings": current_filings(conn, book["id"], period),
+        "filings": filing_history(conn, book["id"], period),
     }
     kinds = {
         "vat": _vat_like_fact(conn, book, period, "vat", ctx),
@@ -1540,6 +1643,27 @@ def verify_receipt(service, actor, payload) -> dict:
         existing = _effective_for(_verified_rows_for(conn, receipt_id, target_kind))
         latest = _latest_return(conn, book["id"], book["period"], receipt["tax_kind"])
 
+        if decision in {"verified", "rejected"} and target_kind == "filing_receipt":
+            from ..tax.filings import filing_history
+
+            history = [
+                row
+                for row in filing_history(conn, book["id"], book["period"])
+                if row["kind"] == receipt["tax_kind"]
+            ]
+            current = [row for row in history if row["current"]]
+            if any(
+                row["registered_by"] == actor.user_id
+                and row["external_ref"] == receipt["external_ref"]
+                for row in current
+            ):
+                raise AccountingError("人工申报登记人不能核验同一回执，请交另一位复核人", 403)
+            if any(
+                row["external_ref"] == receipt["external_ref"] and not row["current"]
+                for row in history
+            ):
+                raise AccountingError("申报登记已更正或作废，请核对最新回执", 409)
+
         if decision == "verified":
             _require_independent(confirmed, actor, receipt, "核验")
             if ret["status"] != "confirmed":
@@ -1564,6 +1688,19 @@ def verify_receipt(service, actor, payload) -> dict:
                 raise AccountingError(
                     f"外部回执核验未通过：{_fail_detail(failed)}；请核对后重新登记或补充证据", 409
                 )
+            if target_kind == "filing_receipt":
+                _, conflict = _filing_status(
+                    _latest_workpaper(conn, book["id"], book["period"]),
+                    ret,
+                    history,
+                    current,
+                    [receipt],
+                    [],
+                    "unverified",
+                    duplicate_refs,
+                )
+                if conflict:
+                    raise AccountingError(conflict, 409)
             row_id = _insert_verification(
                 conn,
                 actor,

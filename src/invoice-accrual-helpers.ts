@@ -75,6 +75,7 @@ export function invoiceAccrualEligible(row: {
   total_cents: number | null;
   match: unknown;
   accrual?: unknown;
+  payment_overlap?: boolean;
 }) {
   return (
     !row.void &&
@@ -84,6 +85,7 @@ export function invoiceAccrualEligible(row: {
     Boolean(row.date) &&
     row.match === null &&
     !row.accrual &&
+    !row.payment_overlap &&
     Number.isInteger(row.amount_cents) &&
     Number.isInteger(row.tax_cents) &&
     Number.isInteger(row.total_cents) &&

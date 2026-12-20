@@ -32,6 +32,10 @@ export type DocumentsJumpTarget = {
   documentId?: string;
   version?: string;
   fromDesk?: boolean;
+  poolItemId?: string;
+  tplusTab?: 'batches' | 'receipts';
+  /** One-shot search arrival. Selecting a different row must not recreate the page. */
+  lookupEntry?: string;
   bookId?: string;
   companyId?: string;
   period?: string;

@@ -128,11 +128,16 @@ class CloseCockpitService:
                 AND COALESCE(a.state,'pending') IN ('pending','returned')""",
             (book_id, period, today),
         ).fetchone()[0]
-        open_pool = conn.execute(
-            """SELECT COUNT(*) FROM exception_pool_items
+        from ..exception_pool.service import ExceptionPoolService
+
+        open_items = conn.execute(
+            """SELECT firm_id,company_id,book_id,dedup_key FROM exception_pool_items
                 WHERE book_id=? AND status IN ('open','acknowledged','in_progress')""",
             (book_id,),
-        ).fetchone()[0]
+        )
+        open_pool = sum(
+            1 for _ in ExceptionPoolService(self.db).visible_rows(conn, actor, open_items)
+        )
         document_exceptions = conn.execute(
             """SELECT COUNT(*) FROM document_exception_records r
                 JOIN accounting_documents d ON d.id=r.document_id AND d.book_id=r.book_id

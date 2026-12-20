@@ -201,9 +201,9 @@ def _bank_version(conn, book_id: str, target_id: str) -> str:
                 for row in conn.execute(
                     "SELECT i.id,i.status,i.amount_cents,i.counterparty_id,i.control_account_id,"
                     "i.control_account_version,i.original_date,i.due_date,"
-                    "COALESCE((SELECT SUM(a.amount_cents) FROM subledger_allocations a "
-                    "WHERE a.item_id=i.id),0) AS allocated_cents "
-                    "FROM subledger_items i WHERE i.book_id=? AND i.status IN ('open','partial') "
+                    "CAST(r.cents AS BIGINT) AS remaining_cents "
+                    "FROM subledger_items i JOIN c01_item_residuals r ON r.id=i.id AND r.book_id=i.book_id "
+                    "WHERE i.book_id=? AND i.status IN ('open','partial') AND r.cents>0 "
                     "ORDER BY i.id",
                     (book_id,),
                 ).fetchall()
@@ -231,10 +231,19 @@ def _bank_version(conn, book_id: str, target_id: str) -> str:
     return _hash({"target": "missing", "book_id": book_id, "target_id": target_id})
 
 
-def _invoice_version(conn, book_id: str, target_id: str) -> str:
+def _invoice_item(db, conn, actor, book_id, target_id):
+    from ..exception_pool.service import ExceptionPoolService
+
     row = conn.execute(
         "SELECT * FROM exception_pool_items WHERE id=? AND book_id=?", (target_id, book_id)
     ).fetchone()
+    if row is not None:
+        ExceptionPoolService(db)._require_item_scope(conn, actor, row)
+    return row
+
+
+def _invoice_version(db, conn, actor, book_id: str, target_id: str) -> str:
+    row = _invoice_item(db, conn, actor, book_id, target_id)
     if row is None:
         return _hash({"target": "missing", "book_id": book_id, "target_id": target_id})
     return _hash({"target": "exception_pool_item", "row": dict(row)})
@@ -303,7 +312,7 @@ def current_source_version(
     if kind == "invoice_exception":
         with service.db.transaction(actor=actor) as conn:
             book_row = service.access.book(conn, actor, book["id"], "read")
-            return _invoice_version(conn, book_row["id"], target_id)
+            return _invoice_version(service.db, conn, actor, book_row["id"], target_id)
     if kind == "close_blocker":
         with service.db.transaction(actor=actor) as conn:
             book_row = service.access.book(conn, actor, book["id"], "read")
@@ -1279,10 +1288,7 @@ class Investigation:
         book_id = self.book["id"]
         with self.service.db.transaction(actor=self.actor) as conn:
             self.service.access.book(conn, self.actor, book_id, self.capability)
-            row = conn.execute(
-                "SELECT * FROM exception_pool_items WHERE id=? AND book_id=?",
-                (self.target_id, book_id),
-            ).fetchone()
+            row = _invoice_item(self.service.db, conn, self.actor, book_id, self.target_id)
         self.data = {"item": dict(row) if row is not None else None}
         _collect_cents(self.data, self.allowed_cents)
 

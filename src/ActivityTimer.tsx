@@ -8,8 +8,9 @@ import {
   type WorkSession,
 } from './efficiency-helpers';
 import type { Session } from './types';
+import { observeWork } from './work-observations';
 
-/** Only a deliberately started session in the visible book can receive activity. */
+/** Manual sessions remain explicit. Work observations use a separate bounded clock. */
 export function ActivityTimer({
   session,
   bookId,
@@ -24,6 +25,8 @@ export function ActivityTimer({
   const [current, setCurrent] = useState<WorkSession | null>(null),
     [error, setError] = useState('');
   const lastInput = useRef(-Infinity);
+  const [incomplete, setIncomplete] = useState(false);
+  useEffect(() => observeWork(session, () => setIncomplete(true)), [session]);
   useEffect(() => {
     let active = true,
       inflight = false;
@@ -98,12 +101,13 @@ export function ActivityTimer({
       window.removeEventListener('keydown', interacted);
     };
   }, [session, enabled, bookId]);
-  if (!enabled || (!current && !error)) return null;
+  if (!enabled || (!current && !error && !incomplete)) return null;
   return (
     <div className="activity-timer" aria-label="已开启的人工工作计时">
       <Clock3 size={14} />
       <span>
-        {error ||
+        {(incomplete && '部分自动计时未保存，办理不受影响') ||
+          error ||
           `${workActivities[current!.activity]} · 已确认 ${durationLabel(current!.credited_seconds)} · ${current?.book_id === bookId ? '当前账套有操作时记录' : '其他范围，当前不累计'}`}
       </span>
       {bookId && (

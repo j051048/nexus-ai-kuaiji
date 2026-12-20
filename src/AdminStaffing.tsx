@@ -27,6 +27,7 @@ type StaffingRow = Unit & {
   book_id: string;
   book_name: string;
   reason: string;
+  voucher_review_gap?: boolean;
   missing: Position[];
   payment_gap: boolean;
   manager_dependent: boolean;
@@ -332,7 +333,7 @@ export function AdminStaffing({
                           type="button"
                           onClick={() => open(row, row.book_id)}
                         >
-                          检查分工
+                          {row.voucher_review_gap ? '配置单据凭证复核岗' : '检查分工'}
                         </button>
                       </td>
                     </tr>

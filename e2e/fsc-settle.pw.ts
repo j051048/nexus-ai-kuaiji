@@ -3,9 +3,14 @@ import { pinPersona } from './n04-tax-fixtures';
 import { checked, formalFixture, reviewedManual } from './formal-fixtures';
 
 for (const width of [1366, 390])
-  for (const proxy of [false, true]) {
+  for (const scenario of ['source', 'existing', 'proxy']) {
+    const proxy = scenario === 'proxy';
+    const fromSource = scenario === 'source';
     test(
-      width + (proxy ? ' 代付补证' : '') + ' 同一笔 14400 元从出纳交接、核算确认到独立复核过账',
+      width +
+        (fromSource ? ' T67 出管应收立账' : '') +
+        (proxy ? ' 代付补证' : '') +
+        ' 同一笔 14400 元从出纳交接、核算确认到独立复核过账',
       async ({ request, browser, baseURL }, info) => {
         test.setTimeout(150000);
         const { book, company, headers, accounts, ledger, reviewer } = await formalFixture(
@@ -26,17 +31,18 @@ for (const width of [1366, 390])
           effective_to: '2026-12',
           reason: '合成应收核销',
         });
-        await reviewedManual(request, headers, reviewer, {
-          book_id: id,
-          command_key: crypto.randomUUID(),
-          voucher_date: '2026-10-01',
-          description: '合成应收往来',
-          reason: '独立确认虚构往来',
-          lines: [
-            { account_id: ar.id, account_version: 1, debit: '14400.00' },
-            { account_id: accounts[1].id, account_version: 1, credit: '14400.00' },
-          ],
-        });
+        if (!fromSource)
+          await reviewedManual(request, headers, reviewer, {
+            book_id: id,
+            command_key: crypto.randomUUID(),
+            voucher_date: '2026-10-01',
+            description: '合成应收往来',
+            reason: '独立确认虚构往来',
+            lines: [
+              { account_id: ar.id, account_version: 1, debit: '14400.00' },
+              { account_id: accounts[1].id, account_version: 1, credit: '14400.00' },
+            ],
+          });
         const control = {
           book_id: id,
           kind: 'receivable',
@@ -57,13 +63,15 @@ for (const width of [1366, 390])
           ledger_account_version: 1,
           reason: '合成银行账户',
         });
-        const item = await post('subledger/items', {
-          ...control,
-          counterparty_id: customer.id,
-          original_date: '2026-10-01',
-          due_date: '2026-10-28',
-          amount: '14400.00',
-        });
+        let item: { id: string };
+        if (!fromSource)
+          item = await post('subledger/items', {
+            ...control,
+            counterparty_id: customer.id,
+            original_date: '2026-10-01',
+            due_date: '2026-10-28',
+            amount: '14400.00',
+          });
         const balance = async () =>
           (
             await checked(
@@ -106,6 +114,132 @@ for (const width of [1366, 390])
           return work;
         }
         try {
+          if (fromSource) {
+            // 只有基础档案和岗位通过授权接口准备。应收单、审核、入账都经实际操作，不预造明细。
+            await post('opening/accounts', {
+              ledger_id: ledger.id,
+              code: '6001',
+              name: '主营业务收入',
+              category: 'income',
+              normal_balance: 'credit',
+              effective_from: '2026-01',
+              effective_to: '2026-12',
+              reason: '合成合同收入',
+            });
+            for (const [user, role] of [
+              ['desk-registrar', 'voucher_maker'],
+              ['local-reviewer', 'voucher_reviewer'],
+            ]) {
+              await checked(
+                await request.put('/api/books/' + id + '/document-voucher-roles/' + user, {
+                  headers,
+                  data: { role, reason: '出管应收独立复核' },
+                }),
+                200,
+              );
+            }
+            const items = async () =>
+              (
+                await checked(
+                  await request.get('/api/subledger/items?kind=receivable&book_id=' + id, {
+                    headers,
+                  }),
+                  200,
+                )
+              ).items;
+            const input = await enter('desk-registrar');
+            const maker = input.page();
+            await input.getByRole('button', { name: '出管与已付清单' }).click();
+            for (const [kind, csv] of [
+              [
+                'chuguan_contract',
+                '合同编号,客户名称,合同名称,签订日期,开始日期,结束日期,合同金额,合同状态\nHT-01,合成客户甲,车辆合同,2026-10-01,2026-10-01,2026-12-31,14400.00,有效',
+              ],
+              [
+                'chuguan_receivable',
+                '应收单号,合同编号,客户名称,应收日期,到期日期,应收金额,收款状态\nYS-01,HT-01,合成客户甲,2026-10-01,2026-10-28,14400.00,未收',
+              ],
+            ]) {
+              await input.getByLabel('资料类别').selectOption(kind);
+              await input.getByLabel('粘贴 CSV 数据').fill(csv);
+              await input.getByRole('button', { name: '一键检查', exact: true }).click();
+              await input.getByRole('button', { name: '确认登记' }).click();
+              await expect(input.getByText(/已登记 1 行/)).toBeVisible();
+            }
+            await input.getByRole('button', { name: '核对应收来源' }).click();
+            const source = input.getByRole('group', { name: '应收 YS-01' });
+            await source.getByRole('button', { name: '生成待核草稿' }).click();
+            await source.getByRole('button', { name: '打开收入确认单' }).click();
+            const click = async (page: Page, name: string) =>
+              page.getByRole('button', { name, exact: true }).click({ timeout: 10000 });
+            await click(maker, '编辑草稿');
+            await maker.getByLabel('第 1 行科目代码').fill('1122');
+            await click(maker, '添加行');
+            await maker.getByLabel('第 2 行摘要').fill('合同收入');
+            await maker.getByLabel('第 2 行科目代码').fill('6001');
+            await maker.getByLabel('第 2 行方向').selectOption('credit');
+            await maker.getByLabel('第 2 行金额').fill('14400.00');
+            await click(maker, '保存草稿');
+            await expect(maker.getByText(/草稿已保存，版本已更新/)).toBeVisible();
+            await click(maker, '提交复核');
+            await expect(maker.locator('.dw-detail .dw-panel-head .dw-status')).toHaveText(
+              '待复核',
+            );
+            const review = await browser.newPage({
+              baseURL,
+              viewport: { width, height: width === 390 ? 844 : 768 },
+            });
+            pages.push(review);
+            await pinPersona(review, 'reviewer');
+            async function reopen(page: Page) {
+              await page.goto(
+                '/workspace/documents?book=' + id + '&company=' + company.id + '&period=2026-10',
+              );
+              await expect(page.locator('.dw-book select')).toHaveValue(id);
+              const row = page.locator('tr').filter({ hasText: 'YS-01' });
+              await expect(row).toBeVisible();
+              const view = row.getByRole('button', { name: '查看', exact: true });
+              if (await view.count()) await view.click();
+              await expect(page.locator('.dw-detail')).toContainText('YS-01');
+            }
+            await reopen(review);
+            await review.getByLabel('复核意见或作废原因').fill('确认合同与应收原始金额');
+            await click(review, '复核批准');
+            await expect(review.locator('.dw-detail .dw-panel-head .dw-status')).toHaveText(
+              '已批准',
+            );
+            await reopen(maker);
+            await click(maker, '申请生成凭证');
+            await expect(maker.locator('.dw-voucher-card.is-pending')).toBeVisible();
+            await expect(
+              maker.getByRole('button', { name: '复核并入账', exact: true }),
+            ).toHaveCount(0);
+            expect(await items()).toHaveLength(0);
+            await reopen(review);
+            await review.getByLabel('凭证复核意见或红冲原因').fill('复核合同、应收与凭证分录');
+            await click(review, '复核并入账');
+            await expect(review.locator('.dw-voucher-card.is-posted')).toBeVisible();
+            await expect.soft(review.getByText(/当前账号未获得相应单据凭证岗位/)).toHaveCount(0);
+            await expect.soft(review.locator('.dw-detail')).toContainText('草稿 → 待复核');
+            await review.screenshot({ path: info.outputPath('t67-entry.png') });
+            const actual = await items();
+            expect(actual).toHaveLength(1);
+            expect(actual[0]).toMatchObject({
+              source_kind: 'voucher',
+              remaining_cents: 1440000,
+              due_date: '2026-10-28',
+            });
+            item = actual[0];
+            const reconciled = await checked(
+              await request.get('/api/subledger/control-reconciliation?book_id=' + id, { headers }),
+              200,
+            );
+            expect(reconciled.passed).toBeTruthy();
+            expect(reconciled.rows[0]).toMatchObject({
+              book_cents: 1440000,
+              subledger_cents: 1440000,
+            });
+          }
           if (proxy) {
             const root = 'books/' + id + '/documents';
             const doc = await post(root, {

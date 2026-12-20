@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { pinPersona } from './n04-tax-fixtures';
-import { seedBookId } from './seed-book';
+import { expectArchiveBook, seedBookId } from './seed-book';
 import { checked } from './formal-books-fixtures';
 
 for (const width of [1366, 390, 360, 1440]) {
@@ -93,6 +93,15 @@ for (const width of [1366, 390, 360, 1440]) {
           }
         }
         await action.click();
+        if (account === 'desk-archive') await expectArchiveBook(page, bookId);
+        if (account === 'reviewer' || account === 'accountant') {
+          const selected = page.locator('.dw-book select');
+          await expect(selected).toBeEnabled();
+          await expect(selected).toHaveValue('');
+          await expect(page.getByRole('button', { name: '新建单据', exact: true })).toBeDisabled();
+          await selected.selectOption(bookId);
+          await expect(selected).toHaveValue(bookId);
+        }
         await expect(
           page.locator('.dw-tabs').getByRole('button', { name: label, exact: true }),
         ).toHaveAttribute('aria-pressed', 'true');

@@ -3,6 +3,7 @@ import json
 import re
 
 from ..accounting.domain import AccountingError
+from ..accounting.queries import inactive_source_sql
 from ..workspace.projection import status_snapshot
 
 
@@ -75,7 +76,8 @@ class FirmObservabilityService:
         ).fetchone()["count"]
         drafts = conn.execute(
             "SELECT COUNT(*) AS count FROM drafts d JOIN books b ON b.id=d.book_id "
-            "WHERE b.firm_id=? AND d.status='draft'",
+            "JOIN sources s ON s.book_id=d.book_id AND s.id=d.source_id "
+            f"WHERE b.firm_id=? AND d.status='draft' AND NOT ({inactive_source_sql(self.db.dialect)})",
             (firm_id,),
         ).fetchone()["count"]
         rejections = 0

@@ -408,6 +408,9 @@ class ServicePlansService:
                 )
                 created += 1
             if created:
+                from ..exception_pool.inspections import schedule
+
+                schedule(conn, actor, book)
                 self._audit(
                     conn,
                     actor,
@@ -813,4 +816,7 @@ class ServicePlansService:
             self._action(
                 conn, actor, row, request.expected_version + 1, request.action, request.reason
             )
+            from ..exception_pool.inspections import schedule
+
+            schedule(conn, actor, {"id": row["book_id"]})
             return self._public(conn, actor, row)

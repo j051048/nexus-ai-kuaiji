@@ -638,9 +638,17 @@ export function WorkspaceRouteContent({
           perspective={workPerspective}
           onPerspectiveChange={onWorkPerspectiveChange}
         />
+      ) : routeView === 'documents' && documentsTarget?.lookupEntry && profileError ? (
+        <div role="alert" className="inline-error">
+          {profileError}
+          <button className="text-button" onClick={() => void loadProfile()}>
+            重新核验权限
+          </button>
+        </div>
       ) : routeView === 'documents' ? (
         <DocumentsWorkbench
-          key={session.scope_key}
+          key={session.scope_key + ':' + (documentsTarget?.lookupEntry ?? '')}
+          onBusyChange={changeBusinessBusy}
           onDocumentScope={onDocumentScope}
           onReturnDesk={() =>
             progress.origin?.route.view === 'workbench' ? returnToWork() : navigate('workbench')

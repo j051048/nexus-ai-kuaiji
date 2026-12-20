@@ -9,3 +9,6 @@ nexus_backend/
 services/
 deploy/
 .agents/
+
+# Python entrypoints are checked by Ruff.
+scripts/*.py

@@ -1,0 +1,22 @@
+.import-review {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 8px 12px;
+  margin: 8px 0;
+  border-inline-start: 3px solid var(--primary, #165bc4);
+  background: #f0f6ff;
+  color: #253e60;
+  line-height: 1.65;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.import-review .needs-review {
+  color: #914706;
+  font-weight: 600;
+}
+.import-review progress {
+  width: 5rem;
+  height: 0.5rem;
+}

@@ -1,3 +1,4 @@
+import { centsToMoney } from './documents-types';
 import { buildQueryString } from './ledgers-types';
 
 /** C7/C8 L2 自动化任务：规则与模型只输出建议，金额/税额由确定性引擎计算。 */
@@ -58,6 +59,55 @@ export interface AutomationReason {
   message?: string;
 }
 
+export function suggestionHeading({
+  title,
+  payload,
+}: Pick<AutomationSuggestion, 'title' | 'payload'>): string {
+  const { document, fields } = payload;
+  if (
+    !document ||
+    typeof document !== 'object' ||
+    !('document_type' in document) ||
+    document.document_type !== 'income_confirmation'
+  )
+    return title;
+  const party =
+    'counterparty' in document && typeof document.counterparty === 'string'
+      ? document.counterparty
+      : '';
+  const label = '收入确认单草稿建议：' + party;
+  if (
+    fields &&
+    typeof fields === 'object' &&
+    'amount_cents' in fields &&
+    'tax_cents' in fields &&
+    'total_cents' in fields
+  ) {
+    const { amount_cents: net, tax_cents: tax, total_cents: gross } = fields;
+    if (
+      typeof net === 'number' &&
+      typeof tax === 'number' &&
+      typeof gross === 'number' &&
+      [net, tax, gross].every(Number.isSafeInteger) &&
+      net >= 0 &&
+      tax >= 0 &&
+      net + tax === gross
+    ) {
+      return (
+        label +
+        ' · 价税合计 ¥' +
+        centsToMoney(gross) +
+        '（不含税 ¥' +
+        centsToMoney(net) +
+        '，税额 ¥' +
+        centsToMoney(tax) +
+        '）'
+      );
+    }
+  }
+  return label + ' · 金额待核对';
+}
+
 export interface AutomationSuggestion {
   id: string;
   book_id: string;
@@ -104,6 +154,7 @@ export interface AutomationSuggestionList {
 }
 
 export interface AutomationSettings {
+  draft_paths?: Record<string, import('./DraftPaths').DraftPath>;
   book_id: string;
   default_level: string;
   l3_enabled: boolean;

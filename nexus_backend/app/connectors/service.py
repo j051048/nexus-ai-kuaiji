@@ -16,8 +16,10 @@ from uuid import uuid4
 from ..accounting.access import AccessControl
 from ..accounting.domain import AccountingError
 from ..accounting.service import now
-from ..import_wizard.parser import parse_file
+from ..assistant.scope import book_read_scope
+from ..import_wizard.parser import convert_money, parse_file
 from ..subledger.models import BankMatch
+from ..writeoff.bank_overlap import specific_statements, check_mapped
 from ..subledger.service import SubledgerService
 from .contract_changes import check_change
 from .adapters import (
@@ -37,6 +39,8 @@ from .business import (
 from .models import (
     AUDIT_ACTIONS,
     CHANNELS,
+    CHANNEL_POSITIONS,
+    DUTY_FOR_POSITION,
     ERROR_RESOLUTION_CODES,
     ERROR_STATES,
     IMPORT_STATES,
@@ -90,24 +94,55 @@ class ConnectorService:
         duties = self.access.duty_roles(conn, actor, book_id) if book_id else ()
         if not duties:
             return set(CHANNELS) if self._can_manage(conn, actor, company_id) else set()
-        authorized = {
-            "accounting_operator": {
-                "chuguan_contract",
-                "chuguan_receivable",
-                "chuguan_settlement",
-                "tplus_opening",
-            },
-            "funds_operator": {
-                "chuguan_receipt",
-                "chuguan_payment",
-                "bank_statement",
-                "bank_receipt",
-                "weaver_oa_paid",
-                "weaver_oa_approval",
-            },
-            "tax_operator": {"tax_invoice_list"},
+        return {
+            channel
+            for channel, pos in CHANNEL_POSITIONS.items()
+            if DUTY_FOR_POSITION[pos] in duties
         }
-        return set().union(*(authorized.get(duty, set()) for duty in duties))
+
+    @staticmethod
+    def latest_templates(conn, actor, company_id):
+        return {
+            row["channel"]: row
+            for row in conn.execute(
+                "SELECT channel,version,mapping_json,options_json FROM connector_templates t WHERE firm_id=? AND company_id=? "
+                "AND version=(SELECT MAX(v.version) FROM connector_templates v WHERE v.company_id=t.company_id AND v.firm_id=t.firm_id AND v.channel=t.channel)",
+                (actor.firm_id, company_id),
+            ).fetchall()
+        }
+
+    @staticmethod
+    def _preview_only(book, channel):
+        if channel == "bank_statement" and not book["permissions"]["review"]:
+            return "通用流水登记须有账套复核权限，当前仅可试导入。请用银行专用格式交接原件。"
+        return ""
+
+    def import_options(self, actor, book_id):
+        """Only disclose current headers for this editor's own daily file channels."""
+        with self.db.transaction(actor=actor) as conn:
+            book = self.access.book(conn, actor, book_id, "edit")
+            company = book["company_id"]
+            allowed = self.import_channels(conn, actor, company, book_id)
+            current = self.latest_templates(conn, actor, company)
+            templates = []
+            for key in CHANNELS:
+                if key not in allowed or key == "tplus_opening":
+                    continue
+                adapter = get_adapter(key)
+                row = current.get(key)
+                mapping = json.loads(row["mapping_json"]) if row else adapter.default_mapping
+                templates.append(
+                    dict(
+                        channel=key,
+                        operator=CHANNEL_POSITIONS[key],
+                        preview_only=self._preview_only(book, key),
+                        headers=[mapping[f] for f in adapter.fields if mapping.get(f)],
+                        version=row["version"] if row else 0,
+                    )
+                )
+            return dict(
+                company_id=company, book_id=book_id, period=book["period"], templates=templates
+            )
 
     def _require_import(self, conn, actor, company_id, book_id, channel):
         if book_id and self.access.duty_roles(conn, actor, book_id):
@@ -359,7 +394,6 @@ class ConnectorService:
         external_key,
         record,
         at,
-        error_id=None,
     ):
         """Hand one accepted connector record to its business engine."""
         result = apply_record(
@@ -398,7 +432,9 @@ class ConnectorService:
                     or f"{CHANNELS.get(row['channel'], row['channel'])} {external_key} 异常"
                 )[:200],
                 category=issue["category"],
-                source_id=error_id or record_id,
+                # A corrected input error keeps its own trace. A later
+                # business exception belongs to the newly registered row.
+                source_id=record_id,
                 source_ref=issue.get("source_ref") or external_key,
                 detail=issue.get("detail") or "",
                 at=at,
@@ -416,6 +452,7 @@ class ConnectorService:
                 actor,
                 company_id=row["company_id"],
                 book_id=row["book_id"],
+                external_key=external_key,
                 at=at,
             )
         return result
@@ -691,11 +728,8 @@ class ConnectorService:
         from ..accounting.intake_range import intake_range
 
         window = intake_range(book["period"], p)
-        if not p.auto_run or (
-            not p.channel.startswith("chuguan_")
-            and p.channel not in ("weaver_oa_paid", "weaver_oa_approval")
-        ):
-            raise AccountingError("当前仅支持出管资料与泛微 OA 清单同步核对", 422)
+        if not p.auto_run or p.channel not in CHANNEL_POSITIONS or p.channel == "tplus_opening":
+            raise AccountingError("请使用资料导入支持的文件模板同步核对", 422)
         if book["period_status"] != "open":
             raise AccountingError("当前期间未开放", 409)
         adapter = get_adapter(p.channel)
@@ -714,6 +748,7 @@ class ConnectorService:
         if missing:
             raise AccountingError("缺少必填列：" + "、".join(missing), 422)
         items = []
+        other_route = specific_statements(conn, book, p.channel)
         seen = {}
         positions = parsed.get("row_positions") or []
         dates = {
@@ -724,6 +759,9 @@ class ConnectorService:
             "chuguan_payment": "payment_date",
             "weaver_oa_paid": "payment_date",
             "weaver_oa_approval": "approved_date",
+            "bank_statement": "trade_date",
+            "bank_receipt": "trade_date",
+            "tax_invoice_list": "invoice_date",
         }
         for i, cells in enumerate(parsed["rows"]):
             line = int(positions[i]) if i < len(positions) else i + 2
@@ -739,6 +777,7 @@ class ConnectorService:
                 result = adapter.parse_row(raw, options)
                 key = result["external_key"]
                 record = result["record"]
+                check_mapped(record, other_route)
                 check_change(conn, actor, book, record)
                 date = (
                     record.get("effective_date")
@@ -759,8 +798,13 @@ class ConnectorService:
                     dict(
                         line=line,
                         number=key,
-                        amount=record.get("amount_cents"),
-                        party=record.get("customer_name") or record.get("supplier_name"),
+                        amount=convert_money(record["amount"])
+                        if p.channel == "tax_invoice_list"
+                        else record.get("amount_cents"),
+                        party=record.get("customer_name")
+                        or record.get("supplier_name")
+                        or record.get("counterparty_name")
+                        or record.get("seller_name"),
                         date=date,
                         status="duplicate" if previous else "ready",
                         reason="文件内重复" if previous else "待确认",
@@ -809,6 +853,7 @@ class ConnectorService:
             *([window] if window else []),
         ]
         return dict(
+            preview_only=self._preview_only(book, p.channel),
             template_version=template["version"] if template else 1,
             book_id=book["id"],
             period=book["period"],
@@ -861,6 +906,8 @@ class ConnectorService:
                 detail = self._import_detail(conn, existing, include_content=False)
                 detail["idempotent"] = True
                 return detail
+            if payload.book_id and (reason := self._preview_only(book, payload.channel)):
+                raise AccountingError(reason, 403)
             if preview:
                 if not payload.book_id:
                     raise AccountingError("请选择办理账套", 422)
@@ -933,6 +980,21 @@ class ConnectorService:
             detail["idempotent"] = False
             return detail
 
+    @staticmethod
+    def _existing_record(conn, row, external_key, record):
+        existing = conn.execute(
+            "SELECT record_json FROM connector_records WHERE firm_id = ? AND company_id = ? "
+            "AND channel = ? AND external_key = ?",
+            (row["firm_id"], row["company_id"], row["channel"], external_key),
+        ).fetchone()
+        if (
+            existing is not None
+            and row["channel"] in {"bank_statement", "bank_receipt"}
+            and json.loads(existing["record_json"]) != record
+        ):
+            raise ValueError("已登记的银行来源内容变化，请核对原件后走原单更正")
+        return existing
+
     def _execute_import(self, conn, actor, import_id, trigger_source=None):
         row = conn.execute("SELECT * FROM connector_imports WHERE id = ?", (import_id,)).fetchone()
         if row is None:
@@ -971,6 +1033,7 @@ class ConnectorService:
                 parsed = None
         if parsed is not None:
             rows = parsed["rows"]
+            other_route = specific_statements(conn, book, row["channel"])
             positions = parsed.get("row_positions") or []
             totals["total"] = len(rows)
             for offset, cells in enumerate(rows):
@@ -1000,7 +1063,9 @@ class ConnectorService:
                     parsed_row = adapter.parse_row(raw, options)
                     external_key = parsed_row["external_key"]
                     record = parsed_row["record"]
+                    check_mapped(record, other_route)
                     check_change(conn, actor, book, record)
+                    existing = self._existing_record(conn, row, external_key, record)
                 except (ValueError, AccountingError) as error:
                     message = error.detail if isinstance(error, AccountingError) else str(error)
                     code = "invalid_value" if isinstance(error, AccountingError) else "invalid_row"
@@ -1069,11 +1134,6 @@ class ConnectorService:
                         (pool_id, error_id),
                     )
                     continue
-                existing = conn.execute(
-                    "SELECT id FROM connector_records WHERE firm_id = ? AND company_id = ? "
-                    "AND channel = ? AND external_key = ?",
-                    (row["firm_id"], row["company_id"], row["channel"], external_key),
-                ).fetchone()
                 if existing is not None:
                     totals["duplicate"] += 1
                     conn.execute(
@@ -1247,6 +1307,10 @@ class ConnectorService:
             },
             at,
         )
+        if totals["accepted"] and row["channel"] in ("bank_statement", "bank_receipt") and book:
+            from ..writeoff.recheck import schedule_import
+
+            schedule_import(conn, actor, book, row)
         return state
 
     def _import_detail(self, conn, row, include_content=False):
@@ -1268,6 +1332,35 @@ class ConnectorService:
         ]
         return view
 
+    @staticmethod
+    def _import_visibility(actor, company_id):
+        """Filter by ledger rights before counts and pages, including error lists."""
+        books, args = book_read_scope(actor)
+        return (
+            "firm_id=? AND company_id=? AND (book_id IS NULL OR book_id IN "
+            f"(SELECT b.id FROM books b WHERE b.company_id=? AND {books}))",
+            [actor.firm_id, company_id, company_id, *args],
+        )
+
+    def _require_import_access(self, conn, actor, row):
+        if actor.firm_id != row["firm_id"]:
+            raise AccountingError("导入记录不存在或无权访问", 404)
+        if row["book_id"]:
+            book = self.access.book(conn, actor, row["book_id"])
+            if book["company_id"] != row["company_id"]:
+                raise AccountingError("导入记录不存在或无权访问", 404)
+
+    def _require_error_access(self, conn, actor, error):
+        source = conn.execute(
+            "SELECT firm_id, company_id, book_id FROM connector_imports "
+            "WHERE id=? AND firm_id=? AND company_id=?",
+            (error["import_id"], error["firm_id"], error["company_id"]),
+        ).fetchone()
+        if not source:
+            raise AccountingError("错误记录不存在或无权访问", 404)
+        self._require_import_access(conn, actor, source)
+        return source
+
     def get_import(self, actor, import_id):
         with self.db.transaction(actor=actor) as conn:
             row = conn.execute(
@@ -1276,13 +1369,13 @@ class ConnectorService:
             if row is None:
                 raise AccountingError("导入任务不存在或无权访问", 404)
             self._require_company(conn, actor, row["company_id"])
+            self._require_import_access(conn, actor, row)
             return self._import_detail(conn, row)
 
     def list_imports(self, actor, company_id, channel=None, state=None, limit=20, offset=0):
         with self.db.transaction(actor=actor) as conn:
             self._require_company(conn, actor, company_id)
-            where = "firm_id = ? AND company_id = ?"
-            params = [actor.firm_id, company_id]
+            where, params = self._import_visibility(actor, company_id)
             if channel:
                 where += " AND channel = ?"
                 params.append(channel)
@@ -1451,8 +1544,10 @@ class ConnectorService:
     ):
         with self.db.transaction(actor=actor) as conn:
             self._require_company(conn, actor, company_id)
-            where = "firm_id = ? AND company_id = ?"
-            params = [actor.firm_id, company_id]
+            imports, args = self._import_visibility(actor, company_id)
+            base = f"firm_id=? AND company_id=? AND import_id IN (SELECT id FROM connector_imports WHERE {imports})"
+            scope = [actor.firm_id, company_id, *args]
+            where, params = base, list(scope)
             for field, value in (
                 ("channel", channel),
                 ("state", state),
@@ -1472,8 +1567,8 @@ class ConnectorService:
             counts = {"open": 0, "taken_over": 0, "resolved": 0}
             for item in conn.execute(
                 "SELECT state, COUNT(*) AS amount FROM connector_errors "
-                "WHERE firm_id = ? AND company_id = ? GROUP BY state",
-                (actor.firm_id, company_id),
+                f"WHERE {base} GROUP BY state",
+                scope,
             ).fetchall():
                 counts[item["state"]] = int(item["amount"])
             return {
@@ -1494,7 +1589,8 @@ class ConnectorService:
             if row is None:
                 raise AccountingError("错误记录不存在或无权访问", 404)
             self._require_company(conn, actor, row["company_id"])
-            return self._error_view(conn, row)
+            source = self._require_error_access(conn, actor, row)
+            return {**self._error_view(conn, row), "book_id": source["book_id"]}
 
     @staticmethod
     def _check_version(row, expected_version):
@@ -1513,6 +1609,7 @@ class ConnectorService:
             ).fetchone()
             if row is None:
                 raise AccountingError("错误记录不存在或无权访问", 404)
+            self._require_error_access(conn, actor, row)
             self._check_version(row, payload.expected_version)
             if row["state"] == "resolved":
                 raise AccountingError("错误已解决，无需重复接管", 409)
@@ -1549,6 +1646,7 @@ class ConnectorService:
             ).fetchone()
             if row is None:
                 raise AccountingError("错误记录不存在或无权访问", 404)
+            self._require_error_access(conn, actor, row)
             self._check_version(row, payload.expected_version)
             if row["state"] == "resolved":
                 raise AccountingError("错误已解决，无需重复处理", 409)
@@ -1621,6 +1719,7 @@ class ConnectorService:
             ).fetchone()
             if row is None:
                 raise AccountingError("错误记录不存在或无权访问", 404)
+            self._require_error_access(conn, actor, row)
             self._check_version(row, payload.expected_version)
             if row["state"] == "resolved":
                 raise AccountingError("错误已解决，无需重复重试", 409)
@@ -1650,7 +1749,9 @@ class ConnectorService:
                 parsed_row = adapter.parse_row(raw, options)
                 external_key = parsed_row["external_key"]
                 record = parsed_row["record"]
+                check_mapped(record, specific_statements(conn, book, row["channel"]))
                 check_change(conn, actor, book, record)
+                existing = self._existing_record(conn, row, external_key, record)
             except (ValueError, AccountingError) as error:
                 message = error.detail if isinstance(error, AccountingError) else str(error)
                 code = "invalid_value" if isinstance(error, AccountingError) else "invalid_row"
@@ -1694,11 +1795,6 @@ class ConnectorService:
                     "resolved": False,
                     "import": self._import_view(import_row),
                 }
-            existing = conn.execute(
-                "SELECT id FROM connector_records WHERE firm_id = ? AND company_id = ? "
-                "AND channel = ? AND external_key = ?",
-                (row["firm_id"], row["company_id"], row["channel"], external_key),
-            ).fetchone()
             if existing is not None:
                 row_state = "duplicate"
                 resolution_code = "duplicate"
@@ -1757,7 +1853,6 @@ class ConnectorService:
                     external_key=external_key,
                     record=record,
                     at=at,
-                    error_id=error_id,
                 )
                 if result.get("message"):
                     conn.execute(
@@ -1796,6 +1891,14 @@ class ConnectorService:
                     at=at,
                 )
             state, counts = self._recount_import(conn, row["import_id"])
+            if (
+                row_state == "accepted"
+                and row["channel"] in ("bank_statement", "bank_receipt")
+                and book
+            ):
+                from ..writeoff.recheck import schedule_import
+
+                schedule_import(conn, actor, book, import_row, record_id)
             self._audit(
                 conn,
                 actor,
@@ -1837,8 +1940,16 @@ class ConnectorService:
     ):
         with self.db.transaction(actor=actor) as conn:
             self._require_company(conn, actor, company_id)
-            where = "firm_id = ? AND company_id = ?"
-            params = [actor.firm_id, company_id]
+            imports, args = self._import_visibility(actor, company_id)
+            books, rights = book_read_scope(actor)
+            where = (
+                "firm_id = ? AND company_id = ? AND first_import_id IN "
+                f"(SELECT id FROM connector_imports WHERE {imports}) "
+                "AND NOT EXISTS (SELECT 1 FROM connector_record_links l "
+                "WHERE l.record_id = connector_records.id AND l.book_id IS NOT NULL "
+                f"AND NOT EXISTS (SELECT 1 FROM books b WHERE b.id=l.book_id AND b.company_id=? AND {books}))"
+            )
+            params = [actor.firm_id, company_id, *args, company_id, *rights]
             if channel:
                 where += " AND channel = ?"
                 params.append(channel)
@@ -1879,8 +1990,12 @@ class ConnectorService:
     ):
         with self.db.transaction(actor=actor) as conn:
             self._require_company(conn, actor, company_id)
-            where = "m.firm_id = ? AND m.company_id = ?"
-            params = [actor.firm_id, company_id]
+            books, args = book_read_scope(actor)
+            where = (
+                "m.firm_id = ? AND m.company_id = ? AND m.book_id IN "
+                f"(SELECT b.id FROM books b WHERE b.company_id=? AND {books})"
+            )
+            params = [actor.firm_id, company_id, company_id, *args]
             if book_id:
                 where += " AND m.book_id = ?"
                 params.append(book_id)

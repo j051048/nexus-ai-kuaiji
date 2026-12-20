@@ -13,7 +13,7 @@ import { TaxCostBatchPanel } from './TaxCostBatchPanel';
 import { OaSnapshotPanel } from './OaSnapshotPanel';
 import { TaxFPanel } from './TaxFPanel';
 import { QuickPhraseChips } from './QuickPhraseChips';
-import { parseReadiness, type FilingReadiness } from './tax-readiness';
+import { parseReadiness } from './tax-readiness';
 import type { Session } from './types';
 import { taxEvidence } from './tax-evidence';
 import {
@@ -245,7 +245,7 @@ function TaxContent({
       setBlocked(null);
       setConfirmed(false);
       setReviewReason('');
-      setNotice('已生成待复核底稿，请由另一位有权限的会计独立复核。尚未申报。');
+      setNotice('已生成待复核底稿，请由另一位有权限的会计独立复核。生成底稿不代表已申报。');
       read.reload();
     });
   }
@@ -308,29 +308,33 @@ function TaxContent({
       target,
     );
   }
-  const [readiness, setReadiness] = useState<FilingReadiness | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    let live = true;
-    api<unknown>(
-      `/tax/readiness?book_id=${encodeURIComponent(bookId)}&period=${encodeURIComponent(period)}`,
-      session,
-      { signal: controller.signal },
-    )
-      .then((raw) => {
-        if (live) setReadiness(parseReadiness(raw));
-      })
-      .catch(() => {
-        if (live) setReadiness(null);
-      });
-    return () => {
-      live = false;
-      controller.abort();
-    };
-  }, [session, bookId, period]);
+  // Refresh readiness after re-reading the book, generating/reviewing a
+  // workpaper or changing evidence. An older response must not mark it ready.
+  const readiness = useScopedQuery(
+    async (signal) => {
+      if (!context) return null;
+      const raw = await api<{ book_id: string; company_id: string; period: string }>(
+        `/tax/readiness?${query}`,
+        session,
+        { signal, force: true },
+      );
+      if (raw?.book_id !== bookId || raw.company_id !== companyId || raw.period !== period)
+        throw new Error('申报前清单与当前单位、账套或期间不一致');
+      const value = parseReadiness(raw);
+      if (!value?.kinds.length) throw new Error('申报前清单不完整');
+      return value;
+    },
+    JSON.stringify([session.scope_key, bookId, period, !!context]),
+  );
 
   return (
-    <section className="tax-workpaper" aria-label="税务底稿" aria-busy={!!busy || read.loading}>
+    <section
+      className="tax-workpaper"
+      aria-label="税务底稿"
+      aria-busy={!!busy || read.loading}
+      data-work-book={bookId}
+      data-work-source="tax"
+    >
       <header className="tax-heading">
         <div>
           <h2>税务底稿</h2>
@@ -379,7 +383,15 @@ function TaxContent({
               </div>
             </header>
             <div className="tax-stage-body">
-              <TaxReadinessList data={readiness} />
+              {readiness.error && (
+                <div className="tax-alert" role="alert">
+                  申报前检查暂不可用。
+                  <button className="button secondary" onClick={readiness.reload}>
+                    重新检查
+                  </button>
+                </div>
+              )}
+              <TaxReadinessList data={readiness.data} />
               <PilotBoundaryPanel
                 key={companyId}
                 session={session}
@@ -675,8 +687,9 @@ function TaxContent({
               session={session}
               bookId={bookId}
               period={period}
-              canRegister={['owner', 'admin', 'reviewer'].includes(session.role ?? '')}
-              onRecorded={() => read.reload()}
+              canRegister={!!context?.permissions.review}
+              readiness={readiness.data}
+              onRecorded={readiness.reload}
             />
           </div>
         </section>

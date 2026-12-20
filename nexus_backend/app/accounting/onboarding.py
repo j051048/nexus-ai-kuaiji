@@ -98,6 +98,10 @@ def inspect_company(service, conn, actor, company_id, period, *, staff=None, abs
             "note": "企业已暂停或归档，恢复后重新检查开通条件。",
         }
     service.access.company(conn, actor, company_id, manage=True)
+    if metadata["can_change_intake"] and staff is None:
+        from .admin_settings import intake_advice
+
+        metadata["intake_advice"] = intake_advice(conn, actor, company_id, setting["mode"])
     if service.db.is_postgres:
         facts = conn.execute(
             "SELECT accounting.admin_company_onboarding(?,?) AS facts", (company_id, period)

@@ -1368,7 +1368,15 @@ class WorkspaceService:
         scope, desk_params = task_scope(
             conn, actor, role_gates[0], perspective, company_id, period, book_id
         )
-        query += ", desk_tasks AS (SELECT * FROM tasks WHERE " + scope + ") "
+        if perspective:
+            from .desks import live_inspections
+
+            extra, bindings = live_inspections(actor, perspective)
+            query += ", desk_source AS (SELECT * FROM tasks UNION ALL " + extra + ")"
+            params.extend(bindings)
+            query += ", desk_tasks AS (SELECT * FROM desk_source WHERE " + scope + ") "
+        else:
+            query += ", desk_tasks AS (SELECT * FROM tasks WHERE " + scope + ") "
         where, filters = ["1=1"], []
         if bucket == "due_soon":
             where.append("bucket='action' AND due_on IS NOT NULL AND due_on<=?")
@@ -1401,11 +1409,11 @@ class WorkspaceService:
             "COALESCE(SUM(CASE WHEN bucket='action' THEN 1 ELSE 0 END),0) AS _action_count,"
             "COALESCE(SUM(CASE WHEN bucket='waiting' THEN 1 ELSE 0 END),0) AS _waiting_count,"
             "COALESCE(SUM(CASE WHEN bucket='action' AND due_on IS NOT NULL AND due_on<=? THEN 1 ELSE 0 END),0) AS _due_soon_count "
-            "FROM desk_tasks), matching_count AS (SELECT COUNT(*) AS _total FROM filtered_tasks),"
+            "FROM desk_tasks), matching_count AS (SELECT COUNT(*) AS _total,COUNT(CASE WHEN kind='review' AND bucket='action' THEN 1 END) AS _reviews FROM filtered_tasks),"
             " task_page AS (SELECT * FROM filtered_tasks ORDER BY "
             + order
             + ",kind,ref LIMIT ? OFFSET ?) "
-            "SELECT t.*,c.name AS company_name,n._total,k._action_count,k._waiting_count,k._due_soon_count "
+            "SELECT t.*,c.name AS company_name,n._total,n._reviews,k._action_count,k._waiting_count,k._due_soon_count "
             "FROM matching_count n CROSS JOIN task_counts k LEFT JOIN task_page t ON 1=1 "
             "LEFT JOIN companies c ON c.id=t.company_id ORDER BY " + order + ",kind,ref",
             [*params, *desk_params, *filters, cutoff, limit, offset],
@@ -1447,6 +1455,7 @@ class WorkspaceService:
         lanes = partition_queue_lanes(tasks, today=today)
         return {
             "tasks": tasks,
+            **({"review_count": rows[0]["_reviews"]} if perspective == "reviewer" else {}),
             "counts": counts,
             "queue_lanes": {
                 "rule_version": QUEUE_LANE_RULE_VERSION,

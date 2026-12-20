@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { e2ePython } from './scripts/e2e_runtime';
 
 // Dedicated synthetic gateway verifies the real HTTP transport + queue + UI.
 // No real supplier key, customer's database or browser response substitution.
@@ -12,13 +13,12 @@ export default defineConfig({
   use: { baseURL: 'http://127.0.0.1:18180', trace: 'retain-on-failure' },
   webServer: [
     {
-      command: 'python e2e/assistant_model_fixture.py',
+      command: `"${e2ePython()}" e2e/assistant_model_fixture.py`,
       url: 'http://127.0.0.1:18101/health',
       reuseExistingServer: false,
     },
     {
-      command:
-        'python -m uvicorn app.main:app --app-dir nexus_backend --host 127.0.0.1 --port 18100',
+      command: `"${e2ePython()}" -I scripts/e2e_api.py app.main:app --app-dir nexus_backend --host 127.0.0.1 --port 18100`,
       url: 'http://127.0.0.1:18100/api/session',
       reuseExistingServer: false,
       env: {

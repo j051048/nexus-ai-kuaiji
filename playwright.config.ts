@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { resolveE2ERuntime } from './scripts/e2e_runtime';
+import { e2ePython, resolveE2ERuntime } from './scripts/e2e_runtime';
 
 // Every run owns a fresh database. Never exercise a developer's working books.
 const runtime = resolveE2ERuntime();
@@ -48,7 +48,7 @@ export const config = defineConfig({
   },
   webServer: [
     {
-      command: `python -m uvicorn app.main:app --app-dir nexus_backend --host 127.0.0.1 --port ${new URL(runtime.backendURL).port}`,
+      command: `"${e2ePython()}" -I scripts/e2e_api.py app.main:app --app-dir nexus_backend --host 127.0.0.1 --port ${new URL(runtime.backendURL).port}`,
       url: `${runtime.backendURL}/api/session`,
       env: runtime.backendEnv,
       reuseExistingServer: false,

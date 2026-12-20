@@ -645,20 +645,11 @@ export default function App() {
       setMonthlyDirty(false);
       setWorkCompany(route.companyId);
       setWorkPeriod(route.period);
-      setWorkBook(
-        [
-          'workbench',
-          'review',
-          'cases',
-          'business',
-          'revision',
-          'service',
-          'materials',
-          'documents',
-        ].includes(route.view)
-          ? route.bookId
-          : '',
-      );
+      // Keep an explicitly selected book across workspace views. Insights,
+      // archive and other company-level pages still show which book context
+      // the user came from, and book-only shortcuts no longer become dead
+      // ends after visiting one of them.
+      setWorkBook(route.bookId);
       setBusinessBusy(false);
       setSelectedIds([]);
       setBusinessTarget(route.eventId);
@@ -955,16 +946,25 @@ export default function App() {
     );
     setBusinessTarget('');
     const preserveDesk =
-      view === 'workbench' || (view === 'documents' && routeView === 'workbench');
+      view === 'workbench' ||
+      view === 'documents' ||
+      view === 'materials' ||
+      view === 'archive' ||
+      view === 'review' ||
+      view === 'monthly' ||
+      (workspaceUsesBook(view as WorkspaceView) && routeUsesBook);
     setWorkCompany(preserveDesk ? workCompany : '');
     setWorkPeriod(
-      preserveDesk
-        ? workPeriod
-        : view === 'monthly'
-          ? workPeriod || new Date().toISOString().slice(0, 7)
+      view === 'monthly'
+        ? workPeriod || new Date().toISOString().slice(0, 7)
+        : preserveDesk
+          ? workPeriod
           : '',
     );
-    setWorkBook(preserveDesk ? (routeUsesBook ? bookId : workBook) : '');
+    // A book chosen in the ribbon is a workspace context, not only a
+    // book-page filter. Keep it when moving to company-level views so the
+    // next book-required menu click can use the visible selection.
+    setWorkBook(routeUsesBook ? bookId : workBook);
     setMigrationTarget('');
     setIntakeTarget('');
     setNewIntake(false);
@@ -972,7 +972,9 @@ export default function App() {
     setQueueTarget('');
     setQueueJobTarget('');
     setDocumentsTarget(
-      preserveDesk ? { companyId: workCompany, period: workPeriod, fromDesk: true } : undefined,
+      preserveDesk && view === 'documents'
+        ? { companyId: workCompany, period: workPeriod, fromDesk: routeView === 'workbench' }
+        : undefined,
     );
     setCaseTarget(undefined);
     setInitialCaseId('');
@@ -1615,7 +1617,7 @@ export default function App() {
       setWorkCompany(target.companyId ?? '');
       setWorkBook(target.bookId ?? '');
       setWorkPeriod(target.period ?? '');
-      setDocumentsTarget({ ...target, fromDesk: true });
+      setDocumentsTarget({ ...target, fromDesk: routeView === 'workbench' });
     },
     onDocumentScope: (
       book: import('./types').Book | undefined,
@@ -2403,10 +2405,22 @@ export default function App() {
                 : undefined
             }
             key={session.scope_key}
+            searchScope={JSON.stringify([
+              session.scope_key,
+              workCompany,
+              routeUsesBook ? bookId : workBook,
+              workPeriod,
+              activeWorkPerspective,
+            ])}
             session={session}
             context={quickCommands}
             canSearchBooks={canSeeAccounting}
             onOpenBook={openCommandBook}
+            onOpenDocument={
+              canSeeAccounting && primarySurface !== 'client' && !profileError
+                ? (target) => routeApp.onDeskOpen({ ...target, lookupEntry: crypto.randomUUID() })
+                : undefined
+            }
             onClose={() => setCommandOpen(false)}
           />
         </Suspense>
@@ -2478,7 +2492,7 @@ export default function App() {
         >
           <AccessManagement
             session={session}
-            books={workbench?.books ?? []}
+            scope={workspaceRoute}
             onClose={() => setModal(null)}
             onChanged={async () => {
               await initialize();

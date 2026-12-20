@@ -4,9 +4,11 @@ import json
 from uuid import uuid4
 
 from ..accounting.catalog import CatalogService
+from ..accounting.template_reuse import compare_templates, register_copy
 from ..accounting.catalog_models import TemplateDefinition
 from ..accounting.domain import AccountingError
 from ..accounting.service import fingerprint, now
+from ..accounting.purpose import book_purpose
 
 
 class OnboardingService:
@@ -18,14 +20,23 @@ class OnboardingService:
         self.plans = plans
         self.catalog = catalog or CatalogService(db)
 
-    def _book(self, conn, actor, company_id, period):
+    def _book(self, conn, actor, company_id, period, book_id=""):
         self.admin.access.company(conn, actor, company_id, manage=True)
-        return conn.execute(
-            "SELECT b.*,p.status AS period_status FROM books b LEFT JOIN periods p "
-            "ON p.book_id=b.id WHERE b.firm_id=? AND b.company_id=? AND b.period=? "
-            "ORDER BY b.id DESC LIMIT 1",
+        rows = conn.execute(
+            "SELECT b.id,b.name,b.company_id,b.period,b.purpose,p.status AS period_status FROM books b LEFT JOIN periods p "
+            "ON p.book_id=b.id AND p.period=b.period WHERE b.firm_id=? AND b.company_id=? AND b.period=? ORDER BY b.name,b.id",
             (actor.firm_id, company_id, period),
-        ).fetchone()
+        ).fetchall()
+        selected = (
+            next((r for r in rows if r["id"] == book_id), None)
+            if book_id
+            else (rows[0] if len(rows) == 1 else None)
+        )
+        if book_id and selected is None:
+            raise AccountingError("账套已不可用，请核对单位和月份", 404)
+        return selected, [
+            dict(id=row["id"], name=row["name"], purpose=book_purpose(row)) for row in rows
+        ]
 
     def setup(self, actor, company_id, book_id, period):
         """Accounting setup wizard; see setup.py for the fact sources."""
@@ -33,15 +44,17 @@ class OnboardingService:
 
         return setup_checklist(self, actor, company_id, book_id, period)
 
-    def _readiness(self, actor, company_id, period, source_company_id=""):
+    def _readiness(
+        self, actor, company_id, period, source_company_id="", source_book_id="", target_book_id=""
+    ):
         checklist = self.admin.onboarding(actor, company_id, period)
         with self.db.transaction(actor=actor) as conn:
             self.admin.access.require_manager(conn, actor)
-            target = self._book(conn, actor, company_id, period)
-            source = (
-                self._book(conn, actor, source_company_id, period)
+            target, targets = self._book(conn, actor, company_id, period, target_book_id)
+            source, sources = (
+                self._book(conn, actor, source_company_id, period, source_book_id)
                 if source_company_id and source_company_id != company_id
-                else None
+                else (None, [])
             )
             company = conn.execute(
                 "SELECT id,name,tax_id FROM companies WHERE id=?", (company_id,)
@@ -94,10 +107,11 @@ class OnboardingService:
                 if source
                 else 0
             )
-            rows, digest = (
+            mixed_purpose = bool(source and target and book_purpose(source) != book_purpose(target))
+            rows, digest, differences, incoming = (
                 self._copy_preview(conn, actor, source, target)
-                if source and target and target["period_status"] == "open"
-                else ([], None)
+                if source and target and not mixed_purpose and target["period_status"] == "open"
+                else ([], None, [], [])
             )
             opening = (
                 conn.execute(
@@ -116,11 +130,13 @@ class OnboardingService:
         if company and not company["tax_id"]:
             blockers.append("尚未填写企业税号")
         if not target:
-            blockers.append("当前期间尚未建立账套")
+            blockers.append("请选择目标账套" if targets else "当前期间尚未建立账套")
         if target and target["period_status"] != "open":
             blockers.append("当前账套不是开放期间")
         if source_company_id and not source:
-            blockers.append("来源企业当前期间没有可复制账套")
+            blockers.append("请选择来源账套" if sources else "来源企业当前期间没有可复制账套")
+        if mixed_purpose:
+            blockers.append("演练账套和正式账套之间不能复制模板")
         return {
             "company_id": company_id,
             "period": period,
@@ -132,7 +148,13 @@ class OnboardingService:
             "target_book_id": target["id"] if target else None,
             "source_book_id": source["id"] if source else None,
             "resources": {
+                "target_books": targets,
+                "source_books": sources,
+                "purpose_issue": "演练账套和正式账套之间不能复制模板" if mixed_purpose else None,
                 "journal_templates": len(rows),
+                "differences": differences,
+                "can_copy": bool(incoming)
+                and not any(d["status"] == "blocked" for d in differences),
                 "preview_digest": digest,
                 "service_plan": bool(plan and not target_plan),
                 "material_templates": material_count,
@@ -142,12 +164,21 @@ class OnboardingService:
             },
         }
 
-    def preview(self, actor, company_id, period, source_company_id=""):
-        return self._readiness(actor, company_id, period, source_company_id)
+    def preview(
+        self, actor, company_id, period, source_company_id="", source_book_id="", target_book_id=""
+    ):
+        return self._readiness(
+            actor, company_id, period, source_company_id, source_book_id, target_book_id
+        )
 
     def start(self, actor, request):
         preview = self._readiness(
-            actor, request.company_id, request.period, request.source_company_id
+            actor,
+            request.company_id,
+            request.period,
+            request.source_company_id,
+            request.source_book_id,
+            request.target_book_id,
         )
         status = "ready" if preview["ready"] else "blocked"
         run_id, stamp = uuid4().hex, now()
@@ -202,7 +233,12 @@ class OnboardingService:
             if not row:
                 raise AccountingError("开通记录不存在或无权访问", 404)
         preview = self._readiness(
-            actor, row["company_id"], row["period"], row["source_company_id"] or ""
+            actor,
+            row["company_id"],
+            row["period"],
+            row["source_company_id"] or "",
+            json.loads(row["steps_json"]).get("source_book_id") or "",
+            json.loads(row["steps_json"]).get("target_book_id") or "",
         )
         status = "completed" if preview["ready"] else "blocked"
         with self.db.transaction(write=True, actor=actor) as conn:
@@ -249,8 +285,10 @@ class OnboardingService:
         self.catalog._book(conn, actor, source["id"])
         self.catalog._book(conn, actor, target["id"])
         rows = self.catalog._templates(conn, source["id"], active_only=True)
+        differences, incoming, basis = compare_templates(self.catalog, conn, source, target, rows)
         digest = fingerprint(
             {
+                "basis": basis,
                 "scope": [
                     actor.firm_id,
                     actor.user_id,
@@ -266,13 +304,7 @@ class OnboardingService:
                 ],
             }
         )
-        return rows, digest
-
-    @staticmethod
-    def _structure(data):
-        # Never copy free text, source identifiers or activation state.
-        keys = ("business_type", "direction", "category", "payment_status", "lines")
-        return {key: data.get(key) for key in keys}
+        return rows, digest, differences, incoming
 
     def copy_catalog_templates(self, actor, request):
         if request.source_company_id == request.target_company_id:
@@ -281,29 +313,35 @@ class OnboardingService:
             write=True, actor=actor, company_id=request.target_company_id, write_scope="company"
         ) as conn:
             self.admin.access.require_manager(conn, actor)
-            source = self._book(conn, actor, request.source_company_id, request.period)
-            target = self._book(conn, actor, request.target_company_id, request.period)
-            if not source or not target or target["period_status"] != "open":
+            source, _ = self._book(
+                conn, actor, request.source_company_id, request.period, request.source_book_id
+            )
+            target, _ = self._book(
+                conn, actor, request.target_company_id, request.period, request.target_book_id
+            )
+            if (
+                not source
+                or not target
+                or target["period_status"] != "open"
+                or book_purpose(source) != book_purpose(target)
+            ):
                 raise AccountingError("请核对来源账套和目标账套的开放期间", 409)
-            rows, digest = self._copy_preview(conn, actor, source, target)
+            rows, digest, differences, incoming = self._copy_preview(conn, actor, source, target)
             if digest != request.preview_digest:
                 raise AccountingError("参考模板或账套已变化，请刷新后重新核对", 409)
             self.catalog._book(conn, actor, target["id"], True)
-            existing = {
-                fingerprint(self._structure(json.loads(row["definition"])))
-                for row in self.catalog._templates(conn, target["id"])
-            }
+            for diff in differences:
+                if diff["status"] == "blocked":
+                    raise AccountingError("；".join(diff["issues"]), 409)
             copied = 0
-            for row in rows:
-                structure = self._structure(json.loads(row["definition"]))
-                signature = fingerprint(structure)
-                if signature in existing:
-                    continue
+            for rule, signature, stamp in incoming:
                 definition = TemplateDefinition(
-                    **structure, name="待核对 · " + signature[:10], active=False
+                    **rule, name="待核对 · " + signature[:10], active=False
                 )
-                self.catalog.save_template_in_transaction(conn, actor, target["id"], definition)
-                existing.add(signature)
+                created = self.catalog.save_template_in_transaction(
+                    conn, actor, target["id"], definition
+                )
+                register_copy(conn, actor, target, created["id"], stamp)
                 copied += 1
             counts = dict(
                 copied=copied,

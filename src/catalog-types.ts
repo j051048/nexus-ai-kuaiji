@@ -28,6 +28,7 @@ export interface CatalogTemplateInput {
   lines: CatalogTemplateLine[];
 }
 export interface CatalogTemplate extends CatalogTemplateInput {
+  copy_review?: import('./TemplateReuse').Review;
   id: string;
   version: number;
 }

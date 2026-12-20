@@ -18,7 +18,9 @@
 | [T10_PILOT_FIELD_GUIDE_20261218.md](T10_PILOT_FIELD_GUIDE_20261218.md) | 专项证据：合成试点现场指南与证据链 |
 | [T19_T23_FOLLOWUP_20261219.md](T19_T23_FOLLOWUP_20261219.md) | 专项证据：T19–T23 本地合成验收与能力补齐 |
 | [T24_FRONTEND_FOLLOWUP_20261219.md](T24_FRONTEND_FOLLOWUP_20261219.md) | 专项证据：T24 前端单测、浏览器与预算 |
-| [T24_RECHECK_F_20261219.md](T24_RECHECK_F_20261219.md) | 专项证据：T24 复验 F 发现的当前业务阻断 |
+| [T24_RECHECK_F_20261219.md](T24_RECHECK_F_20261219.md) | T24 看板四项旧反例，后续结果见[当前验收索引](CURRENT_ACCEPTANCE.md) |
+| [T66_T71_ACCEPTANCE_20261220.md](T66_T71_ACCEPTANCE_20261220.md) | 专项证据：T66–T71 五岗日常办理、本地合成验收与使用边界 |
+| [T72_ACCEPTANCE_20261220.md](T72_ACCEPTANCE_20261220.md) | 专项证据：T72 本地综合验收、压缩回收修复、性能保留风险与发布阻断 |
 | 文档总索引（本文） | 本文：所有受管文档的完整索引 |
 
 **现行专项证据的使用范围：** 只证明文中所述的本地合成范围；不得外推为真实客户试点、真实供应商接通、后端全量、PostgreSQL 或发布通过。总体结论仍以 [当前状态索引](CURRENT_STATUS.md) 与 [当前验收索引](CURRENT_ACCEPTANCE.md) 为准。

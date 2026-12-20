@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, Request
 
+from .template_reuse import CopyDecision, decide_copy
 from .catalog_models import (
     AccountDefinition,
     AccountImportRequest,
@@ -84,5 +85,15 @@ def build_catalog_router(actor_dependency):
         service=Depends(catalog),
     ):
         return service.save_template(current, book_id, payload, template_id)
+
+    @router.post("/templates/{template_id}/review")
+    def review_template_copy(
+        book_id: str,
+        template_id: str,
+        payload: CopyDecision,
+        current=Depends(actor_dependency),
+        service=Depends(catalog),
+    ):
+        return decide_copy(service, current, book_id, template_id, payload)
 
     return router

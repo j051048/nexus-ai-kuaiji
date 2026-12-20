@@ -69,7 +69,8 @@ def _readiness(service, actor, book_id, period=None):
 
         latest = _latest(conn, book_id, period)
         try:
-            snapshot = _snapshot(conn, book, period, profile)
+            mappings = service.source_mappings(latest) if latest is not None else None
+            snapshot = _snapshot(conn, book, period, profile, mappings)
             digest = snapshot["digest"]
         except AccountingError as error:  # the generator's own supported-scope message
             reason = error.detail

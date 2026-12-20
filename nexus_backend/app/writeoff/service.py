@@ -158,6 +158,9 @@ class WriteoffService:
         ).fetchone()
         if existing:
             return existing["id"], existing["pool_item_id"], False
+        # Several independent problems can refer to one file. Keep the file
+        # reference on the write-off issue and link the pool to the issue.
+        exception_id = _new_id("woe_")
         pool_id, _created = ensure_pool_item(
             conn,
             actor,
@@ -166,12 +169,11 @@ class WriteoffService:
             dedup_key=dedup_key,
             title=title,
             category=category,
-            source_id=source_id,
+            source_id=exception_id,
             source_ref=source_ref,
             detail=json.dumps(detail, ensure_ascii=False),
             at=at,
         )
-        exception_id = _new_id("woe_")
         conn.execute(
             "INSERT INTO writeoff_exceptions(id,firm_id,company_id,book_id,kind,dedup_key,"
             "pool_item_id,source_type,source_id,detail_json,created_by,created_at) "
@@ -220,47 +222,49 @@ class WriteoffService:
         return row
 
     def _receipt_candidates(self, conn, book_id, receipt):
+        from .recheck import proxy_hint
+
+        if proxy_hint(receipt):
+            return []
         ambiguous_lines = self._ambiguous_statement_lines(conn, book_id)
-        lines = conn.execute(
-            "SELECT l.id AS line_id, l.line_date, l.amount_cents, l.status, "
-            "l.matched_voucher_line_id, m.bank AS bank, "
-            "m.counterparty_name AS meta_name, m.counterparty_account AS meta_account, "
-            "m.serial_no AS meta_serial, m.receipt_ref AS meta_receipt_ref, "
-            "m.contract_no AS meta_contract, m.trade_date AS meta_trade_date, "
-            "m.source_file_id AS meta_file_id, m.our_account AS own_account "
-            "FROM bank_statement_lines l LEFT JOIN writeoff_statement_meta m ON m.line_id=l.id "
-            "WHERE l.book_id=? AND l.status='unmatched' ORDER BY l.line_date, l.id",
-            (book_id,),
-        ).fetchall()
-        candidates = []
         target = (
             receipt["amount_cents"] if receipt["direction"] == "in" else -receipt["amount_cents"]
         )
+        lines = conn.execute(
+            "SELECT l.id AS line_id, l.line_date, l.amount_cents, m.bank, m.purpose, m.summary, "
+            "m.counterparty_name AS meta_name, m.counterparty_account AS meta_account, "
+            "m.serial_no AS meta_serial, m.receipt_ref AS meta_receipt_ref, "
+            "m.contract_no AS meta_contract, m.source_file_id AS meta_file_id "
+            "FROM bank_statement_lines l JOIN writeoff_statement_meta m ON m.line_id=l.id "
+            "AND m.book_id=l.book_id AND m.trade_date=l.line_date AND m.signed_cents=l.amount_cents "
+            "WHERE l.book_id=? AND l.status='unmatched' AND l.matched_voucher_line_id IS NULL "
+            "AND l.line_date=? AND l.amount_cents=? AND m.bank=? AND m.our_account=? "
+            "AND m.counterparty_account=? AND m.counterparty_name<>'' ORDER BY l.id",
+            (
+                book_id,
+                receipt["trade_date"],
+                target,
+                receipt["bank"],
+                receipt["our_account"],
+                receipt["counterparty_account"],
+            ),
+        ).fetchall()
+        candidates = []
         for line in lines:
             if line["line_id"] in ambiguous_lines:
                 # 已被判定为歧义的流水不能作为任何一张回单的唯一候选。
                 continue
             if (
-                line["line_date"] != receipt["trade_date"]
-                or line["bank"] != receipt["bank"]
-                or line["own_account"] != receipt["our_account"]
+                proxy_hint(line)
                 or (line["meta_receipt_ref"] and line["meta_receipt_ref"] != receipt["receipt_no"])
-                or (
-                    line["meta_account"] and line["meta_account"] != receipt["counterparty_account"]
-                )
-                or (
-                    line["meta_name"]
-                    and self._normalize_name(line["meta_name"])
-                    != self._normalize_name(receipt["counterparty_name"])
-                )
+                or self._normalize_name(line["meta_name"])
+                != self._normalize_name(receipt["counterparty_name"])
                 or (
                     line["meta_contract"]
                     and receipt["contract_no"]
                     and line["meta_contract"] != receipt["contract_no"]
                 )
             ):
-                continue
-            if int(line["amount_cents"]) != target:
                 continue
             reasons = []
             score = 0
@@ -316,31 +320,6 @@ class WriteoffService:
             if line_id:
                 lines.add(line_id)
         return lines
-
-    def _statement_receipt_matches(self, conn, book_id, line_row, meta):
-        receipts = conn.execute(
-            "SELECT * FROM writeoff_receipts WHERE book_id=? AND state IN('unmatched','ambiguous') "
-            "AND amount_cents=? AND direction=?",
-            (book_id, abs(int(line_row["amount_cents"])), meta["direction"]),
-        ).fetchall()
-        matched = []
-        for receipt in receipts:
-            if self._pair_problem(receipt, line_row, meta):
-                continue
-            if (
-                (
-                    meta["counterparty_name"]
-                    and self._normalize_name(meta["counterparty_name"])
-                    == self._normalize_name(receipt["counterparty_name"])
-                )
-                or (
-                    meta["counterparty_account"]
-                    and meta["counterparty_account"] == receipt["counterparty_account"]
-                )
-                or (meta["receipt_ref"] and meta["receipt_ref"] == receipt["receipt_no"])
-            ):
-                matched.append(receipt)
-        return matched
 
     def _pair_problem(self, receipt, line_row, meta):
         if int(receipt["amount_cents"]) != abs(int(line_row["amount_cents"])):
@@ -402,6 +381,7 @@ class WriteoffService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, payload.book_id, "edit")
+            from .bank_overlap import mapped_statements, specific_conflict
             from .intake import _may_register, validate_registration
 
             if not _may_register(conn, actor, book):
@@ -435,6 +415,11 @@ class WriteoffService:
                 )
             if intake is not None:
                 validate_registration(conn, book, *intake)
+            elif payload.kind == "bank_statement":
+                other_route = mapped_statements(conn, book, payload.kind)
+                for item in rows:
+                    if conflict := specific_conflict(item, other_route):
+                        raise AccountingError(conflict, 409)
             same_file = conn.execute(
                 "SELECT * FROM writeoff_bank_files WHERE firm_id=? AND company_id=? "
                 "AND book_id=? AND kind=? AND sha256=?",
@@ -443,6 +428,20 @@ class WriteoffService:
             if same_file:
                 raise AccountingError("该文件内容已导入，请勿重复提交", 409)
             at = now()
+            # The ledger enforces book-wide reference uniqueness, but two banks
+            # can issue the same receipt or serial. Keep original document
+            # references in statement metadata; disambiguate only known accounts.
+            refs = {}
+            if payload.kind == "bank_statement":
+                refs = {
+                    r["external_ref"]: (r["bank"], r["our_account"])
+                    for r in conn.execute(
+                        "SELECT l.external_ref,m.bank,m.our_account FROM bank_statement_lines l "
+                        "LEFT JOIN writeoff_statement_meta m ON m.line_id=l.id AND m.book_id=l.book_id "
+                        "WHERE l.book_id=? AND l.external_ref IS NOT NULL",
+                        (book["id"],),
+                    ).fetchall()
+                }
             file_id = _new_id("wof_")
             conn.execute(
                 "INSERT INTO writeoff_bank_files(id,firm_id,company_id,book_id,bank,kind,"
@@ -584,44 +583,6 @@ class WriteoffService:
                     )
                     imported += 1
                     created_receipts.append(receipt_id)
-                    receipt_row = conn.execute(
-                        "SELECT * FROM writeoff_receipts WHERE id=?", (receipt_id,)
-                    ).fetchone()
-                    candidates = self._receipt_candidates(conn, book["id"], receipt_row)
-                    if len(candidates) > 1:
-                        conn.execute(
-                            "UPDATE writeoff_receipts SET state='ambiguous' WHERE id=?",
-                            (receipt_id,),
-                        )
-                        dedup = f"writeoff:ambiguous_receipt:{receipt_id}"
-                        exc_id, pool_id, created = self._ensure_exception(
-                            conn,
-                            actor,
-                            book,
-                            kind="ambiguous_receipt",
-                            dedup_key=dedup,
-                            title=f"回单 {row['receipt_no']} 存在 {len(candidates)} 条同名同额候选流水",
-                            category="other",
-                            source_id=file_id,
-                            source_ref=row["external_key"],
-                            detail={
-                                "receipt_id": receipt_id,
-                                "candidates": [
-                                    {
-                                        "line_id": c["line_id"],
-                                        "line_date": c["line_date"],
-                                        "amount_cents": c["amount_cents"],
-                                        "reasons": c["reasons"],
-                                    }
-                                    for c in candidates
-                                ],
-                                "file_id": file_id,
-                            },
-                            at=at,
-                        )
-                        if created:
-                            exceptions += 1
-                            exception_rows.append({"exception_id": exc_id, "pool_item_id": pool_id})
                 else:
                     existing_meta = conn.execute(
                         "SELECT * FROM writeoff_statement_meta WHERE firm_id=? AND company_id=? "
@@ -679,6 +640,16 @@ class WriteoffService:
                             exceptions += 1
                             exception_rows.append({"exception_id": exc_id, "pool_item_id": pool_id})
                         continue
+                    reference = row["external_ref"][:200]
+                    owner = (payload.bank, row["our_account"])
+                    if reference in refs:
+                        known = refs[reference]
+                        if not known[0] or known == owner:
+                            raise AccountingError("本账套的银行引用编号重复，请核对原件与账号", 409)
+                        reference = "wo:" + _fp(row["external_key"])
+                        if reference in refs:
+                            raise AccountingError("本账套的银行流水标识重复，请核对原件", 409)
+                    refs[reference] = owner
                     line_id = _new_id("bsl_")
                     description = (
                         f"{row['counterparty_name']} {row['summary'] or row['purpose']}".strip()
@@ -700,7 +671,7 @@ class WriteoffService:
                             at,
                             payload.bank_account_id,
                             None,
-                            row["external_ref"][:200],
+                            reference,
                         ),
                     )
                     conn.execute(
@@ -736,43 +707,16 @@ class WriteoffService:
                             at,
                         ),
                     )
-                    line_row = conn.execute(
-                        "SELECT * FROM bank_statement_lines WHERE id=?", (line_id,)
-                    ).fetchone()
-                    meta_row = self._line_meta(conn, line_id)
-                    matched_receipts = self._statement_receipt_matches(
-                        conn, book["id"], line_row, meta_row
-                    )
-                    if len(matched_receipts) > 1:
-                        dedup = f"writeoff:ambiguous_statement:{line_id}"
-                        exc_id, pool_id, created = self._ensure_exception(
-                            conn,
-                            actor,
-                            book,
-                            kind="ambiguous_statement",
-                            dedup_key=dedup,
-                            title=f"流水 {row['serial_no']} 与 {len(matched_receipts)} 张回单同名同额",
-                            category="other",
-                            source_id=file_id,
-                            source_ref=row["external_key"],
-                            detail={
-                                "line_id": line_id,
-                                "receipt_ids": [r["id"] for r in matched_receipts],
-                                "file_id": file_id,
-                            },
-                            at=at,
-                        )
-                        if created:
-                            exceptions += 1
-                            exception_rows.append({"exception_id": exc_id, "pool_item_id": pool_id})
-                        for receipt in matched_receipts:
-                            if receipt["state"] == "unmatched":
-                                conn.execute(
-                                    "UPDATE writeoff_receipts SET state='ambiguous' WHERE id=?",
-                                    (receipt["id"],),
-                                )
                     imported += 1
                     created_lines.append(line_id)
+            if imported:
+                from ..automation.followups import enqueue
+                from .recheck import check_intake
+
+                new_problems, _ = check_intake(self, conn, actor, book, file_id, payload.kind, at)
+                exceptions += len(new_problems)
+                exception_rows.extend(new_problems)
+                enqueue(conn, actor, book, "bank_intake", file_id, sha)
             conn.execute(
                 "UPDATE writeoff_bank_files SET total_rows=?,imported_rows=?,duplicate_rows=?,"
                 "rejected_rows=?,exception_count=? WHERE id=?",
@@ -824,9 +768,26 @@ class WriteoffService:
         ).fetchone()
         return dict(trace) if trace else None
 
+    @staticmethod
+    def _open_items(conn, book_id, *, preview=False):
+        # Select actionable rows before pagination. The immutable item can
+        # still say "open" after collection or a full source reversal.
+        query = (
+            "SELECT i.*, e.name AS counterparty_name,r.cents AS live_cents FROM subledger_items i "
+            "JOIN c01_item_residuals r ON r.id=i.id AND r.book_id=i.book_id "
+            "LEFT JOIN company_master_entities e ON e.id=i.counterparty_id AND e.kind='counterparty' "
+            "WHERE i.book_id=? AND i.status IN('open','partial') AND r.cents>0 "
+            "ORDER BY i.original_date,i.id"
+        )
+        return conn.execute(query + (" LIMIT 300" if preview else ""), (book_id,)).fetchall()
+
     def _item_view(self, conn, item):
-        allocated = self.subledger._remaining(conn, item["id"])
-        remaining = int(item["amount_cents"]) - int(allocated)
+        if "live_cents" in item.keys():
+            remaining = int(item["live_cents"])
+            allocated = int(item["amount_cents"]) - remaining
+        else:
+            allocated = self.subledger._remaining(conn, item["id"])
+            remaining = int(item["amount_cents"]) - int(allocated)
         return {
             "id": item["id"],
             "kind": item["kind"],
@@ -870,7 +831,9 @@ class WriteoffService:
             "status": line["status"],
             "matched_voucher_line_id": line["matched_voucher_line_id"],
             "bank_account_id": line["bank_account_id"],
-            "external_ref": line["external_ref"],
+            "external_ref": (meta["receipt_ref"] or meta["serial_no"])
+            if meta
+            else line["external_ref"],
             "source": "writeoff_import" if meta else "existing",
             "bank": meta["bank"] if meta else "",
             "serial_no": meta["serial_no"] if meta else "",
@@ -901,7 +864,7 @@ class WriteoffService:
         item["candidate_count"] = len(candidates)
         if receipt["state"] == "matched" and not candidates:
             item["match_state"] = "matched"
-        elif len(candidates) > 1:
+        elif receipt["state"] == "ambiguous" or len(candidates) > 1:
             item["match_state"] = "ambiguous"
         elif len(candidates) == 1:
             item["match_state"] = "unique"
@@ -959,13 +922,7 @@ class WriteoffService:
                 self._statement_view(conn, line, self._line_meta(conn, line["id"]))
                 for line in lines
             ]
-            item_rows = conn.execute(
-                "SELECT i.*, e.name AS counterparty_name FROM subledger_items i "
-                "LEFT JOIN company_master_entities e ON e.id=i.counterparty_id AND e.kind='counterparty' "
-                "WHERE i.book_id=? AND i.status IN('open','partial') "
-                "ORDER BY i.original_date, i.id LIMIT 300",
-                (book_id,),
-            ).fetchall()
+            item_rows = self._open_items(conn, book_id, preview=True)
             item_views = [self._item_view(conn, item) for item in item_rows]
             order_rows = conn.execute(
                 "SELECT * FROM writeoff_orders WHERE book_id=? ORDER BY created_at DESC, id DESC LIMIT 100",
@@ -1112,12 +1069,7 @@ class WriteoffService:
             if query.receipt_id:
                 receipts = [r for r in receipts if r["id"] == query.receipt_id]
             receipts = [r for r in receipts if r["id"]]
-            item_rows = conn.execute(
-                "SELECT i.*, e.name AS counterparty_name FROM subledger_items i "
-                "LEFT JOIN company_master_entities e ON e.id=i.counterparty_id AND e.kind='counterparty' "
-                "WHERE i.book_id=? AND i.status IN('open','partial') ORDER BY i.original_date, i.id",
-                (query.book_id,),
-            ).fetchall()
+            item_rows = self._open_items(conn, query.book_id)
             proposals = []
             item_by_id = {item["id"]: item for item in item_rows}
             for receipt in receipts:

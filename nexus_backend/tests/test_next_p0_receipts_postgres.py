@@ -141,7 +141,14 @@ def test_tax_receipt_upload_has_real_pg_consumed_binding_and_original(notificati
         ),
     )
     uploads.store_content(c.reviewer, upload["id"], content)
-    attached = filings.attach(uploads, tax, c.reviewer, filing["id"], upload["id"])
+    scoped = {"book_id": c.book["id"], "period": "2026-10"}
+    with pytest.raises(AccountingError) as mismatch:
+        filings.attach(uploads, tax, c.reviewer, filing["id"], upload["id"], book_id="wrong-book")
+    assert mismatch.value.status == 409
+    attached = filings.attach(uploads, tax, c.reviewer, filing["id"], upload["id"], **scoped)
+    page = filings.list_page(tax, c.reviewer, **scoped)
+    assert page["book_id"] == scoped["book_id"] and page["period"] == scoped["period"]
+    assert any(row["id"] == filing["id"] for row in page["filings"])
     assert (
         c.store.read(
             filings.attachment_for(tax, c.reviewer, filing["id"], attached["attachment_id"])

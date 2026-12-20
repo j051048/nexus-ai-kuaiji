@@ -20,6 +20,7 @@ export type CompanyOnboarding = {
   active: boolean;
   intake_mode: 'internal' | 'file' | 'interface' | 'mixed';
   intake_version: number;
+  intake_advice?: string;
   can_change_intake: boolean;
   can_start: boolean;
   trial_verified: boolean;
@@ -97,11 +98,16 @@ export function IntakeSettings({
         资料来源　<strong>{intakeModes[checklist.intake_mode] ?? '待确认'}</strong>
       </span>
       <span className={'onboarding-step-status' + (checklist.can_start ? ' complete' : '')}>
-        {checklist.can_start ? '可开工' : '开工条件待补齐'}
+        {!checklist.can_start
+          ? '请先完成配置'
+          : checklist.ready && checklist.trial_verified
+            ? '可正式办理'
+            : '可开工 · 仅可试办'}
       </span>
       <span className={'onboarding-step-status' + (checklist.trial_verified ? ' complete' : '')}>
         {checklist.trial_verified ? '首单已验证' : '首单待验证'}
       </span>
+      {checklist.intake_advice && <span role="status">{checklist.intake_advice}</span>}
       {canEdit && (
         <button
           className="text-button"
@@ -209,7 +215,9 @@ export default function AdminOnboarding({
   onBusy,
   onCreate,
   onRefresh,
+  onCheck,
 }: {
+  onCheck?: (value: CompanyOnboarding | null) => void;
   session: Session;
   companyId: string;
   active: boolean;
@@ -236,6 +244,7 @@ export default function AdminOnboarding({
     if (!active) return;
     const controller = new AbortController();
     const started = key;
+    onCheck?.(null);
     setData(null);
     setError('');
     setLoading(true);
@@ -251,6 +260,7 @@ export default function AdminOnboarding({
             throw new Error('开通清单范围不一致，请重新加载。');
           dataKey.current = started;
           setData(value);
+          onCheck?.(value);
         }
       })
       .catch((failure) => {
@@ -263,7 +273,7 @@ export default function AdminOnboarding({
         if (!controller.signal.aborted && live.current === started) setLoading(false);
       });
     return () => controller.abort();
-  }, [session, companyId, active, period, key, revision]);
+  }, [session, companyId, active, period, key, revision, onCheck]);
   const visible = dataKey.current === key ? data : null;
   const required = visible?.steps.filter((step) => step.required) ?? [];
   const completed = required.filter((step) => step.complete).length;
@@ -377,7 +387,7 @@ export default function AdminOnboarding({
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.steps.map((step) => (
+                  {required.map((step) => (
                     <tr key={step.id} className={step.complete ? 'complete' : ''}>
                       <td>
                         <div className="onboarding-step-title">
@@ -435,6 +445,28 @@ export default function AdminOnboarding({
                 </tbody>
               </table>
             </div>
+            {visible.steps.some((step) => !step.required) && (
+              <details className="admin-onboarding-options">
+                <summary>可选设置（不计入开通进度）</summary>
+                {visible.steps
+                  .filter((step) => !step.required)
+                  .map((step) => (
+                    <div key={step.id}>
+                      <strong>
+                        {step.title} · {step.complete ? '已完成' : '未设置'}
+                      </strong>
+                      <button
+                        className="text-button"
+                        disabled={!visible.active}
+                        onClick={() => onOpen(step.tab)}
+                      >
+                        {step.complete ? '查看' : '去设置'}
+                      </button>
+                      <p>{step.detail}</p>
+                    </div>
+                  ))}
+              </details>
+            )}
             {visible.note && <p className="admin-onboarding-note">{visible.note}</p>}
           </>
         )

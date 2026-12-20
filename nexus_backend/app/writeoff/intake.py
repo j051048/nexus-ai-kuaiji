@@ -12,6 +12,7 @@ from pydantic import Field, StrictStr
 from ..accounting.domain import AccountingError
 from ..accounting.models import InputModel
 from ..accounting.service import now
+from .bank_overlap import mapped_statements, specific_conflict
 from .bank_formats import BANK_FORMATS, parse_bank_file
 from .models import WriteoffImportCreate
 from .service import _fp
@@ -111,6 +112,7 @@ def _check(conn, book, p):
                     )
                 ].append(r)
     checked = list(problems)
+    other_route = mapped_statements(conn, book, p.kind)
     income = expense = 0
     seen = {}
     for row in data:
@@ -127,6 +129,8 @@ def _check(conn, book, p):
             status, reason = "error", "交易日期不在办理期间"
         elif window and not window[0] <= row["trade_date"] <= window[1]:
             status, reason = "error", "交易日期超出采集区间"
+        elif conflict := specific_conflict(row, other_route):
+            status, reason = "error", conflict
         elif prev is not None:
             if any(
                 prev[k] != v
@@ -338,6 +342,8 @@ class Intake:
                                 "receipt_date",
                                 "payment_date",
                                 "settlement_date",
+                                "trade_date",
+                                "invoice_date",
                             )
                             if data.get(k)
                         ),

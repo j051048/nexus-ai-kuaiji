@@ -187,6 +187,8 @@ export type ConnectorRow = {
 };
 
 export type ConnectorError = {
+  exception_item_id?: string | null;
+  book_id?: string | null;
   id: string;
   company_id: string;
   channel: string;

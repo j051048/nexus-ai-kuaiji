@@ -88,16 +88,22 @@ for (const width of [1440, 390]) {
         true,
       );
       await openNavigation(page);
-      const settings = page
-        .getByRole('navigation', { name: '主导航', exact: true })
-        .locator('details[aria-label="设置"]');
-      await settings.locator('summary').click();
-      await settings.getByRole('button', { name: '人员分工与权限', exact: true }).click();
+      await page
+        .getByRole('navigation', { name: '财务模块' })
+        .getByRole('button', { name: '系统管理', exact: true })
+        .click();
+      await page.getByRole('button', { name: '用户与权限', exact: true }).click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await page.getByRole('tab', { name: '账套分工', exact: true }).click();
       const bookSelect = page.locator('#access-book');
       await expect.poll(() => bookSelect.locator('option').count()).toBeGreaterThan(0);
       await bookSelect.selectOption(book.id);
+      page.on('dialog', async (dialog) => {
+        expect(dialog.type()).toBe('confirm');
+        expect(dialog.message()).toContain(book.period);
+        expect(dialog.message()).toContain(book.id.slice(-6));
+        await dialog.accept();
+      });
 
       const panel = page.getByRole('region', { name: '岗位职责与权限矩阵' });
       await expect(panel).toBeVisible();

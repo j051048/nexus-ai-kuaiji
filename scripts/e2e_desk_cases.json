@@ -3,6 +3,14 @@
   "suite": "desk",
   "cases": [
     {
+      "file": "e2e/t62-draft-controls.pw.ts",
+      "title": "T62 按单据类型查看对照与启用限制 1366"
+    },
+    {
+      "file": "e2e/t62-draft-controls.pw.ts",
+      "title": "T62 按单据类型查看对照与启用限制 390"
+    },
+    {
       "file": "e2e/fsc-fleet.pw.ts",
       "title": "1366 车队退补后独立复检、领导审批和回执"
     },
@@ -156,11 +164,19 @@
     },
     {
       "file": "e2e/fsc-settle.pw.ts",
+      "title": "1366 T67 出管应收立账 同一笔 14400 元从出纳交接、核算确认到独立复核过账"
+    },
+    {
+      "file": "e2e/fsc-settle.pw.ts",
       "title": "1366 同一笔 14400 元从出纳交接、核算确认到独立复核过账"
     },
     {
       "file": "e2e/fsc-settle.pw.ts",
       "title": "1366 代付补证 同一笔 14400 元从出纳交接、核算确认到独立复核过账"
+    },
+    {
+      "file": "e2e/fsc-settle.pw.ts",
+      "title": "390 T67 出管应收立账 同一笔 14400 元从出纳交接、核算确认到独立复核过账"
     },
     {
       "file": "e2e/fsc-settle.pw.ts",
@@ -269,6 +285,62 @@
     {
       "file": "e2e/t25-firm-comparison.spec.ts",
       "title": "下载前报表版本已变，拒绝旧文件并清空旧数据"
+    },
+    {
+      "file": "e2e/t41-access-scope.spec.ts",
+      "title": "更换单位后，岗位分工保留原账套，选择对象在授权区上方 1366"
+    },
+    {
+      "file": "e2e/t41-access-scope.spec.ts",
+      "title": "更换单位后，岗位分工保留原账套，选择对象在授权区上方 390"
+    },
+    {
+      "file": "e2e/t42-filing-reliability.spec.ts",
+      "title": "T42 登记后补原件、独立更正、故障不误报未申报 1366"
+    },
+    {
+      "file": "e2e/t42-filing-reliability.spec.ts",
+      "title": "T42 登记后补原件、独立更正、故障不误报未申报 390"
+    },
+    {
+      "file": "e2e/t44-sources.pw.ts",
+      "title": "T44 出纳按授权试导入，通用模板与银行专用格式分开 1366"
+    },
+    {
+      "file": "e2e/t44-sources.pw.ts",
+      "title": "T44 出纳按授权试导入，通用模板与银行专用格式分开 390"
+    },
+    {
+      "file": "e2e/t57-onboarding.spec.ts",
+      "title": "未开通服务时只能添加已有账号，状态读取失败允许重试 1366"
+    },
+    {
+      "file": "e2e/t57-onboarding.spec.ts",
+      "title": "未开通服务时只能添加已有账号，状态读取失败允许重试 390"
+    },
+    {
+      "file": "e2e/opt15-five-role-pilot.spec.ts",
+      "title": "OPT15 职责岗位真实页面授权撤销与矩阵 1440"
+    },
+    {
+      "file": "e2e/opt15-five-role-pilot.spec.ts",
+      "title": "OPT15 职责岗位真实页面授权撤销与矩阵 390"
+    },
+    {
+      "file": "e2e/t32-admin-staffing.spec.ts",
+      "title": "T32 1440 从开通缺口定位到相应账套，按人试算不改变授权"
+    },
+    {
+      "file": "e2e/t32-admin-staffing.spec.ts",
+      "title": "T32 390 从开通缺口定位到相应账套，按人试算不改变授权"
+    },
+    {
+      "file": "e2e/t58-work-observations.pw.ts",
+      "title": "T58 出纳开始办理即采样，不上传原文，切换来源单独记录 1366"
+    },
+    {
+      "file": "e2e/t58-work-observations.pw.ts",
+      "title": "T58 出纳开始办理即采样，不上传原文，切换来源单独记录 390"
     }
   ]
 }

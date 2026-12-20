@@ -14,7 +14,11 @@ test('N05 真实浏览器登记回执、下载原件并保留更正历史', asyn
   page.on('pageerror', (error) => errors.push(error.message));
 
   await page.setViewportSize({ width: 1280, height: 900 });
+  const loaded = page.waitForResponse(
+    (r) => r.url().includes('/api/tax/filings?') && r.request().method() === 'GET',
+  );
   const panel = await openTax(page, f);
+  expect((await loaded).status()).toBe(200);
   const section = panel.getByRole('region', { name: '外部办理记录', exact: true });
   await expect(section).toContainText('尚未登记外部办理结果');
 
@@ -23,7 +27,9 @@ test('N05 真实浏览器登记回执、下载原件并保留更正历史', asyn
   await section.getByRole('textbox', { name: '回执或流水号', exact: true }).fill('N05-REF-0001');
   await section.getByRole('textbox', { name: '办理日期', exact: true }).fill('2026-10-20');
   await section.getByRole('textbox', { name: '缴款金额（元）', exact: true }).fill('30.00');
-  await section.getByRole('textbox', { name: '证据说明', exact: true }).fill('本地虚构税局回执，仅供界面验收');
+  await section
+    .getByRole('textbox', { name: '证据说明', exact: true })
+    .fill('本地虚构税局回执，仅供界面验收');
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGMUqYhiYGBgYgADAAqsAOodif7xAAAAAElFTkSuQmCC',
     'base64',
@@ -39,7 +45,7 @@ test('N05 真实浏览器登记回执、下载原件并保留更正历史', asyn
   const attached = page.waitForResponse(
     (r) => r.url().includes('/attachments') && r.request().method() === 'POST',
   );
-  await section.getByRole('button', { name: '登记首次登记结果', exact: true }).click();
+  await section.getByRole('button', { name: '登记办理结果', exact: true }).click();
   expect((await created).status()).toBe(201);
   expect((await attached).status()).toBe(201);
 

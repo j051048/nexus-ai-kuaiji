@@ -418,6 +418,7 @@ class QueueWorker:
         self._active = 0
         self._maintenance_lock = threading.Lock()
         self._last_maintenance = float("-inf")
+        self._followup_first = False
         verify_worker_login(self.queue.db)
 
     def recover(self):
@@ -726,12 +727,33 @@ class QueueWorker:
         self.recover()
         if self._stop.is_set():
             return False
+        # Alternate lanes so neither continuous OCR nor bulk imports starve the other.
+        with self._active_lock:
+            self._followup_first = first = not self._followup_first
+        if first and self._run_followup():
+            return True
         job = self.queue.claim(
             self.worker_id, self.lease_seconds, SchedulingSettings.from_env().requested_global_limit
         )
         if not job:
-            return False
+            return not first and self._run_followup()
         return self._execute_claimed(job)
+
+    def _run_followup(self):
+        from ..automation.followups import process_one
+
+        if self._stop.is_set():
+            return False
+        with self._active_lock:
+            self._active += 1
+        try:
+            return process_one(self.queue.db)
+        except Exception:
+            logger.warning("导入核对任务未完成，本轮继续办理识别队列")
+            return False
+        finally:
+            with self._active_lock:
+                self._active -= 1
 
     def inflight_count(self):
         with self._active_lock:
@@ -818,6 +840,14 @@ class QueueWorker:
             self.queue.automation.resume_pending()
             with self.queue.worker_transaction() as conn:
                 self._operations.refresh_pending(conn)
+            from ..exception_pool.inspections import inspect_one
+
+            try:
+                inspect_one(self.queue.db)
+            except Exception as error:
+                logger.warning(
+                    "本轮账套巡检未完成，继续处理队列，错误类型 %s", type(error).__name__
+                )
 
     def _loop(self):
         monitor_stop = threading.Event()

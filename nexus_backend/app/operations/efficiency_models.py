@@ -29,3 +29,49 @@ class SessionCommand(BaseModel):
     action: Literal["heartbeat", "pause", "resume", "complete"]
     expected_version: StrictInt = Field(ge=1)
     idempotency_key: StrictStr = Field(min_length=1, max_length=100)
+
+
+class Observation(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    book_id: StrictStr = Field(min_length=1, max_length=100)
+    stream: StrictStr = Field(pattern=r"^[a-f0-9]{32}$")
+    sequence: StrictInt = Field(default=0, ge=0, le=1_000_000)
+    source: Literal[
+        "bank",
+        "invoice",
+        "business",
+        "oa",
+        "workbook",
+        "assets",
+        "tax",
+        "tplus",
+        "voucher",
+        "exception",
+        "close",
+    ]
+    activity: Literal["prepare", "review", "supplement", "month_close"]
+    complexity: Literal["standard", "exception"]
+    touches: StrictInt = Field(default=0, ge=0, le=1000)
+    active_ms: StrictInt = Field(default=0, ge=0, le=30_000)
+    wait_ms: StrictInt = Field(default=0, ge=0, le=30_000)
+    offline_minutes: StrictInt = Field(default=0, ge=0, le=480)
+    basis: StrictStr = Field(default="", max_length=200)
+
+    @model_validator(mode="after")
+    def separate_measurements(self):
+        if self.offline_minutes:
+            if (
+                len(self.basis) < 2
+                or self.sequence
+                or self.touches
+                or self.active_ms
+                or self.wait_ms
+            ):
+                raise ValueError("线下补记需单独填写依据")
+        elif (
+            self.basis
+            or self.active_ms + self.wait_ms > 30_000
+            or (self.sequence == 0 and (self.active_ms or self.wait_ms or not self.touches))
+        ):
+            raise ValueError("活跃操作与等待区间不正确")
+        return self

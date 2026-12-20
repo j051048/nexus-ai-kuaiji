@@ -14,10 +14,14 @@ def build_onboarding_router(actor_dependency):
         company_id: str = Query(min_length=1, max_length=100),
         period: str = Query(pattern=r"^20\d{2}-(0[1-9]|1[0-2])$"),
         source_company_id: str = Query("", max_length=100),
+        source_book_id: str = Query("", max_length=100),
+        target_book_id: str = Query("", max_length=100),
         current=Depends(actor_dependency),
         onboarding=Depends(service),
     ):
-        return onboarding.preview(current, company_id, period, source_company_id)
+        return onboarding.preview(
+            current, company_id, period, source_company_id, source_book_id, target_book_id
+        )
 
     @router.get("/setup")
     def setup(

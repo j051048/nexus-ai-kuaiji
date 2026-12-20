@@ -1,3 +1,5 @@
+import { readObserved } from './work-observations';
+
 export type WorkActivity =
   'review' | 'correction' | 'supplement' | 'month_close' | 'business_entry';
 export type WorkState = 'active' | 'paused' | 'completed';
@@ -15,6 +17,7 @@ export interface WorkSession {
   version: number;
 }
 export interface EfficiencyOverview {
+  observed?: import('./work-observations').ObservedSummary;
   book_id: string;
   company_id: string;
   period: string;
@@ -120,6 +123,7 @@ export function readEfficiencyOverview(
     v.company_rule_covered > v.reviewed_drafts
   )
     throw new Error('统计范围或样本不一致，请重新读取；不会推算缺失数据。');
+  if (value.observed !== undefined) readObserved(value.observed, [bookId]);
   return value;
 }
 export function canAcknowledgeActivity(

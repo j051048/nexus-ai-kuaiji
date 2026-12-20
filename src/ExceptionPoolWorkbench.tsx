@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { bookTitle } from './ledgers-types';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import type { PoolBook } from './PoolItemLink';
 import { api, errorMessage } from './api';
 import {
+  inspectionCaption,
   manualPoolCategories,
   metricsQuery,
   newIdempotencyKey,
@@ -17,6 +20,8 @@ import {
   poolStatuses,
   poolStatusTone,
   poolTimeText,
+  poolSourceAction,
+  type PoolTrace,
   poolTraceDocumentId,
   poolTraceSummary,
   type AutomationMetrics,
@@ -35,16 +40,127 @@ import {
 } from './pool-types';
 import type { Book, Session } from './types';
 import './exception-pool.css';
+import { BookChecks } from './BookChecks';
+import { ReviewDraftPaths } from './DraftPaths';
 import { BusinessInvestigationPanel } from './BusinessInvestigationPanel';
 
+const PoolSourceDialog = lazy(() => import('./PoolSourceDialog'));
+
+type InvoiceRef = { batch_id: string; line: number; duplicate: boolean };
+function CompareInvoices({
+  session,
+  bookId,
+  rows,
+}: {
+  session: Session;
+  bookId: string;
+  rows: InvoiceRef[];
+}) {
+  const [index, choose] = useState(0);
+  const [pair, show] = useState<import('./InvoiceImportsPanel').InvoiceRow[]>([]);
+  const [error, fail] = useState(false);
+  const original = rows.find((r) => !r.duplicate);
+  const duplicates = rows.filter((r) => r.duplicate);
+  const other = duplicates[index];
+  useEffect(() => {
+    const c = new AbortController();
+    show([]);
+    fail(false);
+    async function load() {
+      if (!original || !other) throw new Error();
+      const ids = Array.from(new Set([original.batch_id, other.batch_id]));
+      const batches = await Promise.all(
+        ids.map((id) =>
+          api<import('./InvoiceImportsPanel').InvoiceBatchDetail>(
+            '/books/' + encodeURIComponent(bookId) + '/invoice-imports/' + encodeURIComponent(id),
+            session,
+            { force: true, signal: c.signal },
+          ),
+        ),
+      );
+      const result = [original, other].map((ref) => {
+        const row = batches
+          .find((batch) => batch.id === ref.batch_id)
+          ?.rows.find((r) => r.line === ref.line && r.duplicate === ref.duplicate);
+        if (!row) throw new Error();
+        return row;
+      });
+      if (!c.signal.aborted) show(result);
+    }
+    void load().catch(() => {
+      if (!c.signal.aborted) fail(true);
+    });
+    return () => c.abort();
+  }, [original, other, bookId, session]);
+  return (
+    <section aria-label="重复发票核对" className="ep-invoice-compare">
+      {duplicates.length > 1 && (
+        <label>
+          选择重复记录
+          <select
+            value={index}
+            onChange={(e) => {
+              show([]);
+              choose(Number(e.target.value));
+            }}
+          >
+            {duplicates.map((r, i) => (
+              <option key={i} value={i}>
+                第 {i + 1} 笔 · 批次 {r.batch_id} · 第 {r.line} 行
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {error ? (
+        <p role="alert">
+          未能读取两份发票依据。请核对账套权限，按批次和行号补齐原始清单，暂勿制单。
+        </p>
+      ) : !pair.length ? (
+        <p role="status">正在核对发票清单…</p>
+      ) : (
+        <div>
+          {pair.map((r, i) => (
+            <div key={i}>
+              <strong>
+                {i ? '重复导入' : '首次导入'} · 第 {r.line} 行
+              </strong>
+              <p>批次 {i ? other.batch_id : original?.batch_id}</p>
+              <p>
+                {r.date || '日期待核对'} · {r.seller} → {r.buyer}
+              </p>
+              <p>
+                发票号码 {r.number} · {r.status}
+              </p>
+              <p>
+                价税合计{' '}
+                {r.total_cents == null ? '待核对' : (r.total_cents / 100).toFixed(2) + ' 元'}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 const POOL_PAGE_SIZE = 20;
+export type PoolPosition = {
+  scope: string;
+  bookId: string;
+  selectedId: string;
+  statusFilter: 'all' | PoolStatus;
+  sourceFilter: 'all' | PoolSourceType;
+  overdueOnly: boolean;
+  mineOnly: boolean;
+  keyword: string;
+  appliedKeyword: string;
+  offset: number;
+  focusDetail?: boolean;
+};
 
 function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
-}
-
-function bookTitle(book: Book): string {
-  return `${book.company_name ? `${book.company_name} · ` : ''}${book.name} · ${book.period}`;
 }
 
 /** 业务单据内的异常池 / 自动化指标分区容器：共享当前账套选择，不新增独立路由。 */
@@ -54,6 +170,7 @@ export function ExceptionPoolWorkbench({
   books,
   bookId,
   onBookChange,
+  resume,
   onOpenDocument,
 }: {
   section: 'exceptions' | 'metrics';
@@ -61,7 +178,8 @@ export function ExceptionPoolWorkbench({
   books: Book[];
   bookId: string;
   onBookChange: (bookId: string) => void;
-  onOpenDocument: (documentId: string, fleet?: boolean) => void;
+  resume?: PoolPosition;
+  onOpenDocument: (documentId: string, fleet: boolean, position: PoolPosition) => void;
 }) {
   const book = books.find((item) => item.id === bookId);
   return (
@@ -82,7 +200,7 @@ export function ExceptionPoolWorkbench({
             disabled={books.length === 0}
             onChange={(event) => onBookChange(event.target.value)}
           >
-            {books.length === 0 ? <option value="">暂无可访问账套</option> : null}
+            {!bookId && <option value="">{books.length ? '请选择账套' : '暂无可访问账套'}</option>}
             {books.map((item) => (
               <option key={item.id} value={item.id}>
                 {bookTitle(item)}
@@ -95,7 +213,11 @@ export function ExceptionPoolWorkbench({
         <p className="dw-empty">尚未选择账套，请先在上方选择可访问的账套。</p>
       ) : section === 'exceptions' ? (
         <ExceptionPoolPanel
-          key={book.id}
+          key={session.scope_key + ':' + book.id}
+          canEdit={book.permissions?.edit === true}
+          resume={
+            resume?.bookId === book.id && resume.scope === session.scope_key ? resume : undefined
+          }
           session={session}
           book={book}
           onOpenDocument={onOpenDocument}
@@ -107,31 +229,46 @@ export function ExceptionPoolWorkbench({
   );
 }
 
-function ExceptionPoolPanel({
+export function ExceptionPoolPanel({
   session,
   book,
+  resume,
+  directId,
+  canEdit = false,
   onOpenDocument,
 }: {
   session: Session;
-  book: Book;
-  onOpenDocument: (documentId: string, fleet?: boolean) => void;
+  book: PoolBook;
+  resume?: PoolPosition;
+  directId?: string;
+  canEdit?: boolean;
+  onOpenDocument?: (documentId: string, fleet: boolean, position: PoolPosition) => void;
 }) {
+  const [source, setSource] = useState<PoolTrace | null>(null);
+  const noteInput = useRef<HTMLInputElement>(null);
+  const restored = useRef(false);
+  const checkJump = useRef(resume?.focusDetail === true);
+  const detailRef = useRef<HTMLElement>(null);
   const companyId = book.company_id ?? '';
   const [revision, setRevision] = useState(0);
   const [list, setList] = useState<PoolListResponse | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | PoolStatus>('all');
-  const [sourceFilter, setSourceFilter] = useState<'all' | PoolSourceType>('all');
-  const [overdueOnly, setOverdueOnly] = useState(false);
-  const [mineOnly, setMineOnly] = useState(false);
-  const [keyword, setKeyword] = useState('');
-  const [appliedKeyword, setAppliedKeyword] = useState('');
-  const [offset, setOffset] = useState(0);
+  const [statusFilter, setStatusFilter] = useState<'all' | PoolStatus>(
+    resume?.statusFilter ?? 'all',
+  );
+  const [sourceFilter, setSourceFilter] = useState<'all' | PoolSourceType>(
+    resume?.sourceFilter ?? 'all',
+  );
+  const [overdueOnly, setOverdueOnly] = useState(resume?.overdueOnly ?? false);
+  const [mineOnly, setMineOnly] = useState(resume?.mineOnly ?? false);
+  const [keyword, setKeyword] = useState(resume?.keyword ?? '');
+  const [appliedKeyword, setAppliedKeyword] = useState(resume?.appliedKeyword ?? '');
+  const [offset, setOffset] = useState(resume?.offset ?? 0);
   const [syncing, setSyncing] = useState(false);
   const [assignees, setAssignees] = useState<PoolAssignee[]>([]);
-  const [selectedId, setSelectedId] = useState('');
+  const [selectedId, setSelectedId] = useState(directId ?? resume?.selectedId ?? '');
   const [detail, setDetail] = useState<PoolItemDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
@@ -158,6 +295,7 @@ function ExceptionPoolPanel({
   const [manualError, setManualError] = useState('');
 
   useEffect(() => {
+    if (directId) return;
     const controller = new AbortController();
     setListLoading(true);
     setError('');
@@ -176,9 +314,14 @@ function ExceptionPoolPanel({
       session,
       { signal: controller.signal, force: true },
     )
-      .then((data) => setList(data))
+      .then((data) => {
+        if (!controller.signal.aborted) setList(data);
+      })
       .catch((failure: unknown) => {
-        if (!isAbort(failure)) setError(errorMessage(failure));
+        if (!controller.signal.aborted && !isAbort(failure)) {
+          setList(null);
+          setError(errorMessage(failure));
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setListLoading(false);
@@ -193,6 +336,7 @@ function ExceptionPoolPanel({
     overdueOnly,
     mineOnly,
     appliedKeyword,
+    directId,
     offset,
     revision,
   ]);
@@ -218,15 +362,53 @@ function ExceptionPoolPanel({
       signal: controller.signal,
       force: true,
     })
-      .then((data) => setDetail(data))
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (
+          data.id !== selectedId ||
+          data.company_id !== companyId ||
+          (data.book_id ?? '') !== book.id ||
+          data.firm_id !== session.firm_id
+        )
+          throw new Error('来源已变化，请核对单位与账套。');
+        setDetail(data);
+        const fromCheck = checkJump.current;
+        if (fromCheck) {
+          checkJump.current = false;
+          detailRef.current?.focus();
+          detailRef.current?.scrollIntoView({ block: 'start' });
+        }
+        if (directId || resume || fromCheck) {
+          setAssigneeId(data.assignee_id ?? '');
+          setAssignPriority(
+            (poolPriorities as readonly string[]).includes(data.priority)
+              ? (data.priority as PoolPriority)
+              : 'normal',
+          );
+        }
+      })
       .catch((failure: unknown) => {
-        if (!isAbort(failure)) setDetailError(errorMessage(failure));
+        if (!controller.signal.aborted && !isAbort(failure)) {
+          setDetail(null);
+          setSource(null);
+          setDetailError(errorMessage(failure));
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setDetailLoading(false);
       });
     return () => controller.abort();
-  }, [selectedId, detailRevision, session]);
+  }, [selectedId, detailRevision, session, book.id, companyId, directId, resume]);
+
+  useEffect(() => {
+    if (!resume || resume.focusDetail || restored.current || !list) return;
+    restored.current = true;
+    const row = Array.from(document.querySelectorAll<HTMLElement>('[data-exception-id]')).find(
+      (el) => el.dataset.exceptionId === resume.selectedId,
+    );
+    row?.querySelector('button')?.focus();
+    row?.scrollIntoView({ block: 'center' });
+  }, [list, resume]);
 
   function refreshList() {
     setRevision((value) => value + 1);
@@ -259,14 +441,15 @@ function ExceptionPoolPanel({
     }
   }
 
-  function selectItem(item: PoolItem) {
+  function selectItem(item: Pick<PoolItem, 'id'> & Partial<PoolItem>, fromCheck = false) {
+    checkJump.current = fromCheck;
     setSelectedId(item.id);
     setInvestigating(false);
     setActionError('');
     setActionNotice('');
     setAssigneeId(item.assignee_id ?? '');
     setAssignPriority(
-      (poolPriorities as readonly string[]).includes(item.priority)
+      item.priority && (poolPriorities as readonly string[]).includes(item.priority)
         ? (item.priority as PoolPriority)
         : 'normal',
     );
@@ -459,220 +642,250 @@ function ExceptionPoolPanel({
 
   return (
     <div className="ep-panel">
-      <div className="ep-toolbar">
-        <label className="dw-field">
-          <span>异常状态</span>
-          <select
-            aria-label="异常状态"
-            value={statusFilter}
-            onChange={(event) => {
-              setStatusFilter(event.target.value as 'all' | PoolStatus);
-              changeFilters();
-            }}
-          >
-            <option value="all">全部</option>
-            {poolStatuses.map((status) => (
-              <option key={status} value={status}>
-                {poolStatusLabels[status]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="dw-field">
-          <span>异常来源</span>
-          <select
-            aria-label="异常来源"
-            value={sourceFilter}
-            onChange={(event) => {
-              setSourceFilter(event.target.value as 'all' | PoolSourceType);
-              changeFilters();
-            }}
-          >
-            <option value="all">全部</option>
-            {poolSourceTypes.map((source) => (
-              <option key={source} value={source}>
-                {poolSourceLabels[source]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="dw-field ep-check">
-          <input
-            type="checkbox"
-            checked={overdueOnly}
-            onChange={(event) => {
-              setOverdueOnly(event.target.checked);
-              changeFilters();
-            }}
+      {!directId && (
+        <>
+          <BookChecks
+            book={book}
+            session={session}
+            revision={revision}
+            refreshList={refreshList}
+            canEdit={canEdit}
+            open={(id) => selectItem({ id }, true)}
           />
-          <span>只看超期</span>
-        </label>
-        <label className="dw-field ep-check">
-          <input
-            type="checkbox"
-            checked={mineOnly}
-            onChange={(event) => {
-              setMineOnly(event.target.checked);
-              changeFilters();
-            }}
-          />
-          <span>只看我的</span>
-        </label>
-        <form
-          className="ep-search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setOffset(0);
-            setAppliedKeyword(keyword);
-          }}
-        >
-          <label className="dw-field">
-            <span>搜索异常</span>
-            <input
-              aria-label="搜索异常"
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-              placeholder="标题或来源"
-            />
-          </label>
-          <button type="submit" className="dw-button">
-            搜索
-          </button>
-        </form>
-        <button
-          type="button"
-          className="dw-button dw-primary"
-          disabled={syncing}
-          onClick={() => void syncSources()}
-        >
-          {syncing ? '同步中…' : '同步异常来源'}
-        </button>
-      </div>
-
-      {error ? (
-        <div className="dw-alert" role="alert">
-          {error}
-        </div>
-      ) : null}
-      {notice ? (
-        <div className="dw-notice" role="status">
-          {notice}
-        </div>
-      ) : null}
-
-      <p className="ep-counts" aria-label="异常统计">
-        共 {counts?.total ?? 0} 项 · 未解决 {counts?.open ?? 0} · 已超期 {counts?.overdue ?? 0} ·
-        分派给我 {counts?.mine ?? 0}
-        {list ? ` · 统计时刻 ${poolTimeText(list.as_of)}` : ''}
-      </p>
-
-      {listLoading ? <p className="dw-empty">正在加载异常池…</p> : null}
-      {!listLoading && items.length === 0 ? (
-        <p className="dw-empty">
-          当前筛选下没有异常项。可点击“同步异常来源”从单据异常、凭证申请撤回、异常工单与智能发现汇聚，或人工登记异常。
-        </p>
-      ) : null}
-
-      {items.length > 0 ? (
-        <table className="dw-table ep-table" aria-label="异常列表">
-          <thead>
-            <tr>
-              <th>异常</th>
-              <th>来源</th>
-              <th>分类</th>
-              <th>严重 / 优先级</th>
-              <th>状态</th>
-              <th>分派给</th>
-              <th>要求完成</th>
-              <th>更新</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id}>
-                <td>
-                  <strong>{item.title}</strong>
-                  <div className="ep-sub">{item.source_ref}</div>
-                </td>
-                <td>{item.source_type_label ?? item.source_type}</td>
-                <td>{item.category_label ?? item.category}</td>
-                <td>
-                  {item.severity_label ?? item.severity} / {item.priority_label ?? item.priority}
-                </td>
-                <td>
-                  <span className={`dw-status is-${poolStatusTone(item.status)}`}>
-                    {item.status_label ?? item.status}
-                  </span>
-                </td>
-                <td>{item.assignee_name ?? item.assignee_id ?? '未分派'}</td>
-                <td>
-                  {item.due_at
-                    ? `${poolTimeText(item.due_at)}${item.is_overdue ? '（已超期）' : ''}`
-                    : '—'}
-                </td>
-                <td>{poolTimeText(item.updated_at)}</td>
-                <td>
-                  <div className="ep-row-actions">
-                    <button type="button" className="dw-button" onClick={() => selectItem(item)}>
-                      {selectedId === item.id ? '查看中' : '查看处理'}
-                    </button>
-                    <button
-                      type="button"
-                      className="dw-button"
-                      onClick={() => investigateItem(item)}
-                    >
-                      发起调查（发票异常）
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : null}
-
-      {list && list.total > POOL_PAGE_SIZE ? (
-        <div className="ep-pager">
-          <button
-            type="button"
-            className="dw-button"
-            disabled={offset === 0}
-            onClick={() => setOffset(Math.max(0, offset - POOL_PAGE_SIZE))}
-          >
-            上一页
-          </button>
-          <span>
-            第 {page} / {pageCount} 页
-          </span>
-          <button
-            type="button"
-            className="dw-button"
-            disabled={offset + POOL_PAGE_SIZE >= list.total}
-            onClick={() => setOffset(offset + POOL_PAGE_SIZE)}
-          >
-            下一页
-          </button>
-        </div>
-      ) : null}
-
-      {selectedId ? (
-        <section className="ep-detail dw-detail" aria-label="异常详情">
-          <header className="ep-detail-head">
-            <h3>异常详情</h3>
-            <button
-              type="button"
-              className="dw-button"
-              onClick={() => {
-                setSelectedId('');
-                setDetail(null);
-                setActionError('');
-                setActionNotice('');
-                setInvestigating(false);
+          <div className="ep-toolbar">
+            <label className="dw-field">
+              <span>异常状态</span>
+              <select
+                aria-label="异常状态"
+                value={statusFilter}
+                onChange={(event) => {
+                  setStatusFilter(event.target.value as 'all' | PoolStatus);
+                  changeFilters();
+                }}
+              >
+                <option value="all">全部</option>
+                {poolStatuses.map((status) => (
+                  <option key={status} value={status}>
+                    {poolStatusLabels[status]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="dw-field">
+              <span>异常来源</span>
+              <select
+                aria-label="异常来源"
+                value={sourceFilter}
+                onChange={(event) => {
+                  setSourceFilter(event.target.value as 'all' | PoolSourceType);
+                  changeFilters();
+                }}
+              >
+                <option value="all">全部</option>
+                {poolSourceTypes.map((source) => (
+                  <option key={source} value={source}>
+                    {poolSourceLabels[source]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="dw-field ep-check">
+              <input
+                type="checkbox"
+                checked={overdueOnly}
+                onChange={(event) => {
+                  setOverdueOnly(event.target.checked);
+                  changeFilters();
+                }}
+              />
+              <span>只看超期</span>
+            </label>
+            <label className="dw-field ep-check">
+              <input
+                type="checkbox"
+                checked={mineOnly}
+                onChange={(event) => {
+                  setMineOnly(event.target.checked);
+                  changeFilters();
+                }}
+              />
+              <span>只看我的</span>
+            </label>
+            <form
+              className="ep-search"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setOffset(0);
+                setAppliedKeyword(keyword);
               }}
             >
-              关闭详情
+              <label className="dw-field">
+                <span>搜索异常</span>
+                <input
+                  aria-label="搜索异常"
+                  value={keyword}
+                  onChange={(event) => setKeyword(event.target.value)}
+                  placeholder="标题或来源"
+                />
+              </label>
+              <button type="submit" className="dw-button">
+                搜索
+              </button>
+            </form>
+            <button
+              type="button"
+              className="dw-button dw-primary"
+              disabled={syncing}
+              onClick={() => void syncSources()}
+            >
+              {syncing ? '同步中…' : '同步异常来源'}
             </button>
+          </div>
+
+          {error ? (
+            <div className="dw-alert" role="alert">
+              {error}
+            </div>
+          ) : null}
+          {notice ? (
+            <div className="dw-notice" role="status">
+              {notice}
+            </div>
+          ) : null}
+
+          <p className="ep-counts" aria-label="异常统计">
+            共 {counts?.total ?? 0} 项 · 未解决 {counts?.open ?? 0} · 已超期 {counts?.overdue ?? 0}{' '}
+            · 分派给我 {counts?.mine ?? 0}
+            {list ? ` · 统计时刻 ${poolTimeText(list.as_of)}` : ''}
+          </p>
+
+          {listLoading ? <p className="dw-empty">正在加载异常池…</p> : null}
+          {!listLoading && items.length === 0 ? (
+            <p className="dw-empty">
+              当前筛选下没有异常项。可点击“同步异常来源”从单据异常、凭证申请撤回、异常工单与智能发现汇聚，或人工登记异常。
+            </p>
+          ) : null}
+
+          {items.length > 0 ? (
+            <table className="dw-table ep-table" aria-label="异常列表">
+              <thead>
+                <tr>
+                  <th>异常</th>
+                  <th>来源</th>
+                  <th>分类</th>
+                  <th>严重 / 优先级</th>
+                  <th>状态</th>
+                  <th>分派给</th>
+                  <th>要求完成</th>
+                  <th>更新</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item) => (
+                  <tr key={item.id} data-exception-id={item.id}>
+                    <td>
+                      <strong>{inspectionCaption(item.source_type_label, item.title)}</strong>
+                      {item.source_type_label !== '主动检查' && (
+                        <div className="ep-sub">{item.source_ref}</div>
+                      )}
+                    </td>
+                    <td>{item.source_type_label ?? item.source_type}</td>
+                    <td>{item.category_label ?? item.category}</td>
+                    <td>
+                      {item.severity_label ?? item.severity} /{' '}
+                      {item.priority_label ?? item.priority}
+                    </td>
+                    <td>
+                      <span className={`dw-status is-${poolStatusTone(item.status)}`}>
+                        {item.status_label ?? item.status}
+                      </span>
+                    </td>
+                    <td>{item.assignee_name ?? item.assignee_id ?? '未分派'}</td>
+                    <td>
+                      {item.due_at
+                        ? `${poolTimeText(item.due_at)}${item.is_overdue ? '（已超期）' : ''}`
+                        : '—'}
+                    </td>
+                    <td>{poolTimeText(item.updated_at)}</td>
+                    <td>
+                      <div className="ep-row-actions">
+                        <button
+                          type="button"
+                          className="dw-button"
+                          onClick={() => selectItem(item)}
+                        >
+                          {selectedId === item.id ? '查看中' : '查看处理'}
+                        </button>
+                        <button
+                          type="button"
+                          className="dw-button"
+                          onClick={() => investigateItem(item)}
+                        >
+                          发起调查（发票异常）
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null}
+
+          {list && list.total > POOL_PAGE_SIZE ? (
+            <div className="ep-pager">
+              <button
+                type="button"
+                className="dw-button"
+                disabled={offset === 0}
+                onClick={() => setOffset(Math.max(0, offset - POOL_PAGE_SIZE))}
+              >
+                上一页
+              </button>
+              <span>
+                第 {page} / {pageCount} 页
+              </span>
+              <button
+                type="button"
+                className="dw-button"
+                disabled={offset + POOL_PAGE_SIZE >= list.total}
+                onClick={() => setOffset(offset + POOL_PAGE_SIZE)}
+              >
+                下一页
+              </button>
+            </div>
+          ) : null}
+        </>
+      )}
+      {selectedId ? (
+        <section
+          ref={detailRef}
+          tabIndex={-1}
+          className="ep-detail dw-detail"
+          aria-label="异常详情"
+          data-work-book={book.id}
+          data-work-source="exception"
+          data-work-complexity="exception"
+          data-work-activity="supplement"
+          data-work-busy={busy}
+        >
+          <header className="ep-detail-head">
+            <h3>异常详情</h3>
+            {!directId && (
+              <button
+                type="button"
+                className="dw-button"
+                onClick={() => {
+                  setSelectedId('');
+                  setDetail(null);
+                  setActionError('');
+                  setActionNotice('');
+                  setInvestigating(false);
+                }}
+              >
+                关闭详情
+              </button>
+            )}
           </header>
           {detailLoading ? <p className="dw-empty">正在加载异常详情…</p> : null}
           {detailError ? (
@@ -682,7 +895,7 @@ function ExceptionPoolPanel({
           ) : null}
           {detail && detail.id === selectedId ? (
             <>
-              <h4>{detail.title}</h4>
+              <h4>{inspectionCaption(detail.source_type_label, detail.title)}</h4>
               <p className="ep-sub">
                 {detail.source_type_label ?? detail.source_type} ·{' '}
                 {detail.category_label ?? detail.category} · 版本 {detail.version}
@@ -756,16 +969,57 @@ function ExceptionPoolPanel({
               <h5>原单据 / 凭证 / 证据追溯</h5>
               <ul className="ep-traces">
                 {detail.traces.map((trace, index) => {
-                  const documentId = poolTraceDocumentId(trace);
+                  const documentId =
+                    trace.document?.book_id === book.id ? poolTraceDocumentId(trace) : '';
+                  const action = poolSourceAction(trace, book.id);
                   return (
                     <li key={`${trace.trace_type}-${index}`}>
-                      <strong>{trace.label}</strong> · {poolTraceSummary(trace)}
-                      {documentId ? (
+                      <strong>{trace.label}</strong> ·{' '}
+                      {inspectionCaption(trace.label, poolTraceSummary(trace))}
+                      {trace.invoice_rows && (
+                        <CompareInvoices
+                          key={detail.id + ':' + index}
+                          session={session}
+                          bookId={book.id}
+                          rows={trace.invoice_rows}
+                        />
+                      )}
+                      {action && !directId && (
+                        <>
+                          <span className="ep-sub"> · {detail.assignee_name || action.owner}</span>
+                          <button
+                            type="button"
+                            className="dw-button ep-link"
+                            disabled={busy || detailLoading}
+                            onClick={() => {
+                              if (trace.trace_type === 'manual') {
+                                noteInput.current?.focus();
+                                return;
+                              }
+                              setSource(trace);
+                            }}
+                          >
+                            {action.text}
+                          </button>
+                        </>
+                      )}
+                      {documentId && onOpenDocument ? (
                         <button
                           type="button"
                           className="dw-button ep-link"
                           onClick={() =>
-                            onOpenDocument(documentId, detail.dedup_key === 'fleet:' + documentId)
+                            onOpenDocument(documentId, detail.dedup_key === 'fleet:' + documentId, {
+                              scope: session.scope_key,
+                              bookId: book.id,
+                              selectedId,
+                              statusFilter,
+                              sourceFilter,
+                              overdueOnly,
+                              mineOnly,
+                              keyword,
+                              appliedKeyword,
+                              offset,
+                            })
                           }
                         >
                           {detail.dedup_key === 'fleet:' + documentId
@@ -778,6 +1032,20 @@ function ExceptionPoolPanel({
                 })}
               </ul>
 
+              {source && (
+                <Suspense fallback={<p role="status">正在打开来源…</p>}>
+                  <PoolSourceDialog
+                    session={session}
+                    book={book}
+                    trace={source}
+                    onClose={() => {
+                      setSource(null);
+                      refreshList();
+                      setDetailRevision((v) => v + 1);
+                    }}
+                  />
+                </Suspense>
+              )}
               <h5>处理记录（{detail.events.length}）</h5>
               <ol className="ep-events">
                 {detail.events.map((event) => (
@@ -810,14 +1078,16 @@ function ExceptionPoolPanel({
               ) : null}
 
               <div className="ep-actions">
-                <button
-                  type="button"
-                  className="dw-button"
-                  disabled={busy}
-                  onClick={() => setInvestigating(true)}
-                >
-                  {investigating ? '重新发起调查（发票异常）' : '发起调查（发票异常）'}
-                </button>
+                {book.id && book.period && (
+                  <button
+                    type="button"
+                    className="dw-button"
+                    disabled={busy}
+                    onClick={() => setInvestigating(true)}
+                  >
+                    {investigating ? '重新发起调查（发票异常）' : '发起调查（发票异常）'}
+                  </button>
+                )}
                 {detail.permissions.can_claim ? (
                   <button
                     type="button"
@@ -870,7 +1140,7 @@ function ExceptionPoolPanel({
                   initialKind="invoice_exception"
                   initialTargetId={detail.id}
                   allowedKinds={['invoice_exception']}
-                  targetLabel={`异常 ${detail.title}`}
+                  targetLabel={`异常 ${inspectionCaption(detail.source_type_label, detail.title)}`}
                   autoStart
                   embedded
                   onClose={() => setInvestigating(false)}
@@ -934,10 +1204,11 @@ function ExceptionPoolPanel({
                 <label className="dw-field ep-grow">
                   <span>处理备注</span>
                   <input
+                    ref={noteInput}
                     aria-label="处理备注"
                     value={commentNote}
                     onChange={(event) => setCommentNote(event.target.value)}
-                    placeholder="填写处理进展"
+                    placeholder="补充处理说明或已有资料编号"
                   />
                 </label>
                 <button
@@ -1000,106 +1271,108 @@ function ExceptionPoolPanel({
         </section>
       ) : null}
 
-      <section className="ep-manual" aria-label="人工登记异常">
-        <h3>人工登记异常</h3>
-        <p className="dw-sub">
-          人工登记会写入异常池并记录审计事件；不会改动原单据状态，也不会触发审批或过账。
-        </p>
-        <form
-          className="ep-manual-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void createManual();
-          }}
-        >
-          <label className="dw-field">
-            <span>异常标题</span>
-            <input
-              aria-label="异常标题"
-              value={manualTitle}
-              onChange={(event) => setManualTitle(event.target.value)}
-              placeholder="至少 2 个字"
-            />
-          </label>
-          <label className="dw-field">
-            <span>异常分类</span>
-            <select
-              aria-label="异常分类"
-              value={manualCategory}
-              onChange={(event) => setManualCategory(event.target.value as ManualPoolCategory)}
-            >
-              {manualPoolCategories.map((category) => (
-                <option key={category} value={category}>
-                  {poolStatusLabels ? categoryLabel(category) : category}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="dw-field">
-            <span>严重程度</span>
-            <select
-              aria-label="严重程度"
-              value={manualSeverity}
-              onChange={(event) => setManualSeverity(event.target.value as PoolSeverity)}
-            >
-              {poolSeverities.map((severity) => (
-                <option key={severity} value={severity}>
-                  {poolSeverityLabels[severity]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="dw-field">
-            <span>优先级</span>
-            <select
-              aria-label="优先级"
-              value={manualPriority}
-              onChange={(event) => setManualPriority(event.target.value as PoolPriority)}
-            >
-              {poolPriorities.map((priority) => (
-                <option key={priority} value={priority}>
-                  {poolPriorityLabels[priority]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="dw-field">
-            <span>要求完成时间</span>
-            <input
-              aria-label="要求完成时间"
-              value={manualDue}
-              onChange={(event) => setManualDue(event.target.value)}
-              placeholder="YYYY-MM-DD（可选）"
-            />
-          </label>
-          <label className="dw-field">
-            <span>来源说明</span>
-            <input
-              aria-label="来源说明"
-              value={manualSourceRef}
-              onChange={(event) => setManualSourceRef(event.target.value)}
-              placeholder="例如：银行回单核对（可选）"
-            />
-          </label>
-          <label className="dw-field ep-grow">
-            <span>异常说明</span>
-            <input
-              aria-label="异常说明"
-              value={manualDetail}
-              onChange={(event) => setManualDetail(event.target.value)}
-              placeholder="异常事实与证据位置（可选）"
-            />
-          </label>
-          {manualError ? (
-            <div className="dw-alert" role="alert">
-              {manualError}
-            </div>
-          ) : null}
-          <button type="submit" className="dw-button dw-primary" disabled={busy}>
-            登记异常
-          </button>
-        </form>
-      </section>
+      {!directId && (
+        <section className="ep-manual" aria-label="人工登记异常">
+          <h3>人工登记异常</h3>
+          <p className="dw-sub">
+            人工登记会写入异常池并记录审计事件；不会改动原单据状态，也不会触发审批或过账。
+          </p>
+          <form
+            className="ep-manual-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void createManual();
+            }}
+          >
+            <label className="dw-field">
+              <span>异常标题</span>
+              <input
+                aria-label="异常标题"
+                value={manualTitle}
+                onChange={(event) => setManualTitle(event.target.value)}
+                placeholder="至少 2 个字"
+              />
+            </label>
+            <label className="dw-field">
+              <span>异常分类</span>
+              <select
+                aria-label="异常分类"
+                value={manualCategory}
+                onChange={(event) => setManualCategory(event.target.value as ManualPoolCategory)}
+              >
+                {manualPoolCategories.map((category) => (
+                  <option key={category} value={category}>
+                    {poolStatusLabels ? categoryLabel(category) : category}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="dw-field">
+              <span>严重程度</span>
+              <select
+                aria-label="严重程度"
+                value={manualSeverity}
+                onChange={(event) => setManualSeverity(event.target.value as PoolSeverity)}
+              >
+                {poolSeverities.map((severity) => (
+                  <option key={severity} value={severity}>
+                    {poolSeverityLabels[severity]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="dw-field">
+              <span>优先级</span>
+              <select
+                aria-label="优先级"
+                value={manualPriority}
+                onChange={(event) => setManualPriority(event.target.value as PoolPriority)}
+              >
+                {poolPriorities.map((priority) => (
+                  <option key={priority} value={priority}>
+                    {poolPriorityLabels[priority]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="dw-field">
+              <span>要求完成时间</span>
+              <input
+                aria-label="要求完成时间"
+                value={manualDue}
+                onChange={(event) => setManualDue(event.target.value)}
+                placeholder="YYYY-MM-DD（可选）"
+              />
+            </label>
+            <label className="dw-field">
+              <span>来源说明</span>
+              <input
+                aria-label="来源说明"
+                value={manualSourceRef}
+                onChange={(event) => setManualSourceRef(event.target.value)}
+                placeholder="例如：银行回单核对（可选）"
+              />
+            </label>
+            <label className="dw-field ep-grow">
+              <span>异常说明</span>
+              <input
+                aria-label="异常说明"
+                value={manualDetail}
+                onChange={(event) => setManualDetail(event.target.value)}
+                placeholder="异常事实与证据位置（可选）"
+              />
+            </label>
+            {manualError ? (
+              <div className="dw-alert" role="alert">
+                {manualError}
+              </div>
+            ) : null}
+            <button type="submit" className="dw-button dw-primary" disabled={busy}>
+              登记异常
+            </button>
+          </form>
+        </section>
+      )}
     </div>
   );
 }
@@ -1465,6 +1738,9 @@ function AutomationMetricsPanel({ session, book }: { session: Session; book: Boo
 
   return (
     <div className="ep-panel">
+      {book.permissions?.manage && (
+        <ReviewDraftPaths key={session.scope_key + book.id} book={book} session={session} />
+      )}
       <div className="ep-toolbar">
         <label className="dw-field">
           <span>指标期间</span>

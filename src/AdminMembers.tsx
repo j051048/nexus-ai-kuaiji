@@ -6,6 +6,8 @@ import type { Book, CompanyRole, Member, Session } from './types';
 import type { Department, SubmissionPolicy } from './business-types';
 import { adminRoleLabels, type AccountRequest, type AdminCompany } from './admin-types';
 import { MemberHandoverDialog } from './MemberHandoverDialog';
+import { VoucherRolesPanel } from './VoucherRolesPanel';
+import { bookOptionLabel } from './desk-books';
 import { ReviewPolicyPanel } from './ReviewPolicyPanel';
 import { BulkEmployeeInvites } from './BulkEmployeeInvites';
 import { InvitationDelivery } from './InvitationDelivery';
@@ -54,6 +56,12 @@ export function AdminMembers({
   }>();
   const [eligible, setEligible] = useState<Member<string>[]>([]);
   const [requestRevision, setRequestRevision] = useState(0);
+  const accountKey = JSON.stringify([session.scope_key, kind, company?.id, requestRevision]);
+  const [enabledFor, setEnabledFor] = useState('');
+  const provisionStatus = useCallback(
+    (ok: boolean) => setEnabledFor(ok ? accountKey : ''),
+    [accountKey],
+  );
   const [handoverFrom, setHandoverFrom] = useState<Member<string>>();
   const route =
     kind === 'firm'
@@ -166,7 +174,10 @@ export function AdminMembers({
             {kind !== 'book' && (
               <button
                 className="button primary small"
-                disabled={busy}
+                disabled={busy || enabledFor !== accountKey}
+                title={
+                  enabledFor !== accountKey ? '请先检查账号开通服务，可添加已有成员' : undefined
+                }
                 onClick={() => setCreate(true)}
               >
                 <UserPlus size={15} />
@@ -205,6 +216,19 @@ export function AdminMembers({
           </span>
         </label>
       )}
+      {kind === 'book' &&
+        bookId &&
+        !disabled &&
+        (session.role === 'owner' || session.role === 'admin') && (
+          <VoucherRolesPanel
+            key={session.scope_key + ':' + bookId}
+            session={session}
+            bookId={bookId}
+            scope={bookOptionLabel(books.find((b) => b.id === bookId)!) + ' · ' + bookId.slice(-6)}
+            onBusyChange={setBusy}
+            onChanged={onChanged}
+          />
+        )}
       {kind === 'book' && bookId && (
         <ReviewPolicyPanel
           session={session}
@@ -316,7 +340,8 @@ export function AdminMembers({
       )}
       {kind !== 'book' && !disabled && (
         <AccountRequests
-          key={requestRevision}
+          key={accountKey}
+          onStatus={provisionStatus}
           session={session}
           companyId={company?.id}
           onBusy={setBusy}
@@ -1038,18 +1063,22 @@ function AccountForm({
 }
 
 function AccountRequests({
+  onStatus,
   session,
   companyId,
   onBusy,
   onCompleted,
 }: {
   session: Session;
+  onStatus: (ok: boolean) => void;
   companyId?: string;
   onBusy: (busy: boolean) => void;
   onCompleted: () => Promise<void>;
 }) {
   const [requests, setRequests] = useState<AccountRequest[]>([]);
-  const [enabled, setEnabled] = useState(true);
+  const [enabled, setEnabled] = useState<boolean>();
+  const [check, setCheck] = useState(0);
+  const [checkFailed, setCheckFailed] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState('');
@@ -1071,18 +1100,26 @@ function AccountRequests({
       );
       if (!signal?.aborted) {
         setRequests(data.requests);
-        setEnabled(data.provisioning_enabled);
+        setEnabled(data.provisioning_enabled === true);
+        onStatus(data.provisioning_enabled === true);
       }
     },
-    [session, companyId],
+    [session, companyId, onStatus],
   );
   useEffect(() => {
     const controller = new AbortController();
+    onStatus(false);
+    setError('');
+    setEnabled(undefined);
+    setCheckFailed(false);
     void reload(controller.signal).catch((failure) => {
-      if (!controller.signal.aborted) setError(errorMessage(failure));
+      if (!controller.signal.aborted) {
+        setError(errorMessage(failure));
+        setCheckFailed(true);
+      }
     });
     return () => controller.abort();
-  }, [reload]);
+  }, [reload, check, onStatus]);
   useEffect(() => () => onBusy(false), [onBusy]);
   async function retry(id: string, initialPassword?: string) {
     if (retryLock.current) return;
@@ -1144,7 +1181,12 @@ function AccountRequests({
   return (
     <section className="admin-provisions">
       <h3>账号开通记录</h3>
-      {!enabled && (
+      {checkFailed && (
+        <button className="button secondary small" onClick={() => setCheck((n) => n + 1)}>
+          重新检查账号服务
+        </button>
+      )}
+      {enabled === false && (
         <p className="admin-info">
           当前环境尚未配置账号开通服务。管理员可先添加已有成员；完成服务端配置后即可创建新账号或生成激活链接。
         </p>

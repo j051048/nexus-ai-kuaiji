@@ -53,7 +53,7 @@ def _period(value):
         raise AccountingError("期间必须为2000至2099年内的有效YYYY-MM月份", 422) from failure
 
 
-def _invoice_rows(conn, book_id, period):
+def _invoice_rows(conn, book_id, period, *, batch=None):
     """Return (usable rows, rejected reason counts) for the period.
 
     Rows that the current support boundary cannot handle are counted per reason
@@ -67,12 +67,17 @@ def _invoice_rows(conn, book_id, period):
     def reject(reason):
         rejected[reason] = rejected.get(reason, 0) + 1
 
-    for batch in conn.execute(
-        "SELECT id,sha256,rows_json FROM invoice_import_batches WHERE book_id=? ORDER BY id",
-        (book_id,),
-    ):
+    imports = (
+        batch.invoices
+        if batch is not None
+        else conn.execute(
+            "SELECT id,sha256,rows_json FROM invoice_import_batches WHERE book_id=? ORDER BY id",
+            (book_id,),
+        )
+    )
+    for invoice_batch in imports:
         try:
-            imported_rows = json.loads(batch["rows_json"])
+            imported_rows = json.loads(invoice_batch["rows_json"])
         except (TypeError, ValueError) as failure:
             raise AccountingError("发票原始行数据损坏，请核对原件并重新导入", 409) from failure
         if not isinstance(imported_rows, list) or any(
@@ -117,8 +122,8 @@ def _invoice_rows(conn, book_id, period):
                 continue
             rows.append(
                 {
-                    "batch_id": batch["id"],
-                    "original_sha256": batch["sha256"],
+                    "batch_id": invoice_batch["id"],
+                    "original_sha256": invoice_batch["sha256"],
                     "row_index": ordinal,
                     "row_fingerprint": fingerprint(row),
                     "original": row,
@@ -138,11 +143,15 @@ def _invoice_rows(conn, book_id, period):
     return rows, rejected
 
 
-def _ledger_vat(conn, book, period, vat_accounts):
+def _ledger_vat(conn, book, period, vat_accounts, *, batch=None):
     """Freeze all posted facts; tax roles are explicit, never guessed from codes."""
-    binding = conn.execute(
-        "SELECT ledger_id FROM ledger_periods WHERE book_id=?", (book["id"],)
-    ).fetchone()
+    binding = (
+        batch.binding
+        if batch is not None
+        else conn.execute(
+            "SELECT ledger_id FROM ledger_periods WHERE book_id=?", (book["id"],)
+        ).fetchone()
+    )
     if not binding:
         raise AccountingError("账套缺少长期账套绑定，请先补齐核算配置", 409)
     if not isinstance(vat_accounts, list) or len(vat_accounts) > 1000:
@@ -163,12 +172,16 @@ def _ledger_vat(conn, book, period, vat_accounts):
         key = (identifier, version)
         if key in roles:
             raise AccountingError("税务科目配置不能重复", 422)
-        account = conn.execute(
-            "SELECT v.*,a.status AS account_status,a.current_version FROM ledger_account_versions v "
-            "JOIN ledger_accounts a ON a.id=v.account_id WHERE v.account_id=? AND v.version=? "
-            "AND v.ledger_id=? AND v.firm_id=? AND v.company_id=?",
-            (identifier, version, binding["ledger_id"], book["firm_id"], book["company_id"]),
-        ).fetchone()
+        account = (
+            batch.accounts.get(key)
+            if batch is not None
+            else conn.execute(
+                "SELECT v.*,a.status AS account_status,a.current_version FROM ledger_account_versions v "
+                "JOIN ledger_accounts a ON a.id=v.account_id WHERE v.account_id=? AND v.version=? "
+                "AND v.ledger_id=? AND v.firm_id=? AND v.company_id=?",
+                (identifier, version, binding["ledger_id"], book["firm_id"], book["company_id"]),
+            ).fetchone()
+        )
         if not account:
             raise AccountingError("税务科目版本不存在或不属于本账套", 409)
         if (
@@ -180,21 +193,29 @@ def _ledger_vat(conn, book, period, vat_accounts):
             raise AccountingError("税务科目版本未在本期间生效", 409)
         roles[key] = role
         mappings.append({**item, "definition": dict(account)})
-    vouchers = [
-        dict(r)
-        for r in conn.execute(
-            "SELECT * FROM vouchers WHERE book_id=? AND period=? AND status='posted' ORDER BY id",
-            (book["id"], period),
-        )
-    ]
-    lines = [
-        dict(r)
-        for r in conn.execute(
-            "SELECT l.* FROM voucher_lines l JOIN vouchers v ON v.id=l.voucher_id "
-            "WHERE v.book_id=? AND v.period=? AND v.status='posted' ORDER BY l.voucher_id,l.line_no,l.id",
-            (book["id"], period),
-        )
-    ]
+    vouchers = (
+        batch.vouchers
+        if batch is not None
+        else [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM vouchers WHERE book_id=? AND period=? AND status='posted' ORDER BY id",
+                (book["id"], period),
+            )
+        ]
+    )
+    lines = (
+        batch.lines
+        if batch is not None
+        else [
+            dict(r)
+            for r in conn.execute(
+                "SELECT l.* FROM voucher_lines l JOIN vouchers v ON v.id=l.voucher_id "
+                "WHERE v.book_id=? AND v.period=? AND v.status='posted' ORDER BY l.voucher_id,l.line_no,l.id",
+                (book["id"], period),
+            )
+        ]
+    )
     missing, total = {}, 0
     for line in lines:
         key = (line["account_id"], int(line["account_version"]))
@@ -222,14 +243,18 @@ def _ledger_vat(conn, book, period, vat_accounts):
     )
 
 
-def _policy_snapshot(conn, profile, period, bases):
+def _policy_snapshot(conn, profile, period, bases, *, batch=None):
     """Return policy-driven tax lines, or None for the legacy single-rate path."""
-    rows = conn.execute(
-        "SELECT * FROM tax_policy_items WHERE profile_id=? "
-        "AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?) "
-        "ORDER BY kind,code,effective_from",
-        (profile["id"], period, period),
-    ).fetchall()
+    rows = (
+        batch.policies
+        if batch is not None
+        else conn.execute(
+            "SELECT * FROM tax_policy_items WHERE profile_id=? "
+            "AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?) "
+            "ORDER BY kind,code,effective_from",
+            (profile["id"], period, period),
+        ).fetchall()
+    )
     if not rows:
         return None
     missing = sorted({row["basis_kind"] for row in rows} - set(bases))
@@ -265,7 +290,7 @@ def _policy_snapshot(conn, profile, period, bases):
     }
 
 
-def _snapshot(conn, book, period, profile, vat_accounts=None):
+def _snapshot(conn, book, period, profile, vat_accounts=None, *, batch=None):
     """One deterministic source snapshot used by both generate and review."""
     if profile["filing_cycle"] != "monthly":
         raise AccountingError("当前仅支持按月底稿，季度申报须完整季度核验；请交人工处理", 409)
@@ -273,14 +298,14 @@ def _snapshot(conn, book, period, profile, vat_accounts=None):
         raise AccountingError(
             "一般纳税人的进项抵扣资格、采用记录和期初留抵尚未接通，请交人工处理", 409
         )
-    rows, rejected = _invoice_rows(conn, book["id"], period)
+    rows, rejected = _invoice_rows(conn, book["id"], period, batch=batch)
     if rejected:
         detail = "、".join(f"{reason} {count} 张" for reason, count in sorted(rejected.items()))
         raise AccountingError(
             f"{period} 的发票存在暂不支持的情形（{detail}），请先人工核验并处理后再生成底稿", 409
         )
     ledger, formal, mappings, ledger_id = _ledger_vat(
-        conn, book, period, [] if vat_accounts is None else vat_accounts
+        conn, book, period, [] if vat_accounts is None else vat_accounts, batch=batch
     )
     output = [row for row in rows if row["direction"] == "output"]
     incoming = [row for row in rows if row["direction"] == "input"]
@@ -298,6 +323,7 @@ def _snapshot(conn, book, period, profile, vat_accounts=None):
             "input_net": input_net,
             "input_tax": input_tax,
         },
+        batch=batch,
     )
     if policy is None:
         # A single blended rate from the profile is only honest when the period
@@ -444,6 +470,10 @@ class TaxWorkpaperService:
             "ORDER BY p.effective_from DESC LIMIT 1",
             (book["company_id"], period),
         ).fetchone()
+        return self.profile_fields(row)
+
+    @staticmethod
+    def profile_fields(row):
         if not row:
             return None
         return {
@@ -685,6 +715,11 @@ class TaxWorkpaperService:
         ).fetchone()["version"]
         if latest != row["version"]:
             raise AccountingError("已有更新底稿版本；旧稿保留只读，请核对最新版本", 409)
+        self.check_sources(conn, book, row, self._profile(conn, book, row["period"]))
+
+    @staticmethod
+    def source_mappings(row):
+        """Recover only declared roles from the verified snapshot, never cached balances."""
         try:
             source = json.loads(row["source_snapshot_json"])
         except (TypeError, ValueError):
@@ -695,17 +730,22 @@ class TaxWorkpaperService:
             or fingerprint(source) != row["source_digest"]
         ):
             raise AccountingError("底稿缺少有效的版本化来源快照，请重新生成并独立复核", 409)
-        profile = self._profile(conn, book, row["period"])
-        if not profile or profile["id"] != row["profile_id"]:
-            raise AccountingError("来源税务档案已变化，请重新生成并复核", 409)
         try:
-            mappings = [
+            return [
                 {k: item[k] for k in ("account_id", "account_version", "role")}
                 for item in source["vat_accounts"]
             ]
-            current = _snapshot(conn, book, row["period"], profile, mappings)
         except (KeyError, TypeError) as failure:
             raise AccountingError("来源快照配置不完整，请重新生成并复核", 409) from failure
+
+    @staticmethod
+    def check_sources(conn, book, row, profile, *, batch=None):
+        """Use the same source and value checks for live review and bulk reporting."""
+        mappings = TaxWorkpaperService.source_mappings(row)
+        if not profile or profile["id"] != row["profile_id"]:
+            raise AccountingError("来源税务档案已变化，请重新生成并复核", 409)
+        try:
+            current = _snapshot(conn, book, row["period"], profile, mappings, batch=batch)
         except AccountingError as failure:
             raise AccountingError(f"底稿来源已变化：{failure.detail}", 409) from failure
         if current["digest"] != row["source_digest"]:

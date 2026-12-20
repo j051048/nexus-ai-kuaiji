@@ -1,3 +1,4 @@
+import { ImportReview } from './ImportReview';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FileSpreadsheet, LoaderCircle, RefreshCw, TriangleAlert } from 'lucide-react';
 import { api, errorMessage } from './api';
@@ -27,7 +28,7 @@ type InvoiceAccrual = {
   version: number;
 };
 
-type InvoiceRow = {
+export type InvoiceRow = {
   number: string;
   code: string;
   date: string | null;
@@ -45,6 +46,7 @@ type InvoiceRow = {
   duplicate: boolean;
   match: InvoiceMatch;
   accrual: InvoiceAccrual | null;
+  payment_overlap?: boolean;
 };
 
 type InvoiceBatchSummary = {
@@ -58,7 +60,7 @@ type InvoiceBatchSummary = {
   created_at: string;
 };
 
-type InvoiceBatchDetail = InvoiceBatchSummary & {
+export type InvoiceBatchDetail = InvoiceBatchSummary & {
   notes: {
     warnings?: string[];
     skipped?: number;
@@ -342,7 +344,13 @@ export function InvoiceImportsPanel({
       : null;
 
   return (
-    <section className="panel invoice-imports" aria-label="发票导出表勾稽">
+    <section
+      className="panel invoice-imports"
+      aria-label="发票导出表勾稽"
+      data-work-book={bookId}
+      data-work-source="invoice"
+      data-work-busy={busy || accrualBusy}
+    >
       <div className="panel-heading">
         <div>
           <h2>发票导出表</h2>
@@ -516,6 +524,7 @@ export function InvoiceImportsPanel({
       )}
       {detail && (
         <div className="invoice-imports-detail">
+          <ImportReview bookId={bookId} sourceId={detail.id} session={session} group="invoice" />
           <div className="invoice-imports-notes">
             <span>来源 {detail.notes.source ?? '—'}</span>
             <span>跳过 {detail.notes.skipped ?? 0} 行</span>
@@ -579,6 +588,8 @@ export function InvoiceImportsPanel({
                         <span className="invoice-imports-tag accrual">
                           {ACCRUAL_LABEL[row.accrual.status] ?? row.accrual.status}
                         </span>
+                      ) : row.payment_overlap ? (
+                        <span>付款台账已有此发票号，请核对原业务</span>
                       ) : invoiceAccrualEligible(row) ? (
                         <button
                           type="button"

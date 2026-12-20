@@ -519,6 +519,10 @@ class FscEvidenceService:
                     "SELECT * FROM material_requests WHERE id=?", (request_id,)
                 ).fetchone()
                 created.append(self._request_view(row))
+            if created:
+                from ..exception_pool.inspections import schedule
+
+                schedule(conn, actor, book)
             return {
                 "policy_version": int(policy["version"]),
                 "policy_fingerprint": policy["fingerprint"],

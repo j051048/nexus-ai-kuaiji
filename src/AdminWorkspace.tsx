@@ -820,6 +820,11 @@ function CompanyDetail({
   const { period, requestedBook } = readAssignmentScope(query);
   const [creatingBook, setCreatingBook] = useState(false);
   const [checkRevision, setCheckRevision] = useState(0);
+  const [lastCheck, setLastCheck] = useState<import('./AdminOnboarding').CompanyOnboarding | null>(
+    null,
+  );
+  const currentCheck =
+    lastCheck?.company_id === companyId && lastCheck.period === period ? lastCheck : null;
   const detailRevision = useRef(0);
   const initialTab: DetailTab =
     requestedTab === 'setup'
@@ -994,7 +999,17 @@ function CompanyDetail({
                     <h1 id="admin-company-title">{detail.company.name}</h1>
                     <CompanyStatusBadge status={detail.company.status} />
                   </div>
-                  <p>集中管理企业资料、开通进度与业务配置。</p>
+                  <p>
+                    {detail.company.status !== 'active'
+                      ? '单位已暂停或归档'
+                      : tab !== 'overview' || !currentCheck
+                        ? '请在概览检查本月开通条件。进入工作台仍需核对业务权限。'
+                        : !currentCheck.can_start
+                          ? '开通条件待补齐，进入工作台可核对资料和配置。'
+                          : !currentCheck.ready
+                            ? '请在工作台完成首单试办，再核对开通结果。'
+                            : '已通过本月开通检查，按岗位权限办理。'}
+                  </p>
                 </div>
               </div>
               <div className="admin-inline-actions admin-detail-actions">
@@ -1181,6 +1196,7 @@ function CompanyDetail({
                     onPick={(id) => changeTab('books', period, id, false)}
                     canCreateBook={canCreateBook}
                     onRefresh={refreshDetail}
+                    onCheck={setLastCheck}
                     onBusy={changedBusy}
                     onCreate={() => setCreatingBook(true)}
                     onOpen={(target) => {

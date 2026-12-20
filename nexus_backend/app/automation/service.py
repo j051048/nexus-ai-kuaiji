@@ -32,9 +32,9 @@ from ..connectors.business import _receipt_from_record as connector_receipt
 from ..documents.service import DocumentService
 from ..exception_pool.service import ExceptionPoolService
 from ..invoices.models import InvoiceAccrualItem, InvoiceAccrualRequest
-from ..invoices.service import InvoiceImportService
+from ..invoices.service import InvoiceImportService, normalize_tax_id, payment_invoice_numbers
 from ..treasury.receipt_matcher import Receipt, StatementLine, match as match_receipts
-from . import rules
+from . import rules, draft_control
 from .models import (
     AUTOMATION_LEVELS,
     SUGGESTION_STATUSES,
@@ -172,9 +172,9 @@ class AutomationService:
 
     def settings(self, actor, book_id):
         with self.db.transaction(actor=actor) as conn:
-            self.access.book(conn, actor, book_id, "read")
+            book = self.access.book(conn, actor, book_id, "read")
             row = self._settings_row(conn, book_id)
-            return self._settings_view(row, book_id)
+            return draft_control.describe(conn, actor, book, self._settings_view(row, book_id))
 
     def update_settings(self, actor, payload: SettingsUpdate):
         company_id = self._scope(actor, payload.book_id, "manage")
@@ -197,6 +197,7 @@ class AutomationService:
             if payload.expected_version is not None and payload.expected_version != current_version:
                 raise AccountingError("自动化设置已被他人更新，请刷新后重试", 409)
             at = now()
+            draft_control.change(conn, actor, book, payload, self._settings_view(row, book["id"]))
             whitelist_json = _json(whitelist)
             if row is None:
                 conn.execute(
@@ -254,7 +255,7 @@ class AutomationService:
                 },
             )
             row = self._settings_row(conn, book["id"])
-            return self._settings_view(row, book["id"])
+            return draft_control.describe(conn, actor, book, self._settings_view(row, book["id"]))
 
     # ------------------------------------------------------------ item views
     def _view(self, row):
@@ -295,8 +296,48 @@ class AutomationService:
             "rejectable": row["status"] in ("suggested", "manual_review"),
         }
 
+    def _checked_views(self, conn, rows):
+        # All rows are from the same authorized book. Recheck an entire page in
+        # one read. Never rewrite historical approval records or expose raw text.
+        views = [self._view(row) for row in rows]
+        pending = [
+            item
+            for item in views
+            if item["task_type"] == "document_classification"
+            and item["status"] in ("suggested", "confirmed")
+            and item["payload"].get("document")
+        ]
+        if not pending:
+            return views
+        first = rows[0]
+        run_ids = sorted({item["run_id"] for item in pending})
+        requests = {
+            r["id"]: json.loads(r["request_json"])
+            for r in conn.execute(
+                "SELECT id,request_json FROM automation_runs WHERE firm_id=? AND company_id=? "
+                "AND book_id=? AND task_type='document_classification' AND id IN ("
+                + ",".join("?" for _ in run_ids)
+                + ")",
+                (first["firm_id"], first["company_id"], first["book_id"], *run_ids),
+            )
+        }
+        for item in pending:
+            request = requests.get(item["run_id"], {})
+            if (
+                request.get("book_id") != item["book_id"]
+                or request.get("source_ref") != item["source_ref"]
+                or not rules.source_matches(request, item["payload"])
+            ):
+                item["confirmable"] = False
+                item["last_error"] = (
+                    "原建议金额口径已失效，请核对原单后重新分类"
+                    if item["status"] == "suggested"
+                    else "原建议金额口径需核对，已审核单据如有差错请走更正流程"
+                )
+        return views
+
     def _detail(self, conn, row, *, confirmation_replayed=False):
-        detail = self._view(row)
+        detail = self._checked_views(conn, [row])[0]
         events = []
         for event in conn.execute(
             "SELECT * FROM automation_events WHERE suggestion_id=? ORDER BY created_at, id",
@@ -331,9 +372,9 @@ class AutomationService:
         )
         detail["allowed_actions"] = (
             ["confirm", "reject"]
-            if row["status"] == "suggested"
+            if detail["confirmable"]
             else ["reject"]
-            if row["status"] == "manual_review"
+            if detail["rejectable"]
             else []
         )
         detail["confirmation_replayed"] = confirmation_replayed
@@ -369,7 +410,7 @@ class AutomationService:
                 [*scope, limit, offset],
             ).fetchall()
             return {
-                "items": [self._view(row) for row in rows],
+                "items": self._checked_views(conn, rows),
                 "total": total,
                 "limit": limit,
                 "offset": offset,
@@ -404,129 +445,14 @@ class AutomationService:
 
     def _run_task(self, actor, book_id, task_type, request_data, idempotency_key, evaluate):
         company_id = self._scope(actor, book_id, "edit")
-        request_full = {"task_type": task_type, **request_data}
-        request_json = _json(request_full)
-        request_hash = _short(request_json, 64)
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, book_id, "edit")
-            if idempotency_key:
-                existing = conn.execute(
-                    "SELECT * FROM automation_runs WHERE firm_id=? AND company_id=? AND "
-                    "book_id=? AND task_type=? AND idempotency_key=?",
-                    (
-                        book["firm_id"],
-                        book["company_id"],
-                        book_id,
-                        task_type,
-                        idempotency_key,
-                    ),
-                ).fetchone()
-                if existing is not None:
-                    if existing["request_hash"] != request_hash:
-                        raise AccountingError("同一幂等键已用于不同的自动化请求，请更换幂等键", 409)
-                    stored = json.loads(existing["result_json"]) if existing["result_json"] else {}
-                    response = dict(stored)
-                    response["idempotent_replay"] = True
-                    return response
-            at = now()
-            run_id = "aur_" + uuid4().hex[:24]
-            settings_row = self._settings_row(conn, book_id)
-            items, base_summary = evaluate(conn, book, settings_row)
-            # The run row must exist before suggestions are stored because the
-            # schema guards require every suggestion to reference its run in
-            # the same firm/company/book scope.
-            conn.execute(
-                "INSERT INTO automation_runs(id,firm_id,company_id,book_id,task_type,"
-                "idempotency_key,request_hash,request_json,result_json,created_by,created_at,"
-                "finished_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                (
-                    run_id,
-                    book["firm_id"],
-                    book["company_id"],
-                    book_id,
-                    task_type,
-                    idempotency_key,
-                    request_hash,
-                    request_json,
-                    "{}",
-                    actor.user_id,
-                    at,
-                    at,
-                ),
+            response, l3_candidates = self._record_task(
+                conn, actor, book, task_type, request_data, idempotency_key, evaluate
             )
-            suggestions = []
-            stats = {
-                "suggested_count": 0,
-                "manual_count": 0,
-                "reused_count": 0,
-                "exception_linked": 0,
-            }
-            l3_candidates = []
-            for item in items:
-                row, reused, linked = self._store_suggestion(
-                    conn, actor, book, run_id, task_type, item, at
-                )
-                if reused:
-                    stats["reused_count"] += 1
-                elif row["status"] == "manual_review":
-                    stats["manual_count"] += 1
-                else:
-                    stats["suggested_count"] += 1
-                if linked:
-                    stats["exception_linked"] += 1
-                if not reused and row["status"] == "suggested" and row["level"] == "L3":
-                    l3_candidates.append(row["id"])
-                suggestions.append(self._view(row))
-            summary = {
-                **base_summary,
-                **stats,
-                "suggestion_total": len(items),
-                "level": "L3" if l3_candidates else "L2",
-                "model_used": False,
-            }
-            run_view = {
-                "id": run_id,
-                "book_id": book_id,
-                "task_type": task_type,
-                "task_type_label": TASK_TYPES.get(task_type, task_type),
-                "idempotency_key": idempotency_key,
-                "request_hash": request_hash,
-                "summary": summary,
-                "created_by": actor.user_id,
-                "created_at": at,
-                "finished_at": at,
-            }
-            response = {
-                "run": run_view,
-                "summary": summary,
-                "suggestions": suggestions,
-                "l3_auto_drafts": [],
-                "idempotent_replay": False,
-                "policy": POLICY_SUMMARY,
-            }
-            conn.execute(
-                "UPDATE automation_runs SET result_json=?, finished_at=? WHERE id=?",
-                (_json(response), at, run_id),
-            )
-            self._event(
-                conn,
-                actor,
-                book,
-                "task_run",
-                run_id=run_id,
-                note=f"执行自动化任务：{TASK_TYPES[task_type]}",
-                payload={"task_type": task_type, "summary": summary, "request_hash": request_hash},
-            )
-            self._audit(
-                conn,
-                actor,
-                book,
-                "automation.task.run",
-                run_id,
-                {"task_type": task_type, "summary": summary, "request_hash": request_hash},
-            )
+            run_id = response["run"]["id"]
         if l3_candidates:
             auto_results = []
             for suggestion_id in l3_candidates:
@@ -569,7 +495,7 @@ class AutomationService:
                 response["l3_auto_drafts"] = auto_results
                 response["summary"] = {
                     **response["summary"],
-                    "l3_auto_draft_count": len(auto_results),
+                    "l3_auto_draft_count": sum(x["status"] == "confirmed" for x in auto_results),
                 }
                 self._event(
                     conn,
@@ -594,6 +520,166 @@ class AutomationService:
                     (_json(response), now(), run_id),
                 )
         return response
+
+    def _record_task(self, conn, actor, book, task_type, request_data, idempotency_key, evaluate):
+        book_id = book["id"]
+        request_full = {"task_type": task_type, **request_data}
+        request_json = _json(request_full)
+        request_hash = _short(request_json, 64)
+        if idempotency_key:
+            existing = conn.execute(
+                "SELECT * FROM automation_runs WHERE firm_id=? AND company_id=? AND "
+                "book_id=? AND task_type=? AND idempotency_key=?",
+                (
+                    book["firm_id"],
+                    book["company_id"],
+                    book_id,
+                    task_type,
+                    idempotency_key,
+                ),
+            ).fetchone()
+            if existing is not None:
+                if existing["request_hash"] != request_hash:
+                    raise AccountingError("同一幂等键已用于不同的自动化请求，请更换幂等键", 409)
+                stored = json.loads(existing["result_json"]) if existing["result_json"] else {}
+                if task_type == "document_classification" and any(
+                    item["payload"].get("document")
+                    and not rules.source_matches(request_data, item["payload"])
+                    for item in stored.get("suggestions", [])
+                ):
+                    raise AccountingError("原建议的金额口径已失效，请核对原始资料后重新分类", 409)
+                response = dict(stored)
+                response["idempotent_replay"] = True
+                return response, []
+        at = now()
+        run_id = "aur_" + uuid4().hex[:24]
+        settings_row = self._settings_row(conn, book_id)
+        items, base_summary = evaluate(conn, book, settings_row)
+        # The run row must exist before suggestions are stored because the
+        # schema guards require every suggestion to reference its run in
+        # the same firm/company/book scope.
+        conn.execute(
+            "INSERT INTO automation_runs(id,firm_id,company_id,book_id,task_type,"
+            "idempotency_key,request_hash,request_json,result_json,created_by,created_at,"
+            "finished_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                run_id,
+                book["firm_id"],
+                book["company_id"],
+                book_id,
+                task_type,
+                idempotency_key,
+                request_hash,
+                request_json,
+                "{}",
+                actor.user_id,
+                at,
+                at,
+            ),
+        )
+        suggestions = []
+        stats = {
+            "suggested_count": 0,
+            "manual_count": 0,
+            "reused_count": 0,
+            "exception_linked": 0,
+        }
+        l3_candidates = []
+        for item in items:
+            if task_type == "document_classification":
+                draft_control.guard(conn, actor, book, item)
+                base_summary["auto_eligible"] = item["evidence"]["auto_eligible"]
+            row, reused, linked = self._store_suggestion(
+                conn, actor, book, run_id, task_type, item, at
+            )
+            if reused:
+                stats["reused_count"] += 1
+            elif row["status"] == "manual_review":
+                stats["manual_count"] += 1
+            else:
+                stats["suggested_count"] += 1
+            if linked:
+                stats["exception_linked"] += 1
+            if not reused and row["status"] == "suggested" and row["level"] == "L3":
+                from .followups import enqueue
+
+                enqueue(conn, actor, book, "auto_draft", row["id"], settings_row["version"])
+                l3_candidates.append(row["id"])
+            suggestions.append(self._view(row))
+        summary = {
+            **base_summary,
+            **stats,
+            "suggestion_total": len(items),
+            "level": "L3" if l3_candidates else "L2",
+            "model_used": False,
+        }
+        run_view = {
+            "id": run_id,
+            "book_id": book_id,
+            "task_type": task_type,
+            "task_type_label": TASK_TYPES.get(task_type, task_type),
+            "idempotency_key": idempotency_key,
+            "request_hash": request_hash,
+            "summary": summary,
+            "created_by": actor.user_id,
+            "created_at": at,
+            "finished_at": at,
+        }
+        response = {
+            "run": run_view,
+            "summary": summary,
+            "suggestions": suggestions,
+            "l3_auto_drafts": [],
+            "idempotent_replay": False,
+            "policy": POLICY_SUMMARY,
+        }
+        conn.execute(
+            "UPDATE automation_runs SET result_json=?, finished_at=? WHERE id=?",
+            (_json(response), at, run_id),
+        )
+        self._event(
+            conn,
+            actor,
+            book,
+            "task_run",
+            run_id=run_id,
+            note=f"执行自动化任务：{TASK_TYPES[task_type]}",
+            payload={"task_type": task_type, "summary": summary, "request_hash": request_hash},
+        )
+        self._audit(
+            conn,
+            actor,
+            book,
+            "automation.task.run",
+            run_id,
+            {"task_type": task_type, "summary": summary, "request_hash": request_hash},
+        )
+        return response, l3_candidates
+
+    def followups(self, actor, book_id, *, source_id=None, group=None):
+        with self.db.transaction(actor=actor) as conn:
+            book = self.access.book(conn, actor, book_id, "read")
+            sql = "SELECT id,source_id,kind,state,updated_at,summary_json FROM automation_followups WHERE book_id=? AND company_id=? AND firm_id=?"
+            params = [book_id, book["company_id"], actor.firm_id]
+            if source_id:
+                sql += " AND source_id=?"
+                params.append(source_id)
+            if group == "bank":
+                sql += " AND kind IN ('bank_intake','bank_import')"
+            elif group == "invoice":
+                sql += " AND kind='invoice'"
+            sql += " ORDER BY created_at DESC,id DESC LIMIT 30"
+            rows = conn.execute(sql, tuple(params)).fetchall()
+            return {
+                "book_id": book_id,
+                "items": [
+                    {
+                        **{k: row[k] for k in ("id", "kind", "source_id", "state", "updated_at")},
+                        "summary": json.loads(row["summary_json"]),
+                    }
+                    for row in rows
+                ],
+            }
 
     def _store_suggestion(self, conn, actor, book, run_id, task_type, item, at):
         existing = conn.execute(
@@ -699,6 +785,15 @@ class AutomationService:
             "occurred_at": at,
             "detail": (exception.get("detail") or "")[:1000],
         }
+        if row["task_type"] == "bank_match":
+            bank_item = conn.execute(
+                "SELECT e.dedup_key FROM connector_bank_matches m JOIN exception_pool_items e "
+                "ON e.id=m.exception_item_id AND e.book_id=m.book_id AND e.company_id=m.company_id "
+                "AND e.firm_id=m.firm_id WHERE m.book_id=? AND m.receipt_record_id=?",
+                (book["id"], item["payload"]["receipt_record_id"]),
+            ).fetchone()
+            if bank_item:
+                source["dedup_key"] = bank_item["dedup_key"]
         stats = {"items_created": 0, "sources_added": 0, "merged": 0, "unchanged": 0}
         self.pool._collect_source(
             conn, actor, book["firm_id"], book["company_id"], source, at, stats
@@ -875,7 +970,12 @@ class AutomationService:
                 title = f"{label}草稿建议：{fields['counterparty']} {fields['amount']}"[:200]
             else:
                 title = f"{label}建议转人工：{fields['counterparty'] or '待补全字段'}"[:200]
-            dedup_key = f"doccls:{book['id']}:{_short(_json(data), 40)}"
+            # Preserve existing keys for unchanged inputs. A corrected gross amount
+            # or newly identified conflict must not retrieve a prior positive suggestion.
+            money = analysis["signals"]["money"]
+            revised = not money["consistent"] or any(x["kind"] == "gross" for x in money["labels"])
+            namespace = "doccls2" if revised else "doccls"
+            dedup_key = f"{namespace}:{book['id']}:{_short(_json(data), 40)}"
             evidence = {
                 "rule_id": "document-classification.v1",
                 "auto_eligible": auto_eligible,
@@ -1128,7 +1228,12 @@ class AutomationService:
         }
         receipts = []
         meta = {}
+        # Connector receipt keys are unique per account + serial. Retain the
+        # full statement-side candidate set when checking the affected receipts.
+        affected = data.get("receipt_ids")
         for row in receipt_rows:
+            if affected is not None and row["record_id"] not in affected:
+                continue
             try:
                 record = json.loads(row["record_json"])
                 receipt = connector_receipt(record, row["record_id"])
@@ -1465,6 +1570,8 @@ class AutomationService:
         if batch is None:
             raise AccountingError("发票导入批次不存在或已归档", 404)
         rows = json.loads(batch["rows_json"])
+        self.invoices._match(conn, book["id"], rows)
+        payments = payment_invoice_numbers(conn, book["id"])
         accounts = {
             row["code"]: row["name"]
             for row in conn.execute(
@@ -1594,13 +1701,28 @@ class AutomationService:
                         "amount": _money(total),
                     }
                 )
-            if missing:
-                reason = {
-                    "code": "account_mapping_missing",
-                    "message": "科目映射缺失或已停用：" + "、".join(missing),
-                }
+            overlap = normalize_tax_id(row.get("number")) in payments
+            if missing or overlap:
+                reason = (
+                    {
+                        "code": "payment_overlap",
+                        "message": "付款台账已有此发票号，请核对原业务，勿重复挂账",
+                    }
+                    if overlap
+                    else {
+                        "code": "account_mapping_missing",
+                        "message": "科目映射缺失或已停用：" + "、".join(missing),
+                    }
+                )
                 state_hash = _short(
-                    _json({"invoice": invoice_brief, "mapping": mapping, "missing": missing}),
+                    _json(
+                        {
+                            "invoice": invoice_brief,
+                            "mapping": mapping,
+                            "missing": missing,
+                            **({"payment_overlap": True} if overlap else {}),
+                        }
+                    ),
                     16,
                 )
                 items.append(
@@ -1613,7 +1735,7 @@ class AutomationService:
                         "confidence": 0.3,
                         "confidence_band": "low",
                         "level": "L2",
-                        "title": f"发票 {row.get('number') or line} 转凭证建议转人工：科目映射缺失"[
+                        "title": f"发票 {row.get('number') or line} 转凭证建议转人工：{reason['message']}"[
                             :200
                         ],
                         "source_ref": f"invoice:{batch_id}:{line}"[:200],
@@ -1625,7 +1747,9 @@ class AutomationService:
                             "missing_accounts": missing,
                             "accrual": None,
                             "reasons": [reason],
-                            "note": "不自动生成凭证；由人工补全科目映射后处理",
+                            "note": reason["message"]
+                            if overlap
+                            else "不自动生成凭证；由人工补全科目映射后处理",
                         },
                         "evidence": {
                             "rule_id": "invoice-standard-mapping.v1",
@@ -1638,7 +1762,9 @@ class AutomationService:
                             "accounts_checked": required,
                             "missing_accounts": missing,
                             "invoice": invoice_brief,
-                            "policy": "固定科目映射；映射缺失不猜测科目，转人工",
+                            "policy": "相同发票号需人工确认"
+                            if overlap
+                            else "固定科目映射；映射缺失不猜测科目，转人工",
                         },
                         "reasons": [reason],
                         "exception": {
@@ -1842,6 +1968,13 @@ class AutomationService:
                     "该建议上次确认失败，系统不会自动重发；请人工核对原始业务或重新运行任务生成新建议后再操作",
                     409,
                 )
+            if book["period_status"] != "open":
+                raise AccountingError("账期已关闭，请人工核对", 409)
+            if source == "L3_whitelist":
+                from .followups import validate_auto
+
+                validate_auto(conn, self, book, row)
+                draft_control.validate(conn, actor, book, row)
             if attempt is None:
                 if row["status"] != "suggested":
                     raise AccountingError(
@@ -1911,6 +2044,26 @@ class AutomationService:
                     note="恢复上次中断的确认尝试（幂等重放业务动作）",
                     payload={"attempt_id": attempt["id"], "source": source},
                 )
+            if plan["mode"] == "document":
+                from .followups import recheck_document
+
+                recheck_document(conn, self, book, row)
+                # Keep the attempt, draft and outcome under the same company fence.
+                if draft_control.duplicate(conn, book, row["source_ref"], exclude=suggestion_id):
+                    raise AccountingError("此来源已有单据，请核对原单", 409)
+                detail = self.documents._insert_draft(conn, actor, book, plan["create"])
+                draft_control.link(conn, actor, book, row, detail)
+                result = {
+                    "document_id": detail["id"],
+                    "document_no": detail["document_no"],
+                    "document_type": detail["document_type"],
+                    "status": detail["status"],
+                    "version": detail["version"],
+                    "recovered": False,
+                }
+                return self._finalize_success(
+                    conn, actor, book, row, result, at, source=source, note=note
+                )
         attempt_id = plan["attempt_id"]
         if plan["mode"] == "accept":
             payload = plan["payload"]
@@ -1920,21 +2073,6 @@ class AutomationService:
                 "receipt_record_id": payload.get("receipt_record_id"),
                 "statement_line_id": payload.get("statement_line_id"),
                 "message": "已接受匹配/核销建议；本系统不执行自动核销，实际核销需由有权人在连接器匹配与账务流程中人工完成",
-            }
-        elif plan["mode"] == "document":
-            try:
-                detail = self.documents.create(actor, book_id, plan["create"])
-            except Exception as error:
-                return self._finalize_failure(
-                    actor, book_id, suggestion_id, error, source=source, note=note
-                )
-            result = {
-                "document_id": detail.get("id"),
-                "document_no": detail.get("document_no"),
-                "document_type": detail.get("document_type"),
-                "status": detail.get("status"),
-                "version": detail.get("version"),
-                "recovered": False,
             }
         elif plan["mode"] == "invoice":
             request = InvoiceAccrualRequest(
@@ -2011,6 +2149,10 @@ class AutomationService:
         fresh = conn.execute(
             "SELECT * FROM automation_suggestions WHERE id=?", (row["id"],)
         ).fetchone()
+        if row["level"] == "L3":
+            from .followups import finish_auto
+
+            finish_auto(conn, self, fresh, at)
         return self._detail(conn, fresh)
 
     def _finalize_failure(self, actor, book_id, suggestion_id, error, *, source, note):
@@ -2159,6 +2301,9 @@ class AutomationService:
                 (book["firm_id"], book["company_id"], book_id),
             ).fetchall()
             settings_row = self._settings_row(conn, book_id)
+            current = draft_control.describe(
+                conn, actor, book, self._settings_view(settings_row, book_id)
+            )
         by_task = {}
         total = 0
         auto = 0
@@ -2225,10 +2370,8 @@ class AutomationService:
             },
             "settings": {
                 "default_level": "L2",
-                "l3_enabled": bool(settings_row["l3_enabled"]) if settings_row else False,
-                "l3_whitelist": json.loads(settings_row["l3_whitelist_json"])
-                if settings_row
-                else [],
+                "l3_enabled": current["l3_enabled"],
+                "l3_whitelist": current["l3_whitelist"],
             },
             "definitions": {
                 "auto_suggest": "规则置信度达到阈值且证据完整、无歧义、通过模板/科目/期间校验的待确认建议",

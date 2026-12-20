@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 from ..accounting.access import AccessControl
 from ..accounting.domain import AccountingError
+from ..accounting.queries import inactive_source_sql
 from ..reports.service import ReportService
 
 STANDARD_LABELS = {
@@ -143,9 +144,10 @@ class FirmInsightsService:
                 "AND a.state='accepted') GROUP BY r.book_id",
                 (actor.firm_id, period),
             )
+            inactive = inactive_source_sql(self.db.dialect)
             sources_by_book = grouped(
                 "SELECT s.book_id,COUNT(*) AS count FROM sources s JOIN books b ON b.id=s.book_id "
-                "WHERE b.firm_id=? AND b.period=? GROUP BY s.book_id",
+                f"WHERE b.firm_id=? AND b.period=? AND NOT ({inactive}) GROUP BY s.book_id",
                 (actor.firm_id, period),
             )
             draft_stats = {
@@ -160,7 +162,8 @@ class FirmInsightsService:
                     "COUNT(*) AS total_count,"
                     "SUM(CASE WHEN d.status='exported' THEN 1 ELSE 0 END) AS exported_count "
                     "FROM drafts d JOIN books b ON b.id=d.book_id "
-                    "WHERE b.firm_id=? AND b.period=? GROUP BY d.book_id",
+                    "JOIN sources s ON s.book_id=d.book_id AND s.id=d.source_id "
+                    f"WHERE b.firm_id=? AND b.period=? AND NOT ({inactive}) GROUP BY d.book_id",
                     (actor.firm_id, period),
                 ).fetchall()
             }
@@ -685,14 +688,19 @@ class FirmInsightsService:
             items, sources, materials, drafts, reviewed = [], {}, {}, {}, set()
             if allowed:
                 marks = ",".join("?" for _ in allowed)
+                inactive = inactive_source_sql(self.db.dialect)
+                active_drafts = (
+                    "FROM drafts d JOIN sources s ON s.book_id=d.book_id AND s.id=d.source_id "
+                    f"WHERE d.book_id=b.id AND NOT ({inactive})"
+                )
                 rows = conn.execute(
                     "SELECT b.id AS book_id,b.name AS book_name,b.company_id,c.name AS company_name,b.period,"
                     "COALESCE(p.status,'open') AS period_status, "
-                    "(SELECT COUNT(*) FROM sources s WHERE s.book_id=b.id) AS sources, "
+                    f"(SELECT COUNT(*) FROM sources s WHERE s.book_id=b.id AND NOT ({inactive})) AS sources, "
                     "(SELECT COUNT(*) FROM material_requests r WHERE r.book_id=b.id AND r.firm_id=b.firm_id AND r.period=b.period AND r.required=1 "
                     "AND NOT EXISTS (SELECT 1 FROM material_request_actions a WHERE a.request_id=r.id AND a.state='accepted')) AS materials, "
-                    "(SELECT COUNT(*) FROM drafts d WHERE d.book_id=b.id AND d.status='draft') AS pending, "
-                    "(SELECT COUNT(*) FROM drafts d WHERE d.book_id=b.id) AS total, "
+                    f"(SELECT COUNT(*) {active_drafts} AND d.status='draft') AS pending, "
+                    f"(SELECT COUNT(*) {active_drafts}) AS total, "
                     "(SELECT rr.status FROM report_runs rr WHERE rr.book_id=b.id AND rr.period=b.period "
                     "AND rr.status IN ('reviewed','published') ORDER BY rr.version DESC LIMIT 1) AS report_status, "
                     "sp.due_on,u.name AS lead_name "

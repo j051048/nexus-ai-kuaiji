@@ -5,7 +5,19 @@
  * 不生成或伪造回执；模板行金额来自已复核底稿的确定性汇总；政策问答只引用
  * 本政策库条目并给出处，缺依据明确拒答，模型不选择税率、不编造政策、不计算税额。
  */
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import {
+  TaxHandlingRows,
+  TaxStageAction,
+  handlingLabel,
+  isCurrentTaxScope,
+  type TaxTarget,
+  type TaxFactKind,
+  type TaxFacts,
+  type TaxFactStage,
+  type TaxFactReceipt,
+  type OpenTax,
+} from './TaxHandling';
 import { api, errorMessage } from './api';
 import {
   basisStatusLabels,
@@ -66,7 +78,21 @@ function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
 }
 
+const Workpaper = lazy(() =>
+  import('./TaxWorkpaperPanel').then((m) => ({ default: m.TaxWorkpaperPanel })),
+);
+const Filing = lazy(() =>
+  import('./TaxFilingRecords').then((m) => ({ default: m.TaxFilingRecords })),
+);
+const StampDuty = lazy(() =>
+  import('./StampDutyWorkbench').then((m) => ({ default: m.StampDutyWorkbench })),
+);
+const Accrual = lazy(() =>
+  import('./TaxAccrualPanel').then((m) => ({ default: m.TaxAccrualPanel })),
+);
+
 type TaxTab =
+  | TaxTarget['tab']
   | 'overview'
   | 'templates'
   | 'bases'
@@ -140,9 +166,28 @@ interface PanelProps {
   canManage: boolean;
   canEdit: boolean;
   canReview: boolean;
+  target?: TaxTarget;
+  openTax: OpenTax;
 }
 
-function OverviewPanel({ session, bookId, book }: PanelProps & { book: Book }) {
+function useTaxFacts(session: Session, book: Book, revision = 0) {
+  return useLoad(
+    async (signal) => {
+      const result = await api<TaxFacts>(
+        '/tax-workbench/facts?' + taxQuery({ book_id: book.id }),
+        session,
+        { signal, force: true },
+      );
+      if (!isCurrentTaxScope(result, book))
+        throw new Error('税务资料与当前账套期间不符，请重新读取。');
+      return result;
+    },
+    [session, book.id, book.company_id, book.period, revision],
+  );
+}
+
+function OverviewPanel({ session, bookId, book, ...access }: PanelProps & { book: Book }) {
+  const facts = useTaxFacts(session, book);
   const overview = useLoad(
     (signal) =>
       api<TaxOverview>(`/tax-workbench/overview?${taxQuery({ book_id: bookId })}`, session, {
@@ -159,10 +204,29 @@ function OverviewPanel({ session, bookId, book }: PanelProps & { book: Book }) {
           {overview.error}
         </div>
       ) : null}
-      <p className="dw-sub">
-        当前账套期间 {book.period}
-        ；总览只读汇总模板、生效口径、最新申报表与差异复算，申报状态恒为未报送。
-      </p>
+      <section className="lw-section" aria-label="本期税务办理">
+        <div className="lw-section-head">
+          <h3>本期税务办理 · {book.period}</h3>
+          <button
+            type="button"
+            className="button secondary"
+            disabled={facts.loading}
+            onClick={() => {
+              facts.reload();
+              overview.reload();
+            }}
+          >
+            刷新办理状态
+          </button>
+        </div>
+        {facts.error ? (
+          <p role="alert">未检查 · {facts.error}</p>
+        ) : facts.loading || !facts.data ? (
+          <p role="status">正在核对本期资料…</p>
+        ) : (
+          <TaxHandlingRows {...access} session={session} facts={facts.data} />
+        )}
+      </section>
       {!data ? (
         <p className="tw-empty">{overview.loading ? '加载中…' : '暂无总览数据。'}</p>
       ) : (
@@ -224,21 +288,10 @@ function OverviewPanel({ session, bookId, book }: PanelProps & { book: Book }) {
                     <span>底稿 v{item.workpaper_version}</span>
                     <span>口径 v{item.basis_version_no}</span>
                     <span>模板 v{item.template_version_no}</span>
-                    <span>申报状态：未报送</span>
                   </li>
                 ))}
               </ul>
             )}
-          </div>
-          <div className="lw-section">
-            <div className="lw-section-head">
-              <h3>边界声明</h3>
-            </div>
-            <ul className="tw-boundary-list">
-              {Object.entries(data.boundary).map(([key, value]) => (
-                <li key={key}>{value}</li>
-              ))}
-            </ul>
           </div>
         </>
       )}
@@ -763,7 +816,14 @@ function BasesPanel({ session, bookId, canManage }: PanelProps) {
   );
 }
 
-function ReturnsPanel({ session, bookId, book, canEdit, canReview }: PanelProps & { book: Book }) {
+function ReturnsPanel({
+  session,
+  bookId,
+  book,
+  canEdit,
+  canReview,
+  target,
+}: PanelProps & { book: Book }) {
   const [revision, setRevision] = useState(0);
   const returns = useLoad(
     (signal) =>
@@ -777,10 +837,10 @@ function ReturnsPanel({ session, bookId, book, canEdit, canReview }: PanelProps 
       ),
     [session, bookId, revision],
   );
-  const [taxKind, setTaxKind] = useState<TaxKind>('vat');
+  const [taxKind, setTaxKind] = useState<TaxKind>(target?.kind === 'surtax' ? 'surtax' : 'vat');
   const [period, setPeriod] = useState(book.period);
   const [reason, setReason] = useState('');
-  const [selectedId, setSelectedId] = useState('');
+  const [selectedId, setSelectedId] = useState(target?.returnId ?? '');
   const [confirmNote, setConfirmNote] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -806,7 +866,7 @@ function ReturnsPanel({ session, bookId, book, canEdit, canReview }: PanelProps 
       });
       setSelectedId(result.return.id);
       setNotice(
-        `申报表草稿 v${result.return.version_no} 已生成：合计 ${result.return.total}（底稿 v${result.return.workpaper_version} · 口径 v${result.return.basis_version_no} · 模板 v${result.return.template_version_no}）。确认前不视为已复核，系统不代申报。`,
+        `申报表草稿 v${result.return.version_no} 已生成：合计 ${result.return.total}（底稿 v${result.return.workpaper_version} · 口径 v${result.return.basis_version_no} · 模板 v${result.return.template_version_no}）。请交另一位复核人确认。`,
       );
       setReason('');
       setRevision((value) => value + 1);
@@ -840,7 +900,7 @@ function ReturnsPanel({ session, bookId, book, canEdit, canReview }: PanelProps 
         },
       );
       setNotice(
-        `申报表 v${result.return.version_no} 已完成本地独立确认（确认人 ${result.return.confirmed_by ?? '—'}）。申报状态仍为未报送，系统不自动申报、不生成回执。`,
+        `申报表 v${result.return.version_no} 已完成本地独立确认（确认人 ${result.return.confirmed_by ?? '—'}）。外部办理进度请查总览。`,
       );
       setConfirmed(false);
       setConfirmNote('');
@@ -941,7 +1001,6 @@ function ReturnsPanel({ session, bookId, book, canEdit, canReview }: PanelProps 
                 <span>底稿 v{item.workpaper_version}</span>
                 <span>口径 v{item.basis_version_no}</span>
                 <span>模板 v{item.template_version_no}</span>
-                <span>申报状态：未报送</span>
               </li>
             ))}
           </ul>
@@ -1004,8 +1063,10 @@ function ReturnsPanel({ session, bookId, book, canEdit, canReview }: PanelProps 
           {selected.confirmed ? (
             <p className="dw-sub">
               本地确认：{selected.confirmed_by ?? '—'} 于 {selected.confirmed_at ?? '—'}；说明：
-              {selected.confirm_note || '—'}。申报状态：未报送（系统不连接电子税局、不自动申报）。
+              {selected.confirm_note || '—'}。外部办理进度请查总览。
             </p>
+          ) : selected.created_by === session.user_id ? (
+            <p className="tw-action-note">本表由你编制，请交另一位复核人确认。</p>
           ) : (
             <>
               <div className="tw-form-grid">
@@ -1048,7 +1109,7 @@ function ReturnsPanel({ session, bookId, book, canEdit, canReview }: PanelProps 
   );
 }
 
-function ReceiptsPanel({ session, bookId, canEdit }: PanelProps) {
+function ReceiptsPanel({ session, bookId, canEdit, target }: PanelProps) {
   const [revision, setRevision] = useState(0);
   const returns = useLoad(
     (signal) =>
@@ -1077,8 +1138,8 @@ function ReceiptsPanel({ session, bookId, canEdit }: PanelProps) {
       ),
     [session, bookId, revision],
   );
-  const [returnId, setReturnId] = useState('');
-  const [receiptType, setReceiptType] = useState<ReceiptType>('filing');
+  const [returnId, setReturnId] = useState(target?.returnId ?? '');
+  const [receiptType, setReceiptType] = useState<ReceiptType>(target?.receiptType ?? 'filing');
   const [externalRef, setExternalRef] = useState('');
   const [occurredAt, setOccurredAt] = useState('');
   const [amount, setAmount] = useState('');
@@ -1114,7 +1175,7 @@ function ReceiptsPanel({ session, bookId, canEdit }: PanelProps) {
         },
       });
       setNotice(
-        `已登记${result.receipt.receipt_type_label}（编号 ${result.receipt.external_ref}，金额 ${result.receipt.amount}，来源 ${result.receipt.source}）；仅登记人工取得的回执，系统不代申报、不生成回执。`,
+        `已登记${result.receipt.receipt_type_label}（编号 ${result.receipt.external_ref}，金额 ${result.receipt.amount}，来源 ${result.receipt.source}），请交另一位复核人核验。`,
       );
       setExternalRef('');
       setAmount('');
@@ -1389,75 +1450,6 @@ function ReceiptsPanel({ session, bookId, canEdit }: PanelProps) {
   );
 }
 
-interface TaxFactStage {
-  key: string;
-  label: string;
-  status: string;
-  done: boolean;
-  evidence_source: string;
-  evidence: string;
-  reason: string;
-  action?: { permission: string; tab: string; label: string };
-}
-
-interface TaxFactReceipt {
-  id: string;
-  return_id: string;
-  return_version_no: number;
-  receipt_type: ReceiptType;
-  external_ref: string;
-  occurred_at: string;
-  amount: string;
-  amount_cents: number;
-  note: string;
-  source: string;
-}
-
-interface TaxFactKind {
-  kind: TaxKind;
-  label: string;
-  supported: boolean;
-  supported_items: string[];
-  pending_manual: string[];
-  stages: Record<string, TaxFactStage>;
-  stage_order: string[];
-  receipts: TaxFactReceipt[];
-  local_confirmed: boolean;
-  external_verified: boolean;
-  external_state: string;
-  external_state_label: string;
-  external_reason: string;
-  filing_state_label: string;
-  paid_state: string;
-  paid_state_label: string;
-  registered_paid_cents: number;
-  verified_paid_cents: number;
-  latest_valid: unknown[];
-  evidence_sources: unknown[];
-}
-
-interface TaxFacts {
-  book_id: string;
-  company_id: string;
-  period: string;
-  as_of: string;
-  boundary: Record<string, string>;
-  auto_filing: boolean;
-  auto_payment: boolean;
-  stages: { key: string; label: string }[];
-  kinds: Record<string, TaxFactKind>;
-  summary: {
-    external_verified_kinds: string[];
-    local_confirmed_only_kinds: string[];
-    not_confirmed_kinds: string[];
-    external_filing_verified: boolean;
-    pending_manual_kinds: string[];
-    supported_kinds: string[];
-    auto_filing: boolean;
-    auto_payment: boolean;
-  };
-}
-
 function FundSourcePanel({
   session,
   bookId,
@@ -1569,7 +1561,15 @@ function FundSourcePanel({
   );
 }
 
-function FactsPanel({ session, bookId, canReview }: PanelProps) {
+function FactsPanel({
+  session,
+  bookId,
+  canReview,
+  canEdit,
+  openTax,
+  target,
+  book,
+}: PanelProps & { book: Book }) {
   const [revision, setRevision] = useState(0);
   const [investigatingKind, setInvestigatingKind] = useState('');
   const [note, setNote] = useState('');
@@ -1581,14 +1581,12 @@ function FactsPanel({ session, bookId, canReview }: PanelProps) {
     kind: TaxFactKind;
     receipt: TaxFactReceipt;
   } | null>(null);
-  const facts = useLoad(
-    (signal) =>
-      api<TaxFacts>(`/tax-workbench/facts?${taxQuery({ book_id: bookId })}`, session, {
-        signal,
-        force: true,
-      }),
-    [session, bookId, revision],
-  );
+  const facts = useTaxFacts(session, book, revision);
+  useEffect(() => {
+    if (target?.receiptType && facts.data && !facts.loading) {
+      document.getElementById('verify-' + target.kind)?.scrollIntoView({ block: 'start' });
+    }
+  }, [target, facts.loading, facts.data]);
 
   const verifyReceipt = async (
     kind: TaxFactKind,
@@ -1666,7 +1664,7 @@ function FactsPanel({ session, bookId, canReview }: PanelProps) {
     <div className="lw-stack">
       <div className="lw-section">
         <div className="lw-section-head">
-          <h3>税款事实与外部证据（OPT08）</h3>
+          <h3>税款事实与外部证据</h3>
         </div>
         <p className="tw-hint">
           区分计算、复核、本地表确认、人工申报登记、外部回执核验、缴款登记与资金核验；仅本地确认或仅登记回执不等同于已申报/已缴款，必须由独立复核人人工核验后，其他页面与本工作台才显示为已核验。
@@ -1682,7 +1680,11 @@ function FactsPanel({ session, bookId, canReview }: PanelProps) {
           </div>
         ) : null}
         {notice ? <div className="dw-notice tw-ok">{notice}</div> : null}
-        {!facts.data ? (
+        {facts.error ? (
+          <button type="button" className="button secondary" onClick={facts.reload}>
+            未检查，重新读取
+          </button>
+        ) : !facts.data || facts.loading ? (
           <p className="tw-empty">加载中…</p>
         ) : sourceView ? (
           <FundSourcePanel
@@ -1700,214 +1702,235 @@ function FactsPanel({ session, bookId, canReview }: PanelProps) {
               {facts.data.summary.external_filing_verified
                 ? '增值税与附加税均已核验'
                 : '尚未全部核验'}
-              ；仅本地确认：{facts.data.summary.local_confirmed_only_kinds.join('、') || '无'}
-              ；待人工事项税种：{facts.data.summary.pending_manual_kinds.join('、') || '无'}
             </p>
-            {Object.values(facts.data.kinds).map((kind) => (
-              <div key={kind.kind} className="lw-section" data-tax-fact-kind={kind.kind}>
-                <div className="lw-section-head">
-                  <h4>{kind.label}</h4>
-                  <Tag
-                    tone={
-                      kind.external_verified ? 'ok' : kind.local_confirmed ? 'pending' : 'muted'
-                    }
-                  >
-                    {kind.external_state_label}
-                  </Tag>
-                  <Tag tone={kind.supported ? 'ok' : 'pending'}>
-                    {kind.supported ? '系统支持部分环节' : '仅支持待人工清单'}
-                  </Tag>
-                  <Tag
-                    tone={
-                      kind.paid_state === 'paid_verified' || kind.paid_state === 'not_required'
-                        ? 'ok'
-                        : kind.paid_state === 'paid_unverified' || kind.paid_state === 'partial'
-                          ? 'pending'
-                          : 'muted'
-                    }
-                  >
-                    {kind.paid_state_label}
-                  </Tag>
-                </div>
-                {kind.external_reason ? <p className="tw-hint">{kind.external_reason}</p> : null}
-                <div className="tw-row tw-investigation-entry">
-                  <button
-                    type="button"
-                    className="button secondary"
-                    aria-expanded={investigatingKind === kind.kind}
-                    onClick={() =>
-                      setInvestigatingKind((current) => (current === kind.kind ? '' : kind.kind))
-                    }
-                  >
-                    {investigatingKind === kind.kind
-                      ? `收起${kind.label}缺件调查`
-                      : `发起${kind.label}缺件调查`}
-                  </button>
-                  <span className="tw-hint">
-                    只读定位当前税种的缺件阶段、待人工事项与外部回执证据；不连接税局、不代申报、不代缴款，任何写入须人工确认。
-                  </span>
-                </div>
-                {investigatingKind === kind.kind ? (
-                  <BusinessInvestigationPanel
-                    key={`${session.scope_key}:${bookId}:${factPeriod}:${kind.kind}`}
-                    session={session}
-                    bookId={bookId}
-                    period={factPeriod}
-                    initialKind="tax_missing"
-                    initialTargetId={kind.kind}
-                    allowedKinds={['tax_missing']}
-                    targetLabel={`${kind.label}（${factPeriod}）`}
-                    autoStart
-                    embedded
-                    onClose={() => setInvestigatingKind('')}
-                    onReturn={() => setInvestigatingKind('')}
-                    onConfirmed={() => undefined}
-                  />
-                ) : null}
-                <ul className="tw-list">
-                  {(kind.stage_order.length > 0
-                    ? kind.stage_order
-                        .map((key) => kind.stages[key])
-                        .filter((stage): stage is TaxFactStage => Boolean(stage))
-                    : Object.values(kind.stages)
-                  ).map((stage) => (
-                    <li key={stage.key} className="tw-row tw-row-block">
-                      <div className="tw-row-head">
-                        <Tag
-                          tone={
-                            stage.done ? 'ok' : stage.status === 'blocked' ? 'danger' : 'pending'
-                          }
-                        >
-                          {stage.done ? '已完成' : stage.status === 'blocked' ? '阻断' : '待办理'}
-                        </Tag>
-                        <span>{stage.label}</span>
-                        {stage.evidence_source ? (
-                          <span>证据来源：{stage.evidence_source}</span>
-                        ) : null}
-                      </div>
-                      {stage.evidence ? <span>证据：{stage.evidence}</span> : null}
-                      {stage.reason ? <span className="dw-sub">{stage.reason}</span> : null}
-                      {stage.action ? (
-                        <span className="dw-sub">
-                          可办理：{stage.action.label}（权限 {stage.action.permission}，入口{' '}
-                          {stage.action.tab}）
-                        </span>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-                <p className="tw-hint">
-                  已支持：{kind.supported_items.join('；') || '无'}；待人工：
-                  {kind.pending_manual.length > 0 ? kind.pending_manual.join('；') : '无'}
-                </p>
-                <p className="tw-hint">
-                  已登记缴款 {kind.registered_paid_cents} 分 · 已核验缴款 {kind.verified_paid_cents}{' '}
-                  分
-                </p>
-                {kind.receipts.length > 0 ? (
-                  <div className="lw-section">
-                    <div className="lw-section-head">
-                      <h5>回执人工核验</h5>
-                    </div>
-                    <div className="tw-row">
-                      <label className="dw-field">
-                        <span>核验说明（可选）</span>
-                        <input
-                          value={note}
-                          maxLength={500}
-                          onChange={(event) => setNote(event.target.value)}
-                          placeholder="记录人工核对虚构回执的要点"
-                        />
-                      </label>
-                    </div>
-                    <ul className="tw-list">
-                      {kind.receipts.map((receipt) => (
-                        <li key={receipt.id} className="tw-row tw-row-block">
-                          <div className="tw-row-head">
-                            <Tag tone={receipt.receipt_type === 'filing' ? 'ok' : 'pending'}>
-                              {receiptTypeLabels[receipt.receipt_type]}
-                            </Tag>
-                            <span>编号 {receipt.external_ref}</span>
-                            <span>日期 {receipt.occurred_at}</span>
-                            <span>金额 {receipt.amount}</span>
-                            <span>来源 {receipt.source}</span>
-                          </div>
-                          {receipt.receipt_type === 'payment' ? (
-                            <div className="tw-row">
-                              <button
-                                type="button"
-                                className="button secondary"
-                                onClick={() => setSourceView({ kind, receipt })}
-                              >
-                                核对原流水（直达）
-                              </button>
-                              <span className="tw-hint">
-                                从缴款回执差异直达本期银行原流水，核对方向与金额后返回清单；不自动改流水、不自动核验。
-                              </span>
-                            </div>
-                          ) : null}
-                          {receipt.receipt_type === 'payment' && bankLines[receipt.id] ? (
-                            <span className="dw-sub">已选流水：{bankLines[receipt.id]}</span>
-                          ) : null}
-                          {canReview ? (
-                            <div className="tw-row">
-                              <button
-                                type="button"
-                                className="dw-btn"
-                                disabled={busy}
-                                onClick={() => void verifyReceipt(kind, receipt, 'verified')}
-                              >
-                                核验通过
-                              </button>
-                              <button
-                                type="button"
-                                className="dw-btn"
-                                disabled={busy}
-                                onClick={() => void verifyReceipt(kind, receipt, 'rejected')}
-                              >
-                                核验不通过
-                              </button>
-                              {receipt.receipt_type === 'payment' ? (
-                                <>
-                                  <label className="dw-field">
-                                    <span>银行流水行编号</span>
-                                    <input
-                                      value={bankLines[receipt.id] ?? ''}
-                                      onChange={(event) =>
-                                        setBankLines((current) => ({
-                                          ...current,
-                                          [receipt.id]: event.target.value,
-                                        }))
-                                      }
-                                      placeholder="支出方向（负数）银行流水行 ID，可先点“核对原流水（直达）”选择"
-                                    />
-                                  </label>
-                                  <button
-                                    type="button"
-                                    className="dw-btn"
-                                    disabled={busy}
-                                    onClick={() => void verifyFund(kind, receipt)}
-                                  >
-                                    核验资金到账
-                                  </button>
-                                  <span className="tw-hint">
-                                    仅支出方向（负数）且金额一致、未被其他回执占用的原流水可核验缴款；收入方向（正数）不能证明缴款，系统不自动改流水、不自动核验。
-                                  </span>
-                                </>
-                              ) : null}
-                            </div>
-                          ) : (
-                            <span className="dw-sub">
-                              当前账号无独立复核权限，仅可查看已核验结果。
-                            </span>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
+            {Object.values(facts.data.kinds)
+              .filter((kind) => !target || target.kind === kind.kind)
+              .map((kind) => (
+                <div key={kind.kind} className="lw-section" data-tax-fact-kind={kind.kind}>
+                  <div className="lw-section-head">
+                    <h4>{kind.label}</h4>
+                    <Tag
+                      tone={
+                        kind.external_verified ? 'ok' : kind.local_confirmed ? 'pending' : 'muted'
+                      }
+                    >
+                      {handlingLabel(kind)}
+                    </Tag>
+                    <Tag tone={kind.supported ? 'ok' : 'pending'}>
+                      {kind.supported ? '系统支持部分环节' : '仅支持待人工清单'}
+                    </Tag>
+                    <Tag
+                      tone={
+                        kind.paid_state === 'paid_verified' || kind.paid_state === 'not_required'
+                          ? 'ok'
+                          : kind.paid_state === 'paid_unverified' || kind.paid_state === 'partial'
+                            ? 'pending'
+                            : 'muted'
+                      }
+                    >
+                      {kind.paid_state_label}
+                    </Tag>
                   </div>
-                ) : null}
-              </div>
-            ))}
+                  {kind.external_reason ? <p className="tw-hint">{kind.external_reason}</p> : null}
+                  <div className="tw-row tw-investigation-entry">
+                    <button
+                      type="button"
+                      className="button secondary"
+                      aria-expanded={investigatingKind === kind.kind}
+                      onClick={() =>
+                        setInvestigatingKind((current) => (current === kind.kind ? '' : kind.kind))
+                      }
+                    >
+                      {investigatingKind === kind.kind
+                        ? `收起${kind.label}缺件调查`
+                        : `发起${kind.label}缺件调查`}
+                    </button>
+                    <span className="tw-hint">查找缺少的资料和办理依据，本次调查只读。</span>
+                  </div>
+                  {investigatingKind === kind.kind ? (
+                    <BusinessInvestigationPanel
+                      key={`${session.scope_key}:${bookId}:${factPeriod}:${kind.kind}`}
+                      session={session}
+                      bookId={bookId}
+                      period={factPeriod}
+                      initialKind="tax_missing"
+                      initialTargetId={kind.kind}
+                      allowedKinds={['tax_missing']}
+                      targetLabel={`${kind.label}（${factPeriod}）`}
+                      autoStart
+                      embedded
+                      onClose={() => setInvestigatingKind('')}
+                      onReturn={() => setInvestigatingKind('')}
+                      onConfirmed={() => undefined}
+                    />
+                  ) : null}
+                  <ul className="tw-list">
+                    {(kind.stage_order.length > 0
+                      ? kind.stage_order
+                          .map((key) => kind.stages[key])
+                          .filter((stage): stage is TaxFactStage => Boolean(stage))
+                      : Object.values(kind.stages)
+                    ).map((stage) => (
+                      <li key={stage.key} className="tw-row tw-row-block">
+                        <div className="tw-row-head">
+                          <Tag
+                            tone={
+                              stage.done ? 'ok' : stage.status === 'blocked' ? 'danger' : 'pending'
+                            }
+                          >
+                            {stage.done
+                              ? '已完成'
+                              : stage.status === 'not_applicable'
+                                ? '不适用'
+                                : stage.status === 'blocked'
+                                  ? '待核对'
+                                  : '待办理'}
+                          </Tag>
+                          <span>{stage.label}</span>
+                          {stage.evidence_source ? (
+                            <details>
+                              <summary>证据编号</summary>
+                              <code>{stage.evidence_source}</code>
+                            </details>
+                          ) : null}
+                        </div>
+                        {stage.evidence ? <span>证据：{stage.evidence}</span> : null}
+                        {stage.reason ? (
+                          <span className="tw-action-note">{stage.reason}</span>
+                        ) : null}
+                        <TaxStageAction
+                          fact={kind}
+                          stage={stage}
+                          session={session}
+                          canEdit={canEdit}
+                          canReview={canReview}
+                          openTax={openTax}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="tw-hint">
+                    待人工：{kind.pending_manual.length > 0 ? kind.pending_manual.join('；') : '无'}
+                  </p>
+                  <p className="tw-hint">
+                    已登记缴款 {kind.registered_paid_cents} 分 · 已核验缴款{' '}
+                    {kind.verified_paid_cents} 分
+                  </p>
+                  {kind.supported && kind.receipts.length > 0 ? (
+                    <div className="lw-section">
+                      <div className="lw-section-head" id={'verify-' + kind.kind}>
+                        <h5>回执人工核验</h5>
+                      </div>
+                      <div className="tw-row">
+                        <label className="dw-field">
+                          <span>核验说明（可选）</span>
+                          <input
+                            value={note}
+                            maxLength={500}
+                            onChange={(event) => setNote(event.target.value)}
+                            placeholder="记录核对要点"
+                          />
+                        </label>
+                      </div>
+                      <ul className="tw-list">
+                        {kind.receipts.map((receipt) => (
+                          <li key={receipt.id} className="tw-row tw-row-block">
+                            <div className="tw-row-head">
+                              <Tag tone={receipt.receipt_type === 'filing' ? 'ok' : 'pending'}>
+                                {receiptTypeLabels[receipt.receipt_type]}
+                              </Tag>
+                              <span>编号 {receipt.external_ref}</span>
+                              <span>日期 {receipt.occurred_at}</span>
+                              <span>金额 {receipt.amount}</span>
+                              <span>来源 {receipt.source}</span>
+                            </div>
+                            {receipt.receipt_type === 'payment' ? (
+                              <div className="tw-row">
+                                <button
+                                  type="button"
+                                  className="button secondary"
+                                  onClick={() => setSourceView({ kind, receipt })}
+                                >
+                                  核对原流水（直达）
+                                </button>
+                                <span className="tw-hint">
+                                  从缴款回执差异直达本期银行原流水，核对方向与金额后返回清单；不自动改流水、不自动核验。
+                                </span>
+                              </div>
+                            ) : null}
+                            {receipt.receipt_type === 'payment' && bankLines[receipt.id] ? (
+                              <span className="tw-action-note">
+                                已选流水：{bankLines[receipt.id]}
+                              </span>
+                            ) : null}
+                            {receipt.superseded ? (
+                              <span className="tw-action-note">
+                                登记已更正或作废，旧回执仅供查阅。
+                              </span>
+                            ) : receipt.created_by === session.user_id ||
+                              receipt.registered_by === session.user_id ? (
+                              <span className="tw-action-note">
+                                本回执由你登记，请交另一位复核人核验。
+                              </span>
+                            ) : canReview ? (
+                              <div className="tw-row">
+                                <button
+                                  type="button"
+                                  className="button secondary"
+                                  disabled={busy}
+                                  onClick={() => void verifyReceipt(kind, receipt, 'verified')}
+                                >
+                                  核验通过
+                                </button>
+                                <button
+                                  type="button"
+                                  className="button secondary"
+                                  disabled={busy}
+                                  onClick={() => void verifyReceipt(kind, receipt, 'rejected')}
+                                >
+                                  核验不通过
+                                </button>
+                                {receipt.receipt_type === 'payment' ? (
+                                  <>
+                                    <label className="dw-field">
+                                      <span>银行流水行编号</span>
+                                      <input
+                                        value={bankLines[receipt.id] ?? ''}
+                                        onChange={(event) =>
+                                          setBankLines((current) => ({
+                                            ...current,
+                                            [receipt.id]: event.target.value,
+                                          }))
+                                        }
+                                        placeholder="支出方向（负数）银行流水行 ID，可先点“核对原流水（直达）”选择"
+                                      />
+                                    </label>
+                                    <button
+                                      type="button"
+                                      className="button secondary"
+                                      disabled={busy}
+                                      onClick={() => void verifyFund(kind, receipt)}
+                                    >
+                                      核验资金到账
+                                    </button>
+                                    <span className="tw-hint">
+                                      仅支出方向（负数）且金额一致、未被其他回执占用的原流水可核验缴款；收入方向（正数）不能证明缴款，系统不自动改流水、不自动核验。
+                                    </span>
+                                  </>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <span className="tw-action-note">
+                                当前账号无独立复核权限，仅可查看已核验结果。
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </div>
+              ))}
           </>
         )}
       </div>
@@ -2690,9 +2713,26 @@ export function TaxWorkbench({
   onBookChange: (bookId: string) => void;
 }) {
   const book = books.find((item) => item.id === bookId);
-  const [tab, setTab] = useState<TaxTab>('overview');
+  const scope = JSON.stringify([
+    session.scope_key,
+    session.user_id,
+    bookId,
+    book?.company_id,
+    book?.period,
+  ]);
+  const [view, setView] = useState<{ tab: TaxTab; scope: string; target?: TaxTarget }>({
+    tab: 'overview',
+    scope,
+  });
+  const tab = scope === view.scope ? view.tab : 'overview';
+  const target = scope === view.scope ? view.target : undefined;
+  const openTax: OpenTax = (next) => {
+    setView({ tab: next.tab, scope, target: next });
+  };
   const permissions = book?.permissions;
   const panelProps: PanelProps = {
+    openTax,
+    target,
     session,
     bookId,
     canManage: permissions?.manage === true,
@@ -2704,10 +2744,6 @@ export function TaxWorkbench({
       <div className="ep-head">
         <div>
           <h2>税务工作台与政策库</h2>
-          <p className="dw-sub">
-            E1 模板、申报口径、申报表草稿、回执登记与差异复算；E4 版本化政策库与确定性问答。
-            系统不连接电子税局、不自动申报、不代缴款、不生成或伪造回执；税额仅来自已复核底稿，模型不计算税额。
-          </p>
         </div>
         <label className="dw-field ep-book-select">
           <span>当前账套</span>
@@ -2725,9 +2761,7 @@ export function TaxWorkbench({
         </label>
       </div>
       <div className="tw-boundary" role="note">
-        {taxBoundaryNotes.map((item) => (
-          <span key={item}>{item}</span>
-        ))}
+        <span>{taxBoundaryNotes[0]}</span>
       </div>
       <div className="dw-mode-tabs" role="group" aria-label="税务工作台分区">
         {taxTabs.map((item) => (
@@ -2737,33 +2771,63 @@ export function TaxWorkbench({
             aria-pressed={tab === item.id}
             className={tab === item.id ? 'dw-chip is-active' : 'dw-chip'}
             title={item.hint}
-            onClick={() => setTab(item.id)}
+            onClick={() => setView({ tab: item.id, scope })}
           >
             {item.label}
           </button>
         ))}
       </div>
-      {!book ? (
-        <div className="dw-notice">请选择账套后使用税务工作台。</div>
-      ) : tab === 'overview' ? (
-        <OverviewPanel key={`overview-${book.id}`} {...panelProps} book={book} />
-      ) : tab === 'templates' ? (
-        <TemplatesPanel key={`templates-${book.id}`} {...panelProps} />
-      ) : tab === 'bases' ? (
-        <BasesPanel key={`bases-${book.id}`} {...panelProps} />
-      ) : tab === 'returns' ? (
-        <ReturnsPanel key={`returns-${book.id}`} {...panelProps} book={book} />
-      ) : tab === 'receipts' ? (
-        <ReceiptsPanel key={`receipts-${book.id}`} {...panelProps} />
-      ) : tab === 'facts' ? (
-        <FactsPanel key={`facts-${book.id}`} {...panelProps} />
-      ) : tab === 'variance' ? (
-        <VariancePanel key={`variance-${book.id}`} {...panelProps} />
-      ) : tab === 'policy' ? (
-        <PolicyPanel key={`policy-${book.id}`} {...panelProps} />
-      ) : (
-        <QaPanel key={`qa-${book.id}`} {...panelProps} />
-      )}
+      <Suspense fallback={<p role="status">正在读取税务资料…</p>} key={scope}>
+        {!book ? (
+          <div className="dw-notice">请选择账套后使用税务工作台。</div>
+        ) : tab === 'filing' ? (
+          <div className="tax-workpaper">
+            <Filing
+              session={session}
+              bookId={book.id}
+              period={book.period}
+              initialKind={target?.kind === 'surtax' ? 'surtax' : 'vat'}
+              canRegister={panelProps.canReview}
+            />
+          </div>
+        ) : tab === 'workpaper' && !book.company_id ? (
+          <p role="alert">当前账套缺少所属单位，无法打开底稿。</p>
+        ) : tab === 'workpaper' && book.company_id ? (
+          <Workpaper
+            session={session}
+            companyId={book.company_id}
+            bookId={book.id}
+            period={book.period}
+          />
+        ) : tab === 'stamp_duty' ? (
+          <StampDuty
+            session={session}
+            books={[book]}
+            bookId={book.id}
+            onBookChange={onBookChange}
+          />
+        ) : tab === 'accrual' ? (
+          <Accrual session={session} bookId={book.id} period={book.period} />
+        ) : tab === 'overview' ? (
+          <OverviewPanel key={`overview-${book.id}`} {...panelProps} book={book} />
+        ) : tab === 'templates' ? (
+          <TemplatesPanel key={`templates-${book.id}`} {...panelProps} />
+        ) : tab === 'bases' ? (
+          <BasesPanel key={`bases-${book.id}`} {...panelProps} />
+        ) : tab === 'returns' ? (
+          <ReturnsPanel key={`returns-${book.id}`} {...panelProps} book={book} />
+        ) : tab === 'receipts' ? (
+          <ReceiptsPanel key={`receipts-${book.id}`} {...panelProps} />
+        ) : tab === 'facts' ? (
+          <FactsPanel book={book} key={`facts-${book.id}`} {...panelProps} />
+        ) : tab === 'variance' ? (
+          <VariancePanel key={`variance-${book.id}`} {...panelProps} />
+        ) : tab === 'policy' ? (
+          <PolicyPanel key={`policy-${book.id}`} {...panelProps} />
+        ) : (
+          <QaPanel key={`qa-${book.id}`} {...panelProps} />
+        )}
+      </Suspense>
     </div>
   );
 }

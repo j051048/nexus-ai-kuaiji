@@ -223,7 +223,7 @@
   .desk-shell .role-workbench .rw-head h1 {
     font-size: 18px;
   }
-  .desk-shell .rw-head-actions .rw-btn[aria-label] {
+  .desk-shell .rw-head-actions .rw-btn[aria-label]:has(svg) {
     font-size: 0;
     padding: 5px;
     min-width: 44px;
@@ -236,8 +236,18 @@
     display: none;
   }
   .desk-shell .role-workbench .rw-head-actions {
-    width: auto;
+    width: 100%;
+    max-width: 100%;
     display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .desk-shell .role-workbench .rw-head-actions button {
+    font-size: 13px;
+    padding-inline: 8px;
+  }
+  .desk-shell .role-workbench .rw-head-actions button[aria-label]:has(svg):not(.desk-primary) {
+    font-size: 0;
   }
   .desk-shell .role-workbench button,
   .desk-shell .desk-search input {

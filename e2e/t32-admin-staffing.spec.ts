@@ -56,5 +56,19 @@ for (const width of [1440, 390]) {
     await expect(page.getByLabel('分工账套')).toHaveValue(book.id);
     await expect(page.getByText(/独立复核后由获授权人员导出/)).toBeVisible();
     await expect(page.getByText(/复核审核并导出/)).toHaveCount(0);
+    const voucher = page
+      .locator('details')
+      .filter({ has: page.locator('summary').filter({ hasText: '单据凭证岗位授权' }) })
+      .last();
+    await voucher.locator('summary').click();
+    const person = voucher.getByLabel('选择凭证岗位成员');
+    await expect(person).toBeEnabled();
+    await expect(person).toHaveValue('');
+    await expect(voucher.getByRole('button', { name: '授予岗位' })).toBeDisabled();
+    await expect(voucher).toContainText(name);
+    await expect(voucher).toContainText('2026-10');
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(width);
   });
 }

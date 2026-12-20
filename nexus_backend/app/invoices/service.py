@@ -28,6 +28,46 @@ def normalize_name(value):
     return name.replace("（", "(").replace("）", ")").replace("，", ",").casefold()
 
 
+def payment_invoice_numbers(conn, book_id):
+    """Same number is a conflict for review, never evidence of a paid invoice."""
+    return {
+        normalize_tax_id(r["invoice_no"])
+        for r in conn.execute(
+            "SELECT DISTINCT invoice_no FROM payment_ledger_entries "
+            "WHERE book_id=? AND invoice_no<>''",
+            (book_id,),
+        )
+    } - {""}
+
+
+def check_payment_accrual(conn, book_id, number):
+    """Reverse check when the paid list arrives after the accrual."""
+    number = normalize_tax_id(number)
+    if not number:
+        return
+    # Resolve the exact batch and row instead of searching a translated description.
+    existing = {
+        r["external_id"]
+        for r in conn.execute(
+            "SELECT s.external_id FROM sources s JOIN drafts d ON d.book_id=s.book_id AND d.source_id=s.id "
+            "WHERE s.book_id=? AND s.external_id LIKE ?",
+            (book_id, "invoice:%"),
+        )
+    }
+    if not existing:
+        return
+    for batch in conn.execute(
+        "SELECT id,rows_json FROM invoice_import_batches WHERE book_id=? AND rows_json LIKE ?",
+        (book_id, "%" + number + "%"),
+    ):
+        for row in json.loads(batch["rows_json"]):
+            if (
+                normalize_tax_id(row.get("number")) == number
+                and InvoiceImportService._accrual_external_id(batch["id"], row["line"]) in existing
+            ):
+                raise AccountingError("该发票已挂账，请核对原凭证并办理往来核销，勿重复制单", 409)
+
+
 def accrual_ready(row):
     """A normal, complete invoice row with no current bank candidate."""
     amount, tax, total = row.get("amount_cents"), row.get("tax_cents"), row.get("total_cents")
@@ -295,6 +335,9 @@ class InvoiceImportService:
                 stamp,
             ),
         )
+        from ..automation.followups import enqueue
+
+        enqueue(conn, actor, book, "invoice", batch_id, stored["sha256"])
         self._audit(
             conn,
             actor,
@@ -342,6 +385,7 @@ class InvoiceImportService:
                 raise AccountingError("导入批次不存在或已归档", 404)
             rows = json.loads(batch["rows_json"])
             self._match(conn, book_id, rows)
+            payments = payment_invoice_numbers(conn, book_id)
             by_line = {row["line"]: row for row in rows if isinstance(row, dict)}
             accounts = {
                 row["code"]: row
@@ -402,6 +446,8 @@ class InvoiceImportService:
                         }
                     )
                 else:
+                    if normalize_tax_id(invoice.get("number")) in payments:
+                        raise AccountingError("发票号已在付款台账，请核对原业务，勿重复挂账", 409)
                     pending.append((item, invoice))
             if existing and pending:
                 raise AccountingError("所选发票中部分已生成挂账草稿，请刷新后核对", 409)
@@ -607,7 +653,9 @@ class InvoiceImportService:
                     "status": record["status"],
                     "version": record["version"],
                 }
+            payments = payment_invoice_numbers(conn, book_id)
             for invoice in rows:
+                invoice["payment_overlap"] = normalize_tax_id(invoice.get("number")) in payments
                 invoice["accrual"] = accruals.get(invoice["line"])
             return {
                 **{

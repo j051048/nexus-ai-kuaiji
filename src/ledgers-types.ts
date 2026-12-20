@@ -1,5 +1,16 @@
 import type { DemoBusinessSection } from './documents-types';
 
+export function bookTitle(book: {
+  name: string;
+  company_name?: string | null;
+  period: string;
+}): string {
+  const company = book.company_name?.trim();
+  return [company && company !== book.name.trim() ? company : null, book.name, book.period]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 /** 业务单据内的分区：统一业务单据 + B1/B2/B3 三本台账 + B8/B9 异常池与自动化指标 + C1 连接器 + C7/C8 自动化建议 + D1/D3 主账设置与 T+ 交接 + E1/E4 税务工作台与政策库 + E2/E3/E5 对账与经营分析 + E6 印花税闭环 + H1 工资与社保 + F3 Agent 评测、运营与审计回放。 */
 export type LedgerSection =
   | 'documents'

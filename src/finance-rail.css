@@ -39,11 +39,55 @@
   border-top: 1px solid #dce4ef;
   margin: 7px 0 0;
 }
-.finance-ribbon b {
+.finance-rail .finance-book-prompt {
+  margin: 6px;
+  padding: 8px;
+  border: 1px solid #c5d8f5;
+  border-radius: 6px;
+  background: #f5f8ff;
+}
+.finance-rail .finance-book-prompt p {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #1b3454;
+  font-size: 12px;
+}
+.finance-rail .finance-book-prompt .finance-book-prompt-hint {
+  margin-top: 3px;
+  color: #586c87;
+}
+.finance-rail .finance-book-choices {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+.finance-rail .finance-book-choices button {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #c9daf2;
+  border-radius: 4px;
+  background: #fff;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.finance-ribbon .finance-brand {
   display: flex;
   align-items: center;
   gap: 7px;
   font-size: 17px;
+  font-weight: 700;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.finance-ribbon .finance-brand.is-locked {
+  cursor: default;
+}
+.finance-ribbon .finance-brand:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 .finance-ribbon i {
   font-style: normal;
@@ -192,8 +236,15 @@
   }
 }
 @media (min-width: 741px) and (max-width: 1000px) {
-  .finance-ribbon b {
+  .finance-ribbon .finance-brand {
+    gap: 0;
+    font-size: 0;
+  }
+  .finance-ribbon .finance-brand-name {
     display: none;
+  }
+  .finance-ribbon .finance-brand i {
+    font-size: 14px;
   }
   .finance-ribbon nav button {
     font-size: 13px;
@@ -204,7 +255,7 @@
   }
 }
 @media (max-width: 740px) {
-  .finance-ribbon b {
+  .finance-ribbon .finance-brand {
     display: none;
   }
   .finance-ribbon select {

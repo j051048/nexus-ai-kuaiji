@@ -8,9 +8,10 @@ from uuid import uuid4
 from ..accounting.access import AccessControl
 from ..accounting.domain import AccountingError
 from ..accounting.service import fingerprint
-from ..accounting.queries import page_bounds
+from ..accounting.queries import inactive_source_sql, page_bounds
 from ..accounting.review_policy import ReviewPolicyService
 from ..business.service import BusinessService, encode
+from . import work_observations
 
 HEARTBEAT_CAP_SECONDS = 60
 MAX_SESSION_SECONDS = 8 * 60 * 60
@@ -228,6 +229,31 @@ class EfficiencyService:
                 "heartbeat_cap_seconds": HEARTBEAT_CAP_SECONDS,
             }
 
+    def observe(self, actor, request):
+        with self.db.transaction(actor=actor) as conn:
+            company_id = self.access.book(conn, actor, request.book_id)["company_id"]
+        with self.db.transaction(
+            write=True, actor=actor, write_scope="company", company_id=company_id
+        ) as conn:
+            # One operator can have tabs for several companies. The per-user
+            # clock lock is acquired *after* the company gate. Manual sessions
+            # use the exclusive legacy gate and cannot overlap this transaction.
+            if self.db.is_postgres:
+                conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext(?),hashtext(?))",
+                    ("work-observation:" + actor.firm_id, actor.user_id),
+                )
+            book = self.access.book(conn, actor, request.book_id)
+            if book["company_id"] != company_id or self.access.firm_role(conn, actor) is None:
+                raise AccountingError("仅限共享中心人员记录办理时间", 403)
+            if request.offline_minutes and not (
+                book["permissions"]["edit"] or book["permissions"]["review"]
+            ):
+                raise AccountingError("当前账套无权补记", 403)
+            return work_observations.observe(
+                conn, actor, book["company_id"], request, self._stamp(conn)
+            )
+
     def overview(self, actor, book_id):
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, book_id, "review")
@@ -297,6 +323,9 @@ class EfficiencyService:
                 "company_id": book["company_id"],
                 "period": book["period"],
                 "pilot": pilot,
+                "observed": work_observations.aggregate(
+                    work_observations.observations_by_book(conn, actor.firm_id, [book_id])[book_id]
+                ),
                 "human": {
                     "credited_seconds": sum(int(row["seconds"]) for row in sessions),
                     "session_count": sum(row["count"] for row in sessions),
@@ -399,13 +428,15 @@ class EfficiencyService:
                         [actor.firm_id, *ids],
                     )
                 }
+                observations = work_observations.observations_by_book(conn, actor.firm_id, ids)
                 drafts = {
                     row["book_id"]: row
                     for row in conn.execute(
-                        "SELECT book_id,COUNT(*) AS count,SUM(CASE WHEN status IN ('approved','exported') "
-                        "THEN 1 ELSE 0 END) AS reviewed FROM drafts WHERE book_id IN ("
-                        + marks
-                        + ") GROUP BY book_id",
+                        "SELECT d.book_id,COUNT(*) AS count,SUM(CASE WHEN d.status IN ('approved','exported') "
+                        "THEN 1 ELSE 0 END) AS reviewed FROM drafts d "
+                        "JOIN sources s ON s.book_id=d.book_id AND s.id=d.source_id "
+                        f"WHERE d.book_id IN ({marks}) AND NOT ({inactive_source_sql(self.db.dialect)}) "
+                        "GROUP BY d.book_id",
                         ids,
                     )
                 }
@@ -431,6 +462,9 @@ class EfficiencyService:
                             "company_name": company["name"],
                             "period": period,
                             "books": entries,
+                            "observed": work_observations.aggregate(
+                                [group for b in entries for group in observations[b["book_id"]]]
+                            ),
                             "session_count": count,
                             "credited_seconds": sum(
                                 book["credited_seconds"] or 0 for book in entries

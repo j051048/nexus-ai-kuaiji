@@ -865,6 +865,9 @@ class PaymentLedgerService:
                 or row["invoice_status"] == "exception"
             ):
                 raise AccountingError("请先处理台账异常，再生成单据", 409)
+            from ..invoices.service import check_payment_accrual
+
+            check_payment_accrual(conn, book_id, row["invoice_no"])
             verify_paid(conn, book, row)
             document_date = payload.document_date or row["payment_date"]
             if document_date[:7] != row["period"]:

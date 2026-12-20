@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, Query, Request
-from .efficiency_models import SessionStart, SessionCommand
+from .efficiency_models import Observation, SessionStart, SessionCommand
 
 
 def build_efficiency_router(actor_dependency):
@@ -33,6 +33,12 @@ def build_efficiency_router(actor_dependency):
         return efficiency.workload(
             current, period, company_id=company_id, limit=limit, offset=offset
         )
+
+    @router.post("/efficiency/observations")
+    def observe(
+        payload: Observation, current=Depends(actor_dependency), efficiency=Depends(service)
+    ):
+        return efficiency.observe(current, payload)
 
     @router.get("/efficiency/sessions")
     def own(

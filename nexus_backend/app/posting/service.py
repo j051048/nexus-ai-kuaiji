@@ -509,7 +509,15 @@ class PostingService:
 
     def post_manual(self, actor, request: ManualVoucher):
         with self.db.transaction(write=True, actor=actor) as conn:
-            return self.post_manual_in_transaction(conn, actor, request)
+            result = self.post_manual_in_transaction(conn, actor, request)
+            if request.review_request_id:
+                # Generic review can post a request created from a document too.
+                from ..documents.service import DocumentService
+
+                DocumentService(self.db).finalize_voucher_link_transaction(
+                    conn, actor, request.review_request_id, result["voucher"]["id"]
+                )
+            return result
 
     def post_manual_in_transaction(
         self, conn, actor, request: ManualVoucher, *, periodic_review_id=None
@@ -558,6 +566,10 @@ class PostingService:
             ).fetchone()
             if not original:
                 raise AccountingError("原凭证不存在或不属于当前账套", 404)
+            if request.relation_kind == "reversal":
+                from ..subledger.income import check_reversal
+
+                check_reversal(conn, book["id"], original["id"])
         view = self._insert_voucher(
             conn,
             actor,

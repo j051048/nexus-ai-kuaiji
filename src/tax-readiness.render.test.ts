@@ -32,7 +32,8 @@ describe('filing readiness list', () => {
     expect(html).toContain('待独立复核');
     expect(html).toContain('底稿 V3');
     expect(html).toContain('未复核');
-    expect(html).toContain('登记前一律视为「未申报」');
+    expect(html).toContain('外部办理结果需人工登记');
+    expect(html).not.toContain('未申报');
     expect(html).not.toContain('已申报成功');
   });
 

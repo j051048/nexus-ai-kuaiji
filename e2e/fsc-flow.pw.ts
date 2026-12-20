@@ -98,6 +98,8 @@ for (const width of [1366, 390]) {
       await page.reload();
       await page.getByRole('button', { name: '导入资料', exact: true }).click({ timeout: 20000 });
       await expect(panel.getByText(receipt + '.csv', { exact: true })).toBeVisible();
+      await expect(panel.getByRole('heading', { name: '我的任务 · 0 待我登记' })).toBeVisible();
+      await expect(panel.getByText(/等待其他岗位登记/)).toBeVisible();
       await expect(panel.getByRole('button', { name: '确认登记' })).toHaveCount(0);
       const author = await browser.newPage({ baseURL: new URL(page.url()).origin, viewport });
       try {
@@ -114,6 +116,9 @@ for (const width of [1366, 390]) {
         await expect(work.getByText(/14,400.00/).first()).toBeVisible();
         await work.getByRole('button', { name: '确认登记' }).click();
         await expect(work.getByText(/已登记，尚未核销/)).toBeVisible();
+        const review = work.getByRole('status', { name: '本批自动核对' });
+        await expect(review).toContainText('核对完成', { timeout: 15000 });
+        await expect(review).toContainText('未自动核销');
         await expect(work.getByText('继续上传')).toBeInViewport();
         await expect(work.getByText(receipt + '.csv', { exact: true }).locator('..')).toContainText(
           '已登记',

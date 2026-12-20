@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, RefreshCw, Timer } from 'lucide-react';
 import { api, errorMessage } from './api';
 import { durationLabel } from './efficiency-helpers';
+import { observedTime } from './ObservedWork';
 import { parseEfficiencyPortfolio } from './efficiency-portfolio-contract';
 import type { Pagination, Session } from './types';
 
@@ -15,6 +16,7 @@ export interface EfficiencyPortfolioPage {
     period: string;
     credited_seconds: number | null;
     session_count: number;
+    observed?: import('./work-observations').ObservedSummary;
     reviewed_drafts: number;
     draft_count: number;
     books: {
@@ -145,8 +147,8 @@ export function EfficiencyPortfolio({
                 <thead>
                   <tr>
                     <th>企业与账套</th>
-                    <th>已确认人工时间</th>
-                    <th>计时样本</th>
+                    <th>手动计时（已确认）</th>
+                    <th>手动次数与自动记录</th>
                     <th>已审核／全部凭证</th>
                     <th>查看</th>
                   </tr>
@@ -160,14 +162,21 @@ export function EfficiencyPortfolio({
                           {item.period} · {item.books.length} 个可复核账套
                         </small>
                       </td>
-                      <td data-label="已确认人工时间">
+                      <td data-label="手动计时（已确认）">
                         {item.credited_seconds === null ? (
                           <span className="muted">暂无计时样本</span>
                         ) : (
                           durationLabel(item.credited_seconds)
                         )}
                       </td>
-                      <td data-label="计时样本">{item.session_count} 次</td>
+                      <td data-label="手动次数与自动记录">
+                        {item.session_count} 次
+                        {item.observed && (
+                          <small className="efficiency-book-count">
+                            自动记录 {observedTime(item.observed.active_ms)}
+                          </small>
+                        )}
+                      </td>
                       <td data-label="已审核／全部凭证">
                         {item.reviewed_drafts} / {item.draft_count}
                       </td>

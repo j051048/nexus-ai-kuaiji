@@ -45,3 +45,18 @@ export async function selectSeedBook(
   if ((await book.inputValue()) !== bookId) await book.selectOption(bookId);
   await expect(book).toHaveValue(bookId);
 }
+
+/** 单账套直接办理，多企业档案员须先明确选择，不能自动使用列表第一项。 */
+export async function expectArchiveBook(page: Page, bookId: string) {
+  const books = page.getByLabel('当前账套');
+  const period = page.getByLabel('当前会计期间', { exact: true });
+  await expect(books.locator(`option[value="${bookId}"]`)).toHaveCount(1);
+  if ((await books.locator('option:not([value=""])').count()) > 1) {
+    await expect(books).toHaveValue('');
+    await expect(period).toHaveValue('');
+    await expect(page.getByText('尚未选择账套，请先在上方选择可访问的账套。')).toBeVisible();
+    await selectSeedBook(page, bookId);
+  }
+  await expect(books).toHaveValue(bookId);
+  await expect(period).toHaveValue(SEED_BOOK.period);
+}

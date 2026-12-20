@@ -2195,6 +2195,9 @@ class TplusService:
             ).fetchone()
             if updated is None or int(updated["version"]) != int(row["version"]) + 1:
                 raise AccountingError("导出批次已被更新，请刷新后重试", 409)
+            from ..exception_pool.inspections import schedule
+
+            schedule(conn, actor, book)
             self._audit(
                 conn,
                 actor,

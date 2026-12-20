@@ -1,4 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+
+export function e2ePython(
+  platform: NodeJS.Platform = process.platform,
+  exists: (path: string) => boolean = existsSync,
+) {
+  const candidate = platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python';
+  return exists(candidate) ? candidate : 'python';
+}
 
 type RuntimeEnvironment = Readonly<Record<string, string | undefined>>;
 

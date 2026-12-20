@@ -15,7 +15,7 @@ import {
   TriangleAlert,
   Workflow,
 } from 'lucide-react';
-import { useDeskQueue } from './use-desk-queue';
+import { useDeskQueue, type DeskTask } from './use-desk-queue';
 import type { DocumentsJumpTarget } from './documents-types';
 import { formatTaskAmount } from './workspace-types';
 import './desk-density.css';
@@ -178,7 +178,7 @@ export function RoleWorkbench({
   perspective?: WorkPerspectiveId | null;
   onPerspectiveChange?: (id: WorkPerspectiveId) => void;
 }) {
-  const [importing, setImporting] = useState<boolean | string>(() => {
+  const [importing, setImporting] = useState<boolean | string | { receipts: true }>(() => {
     const dest = new URLSearchParams(
       typeof window === 'undefined' ? '' : window.location.search,
     ).get('desk');
@@ -237,14 +237,83 @@ export function RoleWorkbench({
   const agentCount = (kind: TaskKind) => tasks.filter((task) => task.kind === kind).length;
   const entry = activePerspective
     ? {
-        cashier: ['payment', '付款台账', '核对收付款'],
+        cashier: ['payment', '付款台账', '核对付款'],
         tax: ['tax', '税务工作台与政策库', '核对税费'],
         accountant: ['documents', '业务单据', '处理单据'],
-        reviewer: ['documents', '业务单据', '核对待审单据'],
-        archive: ['tplus', '主账设置与 T+ 交接', '查验归档依据'],
+        reviewer: ['documents', '业务单据', '查看业务单据'],
+        archive: ['tplus', '主账设置与 T+ 交接', '核对交接批次'],
         management: ['analytics', '对账与经营分析', '查看经营分析'],
       }[activePerspective]
     : null;
+  function openTask(task: DeskTask) {
+    desk.remember(task.key);
+    if (task.kind !== 'inspection') return onOpenTask(task);
+    if (task.book_id)
+      onDeskOpen?.({
+        section: 'exceptions',
+        companyId: task.company_id,
+        period: task.period ?? undefined,
+        bookId: task.book_id,
+        poolItemId: task.state === 'watch' ? undefined : task.ref,
+      });
+  }
+  function openDocument(item: (typeof desk.docs)[number]) {
+    desk.remember(item.id);
+    onDeskOpen?.({
+      section: 'documents',
+      bookId: item.book_id,
+      companyId: item.company_id,
+      period: item.period,
+      documentId: item.id,
+      version: String(item.version),
+    });
+  }
+  // Keep the first visible row and the main action on the same object.
+  const first =
+    desk.queue === 'action' && !(activePerspective === 'accountant' && desk.docs.length)
+      ? tasks[0]
+      : undefined;
+  const doc = !first ? desk.docs[0] : undefined;
+  const primaryLabel =
+    first?.kind === 'review'
+      ? desk.reviewCount
+        ? '复核凭证 ' + desk.reviewCount + ' 项'
+        : '复核凭证'
+      : (first?.action_label ??
+        (doc ? (doc.can_review ? '复核业务单据' : '完善业务单据') : entry?.[2]));
+  const documentRows = desk.docs.map((item) => (
+    <article key={item.id} className="rw-task">
+      <div className="rw-task-main">
+        <div className="rw-task-tags">
+          <span className="rw-tag">{item.todo_kind_label}</span>
+          {item.document_no} · {item.period}
+        </div>
+        <h3>{item.summary}</h3>
+        <p>
+          {item.company_name} ·{' '}
+          {item.status === 'rejected'
+            ? '已退回，修改后交复核'
+            : item.can_review
+              ? '待独立复核，核对后交制单岗'
+              : '完善草稿后交复核'}
+        </p>
+      </div>
+      <div className="rw-task-side">
+        <b>{formatTaskAmount(item.total_amount)}</b>
+        <button
+          type="button"
+          className="rw-action"
+          data-desk-key={item.id}
+          disabled={paused || !item.book_id || !onDeskOpen}
+          aria-label={'办理 ' + item.summary}
+          onClick={() => openDocument(item)}
+        >
+          {item.can_review ? '去复核' : '去完善'}
+          <ArrowRight size={14} />
+        </button>
+      </div>
+    </article>
+  ));
   const kpis = [
     ['action', '待我处理', actionCount],
     ...(desk.docsEnabled ? [['documents', '业务单据', desk.docsCount]] : []),
@@ -290,6 +359,7 @@ export function RoleWorkbench({
         <Suspense fallback={<p role="status">正在读取导入中心…</p>}>
           <ImportCenter
             initialBook={initialBook}
+            receipts={typeof importing === 'object'}
             stockBook={typeof importing === 'string' ? importing : undefined}
             key={JSON.stringify([companyId, period, perspective])}
             session={session}
@@ -346,6 +416,20 @@ export function RoleWorkbench({
               导入资料
             </button>
           )}
+          {onDeskOpen && profile.can_accounting && (
+            <button
+              type="button"
+              className="rw-btn"
+              data-pool-link="exception-pool"
+              disabled={paused}
+              onClick={() => {
+                desk.remember('exception-pool');
+                onDeskOpen({ section: 'exceptions', companyId, period, bookId: initialBook });
+              }}
+            >
+              异常池
+            </button>
+          )}
           <button
             type="button"
             className="rw-btn"
@@ -356,15 +440,54 @@ export function RoleWorkbench({
             <RefreshCw size={15} />
             刷新
           </button>
+          {activePerspective === 'cashier' && showImports && (
+            <button
+              className="rw-btn"
+              type="button"
+              disabled={paused}
+              onClick={() => setImporting({ receipts: true })}
+            >
+              核对收款
+            </button>
+          )}
+          {entry && onDeskOpen && profile.can_accounting && (first || doc) && (
+            <button
+              type="button"
+              className="rw-btn"
+              aria-label={'进入' + entry[1]}
+              disabled={paused}
+              onClick={() =>
+                onDeskOpen({
+                  section: entry[0],
+                  companyId,
+                  period,
+                  bookId: initialBook,
+                  tplusTab: activePerspective === 'archive' ? 'batches' : undefined,
+                })
+              }
+            >
+              {entry[2]}
+            </button>
+          )}
           {entry && onDeskOpen && profile.can_accounting && (
             <button
               className="rw-action desk-primary"
               type="button"
-              aria-label={'进入' + entry[1]}
-              disabled={paused}
-              onClick={() => onDeskOpen({ section: entry[0], companyId, period })}
+              aria-label={first || doc ? primaryLabel : '进入' + entry[1]}
+              disabled={paused || loading || !!error}
+              onClick={() => {
+                if (first) return openTask(first);
+                if (doc) return openDocument(doc);
+                onDeskOpen({
+                  section: entry[0],
+                  companyId,
+                  period,
+                  bookId: initialBook,
+                  tplusTab: activePerspective === 'archive' ? 'batches' : undefined,
+                });
+              }}
             >
-              {entry[2]} <ArrowRight size={15} />
+              {primaryLabel} <ArrowRight size={15} />
             </button>
           )}
         </div>
@@ -496,49 +619,7 @@ export function RoleWorkbench({
                   查看全部 {desk.docsCount} 张待办单据
                 </button>
               )}
-              {desk.docs.map((item) => (
-                <article key={item.id} className="rw-task">
-                  <div className="rw-task-main">
-                    <div className="rw-task-tags">
-                      <span className="rw-tag">{item.todo_kind_label}</span>
-                      {item.document_no} · {item.period}
-                    </div>
-                    <h3>{item.summary}</h3>
-                    <p>
-                      {item.company_name} ·{' '}
-                      {item.status === 'rejected'
-                        ? '已退回，修改后交复核'
-                        : item.can_review
-                          ? '待独立复核，核对后交制单岗'
-                          : '完善草稿后交复核'}
-                    </p>
-                  </div>
-                  <div className="rw-task-side">
-                    <b>{formatTaskAmount(item.total_amount)}</b>
-                    <button
-                      type="button"
-                      className="rw-action"
-                      data-desk-key={item.id}
-                      disabled={paused || !item.book_id || !onDeskOpen}
-                      aria-label={'办理 ' + item.summary}
-                      onClick={() => {
-                        desk.remember(item.id);
-                        onDeskOpen?.({
-                          section: 'documents',
-                          bookId: item.book_id,
-                          period: item.period,
-                          companyId: item.company_id,
-                          documentId: item.id,
-                          version: String(item.version),
-                        });
-                      }}
-                    >
-                      {item.can_review ? '去复核' : '去完善'}
-                      <ArrowRight size={14} />
-                    </button>
-                  </div>
-                </article>
-              ))}
+              {!first && documentRows}
               {error ? null : loading ? (
                 <div className="rw-state">
                   <RefreshCw size={18} className="rw-spin" />
@@ -568,14 +649,29 @@ export function RoleWorkbench({
                     <article key={task.key} className="rw-task">
                       <div className="rw-task-main">
                         <div className="rw-task-tags">
-                          <span className="rw-tag">{taskKindLabel(task.kind, profile)}</span>
+                          <span className="rw-tag">
+                            {task.kind === 'inspection'
+                              ? '巡检异常'
+                              : taskKindLabel(task.kind, profile)}
+                          </span>
                           {task.overdue ? <span className="rw-tag rw-tag-danger">超期</span> : null}
                         </div>
-                        <h3>{task.title}</h3>
+                        <h3>
+                          {task.kind === 'inspection'
+                            ? task.title.replace(
+                                /批次 (?:[a-z]+_)?[0-9a-f]{16,}([0-9a-f]{8})\b/gi,
+                                '批次尾号 $1',
+                              )
+                            : task.title}
+                        </h3>
                         <p>
                           {task.company_name}
                           <span className="rw-dot">·</span>
-                          {taskStateLabel(task)}
+                          {task.kind === 'inspection'
+                            ? task.state === 'watch'
+                              ? '待复查'
+                              : '待核对'
+                            : taskStateLabel(task)}
                           <span className="rw-dot">·</span>
                           {task.period} · {task.responsible || perspectiveRole}
                         </p>
@@ -591,10 +687,7 @@ export function RoleWorkbench({
                           className="rw-action"
                           disabled={paused}
                           data-desk-key={task.key}
-                          onClick={() => {
-                            desk.remember(task.key);
-                            onOpenTask(task);
-                          }}
+                          onClick={() => openTask(task)}
                         >
                           {task.action_label}
                           <ArrowRight size={14} />
@@ -604,6 +697,7 @@ export function RoleWorkbench({
                   ))}
                 </>
               )}
+              {first && documentRows}
               {!loading && !error && (
                 <div className="rw-queue-foot">
                   <button type="button" className="rw-link" onClick={() => onNavigate('home')}>

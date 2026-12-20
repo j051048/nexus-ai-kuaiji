@@ -180,6 +180,8 @@ def test_missing_evidence_opens_one_material_request_and_reuses_it(business):
 
     _contact_plan(case)
     opened = service.request_missing(case.manager, case.book["id"], request)
+    from app.exception_pool.inspections import inspect_one
+    assert inspect_one(case.db, book_id=case.book["id"])
     assert opened["created"] == 1 and opened["reused"] == 0
     assert opened["policy_version"] == 1
     assert opened["requests"][0]["assignee_user_id"] == case.actors["finance"].user_id

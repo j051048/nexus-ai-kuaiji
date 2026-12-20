@@ -1,0 +1,35 @@
+.candidate-scope .copy-differences,
+.catalog-templates .template-copy-review {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.candidate-scope .copy-differences {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+.copy-differences > div,
+.template-copy-review {
+  border-top: 1px solid #cbd9e9;
+  padding-top: 8px;
+}
+.template-copy-review {
+  margin-top: 12px;
+}
+.template-copy-review label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.template-copy-review input {
+  border: 1px solid #b6c4d5;
+  border-radius: 4px;
+  min-height: 36px;
+  min-width: 0;
+  width: 100%;
+  padding: 4px 8px;
+}

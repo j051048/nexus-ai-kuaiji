@@ -12,6 +12,7 @@ import {
   type WorkloadCompany,
 } from './efficiency-workload';
 import './efficiency-workload.css';
+import { observedTime } from './ObservedWork';
 
 type Props = { session: Session; company: string; period: string };
 
@@ -76,9 +77,19 @@ function Unit({ item }: { item: WorkloadCompany }) {
           </dd>
         </div>
       </dl>
+      {item.observed && (
+        <p className="workload-observed">
+          本单位自动记录 {observedTime(item.observed.active_ms)} · 系统等待{' '}
+          {observedTime(item.observed.wait_ms)} · 线下补记{' '}
+          {item.observed.offline_minutes === null
+            ? '未补记'
+            : item.observed.offline_minutes + ' 分钟'}
+          （单列，不计入成本）
+        </p>
+      )}
       <div className="workload-cost">
         <div>
-          已确认人工耗时
+          手动计时（已确认）
           <br />
           <strong>
             {row.credited_seconds

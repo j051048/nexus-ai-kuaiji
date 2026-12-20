@@ -96,6 +96,7 @@ class InvoiceVoucherRequest(InputModel):
 class SettingsUpdate(InputModel):
     book_id: StrictStr = Field(min_length=1, max_length=100)
     l3_enabled: StrictBool
+    trial_ids: dict[StrictStr, StrictStr] = Field(default_factory=dict, max_length=2)
     l3_whitelist: list[StrictStr] = Field(default_factory=list, max_length=20)
     reason: StrictStr = Field(min_length=2, max_length=500)
     expected_version: int | None = Field(default=None, ge=0)

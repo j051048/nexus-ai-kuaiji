@@ -72,10 +72,24 @@ SELECT = (
 )
 
 
-def _rows(conn, where, args):
+def _rows(conn, where, args, *, include_registrar=False):
     rows = conn.execute(SELECT + where + " ORDER BY f.created_at DESC,f.id DESC", args).fetchall()
     superseded = {row["supersedes_id"] for row in rows if row["supersedes_id"]}
-    return [_present(row, superseded=superseded) for row in rows]
+    result = [_present(row, superseded=superseded) for row in rows]
+    if include_registrar:
+        for item, row in zip(result, rows, strict=True):
+            item["registered_by"] = row["created_by"]
+    return result
+
+
+def filing_history(conn, book_id, period):
+    """Internal cross-check only. Do not add user identifiers to frozen package data."""
+    return _rows(
+        conn,
+        "WHERE f.book_id=? AND f.period=? AND f.status='filed'",
+        (book_id, period),
+        include_registrar=True,
+    )
 
 
 def _latest_workpaper(conn, book_id, period):
@@ -221,7 +235,7 @@ def record(service, actor, payload):
     return _present(row)
 
 
-def attach(uploads, service, actor, filing_id, upload_id):
+def attach(uploads, service, actor, filing_id, upload_id, *, book_id=None, period=None):
     """Bind one already-validated private original to an existing filing."""
     with service.db.transaction(actor=actor) as conn:
         filing = conn.execute(
@@ -230,6 +244,10 @@ def attach(uploads, service, actor, filing_id, upload_id):
         if not filing:
             raise AccountingError("办理记录不存在或无权访问", 404)
         service.access.book(conn, actor, filing["book_id"], "review")
+        if (book_id is not None and filing["book_id"] != book_id) or (
+            period is not None and filing["period"] != period
+        ):
+            raise AccountingError("办理记录与当前账套或期间不一致，请重新读取", 409)
 
     def register(conn, stored):
         current = conn.execute(
@@ -281,12 +299,22 @@ def attachment_for(service, actor, filing_id, attachment_id):
         return dict(row)
 
 
-def list_for(service, actor, book_id, period=None):
-    scope = service._scope(actor, book_id, "read")
-    period = _period(period or scope["period"])
+def list_page(service, actor, book_id, period=None):
+    """Even an empty collection needs an authoritative book and period."""
     with service.db.transaction(actor=actor) as conn:
-        service.access.book(conn, actor, book_id, "read")
-        return _rows(conn, "WHERE f.book_id=? AND f.period=?", (book_id, period))
+        book = service.access.book(conn, actor, book_id, "read")
+        period = _period(period or book["period"])
+        if period != book["period"]:
+            raise AccountingError("办理期间必须与账套期间一致", 422)
+        return {
+            "book_id": book["id"],
+            "period": period,
+            "filings": _rows(conn, "WHERE f.book_id=? AND f.period=?", (book_id, period)),
+        }
+
+
+def list_for(service, actor, book_id, period=None):
+    return list_page(service, actor, book_id, period)["filings"]
 
 
 def current_for(conn, book_id, period):

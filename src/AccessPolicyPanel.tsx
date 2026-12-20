@@ -234,9 +234,13 @@ export function ContactAccessPanel({
   session,
   bookId,
   members,
+  bookLabel,
+  onBusy,
   onChanged,
 }: {
   session: Session;
+  bookLabel?: string;
+  onBusy?: (busy: boolean) => void;
   bookId: string;
   members: Member<string>[];
   onChanged?: () => Promise<void>;
@@ -247,7 +251,20 @@ export function ContactAccessPanel({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   async function save(revoke = false) {
-    if (!user || busy || reason.trim().length < 3) return;
+    const person = members.find((m) => m.user_id === user);
+    if (!person || busy || reason.trim().length < 3) return;
+    if (
+      bookLabel &&
+      !window.confirm(
+        bookLabel +
+          ' · 确认' +
+          (revoke ? '撤销' : '授予') +
+          (person.name || person.email) +
+          '的仅签收权限？',
+      )
+    )
+      return;
+    onBusy?.(true);
     setBusy(true);
     setMessage('');
     try {
@@ -271,6 +288,7 @@ export function ContactAccessPanel({
       setMessage(errorMessage(failure));
     } finally {
       setBusy(false);
+      onBusy?.(false);
     }
   }
   return (
