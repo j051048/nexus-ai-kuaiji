@@ -72,10 +72,11 @@ async function bindEmployee(page: Page) {
 async function taskPages(page: Page, event: BusinessEvent, tag: string, companyName: string) {
   const paths: string[] = [];
   await page.route(/\/api\/workspace\/tasks\?/, async (route) => {
+    const url = new URL(route.request().url());
+    // Record at dispatch time: a slower earlier response must not overtake a newer request.
+    paths.push(url.pathname + url.search);
     const response = await route.fetch();
     if (!response.ok()) return route.fulfill({ response });
-    const url = new URL(route.request().url());
-    paths.push(url.pathname + url.search);
     const bucket = url.searchParams.get('bucket') ?? 'action';
     const offset = Number(url.searchParams.get('offset') ?? 0);
     const base: WorkspaceTask = {
@@ -194,11 +195,11 @@ async function handedOffEvent(request: APIRequestContext) {
 async function monthlyPages(page: Page, bookId: string, tag: string) {
   const paths: string[] = [];
   await page.route(/\/api\/monthly\/workbench\?/, async (route) => {
+    const url = new URL(route.request().url());
+    paths.push(url.pathname + url.search);
     const response = await route.fetch();
     if (!response.ok()) return route.fulfill({ response });
     const body = await response.json();
-    const url = new URL(route.request().url());
-    paths.push(url.pathname + url.search);
     let target: MonthlyClientRow | undefined = body.rows.find(
       (row: MonthlyClientRow) => row.book_id === bookId,
     );

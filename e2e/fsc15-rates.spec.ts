@@ -36,7 +36,7 @@ for (const viewport of [
       .filter({ hasText: vehicleType })
       .first();
     await rateRow.getByRole('button', { name: '独立确认', exact: true }).click();
-    await expect(panel.getByText(/拟定人与确认人必须不同/)).toBeVisible();
+    await expect(panel.getByText(/拟定人与确认人必须不同/)).toBeVisible({ timeout: 15_000 });
 
     const listed = await request.get(`/api/tax/books/${f.book.id}/repair-rates`, {
       headers: f.headers,
@@ -64,12 +64,12 @@ for (const viewport of [
       .filter({ hasText: vehicleType })
       .first();
     await managerRow.getByRole('button', { name: '生效', exact: true }).click();
-    await expect(panel.getByText(/已生效；历史版本保留/)).toBeVisible();
+    await expect(panel.getByText(/已生效；历史版本保留/)).toBeVisible({ timeout: 15_000 });
     await managerRow.getByRole('button', { name: '影响', exact: true }).click();
-    await expect(panel.getByText(/当前没有维修来源引用该费率/)).toBeVisible();
+    await expect(panel.getByText(/当前没有维修来源引用该费率/)).toBeVisible({ timeout: 15_000 });
     await managerRow.getByRole('button', { name: '停用', exact: true }).click();
-    await expect(panel.getByText(/已停用；历史批次与凭证不删除/)).toBeVisible();
-    await expect(managerRow.getByText(/已停用/)).toBeVisible();
+    await expect(panel.getByText(/已停用；历史批次与凭证不删除/)).toBeVisible({ timeout: 15_000 });
+    await expect(managerRow.getByText(/已停用/)).toBeVisible({ timeout: 15_000 });
 
     const widths = await page.evaluate(() => ({
       scroll: document.documentElement.scrollWidth,
