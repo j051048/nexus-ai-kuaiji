@@ -35,5 +35,6 @@ CREATE POLICY draft_control_add ON accounting.draft_controls FOR INSERT TO accou
  WHERE s.id=draft_controls.suggestion_id AND s.book_id=draft_controls.book_id))
  AND (document_id IS NULL OR EXISTS(SELECT 1 FROM accounting.accounting_documents d
  WHERE d.id=draft_controls.document_id AND d.book_id=draft_controls.book_id AND d.document_type=draft_controls.kind)));
+DROP TRIGGER IF EXISTS draft_controls_scope ON accounting.draft_controls;
 CREATE TRIGGER draft_controls_scope BEFORE INSERT ON accounting.draft_controls
  FOR EACH ROW EXECUTE FUNCTION accounting.company_write_table_guard();

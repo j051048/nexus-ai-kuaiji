@@ -34,5 +34,6 @@ CREATE POLICY source_setting_manage ON accounting.admin_source_settings FOR ALL 
  AND EXISTS (SELECT 1 FROM accounting.firm_clients f JOIN accounting.companies c ON c.id=f.company_id
  WHERE f.firm_id=admin_source_settings.firm_id AND f.company_id=admin_source_settings.company_id
  AND f.status='active' AND c.status='active'));
+DROP TRIGGER IF EXISTS source_setting_scope ON accounting.admin_source_settings;
 CREATE TRIGGER source_setting_scope BEFORE INSERT OR UPDATE ON accounting.admin_source_settings
  FOR EACH ROW EXECUTE FUNCTION accounting.company_write_table_guard();

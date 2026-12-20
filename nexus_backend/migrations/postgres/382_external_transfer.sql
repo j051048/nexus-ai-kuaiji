@@ -32,8 +32,10 @@ CREATE POLICY transfer_append ON accounting.monthly_external_transfers FOR INSER
        OR (stage IN ('unknown','handover','receipt') AND EXISTS (
         SELECT 1 FROM accounting.book_duty_roles d WHERE d.book_id=monthly_external_transfers.book_id
         AND d.user_id=accounting.actor_user() AND d.role='archive_manager' AND d.state='active'))));
+DROP TRIGGER IF EXISTS transfer_write_scope ON accounting.monthly_external_transfers;
 CREATE TRIGGER transfer_write_scope BEFORE INSERT ON accounting.monthly_external_transfers
  FOR EACH ROW EXECUTE FUNCTION accounting.company_write_table_guard();
+DROP TRIGGER IF EXISTS transfer_immutable ON accounting.monthly_external_transfers;
 CREATE TRIGGER transfer_immutable BEFORE UPDATE OR DELETE ON accounting.monthly_external_transfers
  FOR EACH ROW EXECUTE FUNCTION accounting.delivery_immutable();
 
@@ -128,5 +130,6 @@ BEGIN
  RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION accounting.guard_external_transfer() FROM PUBLIC,accounting_app,accounting_worker,accounting_system;
+DROP TRIGGER IF EXISTS transfer_guard ON accounting.monthly_external_transfers;
 CREATE TRIGGER transfer_guard BEFORE INSERT ON accounting.monthly_external_transfers
  FOR EACH ROW EXECUTE FUNCTION accounting.guard_external_transfer();

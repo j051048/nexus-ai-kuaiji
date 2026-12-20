@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { choosePersona } from './ui-navigation';
+import { choosePersona, openNavigation } from './ui-navigation';
 
 test('DCP R4 从开期进入逐户管理后旧轮询停止', async ({ page }) => {
   const batch = {
@@ -34,7 +34,7 @@ test('DCP R4 从开期进入逐户管理后旧轮询停止', async ({ page }) =>
     if (path.endsWith('/poll-batch')) reads++;
     return route.fulfill({ json: batch });
   });
-  await page.goto('/');
+  await page.goto('/workspace/home');
   await choosePersona(page, 'accountant');
   await page.goto('/workspace/monthly');
   await page.getByRole('button', { name: '批量开期', exact: true }).click();
@@ -221,7 +221,7 @@ for (const width of [1280, 390]) {
       }
       return route.fulfill({ json: { items: [handoff()], total: 1 } });
     });
-    await page.goto('/');
+    await page.goto('/workspace/home');
     await choosePersona(page, 'accountant');
     await page.goto('/workspace/monthly');
     await page.getByLabel('客户进度月份').fill('2026-11');
@@ -346,7 +346,7 @@ test('DCP R4 实际服务预检阻断与岗位入口', async ({ page, request })
     headers,
     data: { name, company_id: company.id, period: '2026-11' },
   });
-  await page.goto('/');
+  await page.goto('/workspace/home');
   await choosePersona(page, 'accountant');
   await page.goto('/workspace/monthly');
   await page.getByLabel('客户进度月份').fill('2026-11');
@@ -365,13 +365,10 @@ test('DCP R4 实际服务预检阻断与岗位入口', async ({ page, request })
   await expect(dialog.getByRole('button', { name: '确认办理 0 家' })).toBeDisabled();
   await dialog.getByRole('button', { name: '关闭弹窗' }).click();
   await choosePersona(page, 'reviewer');
+  await openNavigation(page);
   const nav = page.getByRole('navigation', { name: '主导航', exact: true });
   const monthly = nav.getByRole('button', { name: '报税与月结', exact: true });
-  if (!(await monthly.isVisible()))
-    await nav
-      .locator('summary')
-      .filter({ hasText: /^日常业务/ })
-      .click();
+  await expect(monthly).toBeVisible();
   await monthly.click();
   await expect(page.getByRole('button', { name: '刷新进度' })).toBeVisible();
   await expect(page.getByRole('button', { name: '批量办理', exact: true })).toHaveCount(0);

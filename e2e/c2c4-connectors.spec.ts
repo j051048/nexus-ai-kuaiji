@@ -91,8 +91,12 @@ test('C2–C4 连接器业务联动：出管付款台账、银行回单精确匹
   await expect(page.locator('.cn-card').filter({ hasText: '出管付款台账' }).first()).toBeVisible();
   await expect(page.locator('.cn-card').filter({ hasText: '银行流水' }).first()).toBeVisible();
   await expect(page.locator('.cn-card').filter({ hasText: '银行回单' }).first()).toBeVisible();
-  await expect(page.locator('.cn-card').filter({ hasText: '泛微 OA 已付款清单' }).first()).toBeVisible();
-  await expect(page.locator('.cn-card').filter({ hasText: '泛微 OA 审批结果' }).first()).toBeVisible();
+  await expect(
+    page.locator('.cn-card').filter({ hasText: '泛微 OA 已付款清单' }).first(),
+  ).toBeVisible();
+  await expect(
+    page.locator('.cn-card').filter({ hasText: '泛微 OA 审批结果' }).first(),
+  ).toBeVisible();
   await page.screenshot({ path: `${output}/01-overview-channels.png`, fullPage: true });
 
   // 2. 出管付款台账导入：通道要求指定账套，导入 1 条合法行与 1 条缺科目映射行。
@@ -144,6 +148,7 @@ test('C2–C4 连接器业务联动：出管付款台账、银行回单精确匹
   await form.getByLabel('文件名（.csv）', { exact: true }).fill(`银行流水-${stamp}.csv`);
   await form.getByLabel(/^幂等键/).fill(`e2e-c2c4-statement-${stamp}`);
   await form.getByLabel(/^CSV 文本内容/).fill([statementHeader, statementRow].join('\n'));
+  const statementBook = await form.getByLabel('账套', { exact: true }).inputValue();
   await form.getByRole('button', { name: '登记导入任务', exact: true }).click();
   await expect(page.locator('.cn-panel .dw-notice')).toContainText(
     `导入任务已创建：银行流水-${stamp}.csv`,
@@ -152,7 +157,8 @@ test('C2–C4 连接器业务联动：出管付款台账、银行回单精确匹
   await expect(importDetail(page)).toContainText('银行流水');
 
   await form.getByLabel('通道', { exact: true }).selectOption('bank_receipt');
-  await form.getByLabel('账套', { exact: true }).selectOption({ index: 1 });
+  // 共享 E2E 库可能有几十本账套；回单必须和流水落在同一账套，不能按选项序号猜。
+  await form.getByLabel('账套', { exact: true }).selectOption(statementBook);
   await form.getByLabel('文件名（.csv）', { exact: true }).fill(`银行回单-${stamp}.csv`);
   await form.getByLabel(/^幂等键/).fill(`e2e-c2c4-receipt-${stamp}`);
   await form
@@ -190,7 +196,7 @@ test('C2–C4 连接器业务联动：出管付款台账、银行回单精确匹
   await expect(manualRow).toHaveCount(1, { timeout: 30_000 });
   await expect(manualRow).toContainText('待人工处理');
   await expect(manualRow).toContainText('no_candidate');
-  await expect(manualRow).toContainText('异常池：');
+  await expect(manualRow.getByRole('button', { name: '查看异常处理', exact: true })).toBeVisible();
   await matchesSection.getByLabel('匹配状态', { exact: true }).selectOption('manual');
   await expect(
     matchesSection.locator('tbody tr').filter({ hasText: `62220001|${receiptManualSerial}` }),
@@ -251,12 +257,19 @@ test('C2–C4 连接器业务联动：出管付款台账、银行回单精确匹
     timeout: 30_000,
   });
   const pool = page.locator('.ep-panel');
-  await expect(pool.locator('.ep-table tbody tr').filter({ hasText: '银行回单' }).first()).toBeVisible({
+  await expect(
+    pool.locator('.ep-table tbody tr').filter({ hasText: '银行回单' }).first(),
+  ).toBeVisible({
     timeout: 30_000,
   });
   await expect(
     pool.locator('.ep-table tbody tr').filter({ hasText: '泛微 OA 已付款清单' }).first(),
   ).toBeVisible();
-  await expect(pool.locator('.ep-table tbody tr').filter({ hasText: '出管付款台账' }).first()).toBeVisible();
-  await page.screenshot({ path: `${output}/08-exception-pool-connector-items.png`, fullPage: true });
+  await expect(
+    pool.locator('.ep-table tbody tr').filter({ hasText: '出管付款台账' }).first(),
+  ).toBeVisible();
+  await page.screenshot({
+    path: `${output}/08-exception-pool-connector-items.png`,
+    fullPage: true,
+  });
 });

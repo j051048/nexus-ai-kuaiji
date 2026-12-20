@@ -10,7 +10,8 @@ async function openPanel(page: Page) {
   });
   await choosePersona(page, 'accountant');
   await openAccounting(page);
-  await page.getByText('宁波澄光精密科技有限公司').last().click();
+  await page.getByRole('listitem').filter({ hasText: '宁波澄光精密科技有限公司' }).first().click();
+  await page.getByText('查看核对依据', { exact: true }).click();
   await page.getByText('只读差异核对', { exact: true }).click();
 }
 for (const viewport of [

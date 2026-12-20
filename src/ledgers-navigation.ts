@@ -102,6 +102,11 @@ export function visibleLedgerAreas(options: {
   const allowed = new Set<LedgerSection>(
     perspective ? perspectiveSections[perspective] : ledgerAreas.flatMap((area) => area.sections),
   );
+  // 集团管理区由事务所管理权限控制，不随岗位视角筛选；否则有权限的管理者
+  // 在默认视角下无法进入连接器等后台配置入口。
+  if (canOpenOperations) {
+    for (const id of managementSections) allowed.add(id);
+  }
   return ledgerAreas
     .filter((area) => area.id !== 'management' || canOpenOperations)
     .map((area) => ({

@@ -164,10 +164,10 @@ test('岗位身份：真实财务兼有账套编辑权保持客户门户，显�
     await page.getByRole('button', { name: '共享财务中台', exact: true }).click();
     await expect(page).toHaveURL(/\/workspace\/accounting$/);
     await expect(page.locator('.agent-sidebar')).toBeVisible();
-    await expect(page.getByLabel('搜索企业名称').first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByLabel('当前办理子公司').first()).toBeVisible({ timeout: 30_000 });
     await page.getByRole('link', { name: '衡账，返回工作台', exact: true }).click();
     await expectIdentity(page, '待核验', 'client', '子公司财务核验');
-    await expect(page.getByLabel('搜索企业名称')).toHaveCount(0);
+    await expect(page.getByLabel('当前办理子公司')).toHaveCount(0);
     expect(
       (
         await request.delete(`/api/books/${book.id}/members/local-business-finance`, { headers })
@@ -319,11 +319,11 @@ test('岗位分离：财务不能复核，独立复核岗可打开并返回，�
 
 test('岗位身份切换：离开专业账套后不保留旧企业详情和专业导航', async ({ page }) => {
   await page.goto('/workspace/accounting', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByLabel('搜索企业名称').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByLabel('选择单位、账套和月份').first()).toBeVisible({ timeout: 30_000 });
   await selectIdentity(page, 'employee');
   await expectIdentity(page, '子公司报销门户', 'client');
   await expect(page).toHaveURL(/\/workspace\/home$/);
-  await expect(page.getByLabel('搜索企业名称')).toHaveCount(0);
+  await expect(page.getByLabel('选择单位、账套和月份')).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: '主导航', exact: true })).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: '子公司财税服务', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '导入流水', exact: true })).toHaveCount(0);

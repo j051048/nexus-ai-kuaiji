@@ -26,6 +26,7 @@ async function selectDocument(page: Page, summary: string) {
 }
 
 async function openDocumentsFromNav(page: Page) {
+  await openNavigation(page);
   await page
     .getByRole('navigation', { name: '主导航', exact: true })
     .getByRole('button', { name: '业务单据', exact: true })
@@ -119,7 +120,7 @@ test('P1 业务单据：草稿编辑、提交、独立复核批准与驳回后�
   await page.screenshot({ path: `${output}/documents-approved-and-cancelled.png`, fullPage: true });
 });
 
-test('P0 六岗位视角：切换后导航与职责同步，默认可保留原工作台', async ({ page }) => {
+test('P0 岗位视角：切换后导航与职责同步，默认可保留原工作台', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 900 });
   mkdirSync(output, { recursive: true });
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
@@ -128,9 +129,9 @@ test('P0 六岗位视角：切换后导航与职责同步，默认可保留原�
     timeout: 30_000,
   });
   await openNavigation(page);
-  await page.getByRole('button', { name: '我的工作', exact: true }).click();
+  await page.locator('.workbench-entry').click();
   await expect(
-    page.getByRole('heading', { name: '管理层工作台', exact: true, level: 1 }),
+    page.getByRole('heading', { name: '财务主管工作台', exact: true, level: 1 }),
   ).toBeVisible();
   const chip = page.getByRole('button', { name: '税务会计', exact: true });
   await chip.click();

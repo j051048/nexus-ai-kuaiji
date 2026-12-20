@@ -33,8 +33,8 @@ test('R1A 负责人根入口落到我的工作，显式深链接不被吞掉', a
   // 根入口默认落点：专业岗位按 OPT09/10 设计进入匹配视角的我的工作。
   await expect(page).toHaveURL(/\/workspace\/workbench/);
   await expect(page.getByRole('main', { name: '我的工作' })).toBeVisible();
-  // 本地 accountant 验证身份为共享中心负责人，默认岗位视角是管理层工作台。
-  await expect(page.getByRole('heading', { name: '管理层工作台', level: 1 })).toBeVisible({
+  // 本地 accountant 验证身份为共享中心负责人，默认岗位视角是财务主管工作台。
+  await expect(page.getByRole('heading', { name: '财务主管工作台', level: 1 })).toBeVisible({
     timeout: 30_000,
   });
 

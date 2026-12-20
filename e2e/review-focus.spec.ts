@@ -39,7 +39,11 @@ async function bindPersona(page: Page, persona: string) {
 async function fixture(
   request: APIRequestContext,
   handoff = false,
-  attachment = { name: `合成票据-${crypto.randomUUID().slice(0, 8)}.png`, mimeType: 'image/png', buffer: image },
+  attachment = {
+    name: `合成票据-${crypto.randomUUID().slice(0, 8)}.png`,
+    mimeType: 'image/png',
+    buffer: image,
+  },
 ) {
   const employee = await identity(request, 'employee');
   const department = await identity(request, 'department');
@@ -102,7 +106,13 @@ async function fixture(
       `/api/business/events/${event.id}/attachments?expected_version=${event.version}`,
       {
         headers: employee,
-        multipart: { file: { name: attachment.name.replace('{tag}', tag), mimeType: attachment.mimeType, buffer: attachment.buffer } },
+        multipart: {
+          file: {
+            name: attachment.name.replace('{tag}', tag),
+            mimeType: attachment.mimeType,
+            buffer: attachment.buffer,
+          },
+        },
       },
     ),
   );
@@ -256,7 +266,9 @@ for (const width of [1440, 1366, 390]) {
     await expect(drawer.getByRole('button', { name: '保存草稿', exact: true })).toHaveCount(0);
     const writes: string[] = [];
     page.on('request', (r) => {
-      if (r.method() !== 'GET') writes.push(new URL(r.url()).pathname);
+      if (r.method() !== 'GET' && !new URL(r.url()).pathname.endsWith('/efficiency/observations')) {
+        writes.push(new URL(r.url()).pathname);
+      }
     });
     await drawer.getByRole('button', { name: '查看原件', exact: true }).click();
     await expect(drawer.getByRole('img', { name: /^原始票据 / })).toBeInViewport();
@@ -322,7 +334,10 @@ test('折叠识别明细不隐藏核对阻断，核验冲突只读取最新事�
       .getByText(blocking.payload.message, { exact: true }),
   ).toBeVisible();
   await expect(
-    detail.getByLabel('本事项办理助手').getByText(blocking.payload.message, { exact: true }).first(),
+    detail
+      .getByLabel('本事项办理助手')
+      .getByText(blocking.payload.message, { exact: true })
+      .first(),
   ).toBeVisible();
   let attempts = 0;
   await page.route(`**/api/business/events/${f.event.id}/finance-approve`, async (route) => {
@@ -352,7 +367,6 @@ test('折叠识别明细不隐藏核对阻断，核验冲突只读取最新事�
   expect(current.status).toBe('department_approved');
   expect(current.mapping).toBeNull();
 });
-
 
 test('6MB PDF 原件可在同屏复核中预览和下载，不撑破表格布局', async ({ page, request }) => {
   const f = await fixture(request, true, {

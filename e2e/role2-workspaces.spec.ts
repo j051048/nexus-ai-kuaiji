@@ -94,7 +94,9 @@ test('技术入口集中设置，深链接保留唯一高亮，手机能打开�
   await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
   await openNavigation(page);
   const more = page.locator('details.finance-more');
-  await more.getByText('更多功能', { exact: true }).click();
+  if ((await more.getAttribute('open')) === null) {
+    await more.getByText('更多功能', { exact: true }).click();
+  }
   const settings = more.locator('details[aria-label="设置"]');
   await expect(settings.locator('summary')).toHaveText('中心配置与运维');
   await expect(settings).toHaveCount(1, { timeout: 4000 });
@@ -179,7 +181,9 @@ test('管理员展示身份有全所能力时默认落到管理工作台，管�
   await expect(page).toHaveURL(/\/workspace\/firm/);
   await expect(page.getByRole('heading', { name: '各单位工作安排', exact: true })).toBeVisible();
   const more = page.locator('details.finance-more');
-  await more.getByText('更多功能', { exact: true }).click();
+  if ((await more.getAttribute('open')) === null) {
+    await more.getByText('更多功能', { exact: true }).click();
+  }
   const settings = more.locator('details[aria-label="设置"]');
   await settings.locator('summary').click();
   await settings.getByRole('button', { name: '子公司与人员', exact: true }).click();

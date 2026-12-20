@@ -61,6 +61,9 @@ BEGIN
  RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION accounting.check_cash_parts() FROM PUBLIC,accounting_app,accounting_worker,accounting_system;
+DROP TRIGGER IF EXISTS cash_parts_guard ON accounting.cash_flow_allocations;
 CREATE TRIGGER cash_parts_guard BEFORE INSERT ON accounting.cash_flow_allocations FOR EACH ROW EXECUTE FUNCTION accounting.check_cash_parts();
+DROP TRIGGER IF EXISTS cash_parts_scope ON accounting.cash_flow_allocations;
 CREATE TRIGGER cash_parts_scope BEFORE INSERT ON accounting.cash_flow_allocations FOR EACH ROW EXECUTE FUNCTION accounting.company_write_table_guard();
+DROP TRIGGER IF EXISTS cash_parts_immutable ON accounting.cash_flow_allocations;
 CREATE TRIGGER cash_parts_immutable BEFORE UPDATE OR DELETE ON accounting.cash_flow_allocations FOR EACH ROW EXECUTE FUNCTION accounting.delivery_immutable();

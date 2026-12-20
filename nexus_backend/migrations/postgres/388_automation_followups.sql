@@ -44,6 +44,7 @@ CREATE POLICY followup_dispatch ON accounting.automation_followups FOR SELECT TO
  USING (state IN ('queued','attention'));
 CREATE POLICY followup_stop ON accounting.automation_followups FOR UPDATE TO accounting_worker
  USING (state='queued') WITH CHECK (state='attention');
+DROP TRIGGER IF EXISTS followup_scope ON accounting.automation_followups;
 CREATE TRIGGER followup_scope BEFORE INSERT OR UPDATE ON accounting.automation_followups
  FOR EACH ROW WHEN (current_user = 'accounting_app')
  EXECUTE FUNCTION accounting.company_write_table_guard();

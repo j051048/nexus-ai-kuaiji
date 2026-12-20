@@ -152,22 +152,15 @@ for (const viewport of [
     await noOverflow(page);
   });
 
-  test(`${device} V04 所长导航：四项主入口，设置区分人员、费用和技术诊断`, async ({ page }) => {
+  test(`${device} V04 财务主管导航：五个主入口，设置区分人员、费用和技术诊断`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('heading', { name: '各单位工作安排', exact: true })).toBeVisible();
     await openNavigation(page);
     const nav = page.getByRole('navigation', { name: '主导航', exact: true });
     const primary = nav.locator(':scope > button.agent-primary-item');
-    await expect(primary).toHaveCount(6);
-    for (const name of [
-      '数据看板',
-      '各单位进度',
-      '业务单据',
-      '子公司账套',
-      '报税与月结',
-      '高风险与补件',
-    ]) {
+    await expect(primary).toHaveCount(5);
+    for (const name of ['批量复核', '业务单据', '高风险与补件', '报税与月结', '子公司账套']) {
       await expect(primary.filter({ hasText: name })).toHaveCount(1);
       await expect(nav.getByRole('button', { name, exact: true })).toHaveClass(
         /agent-primary-item/,

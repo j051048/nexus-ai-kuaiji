@@ -25,5 +25,6 @@ CREATE POLICY intake_manage ON accounting.admin_intake_modes FOR ALL TO accounti
  AND EXISTS (SELECT 1 FROM accounting.firm_clients f JOIN accounting.companies c ON c.id=f.company_id
  WHERE f.firm_id=admin_intake_modes.firm_id AND f.company_id=admin_intake_modes.company_id
  AND f.status='active' AND c.status='active'));
+DROP TRIGGER IF EXISTS intake_scope ON accounting.admin_intake_modes;
 CREATE TRIGGER intake_scope BEFORE INSERT OR UPDATE ON accounting.admin_intake_modes
  FOR EACH ROW EXECUTE FUNCTION accounting.company_write_table_guard();

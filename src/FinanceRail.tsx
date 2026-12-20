@@ -44,8 +44,16 @@ export function FinanceRail({
   const mount = document.getElementById('finance-open-pages');
   const [section, choose] = useState(active && active.module !== '常用' ? active.module : '总账');
   const [waiting, waitFor] = useState<FinanceItem>();
+  const [booksRequested, setBooksRequested] = useState(false);
   const select = useRef<HTMLSelectElement>(null);
-  const books = useScopedQuery((signal) => deskBooks(session, '', '', signal), session.scope_key);
+  // Home stays a single bootstrap read: only load optional book choices when
+  // the user opens the picker, reaches for a book-required action, or is on a
+  // finance page that already needs the current book.
+  const loadBooks = view !== 'home' || booksRequested || waiting !== undefined;
+  const books = useScopedQuery(
+    (signal) => (loadBooks ? deskBooks(session, '', '', signal) : Promise.resolve([])),
+    loadBooks ? session.scope_key : '',
+  );
   const available = books.data ?? [];
   const current = available.find(
     (b) =>
@@ -85,6 +93,7 @@ export function FinanceRail({
       return;
     }
     if (item.book && !book) {
+      setBooksRequested(true);
       waitFor(item);
       if (window.innerWidth <= 740) expand();
       requestAnimationFrame(() => select.current?.focus());
@@ -165,6 +174,8 @@ export function FinanceRail({
           value={current?.id ?? ''}
           aria-label="选择单位、账套和月份"
           disabled={locked || books.loading}
+          onFocus={() => setBooksRequested(true)}
+          onPointerDown={() => setBooksRequested(true)}
           onChange={(e) => selectBook(e.target.value)}
         >
           <option value="" disabled>

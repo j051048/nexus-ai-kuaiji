@@ -22,7 +22,7 @@ CREATE POLICY setup_add ON accounting.book_setup_events FOR INSERT TO accounting
  AND (accounting.firm_manager(firm_id) OR accounting.ledger_manage(ledger_id))
  AND coalesce(approved_by,created_by)=accounting.actor_user());
 -- Only expose a digest. Reviewers must not need management access to policy rows.
-CREATE FUNCTION accounting.book_setup_basis(target TEXT) RETURNS TEXT
+CREATE OR REPLACE FUNCTION accounting.book_setup_basis(target TEXT) RETURNS TEXT
  LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,accounting,pg_temp AS $$
  SELECT encode(sha256(convert_to(jsonb_build_array(
  b.firm_id,b.company_id,b.id,b.period,p.ledger_id,
@@ -49,7 +49,7 @@ REVOKE ALL ON FUNCTION accounting.book_setup_basis(TEXT) FROM PUBLIC,accounting_
 GRANT EXECUTE ON FUNCTION accounting.book_setup_basis(TEXT) TO accounting_app;
 -- Preserve assignments across periods and reserve only the latest pending request.
 -- Do not expose another company's number or accounting setup to a ledger manager.
-CREATE FUNCTION accounting.book_setup_conflict(target TEXT, external_code TEXT) RETURNS BOOLEAN
+CREATE OR REPLACE FUNCTION accounting.book_setup_conflict(target TEXT, external_code TEXT) RETURNS BOOLEAN
  LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,accounting,pg_temp AS $$
  SELECT EXISTS (
    SELECT 1 FROM accounting.ledger_periods p JOIN accounting.book_setup_events e
@@ -64,7 +64,7 @@ CREATE FUNCTION accounting.book_setup_conflict(target TEXT, external_code TEXT) 
 $$;
 REVOKE ALL ON FUNCTION accounting.book_setup_conflict(TEXT,TEXT) FROM PUBLIC,accounting_system,accounting_worker,accounting_projection;
 GRANT EXECUTE ON FUNCTION accounting.book_setup_conflict(TEXT,TEXT) TO accounting_app;
-CREATE FUNCTION accounting.validate_book_setup() RETURNS trigger
+CREATE OR REPLACE FUNCTION accounting.validate_book_setup() RETURNS trigger
  LANGUAGE plpgsql SET search_path=pg_catalog,accounting,pg_temp AS $$
 BEGIN
  IF (coalesce(NEW.config_json::jsonb->>'external_id','')<>'' AND
@@ -82,5 +82,7 @@ BEGIN
  RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION accounting.validate_book_setup() FROM PUBLIC;
+DROP TRIGGER IF EXISTS setup_company ON accounting.book_setup_events;
 CREATE TRIGGER setup_company BEFORE INSERT ON accounting.book_setup_events FOR EACH ROW EXECUTE FUNCTION accounting.company_write_table_guard();
+DROP TRIGGER IF EXISTS setup_insert ON accounting.book_setup_events;
 CREATE TRIGGER setup_insert BEFORE INSERT ON accounting.book_setup_events FOR EACH ROW EXECUTE FUNCTION accounting.validate_book_setup();

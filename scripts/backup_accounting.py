@@ -521,7 +521,13 @@ def _validate_consumed_targets(conn, dialect, item):
             continue
         _, table, _, _ = CONSUMED_TARGETS[upload["purpose"]]
         parent = _snapshot_row(conn, dialect, table, binding["target_id"])
-        if any(parent.get(key) != binding[key] for key in ("firm_id", "company_id")):
+        # A source belongs to a book rather than directly carrying firm/company
+        # columns; resolve those scope columns through its book, mirroring
+        # upload_bindings.resolve_target().
+        scope = parent
+        if upload["purpose"] == "source_original":
+            scope = _snapshot_row(conn, dialect, "books", parent["book_id"])
+        if any(scope.get(key) != binding[key] for key in ("firm_id", "company_id")):
             raise ValueError("上传消费引用与目标企业不一致")
         for column in ("event_id", "source_id", "book_id"):
             if (
@@ -542,14 +548,21 @@ def _validate_consumed_targets(conn, dialect, item):
             else parent.get("event_id")
             if upload["purpose"] == "case_attachment"
             else None,
-            "source_id": parent.get("source_id")
+            "source_id": binding["target_id"]
+            if upload["purpose"] == "source_original"
+            else parent.get("source_id")
             if upload["purpose"] == "case_attachment"
             else None,
             "book_id": binding["target_id"]
             if table == "books"
             else parent.get("book_id")
             if upload["purpose"]
-            in {"case_attachment", "material_attachment", "document_attachment"}
+            in {
+                "case_attachment",
+                "material_attachment",
+                "source_original",
+                "document_attachment",
+            }
             else None,
             "response_id": attachment["links"].get("response_id")
             if upload["purpose"] == "case_attachment"

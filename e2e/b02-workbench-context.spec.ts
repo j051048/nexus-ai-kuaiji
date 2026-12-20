@@ -52,7 +52,7 @@ test.describe('Batch 02 工作台上下文', () => {
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto('/');
     await openNavigation(page);
-    await page.getByRole('button', { name: /^报税与月结(?: |$)/ }).click();
+    await page.getByRole('button', { name: '报税与月结', exact: true }).click();
 
     const matrix = page.getByRole('button', { name: '矩阵总览', exact: true });
     await expect(matrix).toBeVisible();

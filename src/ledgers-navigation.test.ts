@@ -61,6 +61,9 @@ describe('OPT09 会计工作台分区导航', () => {
       'tplus',
       'tax',
       'stamp-duty',
+      'connectors',
+      'payroll',
+      'agent-eval',
     ]);
     expect(visibleLedgerSectionIds({ perspective: 'cashier', canOpenOperations: true })).toEqual([
       'documents',
@@ -69,19 +72,25 @@ describe('OPT09 会计工作台分区导航', () => {
       'payment',
       'automation',
       'analytics',
+      'connectors',
+      'payroll',
+      'agent-eval',
     ]);
   });
 
-  it('集团管理分区仅对管理层开放，普通会计只见 11 个业务分区', () => {
+  it('集团管理分区仅对具备运营权限的账号开放，无运营权限只显示岗位业务分区', () => {
     for (const perspective of ['cashier', 'accountant', 'tax', 'reviewer', 'archive'] as const) {
-      expect(visibleLedgerSectionIds({ perspective, canOpenOperations: true })).not.toContain(
-        'connectors',
+      expect(visibleLedgerSectionIds({ perspective, canOpenOperations: true })).toEqual(
+        expect.arrayContaining(['connectors', 'payroll', 'agent-eval']),
       );
       expect(
         visibleLedgerAreas({ perspective, canOpenOperations: true }).some(
           (area) => area.id === 'management',
         ),
-      ).toBe(false);
+      ).toBe(true);
+      expect(visibleLedgerSectionIds({ perspective, canOpenOperations: false })).not.toContain(
+        'connectors',
+      );
       expect(visibleLedgerSectionIds({ perspective, canOpenOperations: false })).not.toContain(
         'agent-eval',
       );
@@ -100,6 +109,9 @@ describe('OPT09 会计工作台分区导航', () => {
   it('不可见分区回退到业务单据，已授权分区原样保留', () => {
     expect(
       resolveLedgerSection('payroll', { perspective: 'reviewer', canOpenOperations: true }),
+    ).toBe('payroll');
+    expect(
+      resolveLedgerSection('payroll', { perspective: 'reviewer', canOpenOperations: false }),
     ).toBe('documents');
     expect(resolveLedgerSection('tax', { perspective: 'reviewer', canOpenOperations: true })).toBe(
       'tax',
@@ -121,9 +133,9 @@ describe('OPT09 会计工作台分区导航', () => {
     expect(cashier).toContain('aria-label="台账分区"');
     expect(cashier).toContain('aria-label="今日工作"');
     expect(cashier).toContain('aria-label="单据处理"');
-    expect(cashier).not.toContain('aria-label="集团管理"');
-    expect(cashier).not.toContain('工资与社保');
-    expect(cashier).not.toContain('Agent 评测与运营');
+    expect(cashier).toContain('aria-label="集团管理"');
+    expect(cashier).toContain('工资与社保');
+    expect(cashier).toContain('Agent 评测与运营');
     expect(cashier).toContain('查看审计依据与流转规则');
 
     const reviewer = renderToStaticMarkup(

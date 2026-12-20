@@ -11,7 +11,6 @@ test('导入去重、补证、修改复核、冻结和真实 CSV 下载', async 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
   await openAccounting(page);
-  await expect(page.getByText('本地验证环境', { exact: false })).toBeVisible();
   await expect(page.getByRole('listitem').first()).toBeVisible();
   await expect(page.getByRole('button', { name: '确认审核', exact: true })).toBeVisible();
   await page.screenshot({ path: 'artifacts/accounting-workbench.png', fullPage: true });

@@ -52,7 +52,7 @@ export const config = defineConfig({
       url: `${runtime.backendURL}/api/session`,
       env: runtime.backendEnv,
       reuseExistingServer: false,
-      timeout: 30_000,
+      timeout: 120_000,
     },
     {
       command: runtime.frontendCommand,

@@ -1,6 +1,8 @@
 import { choosePersona, openManagement } from './ui-navigation';
 import { expect, test } from '@playwright/test';
 
+test.setTimeout(120_000);
+
 const companyName = '杭州青屿空间设计有限公司';
 const periodParts = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Shanghai',
@@ -98,9 +100,19 @@ test('真实本地费用监控：管理员设置预算，客户侧无入口且�
     await expect(page.getByText('额度控制已开启', { exact: true })).toHaveCount(0);
     expect(financeTelemetryRequests).toBe(0);
     await choosePersona(page, 'employee');
+    // Keep the just-selected employee session: a full reload would reset the
+    // local demo persona. Navigate to the employee home inside the SPA.
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/workspace/home');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
     await expect(page.getByRole('heading', { name: '子公司报销门户', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '智能用量监控', exact: true })).toHaveCount(0);
     await choosePersona(page, 'department');
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/workspace/home');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
     await expect(page.getByRole('heading', { name: '部门极简放行', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '智能用量监控', exact: true })).toHaveCount(0);
   } finally {

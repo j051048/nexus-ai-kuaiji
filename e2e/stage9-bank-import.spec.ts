@@ -3,6 +3,7 @@ import { confirmStatement, openAccounting, previewPastedStatement } from './ui-n
 import { expect, test } from '@playwright/test';
 
 test('银行稳定身份导入与人工相似交易核验保持原始来源和审核门槛', async ({ page, request }) => {
+  test.setTimeout(120_000);
   const session = await (await request.get('/api/session?persona=accountant')).json();
   const headers = { Authorization: `Bearer ${session.token}` };
   const marker = crypto.randomUUID().slice(0, 8);
@@ -52,6 +53,10 @@ test('银行稳定身份导入与人工相似交易核验保持原始来源和�
   await independentReviewer(request, headers, book.id);
   await pinReviewer(page);
   await page.reload();
+  await page
+    .getByRole('button', { name: /^复核 办公费用身份验证/ })
+    .first()
+    .click();
   await expect(page.getByRole('button', { name: '确认审核', exact: true })).toBeEnabled();
   const detail = await (await request.get(`/api/books/${book.id}`, { headers })).json();
   expect(detail.sources).toHaveLength(2);

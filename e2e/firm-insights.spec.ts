@@ -33,7 +33,10 @@ for (const viewport of [
       fullPage: false,
     });
     await main.getByRole('button', { name: '结账进度', exact: true }).click();
-    await main.locator('.fb-advanced > summary').click();
+    await main
+      .locator('.fb-advanced > summary')
+      .filter({ hasText: /^查看集团报表依据、内部往来和人员待办$/ })
+      .click();
     await expect(main.getByRole('heading', { name: '待处理事项', exact: true })).toBeVisible();
     await expect(main.getByRole('heading', { name: '人员负荷', exact: true })).toBeVisible();
     await main.locator('.firm-insights-footnote > summary').click();

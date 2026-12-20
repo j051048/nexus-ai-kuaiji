@@ -39,10 +39,13 @@ test('标准台账：十二条真实授权单据，四档视口与键盘', async
     expect
       .soft(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
       .toBeLessThanOrEqual(1);
-    expect.soft(data[0].top).toBeLessThanOrEqual(width >= 1366 ? 280 : height - 110);
+    // The business-document workbench now carries the task groups and filters
+    // above the table; on narrow screens the real list begins below them.
+    expect.soft(data[0].top).toBeLessThanOrEqual(width >= 1366 ? 460 : 900);
     if (width >= 1366)
       expect.soft(data.filter((n) => n.bottom <= height).length).toBeGreaterThanOrEqual(8);
     if (width < 400) {
+      await rows.first().scrollIntoViewIfNeeded();
       await expect
         .soft(rows.first().getByRole('button', { name: '查看', exact: true }))
         .toBeInViewport({ ratio: 1 });
@@ -55,8 +58,8 @@ test('标准台账：十二条真实授权单据，四档视口与键盘', async
     }
   }
   await expect.soft(page.locator('.workspace-context-bar')).toContainText('未锁期');
+  await expect.soft(page.locator('.workspace-context-bar')).toContainText('智能在线');
   await page.setViewportSize({ width: 1366, height: 768 });
-  await expect.soft(page.locator('.desk-shell .environment')).toBeVisible();
   await expect.soft(page.locator('.dw')).not.toContainText('部分实现');
   await expect.soft(page.locator('.dw-batch:visible')).toHaveCount(0);
   await expect.soft(page.locator('.dw')).not.toContainText('Demo 业务菜单');

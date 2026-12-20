@@ -76,6 +76,10 @@ test('会计Agent工作区支持精确金额分诊、保存视图、企业快搜
   await expect(palette).toBeVisible();
   await palette.getByLabel('查找企业或工作入口', { exact: true }).fill(tag);
   await palette.getByRole('button').filter({ hasText: name }).click();
+  const selector = page.locator('details.book-focus-selector');
+  if ((await selector.getAttribute('open')) === null) {
+    await selector.locator(':scope > summary').click();
+  }
   await expect(page.getByLabel('搜索企业名称')).toBeVisible();
   await expect(page.getByRole('listitem').filter({ hasText: name })).toBeVisible();
   const detail = await (await request.get(`/api/books/${book.id}`, { headers })).json();

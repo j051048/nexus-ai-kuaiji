@@ -35,6 +35,7 @@ GRANT SELECT(book_id,firm_id,company_id,run_as,next_at,state,revision), UPDATE(s
 CREATE POLICY inspections_due ON accounting.inspection_watches FOR SELECT TO accounting_worker USING (true);
 CREATE POLICY inspections_stop ON accounting.inspection_watches FOR UPDATE TO accounting_worker
  USING (state IN ('pending','scheduled')) WITH CHECK (state='attention');
+DROP TRIGGER IF EXISTS inspection_scope ON accounting.inspection_watches;
 CREATE TRIGGER inspection_scope BEFORE INSERT OR UPDATE ON accounting.inspection_watches
  FOR EACH ROW WHEN (current_user='accounting_app')
  EXECUTE FUNCTION accounting.company_write_table_guard();

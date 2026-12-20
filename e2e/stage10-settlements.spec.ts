@@ -137,7 +137,7 @@ test('同期辅助核销的真实界面闭环：登记未结、确认分配、�
   await page.getByLabel('搜索企业名称').fill(book.name);
   await page.getByRole('listitem').filter({ hasText: book.name }).click();
   await openBookTools(page);
-  await page.getByRole('button', { name: '收付款核销', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: '收付款核销', exact: true }).click();
   await expect(page.getByRole('heading', { name: '收付款核销', exact: true })).toBeVisible();
   await page
     .getByLabel('核销核对依据', { exact: true })
@@ -236,7 +236,7 @@ test('同期辅助核销的真实界面闭环：登记未结、确认分配、�
     ),
   ).toBe(true);
   await openBookTools(page);
-  await page.getByRole('button', { name: '收付款核销', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: '收付款核销', exact: true }).click();
   await page.getByRole('button', { name: '检查 / 生成清偿草稿', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '银行清偿草稿' })).toContainText(
     item.clearing_account,

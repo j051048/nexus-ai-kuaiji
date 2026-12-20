@@ -38,5 +38,6 @@ CREATE POLICY work_observation_read ON accounting.human_work_observations FOR SE
 CREATE POLICY work_observation_start ON accounting.human_work_observations FOR INSERT TO accounting_app
  WITH CHECK (firm_id=accounting.actor_firm() AND accounting.actor_active()
  AND user_id=accounting.actor_user() AND accounting.book_allowed(book_id));
+DROP TRIGGER IF EXISTS work_observation_scope ON accounting.human_work_observations;
 CREATE TRIGGER work_observation_scope BEFORE INSERT ON accounting.human_work_observations
  FOR EACH ROW EXECUTE FUNCTION accounting.company_write_table_guard();

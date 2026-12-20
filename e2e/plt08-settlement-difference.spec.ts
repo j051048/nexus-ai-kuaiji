@@ -84,7 +84,11 @@ async function createBusinessSource(
     }),
     200,
   );
-  return { id: receipt.source_id as string, amount: params.amount, description: params.description };
+  return {
+    id: receipt.source_id as string,
+    amount: params.amount,
+    description: params.description,
+  };
 }
 
 test('助手从平台结算单与银行到账核对对平、缺件、冲突、未核验关系与确认解释（桌面+手机）', async ({
@@ -218,7 +222,9 @@ test('助手从平台结算单与银行到账核对对平、缺件、冲突、�
   });
   expect(crossPeriodImport.status()).toBe(422);
 
-  const bookView = await (await request.get(`/api/books/${book.id}`, { headers: accountant })).json();
+  const bookView = await (
+    await request.get(`/api/books/${book.id}`, { headers: accountant })
+  ).json();
   const byDesc = (desc: string) => bookView.sources.find((row: any) => row.description === desc);
   const bank = byDesc('平台结算款到账');
   const bankBal = byDesc('平台对平结算款到账');
@@ -227,6 +233,7 @@ test('助手从平台结算单与银行到账核对对平、缺件、冲突、�
 
   await page.goto(`/workspace/accounting?book=${encodeURIComponent(book.id)}`);
   await choosePersona(page, 'accountant');
+  await page.getByText('查看核对依据', { exact: true }).click();
   const panel = page.locator('details.analysis-evidence');
   await expect(panel).toBeVisible({ timeout: 30_000 });
   await panel.locator('summary').click();

@@ -166,6 +166,22 @@
   ) {
   color: #203753;
 }
+.agent-shell
+  .agent-nav-panel:has(.finance-rail)
+  :is(
+    .nav-item.active,
+    .nav-item[aria-current='page'],
+    .workbench-entry.active,
+    .workbench-entry[aria-current='page']
+  ) {
+  color: #fff;
+}
+.agent-shell
+  .agent-nav-panel:has(.finance-rail)
+  :is(.nav-item.active, .nav-item[aria-current='page'], .workbench-entry.active)
+  small {
+  color: #e8f0ff;
+}
 @media (min-width: 741px) {
   .agent-shell:has(.finance-rail) {
     --rail-w: 174px;
@@ -332,6 +348,9 @@
   background: white;
   color: #1a3658;
   border: 1px solid #d4e1ed;
+}
+.agent-shell .agent-nav-panel:has(.finance-rail) .persona-switch > span {
+  color: #4b5d75;
 }
 .agent-shell:has(.finance-rail) .rw-kpi {
   min-height: 64px;

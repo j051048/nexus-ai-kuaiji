@@ -160,7 +160,7 @@ for (const width of [1365, 390]) {
     test.setTimeout(90000);
     await page.setViewportSize({ width, height: 844 });
     const { company, book, headers } = await fixture(request);
-    await page.goto(`/admin/organizations/${company.id}?tab=books`);
+    await page.goto(`/admin/organizations/${company.id}?tab=books&period=2026-10`);
     await page.getByLabel('分工账套').selectOption(book.id);
     const panel = page.getByRole('region', { name: '账套复核政策' });
     await expect(panel).toContainText('暂无已审样本');

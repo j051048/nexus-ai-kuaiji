@@ -11,11 +11,7 @@ test('UX02/UX05 角色入口、助手范围与桌面手机截图', async ({ page
   const primary = nav.locator(':scope > button');
   await expect(primary.first()).toBeVisible();
   expect(await primary.count()).toBeLessThanOrEqual(6);
-  await expect(nav.getByRole('button', { name: '批量复核', exact: true })).toBeHidden();
-  await nav
-    .locator('summary')
-    .filter({ hasText: /^总账与凭证快捷入口$/ })
-    .click();
+  // 默认财务主管视角直接展示复核主入口，不再藏在旧“总账与凭证快捷入口”里。
   await expect(nav.getByRole('button', { name: '批量复核', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '打开智能财税助手', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('accounting-desktop.png'), fullPage: true });

@@ -38,6 +38,10 @@ def _cancel_unfinished_queue_jobs(case):
         conn.execute("UPDATE accounting.ocr_attempts SET phase='finished',status='cancelled',finished_at=accounting.ocr_utc_now() WHERE status='running'")
         conn.execute("UPDATE accounting.ocr_jobs SET status='cancelled',lease_token=NULL,lease_until=NULL,worker_id=NULL,finished_at=accounting.ocr_utc_now() WHERE status IN ('queued','running','retry_wait')")
         conn.execute("UPDATE accounting.proposal_jobs SET status='cancelled',lease_token=NULL,lease_until=NULL,worker_id=NULL,finished_at=accounting.ocr_utc_now() WHERE status IN ('waiting','queued','running','retry_wait')")
+        # Workers alternate the import-follow-up lane with OCR.  Keep queued
+        # follow-ups from an earlier test in the shared database from taking
+        # the step this test is about to assert on.
+        conn.execute("UPDATE accounting.automation_followups SET state='attention',updated_at=accounting.ocr_utc_now() WHERE state='queued'")
 
 
 def enqueue(case, event):

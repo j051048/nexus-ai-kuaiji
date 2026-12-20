@@ -1,11 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { choosePersona } from './ui-navigation';
+import { choosePersona, openAccounting } from './ui-navigation';
 
 test('IMP08 analysis panel shows deterministic facts, coverage and an evidence link without writes', async ({
   page,
 }) => {
   await page.goto('/');
   await choosePersona(page, 'accountant');
+  await openAccounting(page);
   await page.route(/\/api\/assistant\/analyses$/, async (route) => {
     const response = await route.fetch();
     expect(response.ok()).toBeTruthy();
@@ -36,16 +37,13 @@ test('IMP08 analysis panel shows deterministic facts, coverage and an evidence l
       },
     });
   });
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('button', { name: '子公司账套', exact: true })
-    .click();
   await page.getByRole('listitem').filter({ hasText: '宁波澄光精密科技有限公司' }).first().click();
   const writes: string[] = [];
   page.on('request', (request) => {
     if (['PUT', 'PATCH', 'DELETE'].includes(request.method())) writes.push(request.method());
   });
   await page.waitForTimeout(1500);
+  await page.getByText('查看核对依据', { exact: true }).click();
   await page.getByText('只读差异核对').click();
   await page.getByRole('button', { name: '开始只读核对' }).click();
   await expect(page.getByText(/本期 150.00 元/)).toBeVisible();

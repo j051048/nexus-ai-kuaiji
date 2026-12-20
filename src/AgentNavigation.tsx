@@ -88,6 +88,7 @@ export function AgentNavigation({
   onAccountingFilter: (filter: 'pending' | 'approved') => void;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [moreExpanded, setMoreExpanded] = useState(true);
   const opener = useRef<HTMLButtonElement>(null),
     panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -256,7 +257,13 @@ export function AgentNavigation({
             onHome={() => go('home')}
           />
         )}
-        <details className={finance ? 'finance-more' : 'plain-nav'} open={!finance || undefined}>
+        <details
+          className={finance ? 'finance-more' : 'plain-nav'}
+          open={!finance || moreExpanded}
+          onToggle={(event) => {
+            if (finance) setMoreExpanded(event.currentTarget.open);
+          }}
+        >
           <summary hidden={!finance}>更多功能</summary>
           <button
             type="button"

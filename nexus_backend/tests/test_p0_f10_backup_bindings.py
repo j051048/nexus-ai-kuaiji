@@ -225,6 +225,47 @@ def test_legacy_consumed_intent_is_preserved_but_never_reported_as_verified(orig
     assert receipt["in_flight_jobs_hold"] is True
 
 
+def test_source_original_binding_resolves_scope_through_its_book():
+    """Sources carry book_id, not firm/company columns; their book holds scope."""
+    binding = {
+        "version": 1,
+        "firm_id": "firm-a",
+        "company_id": "company-a",
+        "purpose": "source_original",
+        "target_kind": "source",
+        "target_id": "source-a",
+        "attachment_table": "source_originals",
+        "attachment_id": "original-a",
+        "event_id": None,
+        "source_id": "source-a",
+        "book_id": "book-a",
+        "response_id": None,
+    }
+    item = {
+        "references": [
+            {"table": "source_originals", "row_id": "original-a", "links": {}},
+            {
+                "table": "upload_intents",
+                "row_id": "intent-a",
+                "upload": {"purpose": "source_original", "binding": binding},
+            },
+        ]
+    }
+    with sqlite3.connect(":memory:") as conn:
+        conn.executescript(
+            """
+            CREATE TABLE books(id TEXT PRIMARY KEY, firm_id TEXT, company_id TEXT);
+            CREATE TABLE sources(id TEXT PRIMARY KEY, book_id TEXT);
+            INSERT INTO books VALUES('book-a', 'firm-a', 'company-a');
+            INSERT INTO sources VALUES('source-a', 'book-a');
+            """
+        )
+        recovery._validate_consumed_targets(conn, "sqlite", item)
+        conn.execute("UPDATE books SET company_id='company-b' WHERE id='book-a'")
+        with pytest.raises(ValueError, match="目标企业"):
+            recovery._validate_consumed_targets(conn, "sqlite", item)
+
+
 @pytest.mark.parametrize("tamper", ["drop_intent", "change_target", "pretend_legacy"])
 def test_manifest_cannot_rewrite_or_omit_snapshot_references(original, tmp_path, tamper):
     database, storage, _ = original

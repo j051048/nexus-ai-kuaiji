@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openNavigation } from './ui-navigation';
 
 test.setTimeout(150_000);
 
@@ -85,10 +86,8 @@ test('财务制单、会计复核、导出与账簿查询的本地全链路', as
   // 会计在真实界面复核：制单人是财务，因此“确认所选复核包”必须真的可用。
   await page.goto('/');
   await page.getByLabel('切换验证身份').selectOption('accountant');
+  await openNavigation(page);
   const nav = page.getByRole('navigation', { name: '主导航', exact: true });
-  if (!(await nav.getByRole('button', { name: '批量复核', exact: true }).isVisible())) {
-    await nav.locator('summary', { hasText: '总账与凭证快捷入口' }).click();
-  }
   await nav.getByRole('button', { name: '批量复核', exact: true }).click();
   await page.getByLabel('复核企业', { exact: true }).selectOption(company.id);
   await page.getByLabel('选择本页凭证', { exact: true }).check();

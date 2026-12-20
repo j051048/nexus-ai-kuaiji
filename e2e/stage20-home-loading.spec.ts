@@ -47,7 +47,8 @@ test('首页只请求待办所需数据，会计工作区按需读取，运营�
   expect(reads.some((path) => /^\/api\/books\/[^/]+/.test(path))).toBe(false);
 
   await openAccounting(page);
-  await expect.poll(() => reads.filter((path) => path === '/api/workbench').length).toBe(1);
+  // 财务侧栏和账套工作区各自按需读取一次；离开会计工作区后首页仍不读取。
+  await expect.poll(() => reads.filter((path) => path === '/api/workbench').length).toBe(2);
   await expect(
     page.getByRole('list', { name: '客户企业', exact: true }).getByRole('listitem').first(),
   ).toBeVisible();
@@ -89,10 +90,10 @@ test('离开会计工作区取消慢读取；回到首页不再启动凭证瀑�
     await readyHome(page);
     await expect.poll(() => reads.filter((path) => path === '/api/workspace/tasks').length).toBe(1);
     expect(reads.filter((path) => path === '/api/workspace/bootstrap')).toHaveLength(1);
-    expect(reads.filter((path) => path === '/api/workbench').length).toBe(1);
+    expect(reads.filter((path) => path === '/api/workbench').length).toBe(2);
     expect(reads.some((path) => /^\/api\/books\/[^/]+/.test(path))).toBe(false);
     await openAccounting(page);
-    await expect.poll(() => reads.filter((path) => path === '/api/workbench').length).toBe(2);
+    await expect.poll(() => reads.filter((path) => path === '/api/workbench').length).toBe(4);
     await expect(
       page.getByRole('list', { name: '客户企业', exact: true }).getByRole('listitem').first(),
     ).toBeVisible();
@@ -200,6 +201,11 @@ test('初始待办只消费一次，筛选、手动刷新及回到首页都实�
 test('会计深链接直接读取身份和当前工作区，不预取首页待办', async ({ page }) => {
   const reads = observeReads(page);
   await page.goto('/workspace/accounting');
+  const selector = page.locator('details.book-focus-selector');
+  await expect(selector).toBeVisible({ timeout: 30_000 });
+  if ((await selector.getAttribute('open')) === null) {
+    await selector.locator(':scope > summary').click();
+  }
   await expect(page.getByRole('list', { name: '客户企业', exact: true })).toBeVisible();
   expect(reads.filter((path) => path === '/api/me')).toHaveLength(1);
   expect(reads).not.toContain('/api/workspace/bootstrap');

@@ -8,7 +8,12 @@ const output = process.env.B10_SCREENSHOTS ?? 'tmp_test/b10-demo-business-menus'
 function traceApi(page: Page) {
   page.on('response', (response) => {
     if (new URL(response.url()).pathname.startsWith('/api/') && response.status() >= 400) {
-      console.log('[B10 api error]', response.status(), response.request().method(), response.url());
+      console.log(
+        '[B10 api error]',
+        response.status(),
+        response.request().method(),
+        response.url(),
+      );
     }
   });
   page.on('console', (message) => {
@@ -20,9 +25,6 @@ const expectedMenus: [string, string][] = [
   ['收入确认单', '可办理'],
   ['收款核销单', '可办理'],
   ['欠费结算单', '可办理'],
-  ['付款台账', '可办理'],
-  ['计提摊销台账', '可办理'],
-  ['计提摊销字典', '可办理'],
   ['凭证生成', '限部分业务'],
   ['电子凭证归档', '可办理'],
   ['财务报表', '限部分业务'],
@@ -34,10 +36,10 @@ function demoButton(page: Page, label: string) {
   return page.locator('.dw-demo li button').filter({ hasText: label });
 }
 
-async function expandBusiness(page:Page) {
-  const menu=page.locator('.dw-demo');
+async function expandBusiness(page: Page) {
+  const menu = page.locator('.dw-demo');
   await expect(menu).toBeVisible();
-  if(await menu.getAttribute('open')===null)await menu.locator('summary').click();
+  if ((await menu.getAttribute('open')) === null) await menu.locator('summary').click();
 }
 
 async function openDocumentsFromNav(page: Page) {
@@ -59,10 +61,7 @@ async function waitDocuments(page: Page) {
   await expect(book.locator('option')).not.toHaveCount(0);
 }
 
-test('B10 Demo 业务菜单：真实状态标注、规划中空态与正式账簿跳转', async ({
-  page,
-  context,
-}) => {
+test('B10 Demo 业务菜单：真实状态标注、规划中空态与正式账簿跳转', async ({ page, context }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1366, height: 1000 });
   traceApi(page);
@@ -72,10 +71,10 @@ test('B10 Demo 业务菜单：真实状态标注、规划中空态与正式账�
   await choosePersona(page, 'accountant');
   await waitDocuments(page);
 
-  // 会计复核（事务所 owner）拥有账套与经营能力：11 项全部可见，状态标签必须真实。
+  // 会计复核（事务所 owner）默认财务主管视角，再加可办理的经营报表：8 项可见，状态标签必须真实。
   await expect(page.locator('.dw-demo')).toBeVisible();
   await expect(page.locator('.dw-demo summary')).toContainText('更多业务入口');
-  await expect(page.locator('.dw-demo summary')).toContainText('共 11 项');
+  await expect(page.locator('.dw-demo summary')).toContainText('共 8 项');
   await expandBusiness(page);
   const buttons = page.locator('.dw-demo li button');
   await expect(buttons).toHaveCount(expectedMenus.length);
@@ -173,13 +172,15 @@ test('B10 Demo 业务菜单：移动端可打开菜单并进入档案中心与�
   await choosePersona(page, 'accountant');
   await waitDocuments(page);
   await page.locator('.dw-demo').scrollIntoViewIfNeeded();
-  await expect(page.locator('.dw-demo summary')).toContainText('共 11 项');
+  await expect(page.locator('.dw-demo summary')).toContainText('共 8 项');
   await expandBusiness(page);
   await demoButton(page, '电子凭证归档').click();
   await expect(page.getByRole('heading', { name: '电子凭证档案中心', exact: true })).toBeVisible({
     timeout: 30_000,
   });
-  await page.getByRole('heading', { name: '电子凭证档案中心', exact: true }).scrollIntoViewIfNeeded();
+  await page
+    .getByRole('heading', { name: '电子凭证档案中心', exact: true })
+    .scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${output}/06-mobile-archive-center.png`, fullPage: false });
   await openDocumentsFromNav(page);
   await expandBusiness(page);

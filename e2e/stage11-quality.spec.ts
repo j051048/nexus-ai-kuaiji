@@ -1,4 +1,4 @@
-import { openAccounting, openManagement } from './ui-navigation';
+import { choosePersona, openAccounting, openManagement } from './ui-navigation';
 import { expect, test } from '@playwright/test';
 
 test('评测标准须两位会计核对，未覆盖不能算通过，评测不修改已审凭证', async ({ page, request }) => {
@@ -95,7 +95,7 @@ test('评测标准须两位会计核对，未覆盖不能算通过，评测不�
       })
     ).status(),
   ).toBe(409);
-  await page.getByLabel('切换验证身份').selectOption('reviewer');
+  await choosePersona(page, 'reviewer');
   await openAccounting(page);
   await page.getByLabel('搜索企业名称').fill(name);
   await page.getByRole('listitem').filter({ hasText: name }).click();

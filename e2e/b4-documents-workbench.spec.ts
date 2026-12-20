@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { choosePersona } from './ui-navigation';
+import { choosePersona, openNavigation } from './ui-navigation';
 import { seedBookId, selectSeedBook } from './seed-book';
 
 test.setTimeout(240_000);
@@ -18,6 +18,7 @@ function traceApi(page: Page) {
 }
 
 async function openDocumentsFromNav(page: Page) {
+  await openNavigation(page);
   await page
     .getByRole('navigation', { name: '主导航', exact: true })
     .getByRole('button', { name: '业务单据', exact: true })
@@ -41,6 +42,16 @@ async function switchToDocuments(page: Page, persona: string, bookId: string) {
   await openDocumentsFromNav(page);
   await waitDocuments(page);
   await selectSeedBook(page, bookId);
+}
+
+async function switchPerspective(page: Page, label: string) {
+  await page.goto('/workspace/workbench', { waitUntil: 'domcontentloaded' });
+  const group = page.getByRole('group', { name: '切换岗位视角', exact: true });
+  await expect(group).toBeVisible({ timeout: 30_000 });
+  const button = group.getByRole('button', { name: label, exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await openNavigation(page);
 }
 
 async function createDraft(page: Page, summary: string): Promise<string> {
@@ -94,6 +105,9 @@ test('B4 业务单据：我的待办筛选、权限隔离与批量复核/退回�
 
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'accountant');
+  // 会计复核默认是财务主管视角；本用例要验证来源跳转到付款台账，切到核算会计视角。
+  await switchPerspective(page, '核算会计');
+  await openDocumentsFromNav(page);
   await waitDocuments(page);
   const seedBook = await seedBookId(request);
   await selectSeedBook(page, seedBook);
@@ -106,7 +120,10 @@ test('B4 业务单据：我的待办筛选、权限隔离与批量复核/退回�
   const period = `${noA.slice(2, 6)}-${noA.slice(6, 8)}`;
 
   // 制单人（会计）只能看到自己待完善的草稿，待复核为 0（服务端按实时权限与制单分离返回）。
-  await page.getByRole('button', { name: '我的待办', exact: true }).click();
+  await page
+    .getByRole('group', { name: '单据列表范围' })
+    .getByRole('button', { name: '我的待办', exact: true })
+    .click();
   await expect(page.locator('.dw-list-head')).toContainText('待我复核 0');
   await expect(todoRow(page, summaryC)).toBeVisible();
   await expect(todoRow(page, summaryA)).toHaveCount(0);
@@ -116,7 +133,10 @@ test('B4 业务单据：我的待办筛选、权限隔离与批量复核/退回�
 
   // 独立复核人：我的待办只显示其有权复核的待复核单据。
   await switchToDocuments(page, 'reviewer', seedBook);
-  await page.getByRole('button', { name: '我的待办', exact: true }).click();
+  await page
+    .getByRole('group', { name: '单据列表范围' })
+    .getByRole('button', { name: '我的待办', exact: true })
+    .click();
   await expect(todoRow(page, summaryA)).toBeVisible();
   await expect(todoRow(page, summaryB)).toBeVisible();
   await expect(todoRow(page, summaryC)).toHaveCount(0);
@@ -208,7 +228,10 @@ test('B4 业务单据：我的待办筛选、权限隔离与批量复核/退回�
   const noD = await createDraft(page, summaryD);
   await submitCurrentDraft(page);
   await switchToDocuments(page, 'reviewer', seedBook);
-  await page.getByRole('button', { name: '我的待办', exact: true }).click();
+  await page
+    .getByRole('group', { name: '单据列表范围' })
+    .getByRole('button', { name: '我的待办', exact: true })
+    .click();
   await expect(todoRow(page, summaryD)).toBeVisible();
   await todoRow(page, summaryD).getByRole('checkbox').check();
   await page.getByRole('button', { name: '批量退回', exact: true }).click();
@@ -224,7 +247,10 @@ test('B4 业务单据：我的待办筛选、权限隔离与批量复核/退回�
 
   // 制单人待办中出现被退回的单据，可继续完善后重新提交。
   await switchToDocuments(page, 'accountant', seedBook);
-  await page.getByRole('button', { name: '我的待办', exact: true }).click();
+  await page
+    .getByRole('group', { name: '单据列表范围' })
+    .getByRole('button', { name: '我的待办', exact: true })
+    .click();
   await expect(todoRow(page, summaryD)).toBeVisible();
   await expect(todoRow(page, summaryD).locator('.dw-status')).toContainText('已驳回');
   await expect(todoRow(page, summaryC)).toBeVisible();
@@ -243,6 +269,8 @@ test('B4 业务单据：异常原因审计、附件跳转、来源/凭证跳转�
 
   await page.goto('/workspace/documents', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'accountant');
+  await switchPerspective(page, '核算会计');
+  await openDocumentsFromNav(page);
   await waitDocuments(page);
   const seedBook = await seedBookId(request);
   await selectSeedBook(page, seedBook);

@@ -30,10 +30,15 @@ async function download(page: Page, main: Locator) {
 for (const width of [1366, 390]) {
   test('单位明细、单位对比和刷新保持所选单位 ' + width, async ({ page }) => {
     const main = await open(page, width);
+    const picked = '宁波澄光精密科技有限公司';
+    await main.getByLabel('选择会计期间', { exact: true }).fill('2026-10');
+    await expect(main.getByLabel('选择会计期间', { exact: true })).toHaveValue('2026-10');
+    await expect(
+      main.locator('.fb-sheet tbody tr').filter({ hasText: picked }).first(),
+    ).toBeVisible();
     const picker = main.getByRole('combobox', { name: '筛选单位' });
     const names = await picker.locator('option').allTextContents();
     expect(names.length).toBeGreaterThan(2);
-    const picked = names[names.length - 1];
     await picker.selectOption({ label: picked });
     await expect(main.locator('.fb-sheet tbody')).toContainText(picked);
     await main.getByRole('button', { name: '单位明细', exact: true }).click();
@@ -153,10 +158,12 @@ test('已复核转未复核时刷新、导出和拒绝下载一致', async ({ pa
 });
 
 test('同名单位按编号筛选，多账套待选，无账套不回退到其他单位', async ({ page }) => {
+  let targetCompany = '';
   await page.route(/\/firm\/observability\/insights\?period=/, async (route) => {
     const response = await route.fetch();
     const data = await response.json();
     const row = data.close_matrix.find((r: { book_id: string }) => r.book_id);
+    targetCompany = row.company_id;
     data.close_matrix.push({ ...row, book_id: 'fake-book', book_name: '另一套正式账' });
     data.close_matrix.push({ ...row, company_id: 'unopened', book_id: null, book_name: null });
     await route.fulfill({ response, json: data });
@@ -165,8 +172,8 @@ test('同名单位按编号筛选，多账套待选，无账套不回退到其�
   const unit = main.getByRole('combobox', { name: '筛选单位' });
   const labels = await unit.locator('option').allTextContents();
   expect(new Set(labels).size).toBe(labels.length);
-  const first = await unit.locator('option').nth(1).getAttribute('value');
-  await unit.selectOption(first!);
+  // 共享数据库里单位很多；要选被我们注入“第二账套”的那家，而不是第二个选项。
+  await unit.selectOption(targetCompany);
   await main.getByRole('button', { name: '单位明细', exact: true }).click();
   const picker = main.getByRole('combobox', { name: '选择账套' });
   await expect(picker).toHaveValue('');

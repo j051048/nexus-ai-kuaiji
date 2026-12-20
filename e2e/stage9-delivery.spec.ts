@@ -110,16 +110,17 @@ test('人工客户回执与逐行差异：原审核版本留存，差异说明�
     .getByRole('button', { name: '子公司账套', exact: true });
   await expect(clients).toBeVisible();
   await clients.click();
+  const selector = page.locator('details.book-focus-selector').first();
+  if (!(await selector.getAttribute('open'))) await selector.locator('summary').first().click();
   await page.getByLabel('搜索企业名称').fill('第九阶段交付回执验证');
   await page.getByRole('listitem').filter({ hasText: book.name }).click();
   await page.getByRole('button', { name: '导入回执核验', exact: true }).click();
   await expect(page.getByRole('heading', { name: '交付与回执核验', exact: true })).toBeVisible();
   const pipeline = page.getByRole('navigation', { name: '做账五步流水线' });
   await expect(pipeline).toBeVisible();
-  await expect(pipeline.getByRole('button', { name: '⑤ 报表发布与导出', exact: true })).toHaveAttribute(
-    'aria-current',
-    'step',
-  );
+  await expect(
+    pipeline.getByRole('button', { name: '⑤ 报表发布与导出', exact: true }),
+  ).toHaveAttribute('aria-current', 'step');
   await expect(page.getByRole('button', { name: '返回账套', exact: true })).toHaveCount(0);
   await page.getByRole('button').filter({ hasText: manifestExport.filename }).click();
   await expect(

@@ -33,9 +33,10 @@ CREATE POLICY template_copy_decide ON accounting.journal_template_copies FOR UPD
     AND accounting.book_review_allowed(book_id))
  WITH CHECK(status IN ('approved','rejected') AND reviewed_by=accounting.actor_user()
     AND EXISTS(SELECT 1 FROM accounting.periods p WHERE p.book_id=journal_template_copies.book_id AND p.status='open'));
+DROP TRIGGER IF EXISTS template_copy_scope ON accounting.journal_template_copies;
 CREATE TRIGGER template_copy_scope BEFORE INSERT OR UPDATE ON accounting.journal_template_copies
  FOR EACH ROW WHEN (current_user='accounting_app') EXECUTE FUNCTION accounting.company_write_table_guard();
-CREATE FUNCTION accounting.guard_pending_template_copy() RETURNS trigger LANGUAGE plpgsql
+CREATE OR REPLACE FUNCTION accounting.guard_pending_template_copy() RETURNS trigger LANGUAGE plpgsql
  SET search_path=pg_catalog,accounting,pg_temp AS $$
  BEGIN
    IF EXISTS(SELECT 1 FROM accounting.journal_template_copies c WHERE c.template_id=OLD.id AND c.status<>'approved') THEN
@@ -45,5 +46,6 @@ CREATE FUNCTION accounting.guard_pending_template_copy() RETURNS trigger LANGUAG
  END
 $$;
 REVOKE ALL ON FUNCTION accounting.guard_pending_template_copy() FROM PUBLIC;
+DROP TRIGGER IF EXISTS template_copy_review ON accounting.journal_templates;
 CREATE TRIGGER template_copy_review BEFORE UPDATE ON accounting.journal_templates
  FOR EACH ROW EXECUTE FUNCTION accounting.guard_pending_template_copy();

@@ -110,6 +110,9 @@ for (const width of [1366, 390, 1440, 360, 768]) {
     });
     await page.goto('/workspace/insights');
     await expect(page.getByRole('heading', { name: '数据看板', exact: true })).toBeVisible();
+    // 演示账套的草稿在 2026-10；入口默认是当前月份（2026-12），先切到有草稿的期间。
+    await page.getByLabel('选择会计期间').fill('2026-10');
+    await expect(page.getByLabel('选择会计期间')).toHaveValue('2026-10');
     const main = page.locator('main[aria-label="数据看板"]');
     await expect(main.getByRole('button', { name: /未审核草稿/ })).toBeVisible();
     const tabs = page.getByRole('navigation', { name: '数据看板视图' });

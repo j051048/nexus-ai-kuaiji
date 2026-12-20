@@ -371,7 +371,11 @@ for (const viewport of [
     const writes: string[] = [];
     page.on('request', (request) => {
       const path = new URL(request.url()).pathname;
-      if (path.startsWith('/api/') && !['GET', 'HEAD'].includes(request.method()))
+      if (
+        path.startsWith('/api/') &&
+        !['GET', 'HEAD'].includes(request.method()) &&
+        !path.endsWith('/efficiency/observations')
+      )
         writes.push(path);
     });
     await page.setViewportSize(viewport);
@@ -443,7 +447,11 @@ for (const viewport of [
     const writes: string[] = [];
     page.on('request', (request) => {
       const path = new URL(request.url()).pathname;
-      if (path.startsWith('/api/') && !['GET', 'HEAD'].includes(request.method()))
+      if (
+        path.startsWith('/api/') &&
+        !['GET', 'HEAD'].includes(request.method()) &&
+        !path.endsWith('/efficiency/observations')
+      )
         writes.push(path);
     });
     await page.setViewportSize(viewport);

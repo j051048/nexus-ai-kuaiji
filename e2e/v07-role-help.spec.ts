@@ -20,7 +20,8 @@ for (const [device, viewport] of [
     page.on('request', (req) => {
       if (
         new URL(req.url()).pathname.startsWith('/api/') &&
-        !['GET', 'HEAD'].includes(req.method())
+        !['GET', 'HEAD'].includes(req.method()) &&
+        !new URL(req.url()).pathname.endsWith('/efficiency/observations')
       )
         writes.push(req.url());
     });
@@ -57,7 +58,11 @@ test('V07 事务所负责人复用原使用说明，先安排客户责任与期�
   await expect(help).toBeVisible();
   const writes: string[] = [];
   page.on('request', (req) => {
-    if (new URL(req.url()).pathname.startsWith('/api/') && !['GET', 'HEAD'].includes(req.method()))
+    if (
+      new URL(req.url()).pathname.startsWith('/api/') &&
+      !['GET', 'HEAD'].includes(req.method()) &&
+      !new URL(req.url()).pathname.endsWith('/efficiency/observations')
+    )
       writes.push(req.url());
   });
   await help.click();
@@ -110,7 +115,11 @@ test('V07 阅读会计术语时快捷键不得保存、审核或切换凭证', a
   await expect(drawer.getByLabel('同屏凭证摘要', { exact: true })).toHaveValue(name);
   const writes: string[] = [];
   page.on('request', (req) => {
-    if (new URL(req.url()).pathname.startsWith('/api/') && !['GET', 'HEAD'].includes(req.method()))
+    if (
+      new URL(req.url()).pathname.startsWith('/api/') &&
+      !['GET', 'HEAD'].includes(req.method()) &&
+      !new URL(req.url()).pathname.endsWith('/efficiency/observations')
+    )
       writes.push(req.url());
   });
   await drawer.getByLabel('同屏凭证摘要', { exact: true }).fill(`${name}未保存修改`);

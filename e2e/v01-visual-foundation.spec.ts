@@ -206,17 +206,15 @@ for (const viewport of [
     await fontAtLeast(
       page
         .getByRole('navigation', { name: '主导航' })
-        .getByRole('button', { name: '各单位进度', exact: true }),
+        .getByRole('button', { name: '批量复核', exact: true }),
       13,
     );
-    const work = page
-      .getByRole('navigation', { name: '主导航' })
-      .locator('details')
-      .filter({ has: page.locator('summary').filter({ hasText: /^总账与凭证快捷入口$/ }) });
-    if ((await work.getAttribute('open')) === null) await work.locator('summary').click();
     // Use real SPA navigation: a document reload would discard the preceding
     // stylesheet order and could not demonstrate lazy CSS coexistence.
-    await work.getByRole('button', { name: '批量复核', exact: true }).click();
+    await page
+      .getByRole('navigation', { name: '主导航' })
+      .getByRole('button', { name: '批量复核', exact: true })
+      .click();
     await expect(page.locator('.review-workbench')).toBeVisible();
     expect(await globalTokens(page)).toEqual(tokensBeforeLazyPage);
     await page.getByRole('link', { name: '衡账，返回工作台', exact: true }).click();

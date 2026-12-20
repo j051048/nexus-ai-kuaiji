@@ -154,7 +154,7 @@ test('R5 真实本地批量复核部分成功，补件后仅重试失败凭证�
   expect(beforeReview.status()).toBe(409);
   await pinReviewer(page);
   await page.goto('/workspace/review');
-  await expect(page.getByRole('region', { name: '当前登录身份' })).toContainText('总账复核主管');
+  await expect(page.getByRole('region', { name: '当前登录身份' })).toContainText('财务主管');
   const requests: Array<{ items: Array<{ draft_id: string }> }> = [];
   page.on('request', (requestValue) => {
     if (

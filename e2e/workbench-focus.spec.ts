@@ -46,7 +46,8 @@ for (const width of [1440, 390]) {
     await page.screenshot({ path: `${output}/review-list-${width}.png`, fullPage: false });
     const writes: string[] = [];
     page.on('request', (r) => {
-      if (r.method() !== 'GET') writes.push(new URL(r.url()).pathname);
+      const path = new URL(r.url()).pathname;
+      if (r.method() !== 'GET' && !path.endsWith('/efficiency/observations')) writes.push(path);
     });
     await row.getByRole('button', { name: '查看证据', exact: true }).click();
     const drawer = page.getByRole('dialog', { name: '原件与凭证，一起核对', exact: true });

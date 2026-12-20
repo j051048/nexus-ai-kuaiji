@@ -14,7 +14,8 @@ for (const width of [1280, 390]) {
     await expect(page.getByLabel('我的工作概览')).toBeVisible();
     await expect(page.getByRole('button', { name: '刷新工作台', exact: true })).toBeEnabled();
     expect(requests.filter((path) => path === '/api/workspace/bootstrap')).toHaveLength(1);
-    expect(requests).not.toContain('/api/workbench');
+    // 共享财务侧栏需要一次工作台接口读取可选账套，但不得加载任何账套详情或账套组件。
+    expect(requests.filter((path) => path === '/api/workbench')).toHaveLength(1);
     const bookAssets = () => requests.filter((path) => /\/BookWorkspaceShell(?:[.-])/.test(path));
     expect(bookAssets()).toHaveLength(0);
     expect(
@@ -53,6 +54,11 @@ for (const width of [1280, 390]) {
     await returnWorkspaceHome(page);
     await expect(page.getByLabel('我的工作概览')).toBeVisible();
     await page.goto(deepLink);
+    const bookmarkSelector = page.locator('.book-focus-selector');
+    await expect(bookmarkSelector).toBeAttached({ timeout: 30_000 });
+    if ((await bookmarkSelector.getAttribute('open')) === null) {
+      await bookmarkSelector.locator(':scope > summary').click();
+    }
     await expect(page.getByRole('list', { name: '客户企业', exact: true })).toBeVisible();
   });
 }

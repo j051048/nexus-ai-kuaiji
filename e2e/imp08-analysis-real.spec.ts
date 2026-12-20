@@ -1,13 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { choosePersona } from './ui-navigation';
+import { choosePersona, openAccounting } from './ui-navigation';
 
 test('IMP08 analysis panel runs against the real local API and never writes', async ({ page }) => {
   await page.goto('/');
   await choosePersona(page, 'accountant');
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('button', { name: '子公司账套', exact: true })
-    .click();
+  await openAccounting(page);
   await page.getByRole('listitem').filter({ hasText: '宁波澄光精密科技有限公司' }).first().click();
   const writes: string[] = [];
   page.on('request', (request) => {
@@ -18,6 +15,7 @@ test('IMP08 analysis panel runs against the real local API and never writes', as
       writes.push(request.method());
   });
   await page.waitForTimeout(1200);
+  await page.getByText('查看核对依据', { exact: true }).click();
   await page.getByText('只读差异核对').click();
   await page.getByRole('button', { name: '开始只读核对' }).click();
   const result = page.locator('.analysis-evidence-result');

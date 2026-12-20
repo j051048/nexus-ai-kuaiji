@@ -80,9 +80,7 @@ function detailStatus(page: Page): Locator {
   return page.locator('.dw-detail .dw-panel-head .dw-status');
 }
 
-test('A2 正式账套凭证全链路：草稿→独立复核→生成凭证→复核入账→红冲→已红冲', async ({
-  page,
-}) => {
+test('A2 正式账套凭证全链路：草稿→独立复核→生成凭证→复核入账→红冲→已红冲', async ({ page }) => {
   test.setTimeout(300_000);
   await page.setViewportSize({ width: 1366, height: 1000 });
   await traceApi(page);
@@ -129,7 +127,9 @@ test('A2 正式账套凭证全链路：草稿→独立复核→生成凭证→�
   await page.getByRole('button', { name: '上传证据', exact: true }).click();
   const attachments = page.locator('.dw-attachments');
   await expect(attachments.getByRole('status')).toContainText('证据附件已上传');
-  await expect(attachments.locator('.dw-attachment-row').filter({ hasText: filename })).toBeVisible();
+  await expect(
+    attachments.locator('.dw-attachment-row').filter({ hasText: filename }),
+  ).toBeVisible();
 
   await page.getByRole('button', { name: '提交复核', exact: true }).click();
   await expect(notice).toContainText('已提交复核');
@@ -233,15 +233,23 @@ test('A2 正式账套凭证全链路：草稿→独立复核→生成凭证→�
   await expect(notice).toContainText('凭证已复核并入账：记字');
   const generationVoucherNo = (await notice.innerText()).match(/记字\d+号/)?.[0] ?? '';
   expect(generationVoucherNo).not.toBe('');
-  const postedGeneration = page.locator('.dw-voucher-card.is-posted').filter({ hasText: '生成凭证' });
+  const postedGeneration = page
+    .locator('.dw-voucher-card.is-posted')
+    .filter({ hasText: '生成凭证' });
   await expect(postedGeneration.locator('.dw-voucher-status')).toHaveText('已记账');
   await expect(postedGeneration.locator('.dw-voucher-no')).toContainText(generationVoucherNo);
   await expect(postedGeneration.locator('.dw-voucher-no')).toContainText('¥100.00');
   await expect(postedGeneration.locator('.dw-voucher-meta')).toContainText('制单：周敏');
   await expect(postedGeneration.locator('.dw-voucher-meta')).toContainText('复核：吴倩');
-  await expect(postedGeneration.locator('.dw-voucher-meta')).toContainText('意见：A2 验收：凭证复核通过');
-  await expect(postedGeneration.locator('.dw-voucher-lines li').nth(0)).toContainText('1122 应收账款');
-  await expect(postedGeneration.locator('.dw-voucher-lines li').nth(1)).toContainText('6001 主营业务收入');
+  await expect(postedGeneration.locator('.dw-voucher-meta')).toContainText(
+    '意见：A2 验收：凭证复核通过',
+  );
+  await expect(postedGeneration.locator('.dw-voucher-lines li').nth(0)).toContainText(
+    '1122 应收账款',
+  );
+  await expect(postedGeneration.locator('.dw-voucher-lines li').nth(1)).toContainText(
+    '6001 主营业务收入',
+  );
   // 生成凭证入账不改变单据状态，仍为已批准。
   await expect(detailStatus(page)).toHaveText('已批准');
   await shot(page, '07-reviewer-generation-posted');
@@ -306,19 +314,25 @@ test('A2 正式账套凭证全链路：草稿→独立复核→生成凭证→�
   await expect(finalReversal.locator('.dw-voucher-no')).toContainText('¥100.00');
   await expect(finalReversal.locator('.dw-voucher-meta')).toContainText('制单：周敏');
   await expect(finalReversal.locator('.dw-voucher-meta')).toContainText('复核：吴倩');
-  await expect(finalReversal.locator('.dw-voucher-meta')).toContainText('意见：A2 验收：红冲复核通过');
-  const finalGeneration = page.locator('.dw-voucher-card.is-posted').filter({ hasText: '生成凭证' });
+  await expect(finalReversal.locator('.dw-voucher-meta')).toContainText(
+    '意见：A2 验收：红冲复核通过',
+  );
+  const finalGeneration = page
+    .locator('.dw-voucher-card.is-posted')
+    .filter({ hasText: '生成凭证' });
   await expect(finalGeneration.locator('.dw-voucher-no')).toContainText(generationVoucherNo);
   await expect(finalGeneration.locator('.dw-voucher-no')).toContainText('¥100.00');
   // 事件留痕：提交、复核批准、红冲记录均可读。
   const events = page.locator('.dw-events');
   await expect(events).toContainText('提交复核');
   await expect(events).toContainText('复核批准');
-  await expect(events).toContainText('approved → reversed');
+  await expect(events).toContainText('已批准 → 已红冲');
   await expect(events).toContainText(`红冲凭证 ${reversalVoucherNo}：${reversalReason}`);
   // 证据附件仍随单据保留并封存。
   await expect(page.locator('.dw-attachments')).toContainText(filename);
-  await expect(page.locator('.dw-attachments')).toContainText('单据已离开草稿阶段，证据附件已封存。');
+  await expect(page.locator('.dw-attachments')).toContainText(
+    '单据已离开草稿阶段，证据附件已封存。',
+  );
   await shot(page, '09-reviewer-reversed');
   await page.locator('.dw-detail').screenshot({ path: `${output}/10-final-reversed-detail.png` });
 });

@@ -15,18 +15,33 @@ export async function selectIntakeCompany(dialog: Locator, name = '杭州青屿�
 
 export async function openNavigation(page: Page) {
   const opener = page.getByRole('button', { name: '打开工作空间导航', exact: true });
-  if ((page.viewportSize()?.width ?? 1280) > 740) return;
-  await expect
-    .poll(
-      async () => (await page.locator('.client-portal').isVisible()) || (await opener.isVisible()),
-    )
-    .toBe(true);
-  if (await page.locator('.client-portal').isVisible()) return;
-  await expect(opener).toBeVisible();
-  if ((await opener.getAttribute('aria-expanded')) !== 'true') await opener.click();
-  await expect(page.getByRole('dialog', { name: '工作空间导航', exact: true })).toBeVisible({
-    timeout: 30_000,
-  });
+  if ((page.viewportSize()?.width ?? 1280) <= 740) {
+    await expect
+      .poll(
+        async () =>
+          (await page.locator('.client-portal').isVisible()) || (await opener.isVisible()),
+      )
+      .toBe(true);
+    if (await page.locator('.client-portal').isVisible()) return;
+    await expect(opener).toBeVisible();
+    if ((await opener.getAttribute('aria-expanded')) !== 'true') await opener.click();
+    await expect(page.getByRole('dialog', { name: '工作空间导航', exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+  }
+  // Finance sidebar keeps the former primary navigation in a collapsed group.
+  // Wait for the workspace navigation shell: the page heading can paint first.
+  const shell = page.locator('.finance-rail, .client-portal:visible, .admin-shell');
+  const present = await shell
+    .first()
+    .waitFor({ state: 'attached', timeout: 30_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!present || (await page.locator('.client-portal:visible, .admin-shell').count()) > 0) return;
+  const details = page.locator('details.finance-more');
+  if ((await details.count()) > 0 && (await details.getAttribute('open')) === null) {
+    await details.locator(':scope > summary').click();
+  }
 }
 
 export async function choosePersona(page: Page, persona: string) {
@@ -85,6 +100,10 @@ export async function choosePersona(page: Page, persona: string) {
   } finally {
     page.off('response', observe);
   }
+  // A persona change remounts the finance sidebar and closes its 更多功能 group.
+  // Re-expand it on desktop so tests that inspect the role's 主导航 see the new role's menu.
+  // On mobile the opener would leave the slide-out sidebar covering the page.
+  if ((page.viewportSize()?.width ?? 1280) > 740) await openNavigation(page);
 }
 
 export async function openBusiness(page: Page) {
@@ -93,15 +112,26 @@ export async function openBusiness(page: Page) {
   const nav = page.getByRole('navigation', { name: '主导航', exact: true });
   const labels =
     /^(我要报销|部门单据|收支核验|待审与单据|报销与收支|子公司单据|业务事项|我的事项|部门事项|客户事项)$/;
+  if (await portal.count()) {
+    const portalAction = portal.getByRole('button', { name: labels });
+    if (await portalAction.count()) {
+      await portalAction.click();
+      return;
+    }
+  }
+  // 专业岗位默认视角（如财务主管）不含收支入口；业务办理在核算会计视角。
+  if ((await nav.getByRole('button', { name: labels }).count()) === 0) {
+    await page.goto('/workspace/workbench', { waitUntil: 'domcontentloaded' });
+    const perspective = page.getByRole('button', { name: '核算会计', exact: true });
+    await expect(perspective).toBeVisible({ timeout: 30_000 });
+    await perspective.click();
+    await openNavigation(page);
+  }
   const action = nav.getByRole('button', { name: labels });
   const more = nav.locator('summary').filter({ hasText: /^更多日常单据与台账$/ });
   await expect
     .poll(async () => (await portal.count()) + (await action.count()) + (await more.count()))
     .toBeGreaterThan(0);
-  if (await portal.count()) {
-    await portal.getByRole('button', { name: labels }).click();
-    return;
-  }
   if (
     !(await action.first().isVisible()) &&
     (await more.count()) > 0 &&
@@ -247,8 +277,17 @@ async function expand(page: Page, label: string) {
   const summary = page.locator('summary').filter({ hasText: new RegExp(`^${mapped}$`) });
   // 财务侧栏把旧的快捷入口收在“更多功能”中，普通导航没有这个折叠层。
   await expect(summary).toBeAttached({ timeout: 30_000 });
-  const outer = page.locator('details.finance-more:not([open])').filter({ has: summary });
-  if (await outer.count()) await outer.locator(':scope > summary').click();
+  // 目标入口可能位于财务侧栏“更多功能”、窄屏“账套操作与记账流程”等任意嵌套折叠层里；
+  // 从最外层未展开的 details 开始逐层打开，直到目标 summary 可见。
+  for (let depth = 0; depth < 6; depth += 1) {
+    if (await summary.isVisible().catch(() => false)) break;
+    const closed = page.locator('details:not([open])').filter({ has: summary });
+    const outer = closed.first();
+    if (!(await outer.count())) break;
+    const outerSummary = outer.locator(':scope > summary').first();
+    await expect(outerSummary).toBeVisible({ timeout: 15_000 });
+    await outerSummary.click();
+  }
   // 本机 vite 首次编译可达数十秒；给首个导航断言充足时间，避免冷启动假失败。
   await expect(summary).toBeVisible({ timeout: 30_000 });
   if ((await summary.locator('..').getAttribute('open')) === null) await summary.click();
