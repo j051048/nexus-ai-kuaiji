@@ -59,6 +59,13 @@ for (const width of [1366, 390]) {
     expect(names.length).toBeGreaterThan(2);
     await picker.selectOption({ label: picked });
     await expect(main.locator('.fb-sheet tbody')).toContainText(picked);
+    // The demo company can acquire extra books over a shared CI database; count the selected
+    // company's books in this period instead of assuming a single-book fixture.
+    const companyBookCount = await main
+      .locator('.fb-sheet tbody tr')
+      .filter({ hasText: picked })
+      .count();
+    expect(companyBookCount).toBeGreaterThan(0);
     const title = main.locator('section[aria-label*="财务情况"] h2');
     await openCompanyDetail(main, title);
     await expect(title).toHaveText(picked, { timeout: 30_000 });
@@ -68,10 +75,10 @@ for (const width of [1366, 390]) {
     await expect(title).toHaveText(picked, { timeout: 30_000 });
     await main.getByRole('button', { name: '单位对比', exact: true }).click();
     const rows = main.locator('.firm-insights-compare tbody tr');
-    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveCount(companyBookCount);
     await expect(rows.first()).toContainText(picked);
     const csv = await download(page, main);
-    expect(csv).toHaveLength(2);
+    expect(csv).toHaveLength(companyBookCount + 1);
     expect(csv[1][0]).toBe(picked);
     await main.getByRole('button', { name: '结账进度', exact: true }).click();
     await main.getByRole('button', { name: /未审核草稿/ }).click();
