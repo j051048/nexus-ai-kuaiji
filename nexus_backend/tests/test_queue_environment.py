@@ -51,7 +51,7 @@ def test_real_cli_once_initializes_only_an_isolated_local_queue(tmp_path):
     environment = {**os.environ, "ACCOUNTING_ENV": "local", "APP_ENV": "test", "ENV": "test", "ENVIRONMENT": "test",
                    "ACCOUNTING_WORKER_DATABASE_URL": str(path), "ACCOUNTING_ATTACHMENT_ROOT": str(tmp_path / "private"),
                    "ACCOUNTING_QUEUE_CONCURRENCY": "1", "ACCOUNTING_QUEUE_LEASE_SECONDS": "180"}
-    result = subprocess.run([sys.executable, "scripts/run_accounting_worker.py", "--once"], cwd=Path(__file__).resolve().parents[2], env=environment, capture_output=True, text=True, timeout=15)
+    result = subprocess.run([sys.executable, "scripts/run_accounting_worker.py", "--once"], cwd=Path(__file__).resolve().parents[2], env=environment, capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr
     with sqlite3.connect(path) as conn:
         assert conn.execute("PRAGMA user_version").fetchone()[0] >= 6

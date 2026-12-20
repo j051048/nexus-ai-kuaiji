@@ -548,9 +548,9 @@ def test_f05_unclassified_cash_cannot_net_to_zero(business):
     )
     for reverse, key in ((False, "f05-inflow"), (True, "f05-outflow")):
         values = [
-            (opening["bank"]["id"], "100.00", "0.00"),
-            (asset["id"], "0.00", "50.00"),
-            (liability["id"], "0.00", "50.00"),
+            (opening["bank"]["id"], "50.00", "0.00"),
+            (asset["id"], "25.00", "0.00"),
+            (liability["id"], "0.00", "75.00"),
         ]
         lines = [
             ManualLine(

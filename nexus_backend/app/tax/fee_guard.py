@@ -227,8 +227,12 @@ def fee_context(conn, source, lines):
             continue
         identity = identities.get((binding["source_file_id"], binding["source_row_number"]))
         dimension = "counterparty" if binding["role"] == "receivable" else "project"
-        if not identity or auxiliaries.get(line["ordinal"]) != {
-            dimension: identity[dimension]["name"]
-        }:
+        # Mapped books persist resolved archive ids; text-only legacy books
+        # persist the approved snapshot name because no catalog exists yet.
+        aux_values = auxiliaries.get(line["ordinal"])
+        if not identity or aux_values not in (
+            {dimension: identity[dimension]["id"]},
+            {dimension: identity[dimension]["name"]},
+        ):
             issues.append("规费分录辅助核算与已核定驾驶员或车辆不一致")
     return registered, list(dict.fromkeys(issues))

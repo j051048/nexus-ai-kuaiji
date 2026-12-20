@@ -9,6 +9,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+
 import pytest
 
 from app.accounting.database import Database
@@ -214,6 +217,37 @@ def test_golden_paid_oa_entry_can_be_bookkept_without_new_payment(tmp_path):
     book_id = case["book"]["id"]
     documents = DocumentService(db)
     ledger = PaymentLedgerService(db, documents, None, PaymentService(db))
+
+    # 金样只构造支付台账；先登记独立复核签认的已付清单证据，覆盖本月已付建单前置条件。
+    from uuid import uuid4
+
+    review = {
+        "slips": ["golden-paid-slip"],
+        "entries": {entry["id"]: int(entry["version"]) for entry in case["paid_entries"]},
+        "amount": sum(int(entry["amount_cents"]) for entry in case["paid_entries"]),
+        "rows": [],
+        "originator": "taxi-maker",
+    }
+    with db.transaction(write=True, actor=None) as conn:
+        conn.execute(
+            "INSERT INTO month_end_evidence(id,firm_id,company_id,book_id,period,kind,revision,step,actor_id,created_at,digest,source_b64,result_json) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                uuid4().hex,
+                case["book"]["firm_id"],
+                case["book"]["company_id"],
+                book_id,
+                case["book"]["period"],
+                "paid",
+                1,
+                "sign",
+                case["reviewer"].user_id,
+                "2026-10-31T00:00:00+00:00",
+                hashlib.sha256(b"golden-paid-signoff").hexdigest(),
+                "",
+                json.dumps(review, ensure_ascii=False),
+            ),
+        )
 
     for entry in case["paid_entries"]:
         created = ledger.create_document(

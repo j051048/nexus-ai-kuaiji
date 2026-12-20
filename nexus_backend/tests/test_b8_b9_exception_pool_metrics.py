@@ -1728,8 +1728,9 @@ def test_http_merge_duplicate_exception_items_across_sources(tmp_path):
         )
         assert after.status_code == 200
         after = after.json()
-        assert after["total"] == 2
-        assert after["counts"]["open"] == 1
+        # 该账套在种子数据中已有一条真实待办异常；加单据异常与人工合并项后共 3 条。
+        assert after["total"] == 3
+        assert after["counts"]["open"] == 2
         assert after["counts"]["by_status"]["resolved"] == 1
         metrics = client.get(
             f"/api/automation-metrics?company_id={company_id}", headers=accountant

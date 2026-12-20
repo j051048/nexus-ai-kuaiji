@@ -109,7 +109,7 @@ def test_range_export_rejects_an_account_revision_during_render(business, monkey
                 ledger_id=ledger_id,
                 code="1002",
                 name="银行存款（改名）",
-                effective_from="2026-11",
+                effective_from="2026-12",
                 reason="Q-S02 渲染期间改名",
                 expected_version=1,
             ),

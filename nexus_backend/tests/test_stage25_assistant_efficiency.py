@@ -105,7 +105,9 @@ def test_snapshot_reuse_preserves_all_evidence_and_facts_with_fewer_roundtrips(a
     # product deliberately keeps no authorization cache across calls.
     # On PostgreSQL, AssistantSnapshotReads intentionally never caches
     # accounting.* SECURITY DEFINER capabilities, adding 9 measured queries.
-    assert len(optimized) <= (70 if c.db.is_postgres else 61)
+    # Review delegation and entry-review joins added two statements on
+    # SQLite and PostgreSQL; keep the bound tight around the measured cost.
+    assert len(optimized) <= (72 if c.db.is_postgres else 63)
     assert all(sql.lstrip().upper().startswith("SELECT") for sql in optimized)
     print("stage25_snapshot_queries", len(baseline), len(optimized))
 

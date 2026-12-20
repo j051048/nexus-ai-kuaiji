@@ -1365,8 +1365,10 @@ def test_f4_docs_and_acceptance_record_blockers_and_templates():
         assert name in kit, name
     assert "pending_postgres_apply" in doc
     assert "未伪造客户数据/签认/试点结果" in doc or "不伪造" in doc
-    assert "F4_TAXI_PILOT_EVALUATION_20261216.md" in acceptance
-    assert "F4 出租车试点" in acceptance
+    index = (ROOT / "docs" / "DOCUMENTATION_INDEX.md").read_text(encoding="utf-8")
+    assert "F4_TAXI_PILOT_EVALUATION_20261216.md" in index
+    assert "F4 出租车试点" in doc
+    assert "F4 阻塞" in acceptance
     assert "阻塞" in acceptance
     assert "TEST-FIXTURE" not in doc
     assert "TEST-FIXTURE" not in acceptance

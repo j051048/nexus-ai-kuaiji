@@ -450,7 +450,7 @@
   gap: 6px;
   margin: 0;
   max-width: 660px;
-  color: var(--warning-text, #8a5a00);
+  color: var(--orange);
   font-size: var(--font-size-xs);
   line-height: 1.5;
   text-align: right;

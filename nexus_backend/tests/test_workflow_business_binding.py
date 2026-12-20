@@ -348,6 +348,8 @@ def test_sqlite_236_upgrades_legacy_db_with_old_business_event_instances(tmp_pat
     real_files = database_mod.migration_files
 
     # 第一步：完全走真实迁移器建一个停留在 235 的旧库。
+    # 该用例必须观察真实旧库升级，不能被会话级“完整迁移模板”直接覆盖。
+    monkeypatch.setenv("ACCOUNTING_TEST_SCHEMA_TEMPLATE", "0")
     monkeypatch.setattr(
         database_mod,
         "migration_files",
