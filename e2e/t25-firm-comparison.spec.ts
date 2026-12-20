@@ -27,6 +27,18 @@ async function download(page: Page, main: Locator) {
     .map((line) => line.split(',').map((s) => s.replace(/^"|"$/g, '')));
 }
 
+async function openCompanyDetail(main: Locator, title: Locator) {
+  await main.getByRole('button', { name: '单位明细', exact: true }).click();
+  const bookPicker = main.getByLabel('选择账套', { exact: true });
+  await expect(title.or(bookPicker)).toBeVisible({ timeout: 15_000 });
+  if (await bookPicker.isVisible().catch(() => false)) {
+    const option = bookPicker.locator('option:not([disabled])').first();
+    const value = await option.getAttribute('value');
+    if (value) await bookPicker.selectOption(value);
+  }
+  await expect(title).toBeVisible({ timeout: 15_000 });
+}
+
 for (const width of [1366, 390]) {
   test('单位明细、单位对比和刷新保持所选单位 ' + width, async ({ page }) => {
     test.setTimeout(120_000);
@@ -42,8 +54,8 @@ for (const width of [1366, 390]) {
     expect(names.length).toBeGreaterThan(2);
     await picker.selectOption({ label: picked });
     await expect(main.locator('.fb-sheet tbody')).toContainText(picked);
-    await main.getByRole('button', { name: '单位明细', exact: true }).click();
     const title = main.locator('section[aria-label*="财务情况"] h2');
+    await openCompanyDetail(main, title);
     await expect(title).toHaveText(picked, { timeout: 15_000 });
     const details = page.waitForResponse(/insights\/company\?book_id=/);
     await main.getByRole('button', { name: '刷新', exact: true }).first().click();
@@ -67,7 +79,7 @@ for (const width of [1366, 390]) {
       'aria-pressed',
       'true',
     );
-    await main.getByRole('button', { name: '单位明细', exact: true }).click();
+    await openCompanyDetail(main, title);
     await expect(title).toHaveText(picked, { timeout: 15_000 });
   });
   test('真实接口下载未复核单位不能填零 ' + width, async ({ page }) => {

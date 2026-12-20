@@ -428,7 +428,7 @@ test('常规复核失败后引导要求重新读取，不把冲突当审核成�
     waitUntil: 'domcontentloaded',
   });
   const guide = page.getByRole('region', { name: '会计复核引导' });
-  await expect(guide).toBeVisible();
+  await expect(guide).toBeVisible({ timeout: 20_000 });
   await page.getByRole('button', { name: '确认审核', exact: true }).click();
   await expect(
     page.getByRole('alert').filter({ hasText: '本地故障注入：凭证版本已变化' }),

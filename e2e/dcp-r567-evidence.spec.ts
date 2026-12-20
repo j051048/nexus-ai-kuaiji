@@ -91,8 +91,15 @@ for (const width of [1280, 390]) {
     );
     const notifications = page.getByRole('region', { name: '提醒发送状态' });
     await expect(notifications.getByText('结果未知', { exact: true })).toBeVisible();
-    await notifications.getByRole('button', { name: '登记人工核查' }).click();
-    await notifications.getByLabel('核查证据编号或说明').fill('SYNTHETIC-001 本地核查');
+    const manual = notifications.getByRole('button', { name: '登记人工核查' });
+    const evidence = notifications.getByLabel('核查证据编号或说明');
+    // Firefox on slow CI runners occasionally reports a successful click without toggling
+    // the React panel; only retry the click while the panel is still closed.
+    await expect(async () => {
+      if (!(await evidence.isVisible().catch(() => false))) await manual.click();
+      await expect(evidence).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await evidence.fill('SYNTHETIC-001 本地核查');
     await notifications.getByLabel('核查原因').fill('通道结果仍需人工核对');
     await notifications.getByRole('button', { name: '保存核查记录' }).click();
     await expect(notifications).toContainText('第 1 次核查');

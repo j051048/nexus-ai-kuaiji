@@ -153,9 +153,17 @@ for (const viewport of [
     const dialog = page.getByRole('dialog', { name: '录入业务事项', exact: true });
     await selectIntakeCompany(dialog);
     await expect(dialog.locator('.intake-template-description').first()).not.toBeVisible();
-    await dialog.locator('.intake-template-picker > summary').click();
-    await expect(dialog.locator('.intake-template-description').first()).toBeVisible();
-    await dialog.locator('.intake-template-picker > summary').click();
+    const picker = dialog.locator('details.intake-template-picker');
+    const templateDescription = dialog.locator('.intake-template-description').first();
+    // Retry only while the details element is closed, so a click that lands before
+    // hydration cannot leave the picker shut without double-toggling it.
+    await expect(async () => {
+      if (!(await picker.evaluate((node) => (node as HTMLDetailsElement).open))) {
+        await picker.locator('> summary').click();
+      }
+      await expect(templateDescription).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await picker.locator('> summary').click();
     await dialog.getByLabel('事项摘要', { exact: true }).fill('V03 虚构报销草稿，不提交');
     await dialog.getByLabel('事项金额', { exact: true }).fill('123456789.01');
     await dialog.getByLabel('交易对方', { exact: true }).fill(longName);

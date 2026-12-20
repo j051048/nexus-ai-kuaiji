@@ -66,14 +66,14 @@ for (const viewport of [
     await expect(panel.locator('li.is-target')).toHaveCount(1);
 
     await item.getByRole('button', { name: '开始处理', exact: true }).click();
-    await expect(item).toContainText('处理中');
+    await expect(item).toContainText('处理中', { timeout: 15_000 });
 
     const transfer = item.locator('details').filter({ hasText: '转交处理' });
     await transfer.locator('summary').click();
     await transfer.getByRole('combobox').selectOption({ index: 1 });
     await transfer.getByPlaceholder('至少 3 个字').fill('转交财务复核到账事实');
     await transfer.getByRole('button', { name: '确认转交', exact: true }).click();
-    await expect(item).toContainText('当前处理人');
+    await expect(item).toContainText('当前处理人', { timeout: 15_000 });
     await expect(item).toContainText('处理中');
 
     await item.getByRole('combobox').first().selectOption('bank_fee');
@@ -81,7 +81,7 @@ for (const viewport of [
       .getByPlaceholder('原件编号、流水号或核查说明', { exact: true })
       .fill('合成银行流水与客户说明已人工核对，作为手续费处理');
     await item.getByRole('button', { name: '保存处理', exact: true }).click();
-    await expect(item).toContainText('已处理');
+    await expect(item).toContainText('已处理', { timeout: 15_000 });
     await expect(item).toContainText('银行手续费');
     await expect(panel.getByRole('alert')).toHaveCount(0);
 

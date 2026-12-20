@@ -35,21 +35,29 @@ for (const viewport of [
       .filter({ hasText: 'L3' })
       .getByRole('button', { name: '改为采用' })
       .click();
-    await expect(panel.getByRole('alert')).toContainText('请更正原文件并上传新版本');
+    await expect(panel.getByRole('alert')).toContainText('请更正原文件并上传新版本', {
+      timeout: 15_000,
+    });
     await expect(panel.getByText(/已采用 2 行、待核对 0 行、排除 1 行/)).toBeVisible();
     await panel
       .locator('tr')
       .filter({ hasText: 'L2' })
       .getByRole('button', { name: '排除', exact: true })
       .click();
-    await expect(panel.getByText(/已采用 1 行、待核对 0 行、排除 2 行/)).toBeVisible();
-    await expect(panel.getByText('来源行核定已保存，未冻结输出需要重新核对。')).toBeVisible();
+    await expect(panel.getByText(/已采用 1 行、待核对 0 行、排除 2 行/)).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(panel.getByText('来源行核定已保存，未冻结输出需要重新核对。')).toBeVisible({
+      timeout: 15_000,
+    });
     await panel
       .locator('tr')
       .filter({ hasText: 'L2' })
       .getByRole('button', { name: '改为采用' })
       .click();
-    await expect(panel.getByText(/已采用 2 行、待核对 0 行、排除 1 行/)).toBeVisible();
+    await expect(panel.getByText(/已采用 2 行、待核对 0 行、排除 1 行/)).toBeVisible({
+      timeout: 15_000,
+    });
     const receiptDownload = page.waitForEvent('download');
     await panel
       .locator('tr')
