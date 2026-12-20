@@ -42,9 +42,7 @@ for (const width of [1366, 390]) {
     expect(names.length).toBeGreaterThan(2);
     await picker.selectOption({ label: picked });
     await expect(main.locator('.fb-sheet tbody')).toContainText(picked);
-    const firstDetail = page.waitForResponse(/insights\/company\?book_id=/);
     await main.getByRole('button', { name: '单位明细', exact: true }).click();
-    await firstDetail;
     const title = main.locator('section[aria-label*="财务情况"] h2');
     await expect(title).toHaveText(picked, { timeout: 15_000 });
     const details = page.waitForResponse(/insights\/company\?book_id=/);

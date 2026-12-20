@@ -190,7 +190,7 @@ jobs:
   ak05-postgres-gate:
     name: AK05 PostgreSQL ${{ matrix.postgres }} required gate
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

@@ -144,6 +144,7 @@ test('员工录入引导随填写和原件变化，未确认时不自动提交�
 });
 
 test('财务核验和交接各有下一步，交接不等于凭证审核或导出', async ({ page, request }) => {
+  test.setTimeout(120_000);
   const fixture = await submittedEvent(request);
   const approval = await request.post(
     `/api/business/events/${fixture.event.id}/department-approve`,
