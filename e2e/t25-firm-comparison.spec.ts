@@ -29,7 +29,9 @@ async function download(page: Page, main: Locator) {
 
 async function openCompanyDetail(main: Locator, title: Locator) {
   const detailTab = main.getByRole('button', { name: '单位明细', exact: true });
-  const bookPicker = main.getByLabel('选择账套', { exact: true });
+  // A wrapped <label> includes its <option> text, so exact matching fails once the company
+  // has more than one book; use the unique label prefix instead.
+  const bookPicker = main.getByLabel('选择账套');
   await expect(async () => {
     await detailTab.click();
     await expect(title.or(bookPicker)).toBeVisible({ timeout: 5_000 });
