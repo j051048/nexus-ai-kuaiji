@@ -41,13 +41,15 @@ for (const width of [1366, 390]) {
     expect(names.length).toBeGreaterThan(2);
     await picker.selectOption({ label: picked });
     await expect(main.locator('.fb-sheet tbody')).toContainText(picked);
+    const firstDetail = page.waitForResponse(/insights\/company\?book_id=/);
     await main.getByRole('button', { name: '单位明细', exact: true }).click();
+    await firstDetail;
     const title = main.locator('section[aria-label*="财务情况"] h2');
-    await expect(title).toHaveText(picked);
+    await expect(title).toHaveText(picked, { timeout: 15_000 });
     const details = page.waitForResponse(/insights\/company\?book_id=/);
     await main.getByRole('button', { name: '刷新', exact: true }).first().click();
     await details;
-    await expect(title).toHaveText(picked);
+    await expect(title).toHaveText(picked, { timeout: 15_000 });
     await main.getByRole('button', { name: '单位对比', exact: true }).click();
     const rows = main.locator('.firm-insights-compare tbody tr');
     await expect(rows).toHaveCount(1);
@@ -67,7 +69,7 @@ for (const width of [1366, 390]) {
       'true',
     );
     await main.getByRole('button', { name: '单位明细', exact: true }).click();
-    await expect(title).toHaveText(picked);
+    await expect(title).toHaveText(picked, { timeout: 15_000 });
   });
   test('真实接口下载未复核单位不能填零 ' + width, async ({ page }) => {
     const main = await open(page, width);

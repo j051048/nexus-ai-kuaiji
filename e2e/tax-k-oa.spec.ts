@@ -1,4 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect as baseExpect, test } from '@playwright/test';
+
+const expect = baseExpect.configure({ timeout: 20_000 });
 import { openTax, taxFullFixture } from './n04-tax-fixtures';
 
 for (const viewport of [

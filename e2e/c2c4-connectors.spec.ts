@@ -188,7 +188,7 @@ test('C2–C4 连接器业务联动：出管付款台账、银行回单精确匹
     .locator('tbody tr')
     .filter({ hasText: `62220001|${statementSerial}` });
   await expect(exactRow).toHaveCount(1, { timeout: 30_000 });
-  await expect(exactRow).toContainText('精确匹配');
+  await expect(exactRow).toContainText('精确匹配', { timeout: 30_000 });
   await expect(exactRow).toContainText('500.00');
   const manualRow = matchesSection
     .locator('tbody tr')

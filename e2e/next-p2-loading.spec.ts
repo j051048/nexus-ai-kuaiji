@@ -14,8 +14,8 @@ for (const width of [1280, 390]) {
     await expect(page.getByLabel('我的工作概览')).toBeVisible();
     await expect(page.getByRole('button', { name: '刷新工作台', exact: true })).toBeEnabled();
     expect(requests.filter((path) => path === '/api/workspace/bootstrap')).toHaveLength(1);
-    // 共享财务侧栏需要一次工作台接口读取可选账套，但不得加载任何账套详情或账套组件。
-    expect(requests.filter((path) => path === '/api/workbench')).toHaveLength(1);
+    // 首页只请求待办所需数据；共享财务侧栏在进入会计工作区时才按需读取账套，不得预取。
+    expect(requests.filter((path) => path === '/api/workbench')).toHaveLength(0);
     const bookAssets = () => requests.filter((path) => /\/BookWorkspaceShell(?:[.-])/.test(path));
     expect(bookAssets()).toHaveLength(0);
     expect(

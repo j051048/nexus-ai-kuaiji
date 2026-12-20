@@ -38,13 +38,17 @@ test('企业内直接开户明确员工范围，密码只用于本次请求，�
     route.fulfill({ json: { members: created ? [member] : [] } }),
   );
   await page.route(`**/api/admin/companies/${company.id}`, async (route) => {
-    const response = await route.fetch();
-    const data = await response.json();
-    if (created) {
-      data.members = [member];
-      data.company.member_count = 1;
+    try {
+      const response = await route.fetch();
+      const data = await response.json();
+      if (created) {
+        data.members = [member];
+        data.company.member_count = 1;
+      }
+      await route.fulfill({ response, json: data });
+    } catch {
+      // 用例结束时页面可能仍有后台刷新请求在途，忽略已中止的路由即可。
     }
-    await route.fulfill({ response, json: data });
   });
   await page.route(/\/api\/admin\/account-requests(?:\?|$)/, async (route) => {
     if (route.request().method() === 'GET')

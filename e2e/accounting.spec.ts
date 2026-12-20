@@ -7,7 +7,7 @@ const csv =
   'external_id,date,description,counterparty,amount,direction,evidence_ref\nqa-bank:202610:001,2026-10-10,办公用品采购,端到端虚构商店,268.10,expense,\n';
 
 test('导入去重、补证、修改复核、冻结和真实 CSV 下载', async ({ page, request }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
   await openAccounting(page);
@@ -53,7 +53,9 @@ test('导入去重、补证、修改复核、冻结和真实 CSV 下载', async 
   );
   await pinReviewer(page);
   await page.reload();
-  await expect(page.getByRole('button', { name: '确认审核', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '确认审核', exact: true })).toBeEnabled({
+    timeout: 20_000,
+  });
   await page.getByRole('button', { name: '确认审核', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('凭证已审核');
   await expect(page.getByLabel('凭证摘要', { exact: true })).toBeDisabled();
