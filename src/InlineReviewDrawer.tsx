@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -28,6 +28,7 @@ import { reviewGuidance } from './review-guidance';
 import { FormalEntries } from './FormalEntries';
 import { ClaimPreparation, ReviewResponsibility } from './ReviewResponsibility';
 import {
+  approvalBlockerReason,
   approvalBody,
   canApproveResponsibility,
   canRecheck,
@@ -167,6 +168,28 @@ export function InlineReviewDrawer({
     !!source?.evidence_ref &&
     !evidenceError &&
     !error;
+  const approvalReasonId = useId();
+  const approvalReason = canApprove
+    ? null
+    : approvalBlockerReason({
+        draftStatus: draft?.status ?? null,
+        loading,
+        sourceInactive: !!draft?.source_inactive,
+        periodClosed: detail?.book.period_status === 'closed',
+        hasReviewPermission: !!detail?.book.permissions.review,
+        review,
+        userId: session.user_id,
+        reason: reviewReason,
+        localDemo: session.mode === 'local',
+        busy: !!busy,
+        dirty,
+        acknowledged,
+        balanced,
+        issueCount: draft?.issues.length ?? 0,
+        hasEvidenceReference: !!source?.evidence_ref,
+        evidenceError,
+        error,
+      });
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('accounting:review-dirty', { detail: dirty }));
     return () => {
@@ -1090,52 +1113,64 @@ export function InlineReviewDrawer({
               快捷键 ?
             </button>
           </div>
-          <div className="inline-review-actions">
-            <button
-              className="button secondary"
-              disabled={!!busy}
-              onClick={() => navigate('close')}
-            >
-              返回列表
-            </button>
-            {dirty && (
+          <div className="inline-review-submit">
+            {approvalReason && (
+              <p id={approvalReasonId} className="inline-review-approval-reason" role="status">
+                <TriangleAlert size={14} aria-hidden="true" />
+                <span>{approvalReason}</span>
+              </p>
+            )}
+            <div className="inline-review-actions">
               <button
                 className="button secondary"
-                disabled={readonly || !!busy || !dirty || !description.trim() || !!amountError}
-                onClick={() => void mutate('save')}
+                disabled={!!busy}
+                onClick={() => navigate('close')}
               >
-                {busy === 'save' ? (
+                返回列表
+              </button>
+              {dirty && (
+                <button
+                  className="button secondary"
+                  disabled={readonly || !!busy || !dirty || !description.trim() || !!amountError}
+                  onClick={() => void mutate('save')}
+                >
+                  {busy === 'save' ? (
+                    <LoaderCircle size={15} className="spinner" />
+                  ) : (
+                    <FileText size={15} />
+                  )}
+                  保存草稿
+                </button>
+              )}
+              <button
+                className={
+                  position >= 0 && position < queue.length - 1
+                    ? 'button secondary'
+                    : 'button primary'
+                }
+                disabled={!canApprove}
+                aria-describedby={approvalReason ? approvalReasonId : undefined}
+                onClick={() => void mutate('approve')}
+              >
+                {busy === 'approve' ? (
                   <LoaderCircle size={15} className="spinner" />
                 ) : (
-                  <FileText size={15} />
+                  <Check size={15} />
                 )}
-                保存草稿
+                确认审核
               </button>
-            )}
-            <button
-              className={
-                position >= 0 && position < queue.length - 1 ? 'button secondary' : 'button primary'
-              }
-              disabled={!canApprove}
-              onClick={() => void mutate('approve')}
-            >
-              {busy === 'approve' ? (
-                <LoaderCircle size={15} className="spinner" />
-              ) : (
-                <Check size={15} />
+              {position >= 0 && position < queue.length - 1 && (
+                <button
+                  className="button primary"
+                  disabled={!canApprove}
+                  aria-describedby={approvalReason ? approvalReasonId : undefined}
+                  onClick={() => void mutate('approve', queue[position + 1])}
+                >
+                  审核并下一笔
+                  <ArrowRight size={15} />
+                </button>
               )}
-              确认审核
-            </button>
-            {position >= 0 && position < queue.length - 1 && (
-              <button
-                className="button primary"
-                disabled={!canApprove}
-                onClick={() => void mutate('approve', queue[position + 1])}
-              >
-                审核并下一笔
-                <ArrowRight size={15} />
-              </button>
-            )}
+            </div>
           </div>
         </footer>
       </div>

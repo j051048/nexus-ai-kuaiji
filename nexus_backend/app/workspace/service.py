@@ -24,7 +24,7 @@ from .queue_lanes import (
     partition_queue_lanes,
 )
 
-from .desks import desk_books, task_scope
+from .desks import DESK_BOOKS_SQL, desk_names, task_scope
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +90,13 @@ class WorkspaceService:
         scope += """ AND c.status='active' AND EXISTS(SELECT 1 FROM active_actor aa
             WHERE aa.firm_role IN ('owner','admin') OR (a.role IS NOT NULL
               AND (aa.firm_role IS NOT NULL OR cm.role IN ('owner','admin','finance'))))"""
+        # A scalar subquery shares the live queue grants without multiplying
+        # company rows or returning individual book identifiers in the profile.
+        grants_json = (
+            "(SELECT json_agg(json_build_object('role',role,'duty',duty)) FROM desk_grants)"
+            if self.db.is_postgres
+            else "(SELECT json_group_array(json_object('role',role,'duty',duty)) FROM desk_grants)"
+        )
         briefing_json = (
             "(SELECT COALESCE(json_agg(json_build_object("
             "'book_id',b.id,'book_name',b.name,'period',b.period,"
@@ -106,7 +113,12 @@ class WorkspaceService:
                 LEFT JOIN memberships m ON m.user_id=u.id AND m.firm_id=?
                 WHERE u.id=? AND u.active=1), visible_books AS ("""
             + scope
-            + """), book_capabilities AS (
+            + """), desk_grants AS (
+                SELECT DISTINCT g.role,g.duty FROM ("""
+            + DESK_BOOKS_SQL
+            + """) g WHERE EXISTS (SELECT 1 FROM active_actor
+                WHERE firm_role IN ('operator','reviewer'))
+              ), book_capabilities AS (
                 SELECT b.company_id,COUNT(*) AS book_count,
                   MAX(CASE WHEN aa.firm_role IN ('owner','admin') OR
                     (b.book_role='reviewer' AND (aa.firm_role='reviewer'
@@ -137,10 +149,20 @@ class WorkspaceService:
                     WHERE c.status='active' AND (aa.firm_role IN ('owner','admin')
                       OR cm.role IS NOT NULL OR b.company_id IS NOT NULL)
               ) SELECT aa.firm_role AS _firm_role,c.*,"""
+            + grants_json
+            + " AS grants_json,"
             + briefing_json
             + """ AS briefings_json FROM active_actor aa
                 LEFT JOIN visible_companies c ON 1=1 ORDER BY c.name,c.id""",
-            (actor.firm_id, actor.user_id, *params, actor.user_id, actor.firm_id, actor.user_id),
+            (
+                actor.firm_id,
+                actor.user_id,
+                *params,
+                *([actor.firm_id, actor.user_id] * 4),
+                actor.user_id,
+                actor.firm_id,
+                actor.user_id,
+            ),
         ).fetchall()
         if not rows:
             raise AccountingError("账号未激活或已停用", 403)
@@ -207,7 +229,10 @@ class WorkspaceService:
             "book_count": book_count,
         }
         if role == "accountant":
-            result["work_perspectives"] = list(desk_books(conn, actor, firm_role))
+            grants = rows[0]["grants_json"] or []
+            result["work_perspectives"] = desk_names(
+                firm_role, json.loads(grants) if isinstance(grants, str) else grants
+            )
         if briefings:
             result["briefings"] = briefings
         return result

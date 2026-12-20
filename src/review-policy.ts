@@ -122,6 +122,71 @@ export function canApproveResponsibility(
     (value.mode === 'single_operator' || value.maker_user_id !== userId)
   );
 }
+export interface ApprovalBlockerInput {
+  draftStatus: 'draft' | 'approved' | 'exported' | null;
+  loading: boolean;
+  sourceInactive: boolean;
+  periodClosed: boolean;
+  hasReviewPermission: boolean;
+  review: ReviewResponsibilityData | null;
+  userId: string;
+  reason: string;
+  localDemo: boolean;
+  busy: boolean;
+  dirty: boolean;
+  acknowledged: boolean;
+  balanced: boolean;
+  issueCount: number;
+  hasEvidenceReference: boolean;
+  evidenceError: string;
+  error: string;
+}
+
+/**
+ * Explains why the inline-review confirmation stays disabled, without changing
+ * the authorization decision itself. The server remains the final authority.
+ */
+export function approvalBlockerReason(input: ApprovalBlockerInput): string | null {
+  if (input.sourceInactive) return '此来源已替代或隔离，仅保留历史记录，不能确认审核。';
+  if (input.draftStatus === 'approved') return '本凭证已审核，无需重复确认。';
+  if (input.draftStatus === 'exported') return '本凭证已导出，历史凭证不能重复审核。';
+  if (input.loading || input.draftStatus === null) return '正在读取凭证与复核权限，请稍候。';
+  if (input.draftStatus !== 'draft') return '当前凭证不在待审核状态。';
+  if (input.periodClosed) return '当前账期已关闭，不能确认审核；请联系负责会计处理后续调整。';
+  if (input.busy) return '正在处理当前操作，请稍候。';
+  if (!input.review) return '复核责任信息尚未核验，请刷新后重试。';
+  if (input.review.state === 'unattributed')
+    return '当前版本尚未确认制单责任人，请先由实际制单会计认领责任，或切换到实际制单会计。';
+  if (input.review.state === 'reviewed') return '本版本已审核，请刷新查看最新状态。';
+  if (input.review.state === 'legacy_unverified')
+    return '历史审核的独立性证据未核实，不能在这里重新确认审核。';
+  if (input.review.state !== 'awaiting_review') return '当前版本不在待复核状态，请刷新后重试。';
+  const localSwitch = input.localDemo ? '（本地演示可在“切换验证身份”选择“独立复核”）' : '';
+  if (!input.hasReviewPermission)
+    return `当前账号对该账套没有复核权限，请切换为有复核权限的复核员${localSwitch}。`;
+  if (
+    input.review.mode === 'independent' &&
+    !!input.userId &&
+    input.review.maker_user_id === input.userId
+  )
+    return `本版本由你制单，独立复核下不能自审；请切换为另一位有复核权限的会计${localSwitch}。`;
+  if (!input.userId) return '请登录后确认复核权限。';
+  if (!input.review.maker_user_id) return '当前待审版本尚未确认制单责任人，请先完成制单责任认领。';
+  if (!input.review.can_review)
+    return `${
+      input.review.blocked_reason || '当前账号暂时不能复核本版本，请切换为符合政策的复核员'
+    }${localSwitch}。`;
+  if (input.review.mode === 'single_operator' && input.reason.trim().length < 3)
+    return '当前为单人办理（非独立复核），请填写至少 3 个字的办理说明。';
+  if (input.dirty) return '有尚未保存的修改，请先保存草稿。';
+  if (!input.acknowledged) return '请先核对并勾选“我已核对原件、金额和会计处理”。';
+  if (!input.balanced) return '借贷金额不平衡，请先修正分录并保存。';
+  if (input.issueCount > 0) return `仍有 ${input.issueCount} 项待处理问题，处理后再确认审核。`;
+  if (!input.hasEvidenceReference) return '缺少凭据引用，请先补充凭证依据。';
+  if (input.evidenceError) return '原件暂不可读取，请重新读取后再核对。';
+  if (input.error) return '当前操作存在错误，请先处理错误提示后再提交。';
+  return null;
+}
 export function canRecheck(
   formal: FormalPosting | null | undefined,
   review: ReviewResponsibilityData | null,

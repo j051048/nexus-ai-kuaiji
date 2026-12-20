@@ -39,6 +39,20 @@ from .models import (
 REVIEW_POLICY_VERSION = "b01.review.2026-10-18"
 
 
+BOOK_SUMMARY_FIELDS = (
+    "id",
+    "name",
+    "period",
+    "purpose",
+    "period_status",
+    "company_id",
+    "company_name",
+    "pending_count",
+    "exception_count",
+    "approved_count",
+)
+
+
 CHART = [
     ("1002", "银行存款"),
     ("1122", "应收账款"),
@@ -122,8 +136,7 @@ class AccountingService:
         )
 
     def require_access(self, actor: Actor, book_id: str):
-        with self.db.transaction(actor=actor) as conn:
-            self._book(conn, actor, book_id)
+        return self._company_of_book(actor, book_id)
 
     def _company_of_book(self, actor: Actor, book_id: str):
         """Resolve the book's company up front for a company-scoped write lock."""
@@ -579,23 +592,11 @@ class AccountingService:
     def _book_summary(self, conn, book, actor=None):
         scope, values = self._summary_scope(actor, book["id"])
         summary = conn.execute(
-            health_cte(scope, self.db.dialect) + "SELECT * FROM summaries", values
+            health_cte(scope, self.db.dialect, single_book=True) + "SELECT * FROM summaries", values
         ).fetchone()
-        return {
-            key: summary[key]
-            for key in (
-                "id",
-                "name",
-                "period",
-                "purpose",
-                "period_status",
-                "company_id",
-                "company_name",
-                "pending_count",
-                "exception_count",
-                "approved_count",
-            )
-        } | {"permissions": book["permissions"]}
+        return {key: summary[key] for key in BOOK_SUMMARY_FIELDS} | {
+            "permissions": book["permissions"]
+        }
 
     def workbench(
         self, actor: Actor, limit=50, offset=0, filter="all", search="", focus_book_id=None
@@ -779,36 +780,42 @@ class AccountingService:
         with self.db.transaction(actor=actor) as conn:
             book = self._book(conn, actor, book_id)
             scope, values = self._summary_scope(actor, book_id)
-            cte = health_cte(scope, self.db.dialect)
+            cte = health_cte(scope, self.db.dialect, single_book=True)
             predicate = {
                 "all": "1=1",
                 "pending": "status='draft' AND source_inactive=0",
                 "approved": "status IN ('approved','exported')",
                 "exception": "status='draft' AND source_inactive=0 AND basic_exception=1",
             }[filter]
+            # Derive the page, filtered count and unfiltered book totals from
+            # one health evaluation. Keep a summary row even for an empty page.
             if focus_draft_id:
-                focus = conn.execute(
-                    cte + "SELECT id FROM health WHERE id=?", values + [focus_draft_id]
-                ).fetchone()
-                if not focus:
-                    raise AccountingError("凭证不存在或无权访问", 404)
-                # Explicit evidence navigation opens the page containing that
-                # draft, even when it is beyond the first bounded page.
-                position = conn.execute(
-                    cte + "SELECT COUNT(*) FROM health WHERE id>?", values + [focus_draft_id]
-                ).fetchone()[0]
-                offset = (position // limit) * limit
                 predicate = "1=1"
-            total = conn.execute(
-                cte + "SELECT COUNT(*) FROM health WHERE " + predicate, values
-            ).fetchone()[0]
-            rows = conn.execute(
+                page_stats = """COUNT(CASE WHEN id=? THEN 1 END) AS found,
+                    COUNT(CASE WHEN id>? THEN 1 END) / CAST(? AS INTEGER) * CAST(? AS INTEGER) AS start_at"""
+                values += [focus_draft_id, focus_draft_id, limit, limit]
+            else:
+                page_stats = "1 AS found, CAST(? AS INTEGER) AS start_at"
+                values.append(offset)
+            summary_fields = ",".join(f"s.{key} AS info_{key}" for key in BOOK_SUMMARY_FIELDS)
+            page = conn.execute(
                 cte
-                + "SELECT * FROM health WHERE "
-                + predicate
-                + " ORDER BY id DESC LIMIT ? OFFSET ?",
-                values + [limit, offset],
+                + f""", matching AS (SELECT * FROM health WHERE {predicate}),
+                page_stats AS (SELECT COUNT(*) AS matched_count, {page_stats} FROM matching),
+                page_rows AS (SELECT * FROM matching ORDER BY id DESC
+                    LIMIT ? OFFSET (SELECT start_at FROM page_stats))
+                SELECT p.*, {summary_fields}, t.matched_count, t.start_at, t.found
+                FROM summaries s CROSS JOIN page_stats t
+                LEFT JOIN page_rows p ON 1=1 ORDER BY p.id DESC""",
+                values + [limit],
             ).fetchall()
+            if not page:
+                raise AccountingError("账套不存在或无权访问", 404)
+            info = page[0]
+            if not info["found"]:
+                raise AccountingError("凭证不存在或无权访问", 404)
+            offset, total = info["start_at"], info["matched_count"]
+            rows = [item for item in page if item["id"] is not None]
             source_select = """SELECT s.*,k.original_external_id AS bank_external_id,d.status AS draft_status,COALESCE((SELECT e.evidence_ref FROM source_evidence e WHERE e.source_id=s.id AND e.book_id=s.book_id ORDER BY e.id DESC LIMIT 1),s.evidence_ref) AS current_evidence FROM sources s LEFT JOIN bank_import_keys k ON k.source_id=s.id AND k.book_id=s.book_id LEFT JOIN drafts d ON d.source_id=s.id AND d.book_id=s.book_id WHERE s.book_id=?"""
             sources = [
                 self._paged_source_json(row)
@@ -835,7 +842,8 @@ class AccountingService:
                 "SELECT COUNT(*) FROM sources WHERE book_id=?", (book_id,)
             ).fetchone()[0]
             return {
-                "book": self._book_summary(conn, book, actor),
+                "book": {key: info[f"info_{key}"] for key in BOOK_SUMMARY_FIELDS}
+                | {"permissions": book["permissions"]},
                 "accounts": [
                     {
                         "code": row["code"],
@@ -969,12 +977,22 @@ class AccountingService:
             ]
         }
 
-    def import_sources(self, actor: Actor, book_id: str, request: ImportRequest):
-        company_id = self._company_of_book(actor, book_id)
+    def import_sources(
+        self,
+        actor: Actor,
+        book_id: str,
+        request: ImportRequest,
+        *,
+        lock_company_id: str | None = None,
+    ):
+        # The HTTP visibility check can supply the lock key. It never grants edit access.
+        company_id = lock_company_id or self._company_of_book(actor, book_id)
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book = self._book(conn, actor, book_id, edit=True)
+            if book["company_id"] != company_id:
+                raise AccountingError("账套所属单位已变化，请刷新后重新导入", 409)
             self._open(book)
             # Same transaction as the insert on purpose: a quota that is checked
             # on one connection and written on another can be raced past.

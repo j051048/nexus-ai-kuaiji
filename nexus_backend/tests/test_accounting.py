@@ -45,9 +45,13 @@ def import_rows(service, book, rows=None, actor=LOCAL_ACTOR):
 
 
 def make_draft(service, book, **changes):
-    import_rows(service, book, [row(**changes)])
+    item = row(**changes)
+    import_rows(service, book, [item])
     service.suggestions(LOCAL_ACTOR, book)
-    return service.get_book(LOCAL_ACTOR, book)["drafts"][0]
+    page = service.get_book(LOCAL_ACTOR, book)
+    (source,) = [s for s in page["sources"] if s["external_id"] == item.external_id]
+    (draft,) = [d for d in page["drafts"] if d["source_id"] == source["id"]]
+    return draft
 
 
 def approve(service, book, draft):

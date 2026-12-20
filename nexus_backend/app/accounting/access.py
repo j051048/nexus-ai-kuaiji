@@ -83,6 +83,7 @@ class AccessControl:
         return {key: row[key] for key in row.keys() if not key.startswith("_access_")}
 
     def book(self, conn, actor: Actor, book_id, capability="read"):
+        now = _now()
         book = conn.execute(
             "SELECT b.*,m.role AS _access_firm_role,a.role AS _access_book_role,"
             "cm.role AS _access_company_role,"
@@ -131,7 +132,7 @@ class AccessControl:
             "AND bdr.state='active') AS _access_archive_managed "
             "FROM users u "
             "LEFT JOIN memberships m ON m.user_id=u.id AND m.firm_id=? "
-            "LEFT JOIN firm_review_controls frc ON frc.firm_id=m.firm_id "
+            "LEFT JOIN firm_review_controls frc ON frc.firm_id=? "
             "LEFT JOIN (SELECT b.*,c.name AS company_name,p.status AS period_status FROM books b "
             "JOIN companies c ON c.id=b.company_id JOIN firm_clients fc ON fc.company_id=b.company_id AND fc.firm_id=b.firm_id "
             "JOIN periods p ON p.book_id=b.id AND p.period=b.period "
@@ -142,7 +143,7 @@ class AccessControl:
             "AND rd.to_user_id=u.id AND rd.status='active' AND rd.starts_at<=? AND rd.ends_at>? "
             "AND COALESCE(frc.management_review_separation,FALSE)=FALSE "
             "WHERE u.id=? AND u.active=1",
-            (actor.firm_id, book_id, actor.firm_id, _now(), _now(), actor.user_id),
+            (actor.firm_id, actor.firm_id, book_id, actor.firm_id, now, now, actor.user_id),
         ).fetchone()
         if not book:
             raise AccountingError("账号未激活或已停用", 403)
@@ -199,14 +200,20 @@ class AccessControl:
         )
         # 统一计算当前有效能力下的职责冲突：历史遗留冲突保留可读与纠错通道，
         # 但一切敏感写/审/付能力先锁定，且必须脱敏披露。撤销冲突岗位后即时恢复。
-        from .duty_roles import effective_conflicts
+        from .duty_roles import DutyRoleService
 
-        conflicts = effective_conflicts(
-            conn,
-            firm_id=book["firm_id"],
-            company_id=book["company_id"],
-            book_id=book["id"],
-            user_id=actor.user_id,
+        # Use this statement's live grants, including an active delegation
+        # even when valid_delegation disallows using it. Grant changes still
+        # re-read effective_conflicts with scheduled assignments included.
+        conflicts = DutyRoleService._conflicts(
+            book["_access_firm_role"],
+            book["_access_book_role"],
+            book["_access_company_role"],
+            bool(book["_access_separation"]),
+            bool(book["_access_delegation_id"]),
+            duty_roles,
+            payment_roles,
+            voucher_roles,
         )
         conflict_sensitive = {
             "edit",

@@ -435,6 +435,30 @@
   gap: 8px;
   align-items: center;
 }
+.inline-review-submit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.inline-review-approval-reason {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: 0;
+  max-width: 660px;
+  color: var(--warning-text, #8a5a00);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  text-align: right;
+}
+.inline-review-approval-reason svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
 .inline-review-pagination > span {
   font-size: var(--font-size-xs);
   color: var(--text-muted);
@@ -448,6 +472,10 @@
   }
   .inline-review-footer {
     flex-wrap: wrap;
+  }
+  .inline-review-submit {
+    flex: 1 1 100%;
+    width: 100%;
   }
 }
 @media (min-width: 1101px) and (max-width: 1350px) {
@@ -551,6 +579,16 @@
     width: 100%;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .inline-review-submit {
+    align-items: stretch;
+    gap: 7px;
+  }
+  .inline-review-approval-reason {
+    max-width: none;
+    justify-content: flex-start;
+    padding: 0 2px;
+    text-align: left;
   }
   .inline-review-actions > .button.primary:last-child:nth-child(odd) {
     grid-column: 1 / -1;

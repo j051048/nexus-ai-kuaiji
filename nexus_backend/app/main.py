@@ -1224,11 +1224,15 @@ def create_app(
     def get_draft(book_id: str, draft_id: str, current=Depends(book_actor), svc=Depends(service)):
         return svc.get_draft(current, book_id, draft_id)
 
+    def import_scope(book_id: str, current=Depends(actor), svc=Depends(service)):
+        return current, svc.require_access(current, book_id)
+
     @app.post("/api/books/{book_id}/imports")
     def import_sources(
-        book_id: str, payload: ImportRequest, current=Depends(book_actor), svc=Depends(service)
+        book_id: str, payload: ImportRequest, scope=Depends(import_scope), svc=Depends(service)
     ):
-        return svc.import_sources(current, book_id, payload)
+        current, company_id = scope
+        return svc.import_sources(current, book_id, payload, lock_company_id=company_id)
 
     @app.post("/api/books/{book_id}/sources/{source_id}/evidence")
     def add_evidence(

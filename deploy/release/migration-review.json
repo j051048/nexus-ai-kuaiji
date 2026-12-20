@@ -1,13 +1,81 @@
 {
   "schema": "migration-release-review-v1",
-  "status": "pending_postgres_apply",
-  "candidate_migration_sha256": "39ebd12af88d9d77303b7ab6f68d8773ca4a8de9e7482498769ea23d29e15dd4",
-  "baseline_reference": "bb70179c (last audited candidate)",
-  "baseline_digest": "c854339d3383158d2fa699ce0fc244a4a35dc36c12df1212ae693752e4ba8711",
-  "apply_evidence": "This candidate (612 migration files: 347 PostgreSQL forward files and 265 SQLite files) extends the prior 606-file candidate (sha256 ecc51c09cc4b6798d810e3486730b2a56d0c5636df82625ec5d4eff6426d176f, which added SQLite 263 / PostgreSQL 357 industry_template_packs) by adding three forward pairs: SQLite 264 / PostgreSQL 358 (`h3_archive_compliance`: archive conversion outputs, signature evidence, timestamp evidence and verification runs, append-only/no-update/no-delete; no real CA, trusted timestamp or electronic-seal service), SQLite 265 / PostgreSQL 359 (`group_consolidation_h4`: multi-standard group consolidation versioned groups/mappings/adjustments/workpapers, a management view built only from already reviewed source reports and approved adjustments, independent review, append-only history) and SQLite 266 / PostgreSQL 360 (`payroll_engine`: H1 payroll and social-insurance engine: versioned independently confirmed policy parameters and wage-item rules, synthetic-only employee records, deterministic integer-cent runs and run lines, manual payment registration, voucher links to the existing manual-review request flow, append-only events; no statutory rate hard-coded; no auto pay, filing or posting). PostgreSQL 358-360 create the same accounting.* tables with forced RLS tenant policies, company write gates, guard triggers and restricted role grants. H1 local implementation verification: test_h1_payroll.py 4 passed (42.87s); H1 + migration structure/compatibility/idempotency/integrity/history 32 passed (51.82s); ruff exit 0; scripts/check_migration_idempotency.py exit 0 (static scan). H3 and H4 local implementations are recorded as part of this candidate by their owning tasks. No existing rows are altered or deleted; historical migrations and checksums are unchanged.",
-  "compatibility_review_reference": "Additive-only for the new pairs. SQLite 264 adds only new archive compliance tables/indexes/triggers; SQLite 265 adds only new group_consolidation_* tables/indexes/triggers; SQLite 266 adds only new payroll_* tables/indexes/triggers and alters no existing table (payroll includes a partial unique index ensuring one active/effective policy per book and guard triggers for immutable/append-only history). Verified on a fresh SQLite database by test_migration_structure.py / test_migration_compatibility.py / test_ag00_migration_idempotency.py / test_qs01_migration_integrity.py / test_release_migration_history.py together with test_h1_payroll.py (32 passed, 51.82s, project .venv). PostgreSQL 358-360 only add new accounting.* tables with CHECKs, trigger guards, forced RLS tenant policies, company write gates and restricted role grants; they remain pending on a real PG16/17 instance. Earlier pairs: SQLite 263 / PostgreSQL 357 industry_template_packs; SQLite 262 / PostgreSQL 356 agent_eval_ops; SQLite 261 / PostgreSQL 355 agent_orchestrator; SQLite 260 / PostgreSQL 354 stamp_duty_closed_loop; SQLite 259 / PostgreSQL 353 tax_return_policy_workbench; SQLite 258 / PostgreSQL 352 tplus_recon; SQLite 257 / PostgreSQL 351 tplus_opening_migration; SQLite 256 / PostgreSQL 350 voucher_archive; SQLite 255 / PostgreSQL 349 tplus_ledger_authority. All historical migrations are untouched. scripts/check_migration_idempotency.py static scan exits 0; the dynamic SQL notes for 349-360 (DO/EXECUTE RLS policy blocks) require the PostgreSQL replay.",
+  "status": "pending_human_review",
+  "candidate_migration_sha256": "2bdd3cb7cdf1f68248b671c61b3a9b214e045e969a3af61ed5205cc90718af7e",
+  "baseline_reference": "A1 technical baseline PG 339 / SQLite 245, 570 files as stored by Git (LF), reconstructed from f96e47d8. Previous pending review PG 360 / SQLite 266, 612 files.",
+  "baseline_digest": "5367a7d832329f318e0ef2e51ac4aceef58ec5d22b530dc02e854b9c32fe3989",
+  "apply_evidence": "T73 local_verification below. Fresh and staged PG upgrades 339 -> 360 -> 386 -> 392 and SQLite 245 -> 266 -> 287 -> 293. Each stage replayed without new migrations. PostgreSQL catalogs and ledgers match the fresh install on each major. Restricted A1 RLS/trigger and T67 receivable/reversal tests passed. Proof hashes refer to local tmp_test/t73b/tmp_test/p73ledger{16,17}.json and p73{16,17}.xml.",
+  "compatibility_review_reference": "T73 local review only. PG 368 widens eight monetary columns to BIGINT; check dependent clients, locks and maintenance window before applying. PG 392 changes the security-invoker receivable view and reversal controls. SQLite 249 rebuild preserves a seeded pending upload and binding view. Preserve the SQLite 268 historical exception. Check target ledger, versions and backup/restore readiness before human approval.",
   "rollback": "forward_repair",
-  "reviewed_by": "authority-finance (t17 D1/D3 255/349 local implementation, t18 D2 257/351 local implementation, t20 D5 258/352 local implementation, t32 H4 265/359 local implementation) + workbench-fullstack (D4 256/350 and H3 264/358, recorded as part of this candidate) + tax-analytics (t21 E1/E4 259/353 local implementation, t23 E6 260/354 local implementation and t29 H1 266/360 local implementation, recorded as part of this candidate) + agent-platform (t24 F1/F2 261/355 local implementation, t25 F3 262/356 local implementation, recorded as part of this candidate) + release-qa (t27 G1 263/357 local implementation, recorded as part of this candidate); production approval is still required",
-  "reviewed_at": "2026-12-16",
-  "notes": "Baseline digest documents the previously audited 551-file migration set. The current candidate has 612 migration files (347 PostgreSQL forward files and 265 SQLite files) with migration sha256 39ebd12af88d9d77303b7ab6f68d8773ca4a8de9e7482498769ea23d29e15dd4. The previous verified PostgreSQL 16/17 evidence covered the earlier 570-file candidate (sha256 a7a68b7ba02f9b07d99f0c2e9f1ae0e89a621f021fd529d3d1f26c0ae50e0b01) and is recorded here only as the stale boundary; it cannot cover SQLite 246-266 or PostgreSQL 340-360 (including SQLite 254 / PostgreSQL 348 automation, SQLite 255 / PostgreSQL 349 tplus_ledger_authority, SQLite 256 / PostgreSQL 350 voucher_archive, SQLite 257 / PostgreSQL 351 tplus_opening_migration, SQLite 258 / PostgreSQL 352 tplus_recon, SQLite 259 / PostgreSQL 353 tax_return_policy_workbench, SQLite 260 / PostgreSQL 354 stamp_duty_closed_loop, SQLite 261 / PostgreSQL 355 agent_orchestrator, SQLite 262 / PostgreSQL 356 agent_eval_ops, SQLite 263 / PostgreSQL 357 industry_template_packs, SQLite 264 / PostgreSQL 358 h3_archive_compliance, SQLite 265 / PostgreSQL 359 group_consolidation_h4 and SQLite 266 / PostgreSQL 360 payroll_engine). Status is pending_postgres_apply until an independent real PostgreSQL 16/17 run applies all 347 forward migrations plus the new upgrades, RLS and trigger checks on this exact candidate. release_gate.py still requires matching technical, build and recovery evidence plus human approval before deployment. Local PG16/17 instance, customer authorization and remote CI credentials were not available in this workspace; no evidence was fabricated and the status was not hand-edited to verified."
+  "reviewed_by": null,
+  "reviewed_at": null,
+  "notes": "No production inspection, application, approval or signature. Human reviewer must confirm the target baseline and rollback readiness before marking verified. All migration fingerprints below are Git blob bytes. No historic SQL or migration checksums changed.",
+  "local_verification": {
+    "status": "verified",
+    "scope": "Local isolated databases only. No production access or deployment approval.",
+    "migration_sha256": "2bdd3cb7cdf1f68248b671c61b3a9b214e045e969a3af61ed5205cc90718af7e",
+    "git_blob_counts_and_digests": {
+      "339": [
+        570,
+        "5367a7d832329f318e0ef2e51ac4aceef58ec5d22b530dc02e854b9c32fe3989"
+      ],
+      "360": [
+        612,
+        "080875735c13c1055f20ace3328a212fe0eed9f491c648e18903741cd06b4c32"
+      ],
+      "386": [
+        659,
+        "e84b059b9d42674b3304a53ca52b0d7c52ffe4db85c035ec33ac7cb8701bc8a5"
+      ],
+      "392": [
+        671,
+        "2bdd3cb7cdf1f68248b671c61b3a9b214e045e969a3af61ed5205cc90718af7e"
+      ]
+    },
+    "sqlite": {
+      "stages": {
+        "245": 244,
+        "266": 21,
+        "287": 21,
+        "293": 6
+      },
+      "count": 292,
+      "objects": 2368,
+      "digest": "c7f6d5f307f9458faa799c644f2e97bee43889bf07716c3f9b54c3204441dedd",
+      "foreign_keys": true,
+      "integrity": true,
+      "upload_preserved": true
+    },
+    "postgres": {
+      "16": {
+        "server_version_num": 160015,
+        "rls_tables": 485,
+        "ledger_versions": 379,
+        "rls_all_enabled_and_forced": true,
+        "ledger_checksums_verified": true,
+        "restricted_tests": 5,
+        "skipped": 0,
+        "ledger_report_sha256": "c3906ecd9c7dafd221aec08791997201e365fb93631d243371f1235bdfdbb0c5",
+        "junit_sha256": "2708e62b8de075cfa1a5e94fda8915bed29cd53f42626e706816961c1fd7d0e3"
+      },
+      "17": {
+        "server_version_num": 170011,
+        "rls_tables": 485,
+        "ledger_versions": 379,
+        "rls_all_enabled_and_forced": true,
+        "ledger_checksums_verified": true,
+        "restricted_tests": 5,
+        "skipped": 0,
+        "ledger_report_sha256": "5ca86c10c066f2c8092d31d67f2c3541183b065f2340876607881b86f43bc8c9",
+        "junit_sha256": "17aa56a19860bd839c46f6ce5c9da2a0aae8b1caa6de9fb249f74a48279dab5b"
+      }
+    },
+    "matching_catalog_counts": {
+      "triggers": 2995,
+      "policies": 906,
+      "columns": 6392,
+      "views": 21,
+      "indexes": 1333
+    }
+  }
 }

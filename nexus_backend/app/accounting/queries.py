@@ -25,7 +25,7 @@ def page_bounds(limit, offset):
         raise AccountingError("分页须为1–100条，偏移不得超过1000000")
 
 
-def health_cte(scope_sql, dialect="sqlite"):
+def health_cte(scope_sql, dialect="sqlite", *, single_book=False):
     revision_blocked = (
         "accounting.revision_source_blocked(s.book_id,s.id)"
         if dialect == "postgres"
@@ -51,7 +51,22 @@ def health_cte(scope_sql, dialect="sqlite"):
       FROM source_evidence e JOIN visible_books v ON v.id=e.book_id
       WHERE e.id=(SELECT MAX(e2.id) FROM source_evidence e2 WHERE e2.book_id=e.book_id AND e2.source_id=e.source_id)"""
     )
+    drafts_from = "drafts d JOIN visible_books v ON v.id=d.book_id"
+    lines_from = "draft_lines l JOIN visible_books v ON v.id=l.book_id"
+    scoped_drafts = ""
+    if single_book and dialect == "postgres":
+        # draft_lines is keyed by (draft_id, ordinal). Keep the lookup
+        # parameterized by the authorized drafts, so FORCE RLS is not
+        # evaluated on every firm's lines for one book. OFFSET 0 keeps PG
+        # from flattening the lateral lookup back into a full table join.
+        scoped_drafts = f"book_drafts AS MATERIALIZED (SELECT d.* FROM {drafts_from}),"
+        drafts_from = "book_drafts d"
+        lines_from = """book_drafts target CROSS JOIN LATERAL (
+          SELECT l.* FROM draft_lines l
+          WHERE l.draft_id=target.id AND l.book_id=target.book_id OFFSET 0
+        ) l"""
     return f"""WITH visible_books AS {mat}({scope_sql}),
+    {scoped_drafts}
     bank_accounts AS {mat}(
       SELECT DISTINCT ar.book_id,ar.code
       FROM account_roles ar JOIN visible_books v ON v.id=ar.book_id
@@ -63,7 +78,7 @@ def health_cte(scope_sql, dialect="sqlite"):
         SUM(CASE WHEN ba.code IS NOT NULL THEN l.credit_cents ELSE 0 END) AS bank_credit,
         SUM(CASE WHEN ac.active=1 AND (l.debit_cents>0 AND l.credit_cents=0 OR l.credit_cents>0 AND l.debit_cents=0) THEN 0 ELSE 1 END) AS invalid_lines
         ,SUM(CASE WHEN ac.auxiliary_requirements='[]' THEN 0 WHEN {auxiliary_missing} THEN 1 ELSE 0 END) AS missing_auxiliaries
-      FROM draft_lines l JOIN visible_books v ON v.id=l.book_id
+      FROM {lines_from}
       LEFT JOIN bank_accounts ba ON ba.book_id=l.book_id AND ba.code=l.account_code
       LEFT JOIN accounts ac ON ac.book_id=l.book_id AND ac.code=l.account_code
       LEFT JOIN draft_line_auxiliaries ax ON ax.draft_id=l.draft_id AND ax.book_id=l.book_id AND ax.ordinal=l.ordinal
@@ -115,7 +130,7 @@ def health_cte(scope_sql, dialect="sqlite"):
             (ct.source_id=s.id AND ct.book_id=s.book_id OR ct.draft_id=d.id AND ct.book_id=d.book_id
              OR ct.event_id IN (SELECT bm.event_id FROM business_mappings bm WHERE bm.source_id=s.id AND bm.book_id=s.book_id)))
           THEN 1 ELSE 0 END AS basic_exception
-      FROM drafts d JOIN visible_books v ON v.id=d.book_id
+      FROM {drafts_from}
       JOIN sources s ON s.id=d.source_id AND s.book_id=d.book_id
       LEFT JOIN totals t ON t.draft_id=d.id AND t.book_id=d.book_id
       LEFT JOIN inactive_sources ins ON ins.book_id=s.book_id AND ins.source_id=s.id

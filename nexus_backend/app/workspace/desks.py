@@ -42,15 +42,8 @@ DUTIES = {
 }
 
 
-def desk_books(conn, actor, role):
-    if role in FIRM_MANAGERS:
-        # Management may inspect other queues. Every row still comes from
-        # the ordinary workspace projection, including maker/reviewer checks.
-        return dict.fromkeys(("accountant", "cashier", "tax", "reviewer", "archive"))
-    if role not in ("reviewer", "operator"):
-        return {}
-    rows = conn.execute(
-        """
+MANAGER_DESKS = ("accountant", "cashier", "tax", "reviewer", "archive")
+DESK_BOOKS_SQL = """
         WITH held AS (
           SELECT book_id,role FROM book_duty_roles WHERE firm_id=? AND user_id=? AND state='active'
           UNION ALL SELECT book_id,role FROM book_payment_roles WHERE firm_id=? AND user_id=? AND state='active'
@@ -61,18 +54,43 @@ def desk_books(conn, actor, role):
         JOIN firm_clients fc ON fc.company_id=b.company_id AND fc.firm_id=b.firm_id AND fc.status='active'
         JOIN companies c ON c.id=b.company_id AND c.status='active'
         LEFT JOIN held h ON h.book_id=b.id
-        WHERE a.firm_id=? AND a.user_id=? ORDER BY b.id
-    """,
-        [actor.firm_id, actor.user_id] * 4,
+        WHERE a.firm_id=? AND a.user_id=?
+"""
+
+
+def _perspective(row, role):
+    desk = DUTIES.get(row["duty"])
+    if desk:
+        return desk
+    if row["role"] == "reviewer" and role == "reviewer":
+        return "reviewer"
+    if row["role"] in ("editor", "reviewer"):
+        return "accountant"
+    return None
+
+
+def desk_names(role, grants):
+    if role in FIRM_MANAGERS:
+        return list(MANAGER_DESKS)
+    if role not in ("reviewer", "operator"):
+        return []
+    held = {_perspective(row, role) for row in grants}
+    return [name for name in DESKS if name in held]
+
+
+def desk_books(conn, actor, role):
+    if role in FIRM_MANAGERS:
+        # Management may inspect other queues. Every row still comes from
+        # the ordinary workspace projection, including maker/reviewer checks.
+        return dict.fromkeys(MANAGER_DESKS)
+    if role not in ("reviewer", "operator"):
+        return {}
+    rows = conn.execute(
+        DESK_BOOKS_SQL + " ORDER BY b.id", [actor.firm_id, actor.user_id] * 4
     ).fetchall()
     result = {}
     for row in rows:
-        desk = DUTIES.get(row["duty"])
-        if desk is None:
-            if row["role"] == "reviewer" and role == "reviewer":
-                desk = "reviewer"
-            elif row["role"] in ("editor", "reviewer"):
-                desk = "accountant"
+        desk = _perspective(row, role)
         if desk:
             result.setdefault(desk, {})[row["id"]] = row["company_id"]
     return {key: result[key] for key in DESKS if key in result}

@@ -40,7 +40,15 @@ def previous_profile(service, actor):
         if can_review
         else "viewer"
     )
+    extras = {}
+    if primary == "accountant":
+        # Compare the optimized profile against the ordinary authorized desk query.
+        from app.workspace.desks import desk_books
+
+        with service.db.transaction(actor=actor) as conn:
+            extras["work_perspectives"] = list(desk_books(conn, actor, role))
     return {
+        **extras,
         "role": primary,
         "display_role": {
             "owner": "firm_owner",
@@ -101,6 +109,16 @@ def test_profile_matches_domain_grants_without_loading_accounting_facts(business
         )
     for actor in [c.manager, *c.actors.values()]:
         assert service.profile(actor) == previous_profile(service, actor)
+
+
+def test_live_reviewer_perspectives_in_one_statement(business, monkeypatch):
+    c, service = business, workspace(business)
+    actor = c.actors["accountant"]
+    expected = previous_profile(service, actor)
+    assert expected["work_perspectives"] == ["reviewer"]
+    with count_statements(c.db, monkeypatch) as statements:
+        assert service.profile(actor) == expected
+    assert len(statements) == 1
 
 
 def test_profile_exposes_only_authorized_closed_book_briefings(business):
