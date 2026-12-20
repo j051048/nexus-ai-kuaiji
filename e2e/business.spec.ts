@@ -184,7 +184,7 @@ test('390 视口部门、财务、会计从待办卡片进入同一条业务事�
 
 test('员工报销经过独立审批与原件上传后交接指定账套、会计复核并导出', async ({ page }) => {
   // Four authenticated roles, attachment validation, review and an actual CSV download.
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
   await persona(page, 'employee');

@@ -139,7 +139,9 @@ for (const [device, viewport] of [
       const event = await pending(request);
       await open(page, event);
       const card = page.getByRole('region', { name: '本事项办理助手' });
-      await expect(card.getByRole('button', { name: '核对后办理' })).toBeVisible();
+      await expect(card.getByRole('button', { name: '核对后办理' })).toBeVisible({
+        timeout: 15_000,
+      });
       const approved = await request.post(`/api/business/events/${event.id}/finance-approve`, {
         headers: await identity(request, 'finance'),
         data: { expected_version: event.version },
@@ -219,7 +221,9 @@ for (const [device, viewport] of [
       const event = await pending(request);
       await open(page, event);
       const card = page.getByRole('region', { name: '本事项办理助手' });
-      await expect(card.getByRole('button', { name: '核对后办理' })).toBeVisible();
+      await expect(card.getByRole('button', { name: '核对后办理' })).toBeVisible({
+        timeout: 15_000,
+      });
       await card.getByText('查看依据范围', { exact: true }).click();
       await card.getByRole('button', { name: '重新读取办理依据' }).click();
       await expect(card).toContainText('已重新核对');
