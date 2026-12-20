@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { seedBookId, selectSeedBook } from './seed-book';
 import { choosePersona } from './ui-navigation';
 
 test.setTimeout(240_000);
@@ -57,6 +58,7 @@ function importDetail(page: Page) {
 
 test('C2–C4 连接器业务联动：出管付款台账、银行回单精确匹配、泛微 OA 异常与异常池', async ({
   page,
+  request,
 }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1366, height: 1000 });
@@ -83,6 +85,11 @@ test('C2–C4 连接器业务联动：出管付款台账、银行回单精确匹
   const oaMismatch = `FK-OA-MIS-${stamp},${approvalNo},合成供应商,SUP-1,,200.00,2026-10-15,none,,,YS-01,200.00,6602,1002,`;
 
   await openConnectors(page);
+  // 共享库可能已有别的公司/期间账套；必须使用演示账套，才能保证会计有该账套复核权限。
+  await selectSeedBook(page, await seedBookId(request));
+  await expect(page.getByRole('heading', { name: '连接器', exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
 
   // 1. 通道与概览：新增出管/银行/泛微 OA 通道卡片，全部为模板登记+业务联动模式，不虚构外部接口回执。
   await expect(page.locator('.cn-card').filter({ hasText: '出管合同' }).first()).toBeVisible({

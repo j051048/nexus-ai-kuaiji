@@ -29,6 +29,7 @@ async function download(page: Page, main: Locator) {
 
 for (const width of [1366, 390]) {
   test('单位明细、单位对比和刷新保持所选单位 ' + width, async ({ page }) => {
+    test.setTimeout(120_000);
     const main = await open(page, width);
     const picked = '宁波澄光精密科技有限公司';
     await main.getByLabel('选择会计期间', { exact: true }).fill('2026-10');

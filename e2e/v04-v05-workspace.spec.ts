@@ -152,7 +152,7 @@ for (const viewport of [
     await noOverflow(page);
   });
 
-  test(`${device} V04 财务主管导航：五个主入口，设置区分人员、费用和技术诊断`, async ({ page }) => {
+  test(`${device} V04 所长导航：四项主入口，设置区分人员、费用和技术诊断`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto('/workspace/firm', { waitUntil: 'domcontentloaded' });
     await expect(page.getByRole('heading', { name: '各单位工作安排', exact: true })).toBeVisible();
