@@ -28,6 +28,35 @@ def usage(db, conn, rid):
     return [dict(row) for row in rows.fetchall()]
 
 
+def project_cost_state(db, conn, views):
+    """Refresh authorized views only. Never rewrite or requeue a stopped run."""
+    pending = [v["id"] for v in views if v["state"] == "needs_reconciliation"]
+    if not pending:
+        return
+    # One bounded lookup per history page. PG exposes only this actor's usage
+    # via the restricted billing function, not direct access to company costs.
+    source = (
+        "CROSS JOIN LATERAL accounting.kernel_usage(r.id) c "
+        if db.is_postgres
+        else "JOIN kernel_model_attempts a ON a.run_id=r.id "
+        "JOIN model_costs c ON c.kernel_attempt_id=a.id "
+    )
+    rows = conn.execute(
+        "SELECT r.id FROM kernel_runs r "
+        + source
+        + "WHERE r.id IN ("
+        + ",".join("?" for _ in pending)
+        + ") GROUP BY r.id "
+        "HAVING SUM(CASE WHEN c.state='reconciled' THEN 1 ELSE 0 END)>0 "
+        "AND SUM(CASE WHEN c.state IN ('reconciled','estimated','released') THEN 0 ELSE 1 END)=0",
+        tuple(pending),
+    ).fetchall()
+    reconciled = {r["id"] for r in rows}
+    for view in views:
+        if view["id"] in reconciled:
+            view["state"] = "cost_reconciled"
+
+
 class Attempts:
     def __init__(self, runtime, meter, model, cap_micro):
         self.rt = runtime
@@ -45,13 +74,12 @@ class Attempts:
             or row["lease_until"] <= self.rt.clock()
         ):
             raise BudgetError("authorization_changed")
-        if (
-            not self.rt.db.is_postgres
-            and not conn.execute(
-                "SELECT 1 FROM ai_company_settings WHERE firm_id=? AND company_id=? AND enabled=1",
-                (actor.firm_id, row["company_id"]),
-            ).fetchone()
-        ):
+        # Marking a cost as sent and dispatching HTTP are separate boundaries.
+        # The PG mark function cannot attest to the policy after it commits.
+        if not conn.execute(
+            "SELECT 1 FROM ai_company_settings WHERE firm_id=? AND company_id=? AND enabled=1",
+            (actor.firm_id, row["company_id"]),
+        ).fetchone():
             raise BudgetError("authorization_changed")
         return row
 

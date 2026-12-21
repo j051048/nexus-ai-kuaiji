@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import type { Session } from '../types';
 import type { PoolBook } from '../PoolItemLink';
 import { currentEpoch, isCurrentScope } from '../request-scope';
@@ -17,7 +17,7 @@ export function InspectionStart({
   const [enabled, show] = useState(false);
   const [id, choose] = useState(ids[0]);
   const [busy, setBusy] = useState(false);
-  const [error, fail] = useState(false);
+  const [error, fail] = useState('');
   const [row, select] = useState<Run>();
   const request = useRef<AbortController | null>(null);
   const path = '/agent-runtime/books/' + encodeURIComponent(book.id) + '/inspections';
@@ -43,7 +43,7 @@ export function InspectionStart({
       epoch = currentEpoch();
     request.current = c;
     setBusy(true);
-    fail(false);
+    fail('');
     try {
       const r = await api<Run>(path + '/' + encodeURIComponent(id), session, {
         method: 'POST',
@@ -59,8 +59,13 @@ export function InspectionStart({
       )
         throw Error();
       select(r);
-    } catch {
-      if (!c.signal.aborted && isCurrentScope(epoch)) fail(true);
+    } catch (e) {
+      if (!c.signal.aborted && isCurrentScope(epoch))
+        fail(
+          e instanceof ApiError && e.status === 503
+            ? '后台核查服务暂不可用，请稍后重试或联系管理员。'
+            : '提醒状态或权限已变化，请复查。',
+        );
     } finally {
       request.current = null;
       if (!c.signal.aborted && isCurrentScope(epoch)) setBusy(false);
@@ -93,7 +98,7 @@ export function InspectionStart({
       >
         {row ? '收起调查' : '从提醒核查交付'}
       </button>
-      {error && <p role="alert">提醒状态或权限已变化，请复查。</p>}
+      {error && <p role="alert">{error}</p>}
       {row && (
         <RunDetail
           key={row.id}
@@ -102,6 +107,7 @@ export function InspectionStart({
           bookId={book.id}
           period={book.period}
           id={row.id}
+          restart={() => void start()}
         />
       )}
     </div>

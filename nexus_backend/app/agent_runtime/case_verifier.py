@@ -117,9 +117,24 @@ def assess_case(scope, goal, items, *, stop=None):
             "核查分次到账、退款或手续费关系。",
             "足以解释差额的已核验依据",
         )
-    lines = facts["lines"]
     if facts.get("count", 0) <= 0 or not facts.get("version"):
         return conflict("缺少有效版本或行数")
+    if goal == "tplus_receipt" and "diff_count" in facts:
+        if (
+            ("export", facts.get("batch")) not in identities
+            or ("receipt", facts.get("receipt_id")) not in identities
+            or not kinds <= {"export", "receipt", "candidate_list"}
+            or "lines" in facts
+            or not 0 <= facts["diff_count"] <= facts["count"]
+        ):
+            return conflict("缺少本版回执摘要")
+        checked.append(f"回执共 {facts['count']} 行，差异 {facts['diff_count']} 行")
+        return result(
+            "receipt_summary",
+            "本版回执有差异" if facts["diff_count"] else "本版回执无差异",
+            "仅查看回执摘要，请交由授权出档人员核对明细。回执不能证明已入账。",
+        )
+    lines = facts["lines"]
     checked.extend(lines)
     if goal == "tplus_receipt":
         if (

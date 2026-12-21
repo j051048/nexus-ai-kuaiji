@@ -1062,6 +1062,7 @@ export function WorkspaceRouteContent({
                 key={session.scope_key + ':' + bookId}
                 session={session}
                 bookId={bookId}
+                companyId={detail?.book.id === bookId ? detail.book.company_id : undefined}
                 embedded
                 onBack={() => setRouteView('accounting')}
                 onBusyChange={changeBusinessBusy}

@@ -16,7 +16,7 @@ if (
     raise RuntimeError("requires fresh local e2e database")
 
 from app.main import app
-from app.agent_runtime.worker import KernelWorker
+from app.agent_runtime.worker import KernelWorker, dispatch
 from app.agent_runtime.store import Runtime
 
 original = app.router.lifespan_context
@@ -44,9 +44,19 @@ async def lifespan(application):
         )
         stop = asyncio.Event()
 
+        # A paused consumer is available but has not yet drained its hold queue.
+        paused = KernelWorker(runtime)
+
+        def tick():
+            held = sorted(allowed() - allowed(worker=True))
+            if held:
+                with dispatch(runtime.db) as conn:
+                    paused.pulse(conn, held, sorted(runtime.goals()), runtime.clock())
+            worker.run_once()
+
         async def consume():
             while not stop.is_set():
-                await asyncio.to_thread(worker.run_once)
+                await asyncio.to_thread(tick)
                 await asyncio.sleep(0.25)
 
         task = asyncio.create_task(consume())

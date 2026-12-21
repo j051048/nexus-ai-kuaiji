@@ -23,7 +23,13 @@ def register(specs: list[ToolSpec], effect: Effect, expected, *, input_type=Read
             or entry.output_model is not Observation
             or not entry.fields
             or not entry.dependencies
-            or entry.capability != "review"
+            or entry.capability
+            != (
+                "read"
+                if (entry.scenario, entry.name)
+                in {("settlement", "settlement.diff"), ("tplus_receipt", "tplus.receipt")}
+                else "review"
+            )
         ):
             raise ValueError("调查工具缺少只读契约")
         result[entry.name] = entry

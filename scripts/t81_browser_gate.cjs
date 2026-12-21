@@ -1,10 +1,12 @@
 // Run once against a fresh p02_browser_server.py --t81 and isolated Vite.
-// No intercepts for business data. Only local GoTrue receives the login requests.
+// --akr targets the separate local AKR host. No business response is intercepted.
 const path = require('node:path');
 const fs = require('node:fs');
 const { chromium, expect } = require('@playwright/test');
 const host = fs.realpathSync(process.argv[2]);
 const root = fs.realpathSync('tmp_test') + path.sep;
+const akr = process.argv[3] === '--akr';
+const baseURL = akr ? 'http://127.0.0.1:18981' : 'http://127.0.0.1:18180';
 if (
   !host.startsWith(root) ||
   !fs.existsSync(path.join(host, 'ready.json')) ||
@@ -14,6 +16,13 @@ if (
 const fixture = JSON.parse(fs.readFileSync(path.join(host, 'fixture-private.json'), 'utf8'));
 const { books, live, accounts } = fixture.cases.t81;
 if (
+  akr &&
+  (fixture.auth_origin !== 'https://c01-auth.example.test' ||
+    fixture.auth_local_origin !== 'http://127.0.0.1:18982' ||
+    !fs.existsSync(path.join(host, 'worker-ready')))
+)
+  throw Error('Expected an isolated AKR host and local C01 password grants');
+if (
   new URL(fixture.auth_local_origin).hostname !== '127.0.0.1' ||
   books.length !== 10 ||
   live.length !== 5 ||
@@ -22,7 +31,7 @@ if (
   !['A', 'B', 'C', 'D', 'E'].every((k) => accounts[k].email.endsWith('@example.test'))
 )
   throw Error('Expected synthetic T81 fixture');
-const directory = path.join(host, 't81-browser');
+const directory = path.join(host, akr ? 'akr-browser' : 't81-browser');
 fs.mkdirSync(directory, { mode: 0o700 });
 const out = path.join(directory, 'check');
 const url = (name, b, append = '') =>
@@ -53,21 +62,32 @@ const run = async (fn) => {
     async function open(k, w = 1400, path = '/') {
       const c = await browser.newContext({
         viewport: { width: w, height: w < 500 ? 844 : 910 },
-        baseURL: 'http://127.0.0.1:18180',
+        baseURL,
         serviceWorkers: 'block',
       });
+      let authenticated = false;
       await c.route('**/*', async (r) => {
         const x = new URL(r.request().url());
         if (x.origin === fixture.auth_origin) {
           x.protocol = 'http:';
           x.hostname = '127.0.0.1';
           x.port = new URL(fixture.auth_local_origin).port;
-          x.pathname = x.pathname.replace(/^\/auth\/v1/, '') || '/';
+          if (!akr) x.pathname = x.pathname.replace(/^\/auth\/v1/, '') || '/';
           const response = await r.fetch({ url: x.toString(), maxRedirects: 0 });
+          if (akr && x.pathname === '/auth/v1/token' && response.ok()) {
+            const body = await response.json();
+            if (body.user?.id !== accounts[k].user_id || !body.access_token) return r.abort();
+            authenticated = true;
+            // The SDK requires a refresh field. C01 issues only a short-lived
+            // access token and rejects refresh grants. No token is persisted.
+            return r.fulfill({
+              status: 200,
+              json: { ...body, refresh_token: require('node:crypto').randomUUID() },
+            });
+          }
           return r.fulfill({ response });
         }
-        if (x.origin === 'http://127.0.0.1:18180' || ['blob:', 'data:'].includes(x.protocol))
-          return r.continue();
+        if (x.origin === baseURL || ['blob:', 'data:'].includes(x.protocol)) return r.continue();
         return r.abort();
       });
       const p = await c.newPage();
@@ -79,11 +99,19 @@ const run = async (fn) => {
       p.on('response', (r) => {
         if (r.status() >= 400) console.log(k, r.status(), new URL(r.url()).pathname.slice(0, 55));
       });
+      if (akr) {
+        p.on('request', (r) => {
+          const h = r.headers();
+          if (r.url().startsWith(baseURL + '/api/') && h.authorization && h['x-firm-id'])
+            p.testHeaders = { Authorization: h.authorization, 'X-Firm-Id': h['x-firm-id'] };
+        });
+      }
       await p.goto(path);
       await p.getByLabel('工作邮箱', { exact: true }).fill(accounts[k].email);
       await p.getByLabel('密码', { exact: true }).fill(accounts[k].password);
       await p.getByRole('button', { name: '登录工作空间', exact: true }).click();
       await expect(p.getByLabel('工作邮箱', { exact: true })).toHaveCount(0, { timeout: 18000 });
+      if (akr && !authenticated) throw Error('No verified C01 password grant');
       console.log('signed in', k, w);
       return p;
     }
@@ -329,7 +357,9 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     const btn = p.locator('.review-panel').getByRole('button', { name: '确认审核', exact: true });
     await info(p, 'beforeapproval' + w);
     await btn.click();
-    await expect(p.locator('.review-panel')).toContainText('此凭证已审核', { timeout: 15000 });
+    await expect(p.locator('.review-panel')).toContainText('已审核，尚未导出', { timeout: 15000 });
+    await expect(p.locator('.review-panel')).toContainText('已独立复核');
+    await expect(p.locator('.review-panel')).toContainText('版本 2 · 制单责任');
     await info(p, 'approval' + w);
     await p.context().close();
   };
@@ -446,6 +476,10 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await info(p, 'bank' + w);
     await p.context().close();
   };
+  if (akr) {
+    const verifyKernel = require('./akr_browser_checks.cjs');
+    return verifyKernel({ open, url, books, live, expect, info, out, approval, importFile });
+  }
   const widths = [1400, 390];
   for (const w of widths) {
     await checkInputs(w);

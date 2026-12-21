@@ -78,12 +78,17 @@ class Planner:
             attempts.mark(actor, job, ticket)
             marked = True
             self.checkpoint("marked")
-            # Recheck after any interruption and before the HTTP boundary.
+            # A concurrent pause can also land while rebuilding evidence.
             with rt.db.transaction(actor=actor) as conn:
                 attempts._check(conn, actor, job)
                 for item in items:
                     verify(rt.db, conn, actor, scope, item)
             if not self.available(scope) or time.monotonic() >= deadline:
+                raise BudgetError("authorization_changed")
+            # Use a new snapshot for the last check before HTTP dispatch.
+            with rt.db.transaction(actor=actor) as conn:
+                attempts._check(conn, actor, job)
+            if time.monotonic() >= deadline:
                 raise BudgetError("authorization_changed")
 
         try:

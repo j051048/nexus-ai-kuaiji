@@ -58,6 +58,24 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
   align-items: end;
 }
+.ki-picker {
+  min-width: 0;
+  align-self: start;
+}
+.ki-search {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.ki-search input {
+  min-width: 0;
+  width: 0;
+  flex: 1;
+  padding: 6px;
+  min-height: 40px;
+}
 .ki-fields label {
   display: grid;
   gap: 4px;

@@ -7,7 +7,7 @@ from ..accounting.domain import Actor, AccountingError
 from .readers import read
 from .planner import choices
 from .attempts import usage
-from . import cases, memory, notices
+from . import cases, memory, notices, availability
 from .store import Runtime, event, observations, scope_of, EXPIRE_MS, policy, evaluate, recheck
 
 LEASE_MS = 15000
@@ -47,6 +47,17 @@ class KernelWorker:
         self.clock = runtime.clock
         self.last_company = ""
         self.current = None
+        self._signal = None
+        self._next_signal = 0
+
+    def pulse(self, conn, books, goals, at):
+        signature = (tuple(books), tuple(goals))
+        if self._signal == signature and at < self._next_signal:
+            return
+        keys = (availability.scope_key(book, goal) for book in books for goal in goals)
+        availability.publish(conn, keys, at)
+        self._signal = signature
+        self._next_signal = at + availability.PULSE_MS
 
     def _read_batch(self, actor, job, row, items, tool, start):
         """Production executes one authorized read per claim."""
@@ -63,6 +74,10 @@ class KernelWorker:
             )
         return [item], [], None
 
+    def _lock_run(self, conn, run_id):
+        if self.db.is_postgres:
+            conn.execute("SELECT accounting.kernel_lock_run(?)", (run_id,))
+
     def claim(self):
         books = sorted(self.rt.enabled())
         goals = sorted(self.rt.goals())
@@ -70,32 +85,45 @@ class KernelWorker:
             return None
         at = self.clock()
         with dispatch(self.db) as conn:
+            self.pulse(conn, books, goals, at)
             row = conn.execute(
-                "SELECT id,actor_id,firm_id,company_id,book_id,generation,version,state,updated_ms "
+                "SELECT id,actor_id,firm_id,company_id,book_id,generation,version,state,updated_ms,heartbeat,lease_until "
                 "FROM kernel_runs WHERE book_id IN (" + ",".join("?" for _ in books) + ") "
                 "AND goal IN ("
                 + ",".join("?" for _ in goals)
                 + ") AND ((state IN ('queued','running','verifying') AND lease_until<=?) "
                 "OR (state='waiting_input' AND updated_ms<=?)) "
-                "ORDER BY CASE WHEN company_id>? THEN 0 ELSE 1 END,company_id,updated_ms,id LIMIT 1"
-                + (" FOR UPDATE SKIP LOCKED" if self.db.is_postgres else ""),
+                "ORDER BY CASE WHEN company_id>? THEN 0 ELSE 1 END,company_id,updated_ms,id LIMIT 1",
                 (*books, *goals, at, at - EXPIRE_MS, self.last_company),
             ).fetchone()
             if not row:
                 return None
             self.last_company = row["company_id"]
+            # Take the company lock before the row lock, just like API writes.
+            # A competing claim or heartbeat must not be overwritten after waiting.
+            self._lock_run(conn, row["id"])
+            at = self.clock()
             cur = conn.execute(
                 "UPDATE kernel_runs SET state='running',generation=generation+1,heartbeat=?,lease_until=? "
-                "WHERE id=? AND generation=? AND version=?",
-                (at, at + LEASE_MS, row["id"], row["generation"], row["version"]),
+                "WHERE id=? AND generation=? AND version=? AND state=? AND lease_until=?",
+                (
+                    at,
+                    at + LEASE_MS,
+                    row["id"],
+                    row["generation"],
+                    row["version"],
+                    row["state"],
+                    row["lease_until"],
+                ),
             )
             if cur.rowcount != 1:
                 return None
             return {**dict(row), "generation": row["generation"] + 1}
 
     def heartbeat(self, job):
-        at = self.clock()
         with dispatch(self.db) as conn:
+            self._lock_run(conn, job["id"])
+            at = self.clock()
             return (
                 conn.execute(
                     "UPDATE kernel_runs SET heartbeat=?,lease_until=? WHERE id=? "
@@ -105,13 +133,20 @@ class KernelWorker:
                 == 1
             )
 
-    def _stop(self, job, state):
+    def _stop(self, job, state, code=None):
         with dispatch(self.db) as conn:
-            conn.execute(
+            self._lock_run(conn, job["id"])
+            at = self.clock()
+            changed = conn.execute(
                 "UPDATE kernel_runs SET state=?,version=version+1,lease_until=0,updated_ms=? "
                 "WHERE id=? AND version=? AND generation=? AND state='running' AND lease_until>?",
-                (state, self.clock(), job["id"], job["version"], job["generation"], self.clock()),
+                (state, at, job["id"], job["version"], job["generation"], at),
             )
+            if changed.rowcount == 1:
+                conn.execute(
+                    "INSERT INTO kernel_events(run_id,seq,state,code,at_ms) VALUES(?,?,?,?,?)",
+                    (job["id"], job["version"] + 1, state, code or state, at),
+                )
 
     def _live(self, row, job):
         return (
@@ -147,6 +182,9 @@ class KernelWorker:
                 options = choices(items) if mode and not selection else []
             if any(c["state"] in {"reserved", "sent", "uncertain"} for c in prior):
                 state = "needs_reconciliation"
+            elif availability.queue_expired(job, self.clock()):
+                self._stop(job, "failed", "queue_timeout")
+                return False
             elif (
                 not current_notice
                 or job["state"] == "waiting_input"
@@ -228,7 +266,7 @@ class KernelWorker:
         except AccountingError as e:
             self._stop(job, "revoked" if e.status in {403, 404} else "stale")
         except TimeoutError:
-            self._stop(job, "failed")
+            self._stop(job, "failed", "timeout")
         except Exception:
             self._stop(job, "failed")
             raise

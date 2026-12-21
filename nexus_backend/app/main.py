@@ -561,7 +561,7 @@ def create_app(
             application.state.automation_metrics = AutomationMetricsService(database)
             from .agent_runtime.store import Runtime
 
-            application.state.kernel = Runtime(database)
+            application.state.kernel = Runtime(database, require_worker=True)
             application.state.agent = AgentOrchestratorService(
                 database,
                 automation=application.state.automation,

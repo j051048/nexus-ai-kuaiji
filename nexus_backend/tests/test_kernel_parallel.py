@@ -81,7 +81,9 @@ def test_failed_second_insert_rolls_back_both(business, monkeypatch):
         w.run_once()
     data = w.rt.replay(actor, rid)
     assert data["state"] == "failed" and len(data["steps"]) == len(data["references"]) == 2
-    assert len(data["events"]) == 3
+    assert len(data["events"]) == 4
+    assert data["events"][-1]["state"] == "failed"
+    assert data["events"][-1]["seq"] == data["version"]
 
 
 def setup(c, monkeypatch):

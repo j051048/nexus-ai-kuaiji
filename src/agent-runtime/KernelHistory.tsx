@@ -18,6 +18,7 @@ export type Summary = {
 };
 export type Run = Summary & {
   inspection?: boolean;
+  queue_timeout?: boolean;
   template?: { status: string; version?: number; versions?: number[] } | null;
   choice_labels?: Record<string, string>;
   handoff?: boolean;
@@ -44,8 +45,12 @@ const states: Record<string, string> = {
   revoked: '权限已变化',
   failed: '调查中止',
   needs_reconciliation: '费用待核对',
+  cost_reconciled: '费用已核对，调查未完成',
 };
 const steps: Record<string, string> = {
+  timeout: '调查处理超时，已停止',
+  queue_timeout: '后台等待超时，未继续调用',
+  failed: '调查未完成，请检查后台服务',
   'settlement.diff': '结算与到账差异',
   'tplus.receipt': 'T+ 交接回执',
   'tplus.report': 'T+ 双轨报告',
@@ -75,7 +80,8 @@ function Handoff({ session, row }: { session: Session; row: Run }) {
       const url = new URL(path, location.origin);
       if (
         url.origin !== location.origin ||
-        !/^\/workspace\/(settlement|review|closing|documents|delivery)$/.test(url.pathname) ||
+        !/^\/workspace\/(settlement|review|formal-books|documents|delivery)$/.test(url.pathname) ||
+        (url.pathname === '/workspace/formal-books' && url.hash !== '#formal-close') ||
         url.searchParams.get('book') !== row.book_id ||
         url.searchParams.get('company') !== row.company_id ||
         url.searchParams.get('period') !== row.period
@@ -106,6 +112,7 @@ export function RunDetail({
   company,
   restart,
   readOnly = false,
+  fromHistory = false,
 }: {
   session: Session;
   id: string;
@@ -113,6 +120,7 @@ export function RunDetail({
   period: string;
   company: string;
   restart?: () => void;
+  fromHistory?: boolean;
   readOnly?: boolean;
 }) {
   const [row, setRow] = useState<Run>();
@@ -150,7 +158,7 @@ export function RunDetail({
           );
           after = added[added.length - 1].seq;
         }
-        if (active(r.state))
+        if (active(r.state) && !r.queue_timeout)
           timer = window.setTimeout(update, r.state === 'waiting_input' ? 5000 : 1100);
       } catch {
         if (current()) {
@@ -219,6 +227,9 @@ export function RunDetail({
             <li key={e.seq}>{steps[e.code]}</li>
           ))}
       </ol>
+      {row.queue_timeout && (
+        <p role="alert">后台等待已超过 5 分钟，请刷新状态或联系管理员。可取消调查或人工接管。</p>
+      )}
       {row.state === 'stale' && <p>调查依据已变化。请按当前版本重新核对。</p>}
       {commandError && <p role="alert">操作未确认，已重新读取当前状态。</p>}
       {!readOnly && row.handoff && <Handoff session={session} row={row} />}
@@ -233,7 +244,7 @@ export function RunDetail({
           }}
         />
       )}
-      {!active(row.state) && (
+      {(!active(row.state) || row.queue_timeout) && (
         <button
           type="button"
           className="text-button"
@@ -253,11 +264,14 @@ export function RunDetail({
           unavailable={() => setFailed(true)}
         />
       )}
-      {row.state === 'stale' && restart && (
-        <button type="button" className="button secondary" onClick={restart}>
-          重新调查
-        </button>
-      )}
+      {['stale', 'cancelled', 'failed'].includes(row.state) &&
+        restart &&
+        !readOnly &&
+        !(fromHistory && row.inspection) && (
+          <button type="button" className="button secondary" onClick={restart}>
+            重新调查
+          </button>
+        )}
     </InvestigationCard>
   );
 }
@@ -481,39 +495,66 @@ function Replay({
   );
 }
 
-export function KernelHistory({
-  session,
-  company,
-  revision,
-  bookId,
-  readOnly,
-}: {
+export function KernelHistory(props: HistoryProps) {
+  return (
+    <HistoryPage
+      key={JSON.stringify([
+        props.session.scope_key,
+        props.session.user_id,
+        props.company,
+        props.bookId,
+      ])}
+      {...props}
+    />
+  );
+}
+type HistoryProps = {
   session: Session;
   company: string;
   revision: number;
+  retryRun?: (parent: string, goal: string) => void;
   bookId?: string;
   readOnly?: boolean;
-}) {
+};
+function HistoryPage({ session, company, revision, bookId, readOnly, retryRun }: HistoryProps) {
+  const [offset, setOffset] = useState(0);
+  const [more, setMore] = useState(false);
   const [rows, setRows] = useState<Summary[]>([]);
   const [id, select] = useState('');
   useEffect(() => {
     const c = new AbortController(),
       epoch = currentEpoch();
-    const target = bookId ? base + '?book_id=' + encodeURIComponent(bookId) : base;
-    void api<{ items: Summary[] }>(target, session, { signal: c.signal, force: true })
+    const q = new URLSearchParams();
+    if (bookId) q.set('book_id', bookId);
+    if (company) q.set('company_id', company);
+    if (offset) q.set('offset', String(offset));
+    const target = q.size ? base + '?' + q : base;
+    void api<{ items: Summary[]; more?: boolean }>(target, session, {
+      signal: c.signal,
+      force: true,
+    })
       .then((data) => {
-        if (!c.signal.aborted && isCurrentScope(epoch)) setRows(data.items);
+        if (!c.signal.aborted && isCurrentScope(epoch)) {
+          setRows(data.items);
+          setMore(!!data.more);
+        }
       })
       .catch(() => {
         if (!c.signal.aborted) setRows([]);
       });
     return () => c.abort();
-  }, [session, revision, bookId]);
+  }, [session, revision, bookId, company, offset]);
   const shown = rows.filter(
     (r) => (!company || company === r.company_id) && (!bookId || bookId === r.book_id),
   );
   const current = shown.find((r) => r.id === id);
-  if (!shown.length) return null;
+  function flip(page: number) {
+    select('');
+    setRows([]);
+    setOffset(page);
+    setMore(false);
+  }
+  if (!shown.length && !offset && !more) return null;
   return (
     <section className="ki-card" aria-label="最近的交付调查">
       <label>
@@ -530,11 +571,34 @@ export function KernelHistory({
                     ? '双轨报告'
                     : '交付'}{' '}
               · {r.company_name} · {r.book_name} · {r.period} ·{' '}
-              {new Date(r.created_ms).toLocaleString('zh-CN')}
+              {new Date(r.created_ms).toLocaleString('zh-CN')} · {states[r.state] || '状态待核实'}
             </option>
           ))}
         </select>
       </label>
+      {(offset > 0 || more) && (
+        <div className="ki-actions">
+          <button
+            type="button"
+            className="text-button"
+            aria-label="调查记录上一页"
+            disabled={!offset}
+            onClick={() => flip(offset - 20)}
+          >
+            上一页
+          </button>
+          <span>第 {offset / 20 + 1} 页</span>
+          <button
+            type="button"
+            className="text-button"
+            aria-label="调查记录下一页"
+            disabled={!more}
+            onClick={() => flip(offset + 20)}
+          >
+            下一页
+          </button>
+        </div>
+      )}
       {current && (
         <RunDetail
           key={current.id}
@@ -542,6 +606,10 @@ export function KernelHistory({
           id={current.id}
           company={current.company_id}
           readOnly={readOnly}
+          fromHistory
+          restart={
+            retryRun ? () => retryRun(current.id, current.goal || 'delivery_blocker') : undefined
+          }
           bookId={current.book_id}
           period={current.period}
         />

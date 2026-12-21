@@ -1,3 +1,4 @@
+import { deliveryInquiry } from './agent-runtime/desk-actions';
 import { StartInvestigation } from './agent-runtime/StartInvestigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -169,6 +170,7 @@ export function GlobalAccountingAssistant({
     [plans, setPlans] = useState<AssistantActionPlan[]>([]);
   const dialog = useRef<HTMLDivElement>(null),
     closeButton = useRef<HTMLButtonElement>(null),
+    deliveryEntry = useRef<HTMLElement>(null),
     transcript = useRef<HTMLDivElement>(null),
     questionInput = useRef<HTMLTextAreaElement>(null);
   const scopeKey = `${session.scope_key}:${session.user_id}:${companyId}`,
@@ -901,6 +903,12 @@ export function GlobalAccountingAssistant({
   function sendQuestion(value: string) {
     const submitted = assistantQuestion(value);
     if (!submitted || activeTurn || !modelAvailable || !companyId) return;
+    if (deliveryInquiry(submitted) && deliveryEntry.current) {
+      // Keep this a user-confirmed, scoped action. Never auto-submit a chat or investigation here.
+      deliveryEntry.current.focus({ preventScroll: true });
+      deliveryEntry.current.scrollIntoView({ block: 'center' });
+      return;
+    }
     setPendingQuestion({ text: submitted, at: new Date().toISOString() });
     setQuestion('');
     if (current) {
@@ -1463,6 +1471,7 @@ export function GlobalAccountingAssistant({
           <div className="ga-transcript ga-scroll" ref={transcript} aria-label="智能财税助手对话">
             {!loading && (!current || current.context.books.length === 1) && (
               <StartInvestigation
+                deliveryEntry={deliveryEntry}
                 session={session}
                 company={companyId}
                 bookId={

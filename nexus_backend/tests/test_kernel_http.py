@@ -28,6 +28,8 @@ def test_api_real_session_commands_and_reconnect(tmp_path, monkeypatch):
         assert client.get(caps, headers=headers).json()["items"][0]["book_id"] == b["id"]
         for target in (caps + "&book_id=other", caps + "other"):
             assert client.get(target, headers=headers).json()["items"] == []
+        assert client.post(url, headers=headers, json=body).status_code == 503
+        assert not KernelWorker(app.state.kernel).run_once()
         response = client.post(url, headers=headers, json=body)
         assert response.status_code == 202, response.text
         row = response.json()

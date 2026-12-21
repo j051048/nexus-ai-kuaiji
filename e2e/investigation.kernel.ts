@@ -1,8 +1,130 @@
 import { test, expect } from '@playwright/test';
 import { choosePersona } from './ui-navigation';
 import { pinPersona } from './n04-tax-fixtures';
+import { checked, formalFixture } from './formal-books-fixtures';
 
 for (const width of [1366, 390]) {
+  test('调查直达原业务内容 指定交接批次与双轨报告 ' + width, async ({ page, request }) => {
+    test.setTimeout(150000);
+    await page.setViewportSize({ width, height: 844 });
+    const { headers, reviewer, book, company } = await formalFixture(request, false, 'K4-target');
+    const { batch } = await checked(
+      await request.post('/api/tplus/export-batches', {
+        headers: reviewer,
+        data: { book_id: book.id, dataset: 'vouchers', idempotency_key: crypto.randomUUID() },
+      }),
+    );
+    const task = await checked(
+      await request.post('/api/tplus-recon/tasks', {
+        headers,
+        data: { book_id: book.id, frequency: 'monthly', source_type: 'tplus_report' },
+      }),
+    );
+    const balance = await checked(
+      await request.get('/api/books/' + book.id + '/trial-balance', { headers }),
+      200,
+    );
+    const csv = [
+      '科目编码,科目名称,期初余额,借方发生额,贷方发生额,期末余额',
+      ...balance.rows.map((r: Record<string, string | number>) =>
+        [
+          r.code,
+          r.name,
+          ...['opening', 'debit', 'credit', 'closing'].map((k) =>
+            (Number(r[k + '_cents']) / 100).toFixed(2),
+          ),
+        ].join(','),
+      ),
+    ].join('\r\n');
+    const report = await checked(
+      await request.post('/api/tplus-recon/tasks/' + task.id + '/runs', {
+        headers,
+        data: {
+          expected_version: task.version,
+          idempotency_key: crypto.randomUUID(),
+          source_name: '合成对账',
+          source_content: csv,
+        },
+      }),
+    );
+    await pinPersona(page, 'accountant');
+    for (const [goal, label, id] of [
+      ['tplus_receipt', '交接批次', batch.id],
+      ['tplus_report', '双轨报告', report.id],
+    ]) {
+      await page.goto(
+        '/workspace/delivery?book=' + book.id + '&company=' + company.id + '&period=2026-10',
+      );
+      const card = page.getByRole('region', { name: '交付阻断调查' }).first();
+      await expect(card).toContainText(book.name, { timeout: 16000 });
+      await card.locator('.ki-other summary').click();
+      await card.getByLabel('核查内容').selectOption(goal);
+      await card.getByRole('combobox', { name: new RegExp(label) }).selectOption(id);
+      await card.getByRole('button', { name: '核查选定来源' }).click();
+      await card.getByRole('button', { name: '核实后前往原业务页' }).click();
+      if (goal === 'tplus_receipt') {
+        await expect(page.getByLabel('选择导出批次')).toHaveValue(batch.id, { timeout: 15000 });
+        await expect(page.getByText('匹配版本', { exact: true })).toBeVisible();
+      } else {
+        await expect(
+          page.getByText('最新对账运行 v' + report.version_no, { exact: true }),
+        ).toBeVisible({ timeout: 15000 });
+      }
+      const url = new URL(page.url());
+      expect(url.searchParams.get('tplus_id')).toBe(id);
+      url.searchParams.set('tplus_version', '999');
+      await page.goto(url.href);
+      await expect(page.getByText(/已变化，请返回重新核查/)).toBeVisible({ timeout: 15000 });
+    }
+  });
+
+  for (const goal of ['tplus_report', 'tplus_receipt', 'delivery_blocker']) {
+    test('调查直达原业务内容 ' + goal + ' ' + width, async ({ page, request }) => {
+      test.setTimeout(75000);
+      await page.setViewportSize({ width, height: 844 });
+      const { token } = await (await request.get('/api/session?persona=accountant')).json();
+      const response = await request.post('/api/books', {
+        headers: { Authorization: 'Bearer ' + token },
+        data: { name: 'K4-handoff-' + crypto.randomUUID().slice(0, 6), period: '2026-10' },
+      });
+      expect(response.status()).toBe(201);
+      const a = await response.json();
+      await page.goto('/');
+      await choosePersona(page, 'accountant');
+      await page.goto(
+        '/workspace/delivery?book=' + a.id + '&company=' + a.company_id + '&period=2026-10',
+      );
+      const card = page.getByRole('region', { name: '交付阻断调查' }).first();
+      await expect(card).toContainText(a.name, { timeout: 16000 });
+      if (goal === 'delivery_blocker') {
+        await card.getByRole('button', { name: '开始调查' }).click();
+        await expect(card).toContainText('月结检查尚未核实', { timeout: 15000 });
+      } else {
+        await card.locator('.ki-other summary').click();
+        await card.getByLabel('核查内容').selectOption(goal);
+        await card.getByRole('button', { name: '核查选定来源' }).click();
+      }
+      await card.getByRole('button', { name: '核实后前往原业务页' }).click();
+      if (goal === 'delivery_blocker') {
+        await expect(page.locator('#formal-close')).toBeVisible({ timeout: 15000 });
+      } else {
+        const group = page.getByRole('group', { name: '主账设置与 T+ 交接分区' });
+        const name = goal === 'tplus_report' ? '双轨对账' : '回执登记';
+        await expect(group.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true', {
+          timeout: 15000,
+        });
+        await expect(page.locator('[data-work-source="tplus"]')).toHaveAttribute(
+          'data-work-book',
+          a.id,
+        );
+      }
+      const url = new URL(page.url());
+      expect(url.searchParams.get('book')).toBe(a.id);
+      expect(url.searchParams.get('company')).toBe(a.company_id);
+      expect(url.searchParams.get('period')).toBe('2026-10');
+    });
+  }
+
   test('无模型交付调查、只读回放和切换企业 ' + width, async ({ page, request }) => {
     test.setTimeout(85000);
     await page.setViewportSize({ width, height: 844 });
@@ -63,26 +185,45 @@ for (const width of [1366, 390]) {
     const hold = new Promise<void>((resolve) => {
       release = resolve;
     });
+    let accepted!: (id: string) => void;
+    const receipt = new Promise<string>((resolve) => {
+      accepted = resolve;
+    });
     await page.route('**/api/agent-runtime/runs', async (route) => {
       const response = await route.fetch();
+      expect(response.status()).toBe(202);
+      const row = await response.json();
+      expect(row.book_id).toBe(a.id);
+      expect(row.id).toBeTruthy();
+      accepted(row.id);
       await hold;
-      await route.fulfill({ response }).catch(() => {});
+      // The old view cancels its fetch on unmount. No other error is expected.
+      await route.fulfill({ response });
     });
-    const posted = page.waitForRequest(
-      (r) => r.method() === 'POST' && r.url().endsWith('/agent-runtime/runs'),
-    );
     await panel.getByRole('button', { name: '开始调查' }).click();
-    await posted;
-    await company.selectOption(b.company_id);
-    release();
+    const posted = await receipt;
+    try {
+      await company.selectOption(b.company_id);
+      await expect(panel).toContainText(b.name);
+    } finally {
+      release();
+    }
+    await page.unrouteAll({ behavior: 'wait' });
+    await expect
+      .poll(
+        async () => {
+          const runs = await (
+            await request.get('/api/agent-runtime/runs?book_id=' + a.id, { headers })
+          ).json();
+          const run = runs.items.find((r: { id: string }) => r.id === posted);
+          return [run?.book_id, run?.state];
+        },
+        { timeout: 15000 },
+      )
+      .toEqual([a.id, 'partial']);
     await expect(panel).toContainText(b.name);
     await expect(panel).not.toContainText(a.name);
     await expect(panel.getByRole('button', { name: '开始调查' })).toBeVisible();
-    const runs = await (
-      await request.get('/api/agent-runtime/runs?book_id=' + a.id, { headers })
-    ).json();
-    expect(runs.items[0].book_id).toBe(a.id);
-    expect(runs.items.some((r: { state: string }) => r.state === 'partial')).toBeTruthy();
   });
 
   test('合成多批次响应要求显式补选，过期后新建关联调查 ' + width, async ({ page, request }) => {

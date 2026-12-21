@@ -8,6 +8,7 @@ export default {
   ...config,
   testMatch: [
     '**/investigation.kernel.ts',
+    '**/akr-continuity.kernel.ts',
     '**/stage15-global-assistant.spec.ts',
     '**/stage9-delivery.spec.ts',
     '**/assistant-events.spec.ts',

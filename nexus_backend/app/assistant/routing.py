@@ -50,7 +50,18 @@ _EXPORT = (
     r"|(?:导出失败|(?:无法|不能)导出)(?:的)?原因(?:是什么)?)"
 )
 _PROCEDURE = rf"{_COMMAND}(?:{_OBJECT})?(?:需要什么权限|的条件是什么|流程是什么|状态如何)"
-_READ_CLAUSE = re.compile(rf"{_PREFIX}(?:{_PENDING}|{_EXPORT}|{_PROCEDURE})(?:呢|吗|么)?")
+# Full-clause questions only. Do not consume an imperative suffix or arbitrary payee text.
+_RECORDS = (
+    rf"(?:{_TIME})?(?:(?:复核|审核)通过的凭证|付款给(?:供应商|客户|员工)的(?:明细|记录))"
+    r"(?:有哪些|有多少|有几笔|有几张|清单|明细|列表)"
+)
+_DELIVERY_INQUIRY = re.compile(
+    r"(?:请问)?(?:(?:为何|为什么)(?:这家(?:公司|企业))?(?:本月|本期|这个月)?"
+    r"|(?:这家(?:公司|企业))?(?:本月|本期|这个月)?(?:为何|为什么))(?:还)?(?:不能|无法)交付"
+)
+_READ_CLAUSE = re.compile(
+    rf"{_PREFIX}(?:{_PENDING}|{_EXPORT}|{_PROCEDURE}|{_RECORDS})(?:呢|吗|么)?"
+)
 _SPLIT = re.compile(r"[\n\r，,。.!！?？;；、]+|然后|并且|同时|顺便|并|再|后(?=直接)")
 _DIRECT = re.compile(
     rf"^(?:请|麻烦|现在|立即|直接|批量|全部|马上|帮忙|确认|先|给我|一键){{0,5}}"
@@ -68,7 +79,13 @@ def _intent(question: str) -> str:
     clauses = [part for part in _SPLIT.split(text) if part]
     if not clauses or (len(clauses) == 1 and _AMBIGUOUS.fullmatch(clauses[0])):
         return "clarify_intent"
-    other = [part for part in clauses if not _READ_CLAUSE.fullmatch(part)]
+    if len(clauses) == 1 and _DELIVERY_INQUIRY.fullmatch(clauses[0]):
+        return "delivery_inquiry"
+    other = [
+        part
+        for part in clauses
+        if not (_READ_CLAUSE.fullmatch(part) or _DELIVERY_INQUIRY.fullmatch(part))
+    ]
     if not other:
         return "investigation"
     if len(other) < len(clauses):
@@ -109,6 +126,12 @@ class AIRoutingService:
                 "blocked",
                 "read_only_guard",
                 "会计助手只做只读核对，不能代为记账、复核、签收、发送或导出；请在业务入口由有权限的人办理。",
+            )
+        if intent == "delivery_inquiry":
+            return (
+                "deterministic",
+                intent,
+                "请核对当前企业、账套和月份，在交付核查区点击“开始调查”。未提交模型请求。",
             )
         if has_context and _FOLLOW_UP.search(question):
             return (

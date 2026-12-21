@@ -9,7 +9,6 @@ RESULTS = {
         "客户对接岗",
         "请客户核对并签收本版交付包。通知或打开均不代表签收。",
     ),
-    "no_package": ("本期尚未建立交付包", "交付岗", "检查锁期和发布条件，再由经办人准备交付包。"),
     "blocked": ("月结检查有阻断项", "结账岗", "在月结预检中处理阻断项，再重新检查。"),
     "pending_review": ("尚有凭证草稿待复核", "复核岗", "到复核队列核对当前草稿，再重新检查月结。"),
     "unchecked": ("月结检查尚未核实", "结账岗", "请补充有效的本期月结检查记录。"),
@@ -17,6 +16,24 @@ RESULTS = {
     "needs_review": ("需要人工核对", "复核岗", "核对账期、版本及原始记录，确认后重新调查。"),
     "partial": ("证据不完整", "交付岗", "请补齐本期来源后重新调查。"),
     "stale": ("调查依据已变化", "交付岗", "重新调查当前版本。"),
+}
+BEFORE_PACKAGE = {
+    "preflight_passed": (
+        "正式月结预检通过，待复核",
+        "财务主管",
+        "请另一位有权限的会计独立复核本期预检。",
+    ),
+    "reviewed": (
+        "正式月结已复核，待锁期",
+        "财务主管",
+        "请核对复核记录和本期期末余额，再确认锁期。",
+    ),
+    "locked": ("已锁期，待发布报表", "财务主管", "请核对本期正式报表，再确认发布。"),
+    "published": (
+        "报表已发布，待建立交付包",
+        "档案管理岗",
+        "请核对本期已发布报表和接收人，再准备交付包。",
+    ),
 }
 STOPS = {
     "unchecked": "partial",
@@ -36,8 +53,8 @@ def assess(scope, items, *, stop=None):
         checked.append(fact)
         bindings.append(next(r["seq"] for r in refs if r["tool"] == tool))
 
-    def finish(code, missing="", reason=None):
-        headline, owner, action = RESULTS[code]
+    def finish(code, missing="", reason=None, *, close_state=None):
+        headline, owner, action = BEFORE_PACKAGE[close_state] if close_state else RESULTS[code]
         return STOPS.get(code, "completed"), {
             "code": code,
             "headline": headline,
@@ -49,6 +66,7 @@ def assess(scope, items, *, stop=None):
             "references": refs,
             "checked_steps": bindings,
             "reason": reason or code,
+            **({"close_state": close_state} if close_state else {}),
         }
 
     def conflict():
@@ -142,13 +160,13 @@ def assess(scope, items, *, stop=None):
         or close.facts["version"] < 1
     ):
         return incomplete()
-    if status not in {"preflight_failed", "preflight_passed", "locked", "published"}:
+    if status != "preflight_failed" and status not in BEFORE_PACKAGE:
         return finish("unchecked", "检查状态未知")
     if bool(codes) != (status == "preflight_failed"):
         return conflict()
     if not codes:
-        record("close.blockers", "本次月结检查未列出阻断项")
-        return finish("no_package")
+        record("close.blockers", BEFORE_PACKAGE[status][0])
+        return finish("no_package", close_state=status)
     record("close.blockers", f"月结检查有 {len(codes)} 项阻断")
     if {"unposted_manual", "unposted_periodic"} & set(codes):
         vouchers = rows.get("voucher.status")

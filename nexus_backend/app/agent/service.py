@@ -919,12 +919,22 @@ class AgentOrchestratorService:
             "close_attribution": lambda a, b, t, p, r: self._run_close(a, b, p),
             "tax_policy_qa": lambda a, b, t, p, r: self._run_tax_qa(a, b, p),
         }
-        return register([
-            ToolSpec(tool["name"], tool["requires_capability"], Effect.LEGACY,
-                     handlers.get(tool["name"]), TASK_INPUT_MODEL[tool["name"]], dict,
-                     scenario="legacy")
-            for tool in tool_registry.TOOLS
-        ], Effect.LEGACY, TASK_TYPES)
+        return register(
+            [
+                ToolSpec(
+                    tool["name"],
+                    tool["requires_capability"],
+                    Effect.LEGACY,
+                    handlers.get(tool["name"]),
+                    TASK_INPUT_MODEL[tool["name"]],
+                    dict,
+                    scenario="legacy",
+                )
+                for tool in tool_registry.TOOLS
+            ],
+            Effect.LEGACY,
+            TASK_TYPES,
+        )
 
     def _execute(self, actor, book, task_type, parsed, run_id):
         spec = self._legacy.get(task_type)
@@ -944,7 +954,9 @@ class AgentOrchestratorService:
 
     def _bank_task(self, actor, book, task_type, parsed, run_id):
         request = BankMatchRequest(book_id=book["id"], idempotency_key=f"agent:{run_id}")
-        return self._outcome_from_automation(task_type, self.automation.run_bank_match(actor, request))
+        return self._outcome_from_automation(
+            task_type, self.automation.run_bank_match(actor, request)
+        )
 
     def _degraded_outcome(self, task_type, reason):
         reason = str(reason)[:1000]

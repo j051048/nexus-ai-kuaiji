@@ -513,13 +513,20 @@ class OpenAICompatibleProvider:
             limits=limits,
         )
 
-    def structured_chat(self, *, output_type, prompt_version, system, user_content, limits, before_send):
+    def structured_chat(
+        self, *, output_type, prompt_version, system, user_content, limits, before_send
+    ):
         """Same bounded JSON transport as the assistant, with a last-moment send fence."""
         return self._request(
             model=effective_settings(self.settings, "chat").model,
-            scenario="chat", output_type=output_type, prompt_version=prompt_version,
-            system=system, user_content=user_content, limits=limits,
-            max_tokens=limits.output_tokens, before_transport=before_send,
+            scenario="chat",
+            output_type=output_type,
+            prompt_version=prompt_version,
+            system=system,
+            user_content=user_content,
+            limits=limits,
+            max_tokens=limits.output_tokens,
+            before_transport=before_send,
         )
 
     def _request(self, **kwargs):

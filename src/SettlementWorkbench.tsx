@@ -9,6 +9,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { api } from './api';
+import { readSettlementTarget } from './agent-runtime/handoff-target';
 import type { Session } from './types';
 import { cents, decimal, selectableItems } from './settlement-helpers';
 import type {
@@ -38,6 +39,7 @@ type Clearance = {
 export function SettlementWorkbench({
   session,
   bookId,
+  companyId,
   onBack,
   onBusyChange,
   onChanged,
@@ -46,6 +48,7 @@ export function SettlementWorkbench({
 }: {
   session: Session;
   bookId: string;
+  companyId?: string | null;
   onBack: () => void;
   onBusyChange?: (busy: boolean) => void;
   onChanged?: () => void;
@@ -74,6 +77,20 @@ export function SettlementWorkbench({
   const path = `/books/${encoded(bookId)}/settlements`,
     bank = overview?.banks.find((item) => item.id === bankId) ?? null;
   const candidates = selectableItems(overview?.items ?? [], bank);
+  const [search] = useState(() => (typeof window === 'undefined' ? '' : window.location.search));
+  const target =
+    companyId && overview?.book.id === bookId
+      ? readSettlementTarget({ ...overview.book, company_id: companyId }, search)
+      : null;
+  const fromBank = target && target !== 'invalid' ? target.bank : null;
+  const fromBusiness = target && target !== 'invalid' ? target.business : null;
+  const located = useRef(false);
+  useEffect(() => {
+    if (!fromBank || !overview || located.current) return;
+    located.current = true;
+    // Highlight only. Never tick an allocation, enter amounts or change a user's selection.
+    if (!bankId && overview.banks.some((item) => item.id === fromBank)) setBankId(fromBank);
+  }, [fromBank, overview, bankId]);
   useEffect(() => {
     active.current = true;
     return () => {
@@ -346,6 +363,22 @@ export function SettlementWorkbench({
         当前范围：{overview?.book.period ?? '读取中'} · 人民币 ·
         同一开放期间辅助核销。跨期结算、复杂往来及已导出调整须另行处理。
       </div>
+      {target === 'invalid' && (
+        <p role="alert" className="inline-error">
+          调查链接与当前账套或来源不符，请返回重新核查。
+        </p>
+      )}
+      {overview && fromBank && !overview.banks.some((item) => item.id === fromBank) && (
+        <p role="status">调查流水未在当前可分配清单中找到，请先核实银行流水及凭证状态。</p>
+      )}
+      {overview &&
+        fromBusiness &&
+        !overview.candidates.some((item) => item.source_id === fromBusiness) &&
+        !candidates.some((item) => item.source_id === fromBusiness) && (
+          <p role="status">
+            调查业务未在本页可办清单中找到，请核对往来单位、方向、剩余金额和其他分页。
+          </p>
+        )}
       <section className="settlement-registration">
         <h2>登记未结事项</h2>
         <label>
@@ -362,6 +395,7 @@ export function SettlementWorkbench({
         {overview?.candidates.map((item) => (
           <div className="settlement-candidate" key={item.source_id}>
             <div>
+              {item.source_id === fromBusiness && <mark>调查业务</mark>}
               <strong>{item.description}</strong>
               <p>
                 {item.counterparty} · {item.amount} 元 · 应收/应付科目 {item.clearing_account}
@@ -400,6 +434,7 @@ export function SettlementWorkbench({
             <option value="">请选择实际收付回单</option>
             {overview?.banks.map((item) => (
               <option key={item.id} value={item.id}>
+                {item.id === fromBank ? '调查流水 · ' : ''}
                 {item.date} {item.counterparty} {item.amount}元（剩余{item.remaining}）
               </option>
             ))}
@@ -446,6 +481,7 @@ export function SettlementWorkbench({
                     />
                   </td>
                   <td>
+                    {item.source_id === fromBusiness && <mark>调查业务</mark>}
                     {item.clearing_account} · {item.counterparty_original}
                   </td>
                   <td>{item.amount}</td>

@@ -1,6 +1,7 @@
 """Scoped settlement and T+ projections. No booking, upload or write capabilities."""
 
 import os
+import re
 import time
 from typing import Literal
 from pydantic import Field
@@ -38,12 +39,16 @@ def scenarios():
     return {DELIVERY} | (requested & NAMES.keys())
 
 
+def receipt_restriction(conn, book):
+    return TplusService._export_restriction_reason(conn, book)
+
+
 def check_access(db, conn, actor, scope, goal):
-    authorize(conn, actor, scope)
+    authorize(conn, actor, scope, goal)
     if goal == "tplus_receipt":
-        book = AccessControl().book(conn, actor, scope.book_id, "review")
-        ok, reason = TplusService(db)._batch_content_access(conn, book)
-        if not ok:
+        book = AccessControl().book(conn, actor, scope.book_id)
+        reason = receipt_restriction(conn, book)
+        if reason:
             raise AccountingError(reason, 403)
 
 
@@ -51,11 +56,26 @@ def money(cents):
     return ("-" if cents < 0 else "") + f"{abs(cents) // 100}.{abs(cents) % 100:02d}"
 
 
-def candidates(conn, s, role):
+def candidates(conn, s, role, *, query="", offset=0, exact=None):
+    needle = query.strip()
+    # Parameterised literal lookup. Dates and IDs are substring matches, amounts are exact cents.
+    like = "%" + needle.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+    suffix = ""
+    args = []
     if role in {"business", "bank"}:
+        if needle:
+            suffix = " AND (id LIKE ? ESCAPE '!' OR external_id LIKE ? ESCAPE '!' OR date LIKE ? ESCAPE '!'"
+            args = [like] * 3
+            if re.fullmatch(r"[0-9]{1,14}(?:[.][0-9]{1,2})?", needle):
+                whole, _, fraction = needle.partition(".")
+                suffix += " OR amount_cents=?"
+                args.append(int(whole) * 100 + int(fraction.ljust(2, "0")))
+            suffix += ")"
         rows = conn.execute(
-            "SELECT id,date,amount_cents,direction FROM sources WHERE book_id=? AND source_kind=? AND substr(date,1,7)=? ORDER BY date DESC,id LIMIT 41",
-            (s.book_id, role, s.period),
+            "SELECT id,date,amount_cents,direction FROM sources WHERE book_id=? AND source_kind=? AND substr(date,1,7)=?"
+            + suffix
+            + " ORDER BY date DESC,id LIMIT ? OFFSET ?",
+            (s.book_id, role, s.period, *args, LIMIT + 1, offset),
         ).fetchall()
         return {
             r[
@@ -65,9 +85,15 @@ def candidates(conn, s, role):
         }
     scope = (s.firm_id, s.company_id, s.book_id, s.period)
     if role == "tplus_receipt":
+        if exact:
+            suffix, args = " AND id=?", [exact]
+        elif needle:
+            suffix, args = " AND id LIKE ? ESCAPE '!'", [like]
         rows = conn.execute(
-            "SELECT id,dataset,current_version FROM tplus_export_batches WHERE firm_id=? AND company_id=? AND book_id=? AND period=? ORDER BY id LIMIT 41",
-            scope,
+            "SELECT id,dataset,current_version FROM tplus_export_batches WHERE firm_id=? AND company_id=? AND book_id=? AND period=?"
+            + suffix
+            + " ORDER BY id LIMIT ? OFFSET ?",
+            (*scope, *args, LIMIT + 1, offset),
         ).fetchall()
         return {
             r[
@@ -75,9 +101,18 @@ def candidates(conn, s, role):
             ]: f"{'凭证' if r['dataset'] == 'vouchers' else '余额表'} · {r['id'][-8:]} · 第 {r['current_version']} 版"
             for r in rows
         }
+    if exact:
+        suffix, args = " AND r.id=?", [exact]
+    elif needle:
+        suffix, args = (
+            " AND (r.id LIKE ? ESCAPE '!' OR r.scope_key LIKE ? ESCAPE '!')",
+            [like, like],
+        )
     rows = conn.execute(
-        "SELECT r.id,r.scope_key,r.version_no FROM tplus_recon_runs r WHERE r.firm_id=? AND r.company_id=? AND r.book_id=? AND r.period=? AND r.source_type='tplus_report' AND NOT EXISTS(SELECT 1 FROM tplus_recon_runs newer WHERE newer.task_id=r.task_id AND newer.version_no>r.version_no) ORDER BY r.scope_key DESC,r.id LIMIT 41",
-        scope,
+        "SELECT r.id,r.scope_key,r.version_no FROM tplus_recon_runs r WHERE r.firm_id=? AND r.company_id=? AND r.book_id=? AND r.period=? AND r.source_type='tplus_report' AND NOT EXISTS(SELECT 1 FROM tplus_recon_runs newer WHERE newer.task_id=r.task_id AND newer.version_no>r.version_no)"
+        + suffix
+        + " ORDER BY r.scope_key DESC,r.id LIMIT ? OFFSET ?",
+        (*scope, *args, LIMIT + 1, offset),
     ).fetchall()
     return {r["id"]: f"{r['scope_key']} · {r['id'][-8:]} · 第 {r['version_no']} 版" for r in rows}
 
@@ -195,8 +230,19 @@ def receipt(db, conn, actor, s, choice, key):
             [v, row["status"], row["content_sha256"]],
         )
     ]
+    book = AccessControl().book(conn, actor, s.book_id)
+    service = TplusService(db)
+    content_available, reason = service._batch_content_access(conn, book)
+    if content_available and row["idempotency_key"].startswith("handoff:"):
+        try:
+            service._require_batch_write(conn, actor, book, row)
+        except AccountingError:
+            if not book["permissions"]["review"]:
+                raise
+            content_available = False
+    if not content_available and not book["permissions"]["review"]:
+        raise AccountingError(reason or "无权查看交接批次正文", 403)
     if row["dataset"] == "vouchers":
-        book = AccessControl().book(conn, actor, s.book_id, "review")
         if not TplusService.current_voucher_export_matches(conn, book, row):
             return {"changed": True}, refs
     args = (key, v, s.firm_id, s.company_id)
@@ -207,6 +253,20 @@ def receipt(db, conn, actor, s, choice, key):
     facts = dict(batch=key, version=v)
     if not r:
         return {**facts, "gap": "receipt"}, refs
+    if not content_available:
+        # The independent reviewer sees metadata, never item keys, amounts or line numbers.
+        count, diff = r["item_count"], r["diff_count"]
+        fields = ["item_count", "matched_count", "diff_count", "result_status"]
+        refs.append(ref(s, "receipt", r["id"], fields, [r[f] for f in fields]))
+        if (
+            count <= 0
+            or not 0 <= diff <= count
+            or count - diff != r["matched_count"]
+            or (r["result_status"] == "matched") != (diff == 0)
+            or row["status"] != ("receipt_diff" if diff else "receipt_matched")
+        ):
+            return {**facts, "issue": "inconsistent"}, refs
+        return {**facts, "count": count, "diff_count": diff, "receipt_id": r["id"]}, refs
     lines = conn.execute(
         "SELECT i.id,i.item_key,i.result,e.row_no,i.reported_debit_cents,i.reported_credit_cents,i.reported_closing_cents FROM tplus_export_receipt_items i LEFT JOIN tplus_export_items e ON e.batch_id=i.batch_id AND e.batch_version=i.batch_version AND e.item_key=i.item_key AND e.company_id=i.company_id AND e.firm_id=i.firm_id WHERE i.batch_id=? AND i.batch_version=? AND i.firm_id=? AND i.company_id=? AND i.receipt_id=? AND i.result<>'matched' ORDER BY e.row_no,i.id LIMIT 41",
         (*args, r["id"]),
@@ -234,7 +294,7 @@ def receipt(db, conn, actor, s, choice, key):
         or row["status"] != ("receipt_diff" if lines else "receipt_matched")
         or (not lines and expected != counts[0])
     ):
-        return {"issue": "inconsistent"}, refs
+        return {**facts, "issue": "inconsistent"}, refs
     labels = {"amount_diff": "金额不符", "missing": "缺行", "extra": "多余行", "rejected": "被拒绝"}
     details = []
     for line in lines:
@@ -271,8 +331,6 @@ def report(db, conn, actor, s, choice, key):
         (run["task_id"], run["version_no"]),
     ).fetchone():
         return {"changed": True}, refs
-    if run["diff_count"] > LIMIT or run["account_count"] <= 0:
-        return {"gap": "coverage"}, refs
     task = conn.execute(
         "SELECT * FROM tplus_recon_tasks WHERE id=? AND book_id=? AND firm_id=? AND company_id=?",
         (run["task_id"], s.book_id, s.firm_id, s.company_id),
@@ -280,6 +338,9 @@ def report(db, conn, actor, s, choice, key):
     book = AccessControl().book(conn, actor, s.book_id, "review")
     if not task or not evaluate_run_freshness(conn, run, task, book)["fresh"]:
         return {"changed": True}, refs
+    facts = dict(batch=key, version=run["version_no"], scope_key=run["scope_key"])
+    if run["diff_count"] > LIMIT or run["account_count"] <= 0:
+        return {**facts, "gap": "coverage"}, refs
     rows = conn.execute(
         "SELECT * FROM tplus_recon_differences WHERE run_id=? AND firm_id=? AND company_id=? ORDER BY line_no LIMIT 41",
         (key, s.firm_id, s.company_id),
@@ -289,7 +350,7 @@ def report(db, conn, actor, s, choice, key):
         or (run["status"] == "balanced") != (not rows)
         or any(r["book_id"] != s.book_id for r in rows)
     ):
-        return {"issue": "inconsistent"}, refs
+        return {**facts, "issue": "inconsistent"}, refs
     service = TplusReconService(db)
     details = []
     for row in rows:
@@ -301,9 +362,7 @@ def report(db, conn, actor, s, choice, key):
             f"第 {d['line_no']} 行 · 科目 {d['account_code']} · {d['field_label']} · 差额 {money(d['diff_cents'])} 元"
         )
     return dict(
-        batch=key,
-        version=run["version_no"],
-        scope_key=run["scope_key"],
+        **facts,
         lines=details,
         count=run["account_count"],
     ), refs
@@ -312,7 +371,7 @@ def report(db, conn, actor, s, choice, key):
 def spec(goal, handler, fields, deps):
     return ToolSpec(
         NAMES[goal],
-        "review",
+        "review" if goal == "tplus_report" else "read",
         Effect.READ,
         handler,
         Selection,
@@ -336,7 +395,7 @@ TOOLS = register(
         spec(
             "tplus_receipt",
             receipt,
-            "batch version lines receipt_id count rejected",
+            "batch version lines receipt_id count rejected diff_count",
             "tplus_export_batches tplus_export_receipts tplus_export_receipt_items tplus_export_items",
         ),
         spec(
@@ -421,5 +480,7 @@ def validate_selection(conn, s, goal, selection):
                 raise AccountingError("来源不可见或类型不匹配", 404)
     elif selection.bank_id or selection.fee_id or (goal == DELIVERY and selection.source_id):
         raise AccountingError("调查参数超出目标范围", 422)
-    elif selection.source_id and selection.source_id not in candidates(conn, s, goal):
+    elif selection.source_id and selection.source_id not in candidates(
+        conn, s, goal, exact=selection.source_id
+    ):
         raise AccountingError("批次或报告不可见", 404)

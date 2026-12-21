@@ -228,6 +228,21 @@ export function workspaceRouteUrl(
   // Never carry them when a user switches clients or leaves delivery work.
   if (route.bookId && previous.get('book') === route.bookId) {
     if (
+      previous.get('company') === route.companyId &&
+      previous.get('period') === route.period &&
+      (!metadata?.companyId || metadata.companyId === route.companyId) &&
+      (!metadata?.period || metadata.period === route.period)
+    ) {
+      const selectors =
+        route.view === 'documents' && route.ledgerTab === 'tplus'
+          ? ['tplus_tab', 'tplus_id', 'tplus_version']
+          : route.view === 'settlement'
+            ? ['bank_source', 'settlement_source']
+            : [];
+      for (const name of selectors)
+        for (const value of previous.getAll(name)) query.append(name, value);
+    }
+    if (
       route.view === 'formal-books' &&
       previous.get('company') === route.companyId &&
       previous.get('period') === route.period

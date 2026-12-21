@@ -1,7 +1,9 @@
 """Check the actual T81 browser downloads against the frozen reports, offline."""
 
 import json
+import sqlite3
 import sys
+from contextlib import closing
 from decimal import Decimal
 from pathlib import Path
 from xml.etree import ElementTree
@@ -93,5 +95,54 @@ def verify(host):
     )
 
 
+def verify_akr(host):
+    """Check T81 report amounts and the AKR browser runs against the local test DB."""
+    if not __debug__ or not host.is_relative_to(Path("tmp_test").resolve()):
+        raise ValueError("Run without -O against a local AKR directory under tmp_test")
+    folder = host / "akr-browser"
+    fixture = json.loads((host / "fixture-private.json").read_text(encoding="utf8"))["cases"]["t81"]
+    report = json.loads((folder / "check-report.json").read_text(encoding="utf8"))
+    assert not report["failures"] and len(report["evidence"]) == 10
+    assert len({fixture["accounts"][k]["user_id"] for k in "ABCDE"}) == 5
+    book = fixture["books"][7]
+    seen = set()
+    with closing(sqlite3.connect((host / "opt15.db").as_uri() + "?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        assert db.execute("SELECT count(*) FROM kernel_model_attempts").fetchone()[0] == 0
+        assert db.execute("SELECT count(*) FROM kernel_consumer_signals").fetchone()[0] == 60
+        published = db.execute(
+            "SELECT content_json FROM report_runs WHERE book_id=? AND period=? AND status='published'",
+            (book["id"], book["period"]),
+        ).fetchall()
+        assert len(published) == 1
+        content = json.loads(published[0]["content_json"])
+        for width in (1366, 390):
+            check_sheet(folder / f"check-{width}.xlsx", book["period"], content)
+            rows = [item for item in report["evidence"] if item["width"] == width]
+            assert {r["role"] for r in rows} == set("ABCDE")
+            for item in rows:
+                if item["role"] == "C":
+                    assert item["hidden"] and not item["goals"]
+                    continue
+                rid = item["id"]
+                assert rid not in seen
+                seen.add(rid)
+                run = db.execute("SELECT * FROM kernel_runs WHERE id=?", (rid,)).fetchone()
+                assert run["actor_id"] == fixture["accounts"][item["role"]]["user_id"]
+                assert run["company_id"] == book["company_id"] and run["book_id"] == book["id"]
+                assert run["period"] == book["period"] and run["goal"] == item["goal"]
+                assert run["mode"] == "rules" and run["state"] == "completed"
+                assert json.loads(run["result_json"])["code"] == item["code"]
+                steps = db.execute("SELECT count(*) FROM kernel_steps WHERE run_id=?", (rid,))
+                assert steps.fetchone()[0] == run["reads"] > 0
+                refs = db.execute(
+                    "SELECT count(*) FROM kernel_evidence_refs WHERE run_id=?", (rid,)
+                )
+                assert refs.fetchone()[0] >= 2
+    assert len(seen) == 8
+    print("AKR: 5 roles x 2 widths, 8 scoped rule runs, zero model attempts, 2 frozen reports")
+
+
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]).resolve())
+    check = verify_akr if sys.argv[2:] == ["--akr"] else verify
+    check(Path(sys.argv[1]).resolve())

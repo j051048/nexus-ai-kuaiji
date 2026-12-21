@@ -60,13 +60,29 @@ def launch(rt, actor, book_id, notice_id):
             for c in report["checks"]
         ):
             raise AccountingError("请刷新主动检查", 409)
+        # An explicit relaunch may replace a stopped investigation, never a live one.
+        # Link each retry to the last run so concurrent clicks resolve to the same key.
+        last = conn.execute(
+            "SELECT r.* FROM kernel_runs r WHERE r.actor_id=? AND r.firm_id=? AND r.book_id=? "
+            "AND r.notice_id=? AND r.notice_version=? AND NOT EXISTS ("
+            "SELECT 1 FROM kernel_runs n WHERE n.parent_run_id=r.id AND n.notice_id=r.notice_id "
+            "AND n.notice_version=r.notice_version) ORDER BY r.created_ms DESC,r.id LIMIT 1",
+            (actor.user_id, actor.firm_id, book_id, notice_id, version),
+        ).fetchone()
+        parent = None
+        if last:
+            prior = rt._view(conn, actor, rt.row(conn, actor, last["id"]))
+            if prior["state"] not in {"cancelled", "failed", "stale"}:
+                return prior
+            parent = prior["id"]
     return rt.start(
         actor,
         Start(
             book_id=book_id,
             period=b["period"],
             goal=DELIVERY,
-            idempotency_key="inspection-" + version,
+            parent_run_id=parent,
+            idempotency_key="inspection-" + (fingerprint([version, parent]) if parent else version),
         ),
         notice=(notice_id, version),
     )

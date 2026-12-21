@@ -14,10 +14,10 @@ from ..accounting.access import AccessControl
 from ..accounting.service import fingerprint
 from .contracts import Contract, Observation, Scope
 from .readers import verify
-from .scope import bind
-from .attempts import usage
+from .scope import bind, permitted_goals
+from .attempts import project_cost_state, usage
 from .verifier import assess
-from . import cases, memory, notices
+from . import cases, memory, notices, availability
 from .case_verifier import assess_case
 
 ACTIVE = {"queued", "running", "verifying", "waiting_input"}
@@ -91,9 +91,17 @@ def recheck(db, conn, actor, row, item):
 
 class Runtime:
     def __init__(
-        self, db, *, enabled=allowed_books, clock=clock_ms, planner=None, goals=cases.scenarios
+        self,
+        db,
+        *,
+        enabled=allowed_books,
+        clock=clock_ms,
+        planner=None,
+        goals=cases.scenarios,
+        require_worker=False,
     ):
         self.goals = goals
+        self.require_worker = require_worker
         self.planner = planner
         self.db, self.enabled, self.clock = db, enabled, clock
 
@@ -117,7 +125,7 @@ class Runtime:
     def start(self, actor, body: Start, *, notice=None):
         self.check(body.book_id, body.goal)
         with self.db.transaction(actor=actor, write=True) as conn:
-            scope = bind(conn, actor, body.book_id, body.period)
+            scope = bind(conn, actor, body.book_id, body.period, body.goal)
             cases.check_access(self.db, conn, actor, scope, body.goal)
             selection = body.selection or cases.Selection()
             if notice and (
@@ -145,6 +153,12 @@ class Runtime:
                     raise AccountingError("同一请求键对应不同调查", 409)
                 return self._view(conn, actor, self.row(conn, actor, prior["id"]))
             cases.validate_selection(conn, scope, body.goal, selection)
+            if self.require_worker and not availability.ready(
+                self.db, conn, body.book_id, body.goal, self.clock()
+            ):
+                raise AccountingError(
+                    "此账套的后台核查服务未就绪，未提交任务。请稍后重试或联系管理员。", 503
+                )
             if body.parent_run_id:
                 parent = self.row(conn, actor, body.parent_run_id)
                 if parent["goal"] != body.goal:
@@ -169,10 +183,11 @@ class Runtime:
                     raise AccountingError("原调查仍在运行或范围已变化", 409)
             rid, at = uuid4().hex, self.clock()
             pin = memory.pin(conn, body.book_id, at) if body.goal == cases.DELIVERY else None
-            conn.execute(
+            inserted = conn.execute(
                 "INSERT INTO kernel_runs(id,actor_id,firm_id,company_id,book_id,period,"
                 "scope_version,request_key,request_hash,goal,mode,policy_version,parent_run_id,"
-                "state,created_ms,updated_ms,selectors,template_pin,notice_id,notice_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?)",
+                "state,created_ms,updated_ms,selectors,template_pin,notice_id,notice_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'queued',?,?,?,?,?,?) "
+                "ON CONFLICT(actor_id,firm_id,company_id,book_id,request_key) DO NOTHING",
                 (
                     rid,
                     actor.user_id,
@@ -201,6 +216,9 @@ class Runtime:
                     notice[1] if notice else None,
                 ),
             )
+            if inserted.rowcount != 1:
+                # A prior request can become invisible after a duty change.
+                raise AccountingError("调查授权或请求状态已变化，请刷新后重新发起", 409)
             if body.parent_run_id:
                 conn.execute(
                     "INSERT INTO kernel_links(run_id,kind,target_id) VALUES(?,'parent',?)",
@@ -210,7 +228,7 @@ class Runtime:
             return self._view(conn, actor, self.row(conn, actor, rid))
 
     def _view(self, conn, actor, row):
-        book = AccessControl().book(conn, actor, row["book_id"], "review")
+        book = AccessControl().book(conn, actor, row["book_id"])
         result = {
             k: row[k]
             for k in (
@@ -232,6 +250,7 @@ class Runtime:
         result.update(
             template=json.loads(row["template_pin"]) if row["template_pin"] else None,
             inspection=bool(row["notice_id"]),
+            queue_timeout=availability.queue_expired(row, self.clock()),
             finding=None,
             packages=[],
             package_versions={},
@@ -241,6 +260,7 @@ class Runtime:
             book_name=book["name"],
             company_name=book["company_name"],
         )
+        project_cost_state(self.db, conn, [result])
         if row["state"] in {"completed", "partial", "needs_review", "waiting_input"}:
             if not notices.current(conn, actor, row):
                 result["state"] = "stale"
@@ -297,16 +317,25 @@ class Runtime:
         with self.db.transaction(actor=actor) as conn:
             for key in [book_id] if book_id else sorted(allowed):
                 try:
-                    book = AccessControl().book(conn, actor, key, "review")
+                    if not conn.execute(
+                        "SELECT 1 FROM books WHERE id=? AND company_id=? AND firm_id=?",
+                        (key, company_id, actor.firm_id),
+                    ).fetchone():
+                        continue
+                    book = AccessControl().book(conn, actor, key)
+                    goals = self.goals() & permitted_goals(conn, actor, book)
+                    if "tplus_receipt" in goals and cases.receipt_restriction(conn, book):
+                        goals.discard("tplus_receipt")
                 except AccountingError as e:
                     if e.status not in {403, 404}:
                         raise
                     continue
-                if book["company_id"] == company_id:
+                if goals and book["company_id"] == company_id:
                     result.append(
                         {
                             "company_id": company_id,
                             "book_id": key,
+                            "goals": sorted(goals),
                             "book_name": book["name"],
                             "company_name": book["company_name"],
                             "period": book["period"],
@@ -314,20 +343,27 @@ class Runtime:
                     )
         return result
 
-    def options(self, actor, book_id, period):
+    def options(self, actor, book_id, period, *, role=None, query="", offset=0):
+        requested_role = role
         self.check(book_id)
         result = {}
         with self.db.transaction(actor=actor) as conn:
-            s = bind(conn, actor, book_id, period)
+            s = bind(conn, actor, book_id, period, goal=None)
             for goal in sorted(self.goals() & cases.NAMES.keys()):
                 try:
-                    cases.check_access(self.db, conn, actor, s, goal)
+                    # Receipt summaries carry their own projection-specific scope.
+                    target = (
+                        bind(conn, actor, book_id, period, goal) if goal == "tplus_receipt" else s
+                    )
+                    cases.check_access(self.db, conn, actor, target, goal)
                 except AccountingError as e:
                     if e.status not in {403, 404}:
                         raise
                     continue
                 for role in ("business", "bank") if goal == "settlement" else (goal,):
-                    options = cases.candidates(conn, s, role)
+                    if requested_role and requested_role != role:
+                        continue
+                    options = cases.candidates(conn, target, role, query=query, offset=offset)
                     result[role] = {
                         "items": [
                             dict(id=k, label=v) for k, v in list(options.items())[: cases.LIMIT]
@@ -357,13 +393,32 @@ class Runtime:
                 "tplus_receipt": "documents",
             }[row["goal"]]
             params = dict(book=row["book_id"], company=row["company_id"], period=row["period"])
+            # Only forward identifiers from the revalidated observations. Never
+            # select the first/newest document if this investigation had a target.
+            finding = view["finding"]
+            items = observations(conn, rid)
+            fragment = ""
             if target == "documents":
-                params["section"] = "tplus"
-            if view["finding"]["code"] == "pending_review":
+                params["ledger_tab"] = "tplus"
+                params["tplus_tab"] = "receipts" if row["goal"] == "tplus_receipt" else "recon"
+                facts = items[-1].facts if items else {}
+                if facts.get("batch") and facts.get("version"):
+                    params.update(tplus_id=facts["batch"], tplus_version=str(facts["version"]))
+            elif target == "settlement" and items:
+                for ref in items[-1].evidence_refs:
+                    if ref.object_type in {"settlement", "bank"}:
+                        params[ref.object_type + "_source"] = ref.object_id
+            elif finding["code"] == "pending_review":
                 target = "review"
-            if view["finding"]["code"] in {"blocked", "unchecked"}:
-                target = "closing"
-            return {"path": "/workspace/" + target + "?" + urlencode(params)}
+            elif finding["code"] in {"blocked", "unchecked"} or (
+                finding["code"] == "no_package" and finding.get("close_state") != "published"
+            ):
+                target = "formal-books"
+                params["desk"] = "reports"
+                fragment = "#formal-close"
+            elif finding["code"] in {"signed", "unsigned"} and items:
+                params["package"] = items[-1].facts["selected"]
+            return {"path": "/workspace/" + target + "?" + urlencode(params) + fragment}
 
     def replay(self, actor, rid):
         # Deliberately skip _view and all source readers. Snapshots are not current advice.
@@ -418,7 +473,7 @@ class Runtime:
         with self.db.transaction(actor=actor) as conn:
             return self._view(conn, actor, self.row(conn, actor, rid))
 
-    def recent(self, actor, book_id=None):
+    def recent(self, actor, book_id=None, *, company_id=None, offset=0, limit=20):
         books = sorted(self.enabled() & {book_id} if book_id is not None else self.enabled())
         if not books:
             return []
@@ -426,8 +481,17 @@ class Runtime:
             rows = conn.execute(
                 "SELECT * FROM kernel_runs WHERE actor_id=? AND firm_id=? AND book_id IN ("
                 + ",".join("?" for _ in books)
-                + ") AND state<>'revoked' ORDER BY created_ms DESC,id LIMIT 20",
-                (actor.user_id, actor.firm_id, *books),
+                + ") AND state<>'revoked' "
+                + ("AND company_id=? " if company_id else "")
+                + "ORDER BY created_ms DESC,id LIMIT ? OFFSET ?",
+                (
+                    actor.user_id,
+                    actor.firm_id,
+                    *books,
+                    *([company_id] if company_id else []),
+                    limit,
+                    offset,
+                ),
             ).fetchall()
             result = []
             for row in rows:
@@ -436,7 +500,7 @@ class Runtime:
                     if row["notice_id"]:
                         AccessControl().book(conn, actor, row["book_id"], "edit")
                     cases.check_access(self.db, conn, actor, scope_of(row), row["goal"])
-                    book = AccessControl().book(conn, actor, row["book_id"], "review")
+                    book = AccessControl().book(conn, actor, row["book_id"])
                 except AccountingError:
                     continue
                 result.append(
@@ -458,6 +522,7 @@ class Runtime:
                         },
                     }
                 )
+            project_cost_state(self.db, conn, result)
             return result
 
     def events(self, actor, rid, after):

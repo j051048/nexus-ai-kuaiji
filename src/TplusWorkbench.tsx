@@ -1,5 +1,6 @@
 import { PoolItemLink, type PoolBook } from './PoolItemLink';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { readTplusTarget, type TplusTarget } from './agent-runtime/handoff-target';
 import { ExternalTransfer } from './ExternalTransfer';
 import { ReviewRelief } from './ReviewRelief';
 import { MonthEvidence } from './MonthEvidence';
@@ -185,7 +186,12 @@ function TplusPanel({
   initialTab: TplusTab;
 }) {
   const companyId = book.company_id ?? '';
-  const [tab, setTab] = useState<TplusTab>(initialTab);
+  const [target] = useState(() =>
+    readTplusTarget(book, typeof window === 'undefined' ? '' : window.location.search),
+  );
+  const [tab, setTab] = useState<TplusTab>(
+    target && target !== 'invalid' ? target.tab : initialTab,
+  );
   const [revision, setRevision] = useState(0);
   const [overview, setOverview] = useState<TplusOverview | null>(null);
   const [overviewError, setOverviewError] = useState('');
@@ -278,6 +284,11 @@ function TplusPanel({
           {overviewError}
         </div>
       ) : null}
+      {target === 'invalid' && (
+        <div role="alert" className="dw-alert">
+          调查链接与当前账套或版本不符，请返回重新核查。
+        </div>
+      )}
       {tab === 'authority' && (book.permissions.edit || book.permissions.review) && (
         <MonthEvidence session={session} bookId={book.id} kind="external" />
       )}
@@ -305,6 +316,7 @@ function TplusPanel({
       ) : null}
       {tab === 'receipts' ? (
         <ReceiptsPanel
+          target={target && target !== 'invalid' && target.tab === 'receipts' ? target : null}
           key={JSON.stringify([session.scope_key, session.user_id, book.id])}
           session={session}
           book={book}
@@ -320,6 +332,7 @@ function TplusPanel({
       )}
       {tab === 'recon' ? (
         <ReconPanel
+          target={target && target !== 'invalid' && target.tab === 'recon' ? target : null}
           session={session}
           book={book}
           canReview={book.permissions.review === true}
@@ -1572,6 +1585,7 @@ function ReceiptSummary({
 }
 
 function ReceiptsPanel({
+  target,
   archive,
   session,
   book,
@@ -1583,6 +1597,7 @@ function ReceiptsPanel({
   session: Session;
   book: Book;
   archive: boolean;
+  target: TplusTarget | null;
   canExport: boolean;
   exportBlockedReason?: string | null;
   refreshKey: number;
@@ -1634,32 +1649,49 @@ function ReceiptsPanel({
       detail?.batch.id === selectedId &&
       detail.content_available &&
       detail.batch.idempotency_key.startsWith('handoff:'));
-  const loadDetail = async (id: string) => {
-    const ticket = ++current.current;
-    setNotice('');
-    setNote('');
-    setDetail(null);
-    setSelectedId(id);
-    setDetailLoading(true);
-    setDetailError('');
-    setSubmitError('');
-    try {
-      const result = await api<TplusBatchDetail>(
-        `/tplus/export-batches/${encodeURIComponent(id)}`,
-        session,
-        { force: true },
-      );
-      if (ticket !== current.current || result.batch.book_id !== book.id || result.batch.id !== id)
-        return;
-      setDetail(result);
-      setContent('');
-      setReceiptRef('');
-    } catch (failure: unknown) {
-      if (ticket === current.current) setDetailError(errorMessage(failure));
-    } finally {
-      if (ticket === current.current) setDetailLoading(false);
-    }
-  };
+  const loadDetail = useCallback(
+    async (id: string, expectedVersion?: number) => {
+      const ticket = ++current.current;
+      setNotice('');
+      setNote('');
+      setDetail(null);
+      setSelectedId(id);
+      setDetailLoading(true);
+      setDetailError('');
+      setSubmitError('');
+      try {
+        const result = await api<TplusBatchDetail>(
+          `/tplus/export-batches/${encodeURIComponent(id)}`,
+          session,
+          { force: true },
+        );
+        if (ticket !== current.current) return;
+        if (
+          result.batch.book_id !== book.id ||
+          result.batch.id !== id ||
+          result.batch.period !== book.period ||
+          result.batch.company_id !== book.company_id ||
+          (expectedVersion !== undefined && result.batch.current_version !== expectedVersion)
+        ) {
+          setDetailError('导出批次或版本已变化，请返回重新核查。');
+          setSelectedId('');
+          return;
+        }
+        setDetail(result);
+        setContent('');
+        setReceiptRef('');
+      } catch (failure: unknown) {
+        if (ticket === current.current) setDetailError(errorMessage(failure));
+      } finally {
+        if (ticket === current.current) setDetailLoading(false);
+      }
+    },
+    [session, book.id, book.company_id, book.period],
+  );
+
+  useEffect(() => {
+    if (target?.id) void loadDetail(target.id, target.version);
+  }, [target, loadDetail]);
 
   async function downloadRejected() {
     if (!detail || busy || !canExport) return;
@@ -1776,6 +1808,11 @@ function ReceiptsPanel({
                 }}
               >
                 <option value="">请选择导出批次</option>
+                {detail && !batches.some((item) => item.id === detail.batch.id) && (
+                  <option value={detail.batch.id}>
+                    调查批次 · {detail.batch.period} · v{detail.batch.current_version}
+                  </option>
+                )}
                 {batches.map((batch) => (
                   <option key={batch.id} value={batch.id}>
                     {batch.dataset_label} · {batch.period} · v{batch.current_version} ·{' '}
@@ -1816,7 +1853,9 @@ function ReceiptsPanel({
               </div>
               <div>
                 <span>导出明细项</span>
-                <strong>{detail.items.length} 项</strong>
+                <strong>
+                  {detail.content_available ? detail.items.length + ' 项' : '仅可查看批次状态'}
+                </strong>
               </div>
               <div>
                 <span>主账设置</span>
@@ -2122,6 +2161,7 @@ function ReconDifferenceTable({ differences }: { differences: ReconDifference[] 
 }
 
 function ReconPanel({
+  target,
   session,
   book,
   canReview,
@@ -2131,6 +2171,7 @@ function ReconPanel({
   session: Session;
   book: Book;
   canReview: boolean;
+  target: TplusTarget | null;
   refreshKey: number;
   onRefresh: () => void;
 }) {
@@ -2154,6 +2195,7 @@ function ReconPanel({
   const [signNote, setSignNote] = useState('');
   const [signConfirmed, setSignConfirmed] = useState(false);
   const runFormRef = useRef<HTMLDivElement | null>(null);
+  const [pin, setPin] = useState(target);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -2163,7 +2205,33 @@ function ReconPanel({
       force: true,
     })
       .then((data) => {
+        if (controller.signal.aborted) return;
+        if (
+          data.book_id !== book.id ||
+          data.company_id !== book.company_id ||
+          data.period !== book.period
+        ) {
+          setOverviewError('对账任务与当前单位、账套或期间不符。');
+          setOverview(null);
+          setSelectedId('');
+          return;
+        }
         setOverview(data);
+        if (pin) {
+          const task =
+            pin.id &&
+            data.tasks.find(
+              (item) =>
+                item.latest_run_id === pin.id &&
+                item.source_type === 'tplus_report' &&
+                item.book_id === book.id &&
+                item.company_id === book.company_id &&
+                item.period === book.period,
+            );
+          setSelectedId(task ? task.id : '');
+          if (pin.id && !task) setOverviewError('原报表对账结果已变化或不可见，请返回重新核查。');
+          return;
+        }
         setSelectedId((current) => {
           if (current && data.tasks.some((task) => task.id === current)) return current;
           return data.tasks[0]?.id ?? '';
@@ -2173,7 +2241,7 @@ function ReconPanel({
         if (!isAbort(failure)) setOverviewError(errorMessage(failure));
       });
     return () => controller.abort();
-  }, [session, book.id, refreshKey]);
+  }, [session, book.id, book.company_id, book.period, refreshKey, pin]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -2182,16 +2250,34 @@ function ReconPanel({
     }
     const controller = new AbortController();
     setDetailError('');
+    setDetail(null);
     api<ReconTaskDetail>(`/tplus-recon/tasks/${encodeURIComponent(selectedId)}`, session, {
       signal: controller.signal,
       force: true,
     })
-      .then((data) => setDetail(data))
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (
+          data.id !== selectedId ||
+          data.book_id !== book.id ||
+          data.company_id !== book.company_id ||
+          data.period !== book.period ||
+          (pin &&
+            (data.source_type !== 'tplus_report' ||
+              !data.latest_run ||
+              data.latest_run.id !== pin.id ||
+              data.latest_run.version_no !== pin.version))
+        ) {
+          setDetailError('原报表对账结果已变化，请返回重新核查。');
+          return;
+        }
+        setDetail(data);
+      })
       .catch((failure: unknown) => {
         if (!isAbort(failure)) setDetailError(errorMessage(failure));
       });
     return () => controller.abort();
-  }, [session, selectedId, refreshKey]);
+  }, [session, selectedId, refreshKey, book.id, book.company_id, book.period, pin]);
 
   useEffect(() => {
     setRunKey(newReconIdempotencyKey());
@@ -2229,6 +2315,7 @@ function ReconPanel({
         `已创建对账任务（${created.scope_label} · ${created.frequency_label} · ${created.source_label}），可录入 T+ 报表或读取冻结期初快照生成对账运行。`,
       );
       setTaskNote('');
+      setPin(null);
       setSelectedId(created.id);
       onRefresh();
     } catch (failure: unknown) {
@@ -2275,6 +2362,7 @@ function ReconPanel({
       setRunKey(newReconIdempotencyKey());
       setRunNote('');
       setSourceContent('');
+      setPin(null);
       onRefresh();
     } catch (failure: unknown) {
       setActionError(errorMessage(failure));
@@ -2547,7 +2635,10 @@ function ReconPanel({
                           <button
                             type="button"
                             aria-label={`查看对账任务 ${task.scope_label}`}
-                            onClick={() => setSelectedId(task.id)}
+                            onClick={() => {
+                              setPin(null);
+                              setSelectedId(task.id);
+                            }}
                           >
                             {selectedId === task.id ? '当前查看' : '查看'}
                           </button>

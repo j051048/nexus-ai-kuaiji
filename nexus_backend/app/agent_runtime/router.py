@@ -57,8 +57,18 @@ def kernel_router(actor_dependency):
         return {"items": rt.capabilities(actor, company_id, book_id)}
 
     @router.get("/options")
-    def options(book_id: str, period: str, actor=Depends(actor_dependency), rt=Depends(runtime)):
-        return rt.options(actor, book_id, period)
+    def options(
+        book_id: str,
+        period: str,
+        role: str | None = Query(
+            default=None, pattern="^(business|bank|tplus_receipt|tplus_report)$"
+        ),
+        query: str = Query(default="", max_length=100),
+        offset: int = Query(default=0, ge=0, le=1000000),
+        actor=Depends(actor_dependency),
+        rt=Depends(runtime),
+    ):
+        return rt.options(actor, book_id, period, role=role, query=query, offset=offset)
 
     @router.get("/runs/{rid}/handoff")
     def handoff(rid: str, version: int, actor=Depends(actor_dependency), rt=Depends(runtime)):
@@ -69,8 +79,15 @@ def kernel_router(actor_dependency):
         return rt.replay(actor, rid)
 
     @router.get("/runs")
-    def recent(book_id: str | None = None, actor=Depends(actor_dependency), rt=Depends(runtime)):
-        return {"items": rt.recent(actor, book_id)}
+    def recent(
+        book_id: str | None = None,
+        company_id: str | None = None,
+        offset: int = Query(default=0, ge=0, le=1000000),
+        actor=Depends(actor_dependency),
+        rt=Depends(runtime),
+    ):
+        rows = rt.recent(actor, book_id, company_id=company_id, offset=offset, limit=21)
+        return {"items": rows[:20], "more": len(rows) > 20}
 
     @router.post("/runs", status_code=202)
     def start(body: Start, actor=Depends(actor_dependency), rt=Depends(runtime)):

@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { currentEpoch, isCurrentScope } from '../request-scope';
 import type { Session } from '../types';
 import { CaseStart, type CaseRequest } from './CaseStart';
 import { base, RunDetail, KernelHistory, type Run, type Summary } from './KernelHistory';
 
-type Scope = Pick<Summary, 'book_id' | 'period' | 'company_id' | 'book_name' | 'company_name'>;
-type Props = { session: Session; company: string; bookId?: string; period?: string };
+type Scope = Pick<Summary, 'book_id' | 'period' | 'company_id' | 'book_name' | 'company_name'> & {
+  goals?: string[];
+};
+type Props = {
+  deliveryEntry?: React.Ref<HTMLElement>;
+  session: Session;
+  company: string;
+  bookId?: string;
+  period?: string;
+};
 export function StartInvestigation(props: Props) {
   const { session, company, bookId, period } = props;
   if (!company) return null;
@@ -17,12 +25,13 @@ export function StartInvestigation(props: Props) {
     />
   );
 }
-function Launcher({ session, company, bookId, period }: Props) {
+function Launcher({ session, company, bookId, period, deliveryEntry }: Props) {
   const [choices, setChoices] = useState<Scope[]>([]);
   const [selected, select] = useState(bookId || '');
   const [rid, setRid] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState<{ parent: string; goal: string }>();
   const pending = useRef<AbortController | null>(null);
   const request = useRef('');
   const previous = useRef<CaseRequest>({ goal: 'delivery_blocker' });
@@ -56,13 +65,27 @@ function Launcher({ session, company, bookId, period }: Props) {
   }, [session, company, bookId, period]);
   const scope = choices.find((b) => b.book_id === selected);
   if (!choices.length) return null;
+  const delivery =
+    !retry &&
+    (scope
+      ? (scope.goals?.includes('delivery_blocker') ?? true)
+      : choices.every((b) => b.goals?.includes('delivery_blocker') ?? true));
+  function retryRun(parent: string, goal: string) {
+    if (busy || pending.current) return;
+    if (goal === 'delivery_blocker') return void start(parent, { goal });
+    setRetry({ parent, goal });
+    request.current = '';
+    setError('');
+    setRid('');
+  }
   async function start(
     parent?: string,
     body: CaseRequest = parent ? previous.current : { goal: 'delivery_blocker' },
   ) {
-    if (!scope || busy || pending.current) return;
+    if (!scope || busy || pending.current || (scope.goals && !scope.goals.includes(body.goal)))
+      return;
     setBusy(true);
-    setError(false);
+    setError('');
     const controller = new AbortController(),
       epoch = currentEpoch();
     pending.current = controller;
@@ -91,16 +114,27 @@ function Launcher({ session, company, bookId, period }: Props) {
       )
         throw Error();
       request.current = '';
+      setRetry(undefined);
       setRid(row.id);
-    } catch {
-      if (!controller.signal.aborted && isCurrentScope(epoch)) setError(true);
+    } catch (e) {
+      if (!controller.signal.aborted && isCurrentScope(epoch))
+        setError(
+          e instanceof ApiError && e.status === 503
+            ? '后台核查服务暂不可用，请稍后重试或联系管理员。'
+            : '未能确认调查，请重试或查看活动记录。',
+        );
     } finally {
       pending.current = null;
       if (!controller.signal.aborted && isCurrentScope(epoch)) setBusy(false);
     }
   }
   return (
-    <section aria-label="交付阻断调查" className="ki-launch">
+    <section
+      tabIndex={-1}
+      ref={delivery ? deliveryEntry : undefined}
+      aria-label={delivery ? '交付阻断调查' : '业务资料核查'}
+      className="ki-launch"
+    >
       {rid && scope ? (
         <>
           <button
@@ -108,7 +142,7 @@ function Launcher({ session, company, bookId, period }: Props) {
             type="button"
             onClick={() => {
               setRid('');
-              setError(false);
+              setError('');
               request.current = '';
             }}
             disabled={busy}
@@ -122,13 +156,30 @@ function Launcher({ session, company, bookId, period }: Props) {
             company={company}
             period={scope.period}
             session={session}
-            restart={() => void start(rid)}
+            restart={() => retryRun(rid, previous.current.goal)}
           />
         </>
       ) : (
         <>
           <div>
-            <strong>交付为什么卡住了？</strong>
+            <strong>{delivery ? '交付为什么卡住了？' : '业务资料核查'}</strong>
+            {retry && (
+              <p role="status">
+                请重新选择当前有效的来源，原调查记录保留。
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() => {
+                    setRetry(undefined);
+                    request.current = '';
+                    setError('');
+                  }}
+                >
+                  退出重查
+                </button>
+              </p>
+            )}
             <small>只读调查 · 不执行记账或签收</small>
           </div>
           {bookId && scope ? (
@@ -139,11 +190,11 @@ function Launcher({ session, company, bookId, period }: Props) {
             <select
               aria-label="调查账套与期间"
               value={selected}
-              disabled={busy}
+              disabled={busy || !!retry}
               onChange={(e) => {
                 select(e.target.value);
                 request.current = '';
-                setError(false);
+                setError('');
               }}
             >
               <option value="">选择一个账套与期间</option>
@@ -154,25 +205,30 @@ function Launcher({ session, company, bookId, period }: Props) {
               ))}
             </select>
           )}
-          <button
-            type="button"
-            className="button secondary"
-            disabled={!scope || busy}
-            onClick={() => void start()}
-          >
-            {busy ? '提交中…' : '开始调查'}
-          </button>
+          {delivery && (
+            <button
+              type="button"
+              className="button secondary"
+              disabled={!scope || busy}
+              onClick={() => void start()}
+            >
+              {busy ? '提交中…' : '开始调查'}
+            </button>
+          )}
           {scope && (
             <CaseStart
-              key={scope.book_id}
+              key={scope.book_id + ':' + (retry?.parent || '')}
+              expanded={!delivery}
+              retryGoal={retry?.goal}
               scope={scope}
               session={session}
               busy={busy}
-              start={(body) => void start(undefined, body)}
+              start={(body) => void start(retry?.parent, body)}
             />
           )}
-          {scope && (
+          {scope && !retry && (
             <KernelHistory
+              retryRun={retryRun}
               key={scope.book_id}
               company={company}
               bookId={scope.book_id}
@@ -182,7 +238,7 @@ function Launcher({ session, company, bookId, period }: Props) {
           )}
         </>
       )}
-      {error && <span role="alert">未能确认调查，请重试或查看活动记录。</span>}
+      {error && <span role="alert">{error}</span>}
     </section>
   );
 }
