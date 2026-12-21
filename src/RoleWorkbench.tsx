@@ -136,7 +136,7 @@ function shortDate(value: string | null | undefined) {
 export function RoleWorkbench({
   initialBook,
   bankTask,
-  onClearBankTask,
+  onCloseImport,
   session,
   profile,
   profileError,
@@ -170,7 +170,7 @@ export function RoleWorkbench({
   onOpenTask: (task: WorkspaceTask) => void;
   initialBook?: string;
   bankTask?: string;
-  onClearBankTask?: () => void;
+  onCloseImport?: () => void;
   onModuleOpen?: (
     view: import('./workspace-route').WorkspaceView,
     book?: import('./types').Book,
@@ -376,7 +376,7 @@ export function RoleWorkbench({
             onPhoto={profile.can_submit ? onPhoto : undefined}
             onClose={() => {
               setImporting(false);
-              if (bankTask) onClearBankTask?.();
+              onCloseImport?.();
               desk.refresh();
             }}
             onBusyChange={onBusyChange}

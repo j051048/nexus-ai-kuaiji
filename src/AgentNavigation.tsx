@@ -253,6 +253,7 @@ export function AgentNavigation({
             locked={locked}
             onAccess={onAccess}
             close={() => setMobileOpen(false)}
+            mobileOpen={mobileOpen}
             expand={() => setMobileOpen(true)}
             onHome={() => go('home')}
           />

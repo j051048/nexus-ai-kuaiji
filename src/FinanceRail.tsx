@@ -9,6 +9,10 @@ import { bookOptionLabel, deskBooks } from './desk-books';
 import { useScopedQuery } from './useScopedQuery';
 import './finance-rail.css';
 
+function canOpenBook(item: FinanceItem, book: Book) {
+  return (item.panel !== 'import' && item.panel !== 'stock') || book.permissions.edit;
+}
+
 type Props = {
   session: Session;
   caps: NavigationCapabilities;
@@ -16,6 +20,7 @@ type Props = {
   locked: boolean;
   close: () => void;
   expand: () => void;
+  mobileOpen: boolean;
   onHome: () => void;
   onAccess?: () => void;
 };
@@ -26,6 +31,7 @@ export function FinanceRail({
   locked,
   close,
   expand,
+  mobileOpen,
   onHome,
   onAccess,
 }: Props) {
@@ -43,9 +49,13 @@ export function FinanceRail({
     ) ?? options.find((o) => o.view === view && ['accounting', 'review', 'catalog'].includes(view));
   const mount = document.getElementById('finance-open-pages');
   const [section, choose] = useState(active && active.module !== '常用' ? active.module : '总账');
-  const [waiting, waitFor] = useState<FinanceItem>();
+  const scope = [session.scope_key, state.book, state.period, state.company].join('/');
+  const origin = scope + '/' + location.key;
+  const [pending, waitFor] = useState<{ slot: string; origin: string }>();
+  const waiting =
+    pending?.origin === origin ? options.find((i) => i.slot === pending.slot) : undefined;
   const [booksRequested, setBooksRequested] = useState(false);
-  const select = useRef<HTMLSelectElement>(null);
+  const prompt = useRef<HTMLDivElement>(null);
   // Home stays a single bootstrap read: only load optional book choices when
   // the user opens the picker, reaches for a book-required action, or is on a
   // finance page that already needs the current book.
@@ -55,14 +65,23 @@ export function FinanceRail({
     loadBooks ? session.scope_key : '',
   );
   const available = books.data ?? [];
-  const current = available.find(
-    (b) =>
-      b.id === state.book &&
-      (!state.company || state.company === b.company_id) &&
-      (!state.period || state.period === b.period),
-  );
+  const matchesScope = (b: Book) =>
+    (!state.company || state.company === b.company_id) &&
+    (!state.period || state.period === b.period);
+  const current = available.find((b) => b.id === state.book && matchesScope(b));
+  // Resolve a unique book only for an explicit book-required action. An
+  // aggregate view must stay aggregate, and a stale link must not be retargeted.
+  const destination =
+    current ??
+    (!state.book &&
+    !books.loading &&
+    !books.error &&
+    available.length === 1 &&
+    matchesScope(available[0])
+      ? available[0]
+      : undefined);
+  const choices = waiting ? available.filter((b) => canOpenBook(waiting, b)) : available;
   const home = options.find((o) => o.name === '我的工作');
-  const scope = [session.scope_key, state.book, state.period, state.company].join('/');
   const [recent, setRecent] = useState<{ scope: string; slots: string[] }>({
     scope: '',
     slots: [],
@@ -85,18 +104,18 @@ export function FinanceRail({
         ),
       }));
   }, [active?.module, active?.slot, active?.book, scope, location.key]);
-  function enter(item: FinanceItem, book = current) {
+  function enter(item: FinanceItem, book = item.book ? destination : current) {
     if (locked || item.unavailable) return;
     if (item.panel === 'access') {
+      waitFor(undefined);
       close();
       onAccess?.();
       return;
     }
-    if (item.book && !book) {
+    if (item.book && (!book || !canOpenBook(item, book))) {
       setBooksRequested(true);
-      waitFor(item);
+      if (item.slot) waitFor({ slot: item.slot, origin });
       if (window.innerWidth <= 740) expand();
-      requestAnimationFrame(() => select.current?.focus());
       return;
     }
     waitFor(undefined);
@@ -111,17 +130,26 @@ export function FinanceRail({
     );
   }
   useEffect(() => {
-    if (waiting && current && !locked) {
-      enter(waiting, current);
+    if (state.request && !locked) {
+      const target = options.find((i) => i.slot === state.request?.slot);
+      state.clear();
+      if (target) enter(target);
       return;
     }
-    if (!state.request || locked) return;
-    const target = options.find((i) => i.slot === state.request?.slot);
-    state.clear();
-    if (target) enter(target);
+    if (!waiting) return;
+    if (locked || (!mobileOpen && window.innerWidth <= 740)) {
+      waitFor(undefined);
+    } else if (destination && canOpenBook(waiting, destination)) {
+      enter(waiting, destination);
+    }
   });
+  useEffect(() => {
+    if (!pending) return;
+    prompt.current?.focus();
+    prompt.current?.scrollIntoView({ block: 'nearest' });
+  }, [pending, books.loading, books.error]);
   function selectBook(id: string) {
-    const b = available.find((x) => x.id === id);
+    const b = choices.find((x) => x.id === id);
     if (b && home) enter(waiting ?? home, b);
   }
   const button = (item: FinanceItem) => (
@@ -161,14 +189,16 @@ export function FinanceRail({
                 key={m.label}
                 type="button"
                 aria-pressed={m.label === section}
-                onClick={() => choose(m.label)}
+                onClick={() => {
+                  waitFor(undefined);
+                  choose(m.label);
+                }}
               >
                 {m.label}
               </button>
             ))}
         </nav>
         <select
-          ref={select}
           data-selected={!!current}
           title={current ? bookOptionLabel(current) : undefined}
           value={current?.id ?? ''}
@@ -188,7 +218,7 @@ export function FinanceRail({
                   : '选择单位和账套'}
           </option>
           {available.map((b) => (
-            <option key={b.id} value={b.id}>
+            <option key={b.id} value={b.id} disabled={!!waiting && !canOpenBook(waiting, b)}>
               {bookOptionLabel(b)}
             </option>
           ))}
@@ -198,15 +228,22 @@ export function FinanceRail({
         <button onClick={books.reload}>重新读取账套</button>
       ) : (
         waiting && (
-          <div className="finance-book-prompt" role="group" aria-label="选择账套">
-            {!books.loading && !available.length ? (
-              <p role="status">没有已授权的账套</p>
+          <div
+            ref={prompt}
+            tabIndex={-1}
+            className="finance-book-prompt"
+            role="group"
+            aria-label="选择账套"
+          >
+            {books.loading ? (
+              <p role="status">正在读取账套，准备打开{waiting.name}…</p>
+            ) : !choices.length ? (
+              <p role="status">{available.length ? '没有可编辑的账套' : '没有已授权的账套'}</p>
             ) : (
               <>
                 <p role="status">请先选择账套，再打开{waiting.name}</p>
-                <p className="finance-book-prompt-hint">选择后将直接打开：{waiting.name}</p>
                 <div className="finance-book-choices">
-                  {available.map((b) => (
+                  {choices.map((b) => (
                     <button
                       type="button"
                       key={b.id}
@@ -219,6 +256,9 @@ export function FinanceRail({
                 </div>
               </>
             )}
+            <button type="button" onClick={() => waitFor(undefined)}>
+              取消选择
+            </button>
           </div>
         )
       )}

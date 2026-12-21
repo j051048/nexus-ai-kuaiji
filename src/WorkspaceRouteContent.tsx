@@ -6,6 +6,7 @@ import {
   ShieldCheck,
   TriangleAlert,
 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { EmptyState, Spinner } from './AppPrimitives';
 import type { AgentRoute } from './agent-workspace-types';
 import type { BusinessTemplate } from './business-types';
@@ -246,6 +247,7 @@ export function WorkspaceRouteContent({
   app: WorkspaceRouteApp;
   book: ReturnType<typeof useBookWorkspace>;
 }) {
+  const [params, setParams] = useSearchParams();
   const {
     activeDraft,
     approveDraft,
@@ -594,7 +596,7 @@ export function WorkspaceRouteContent({
             workPerspective,
             workBook,
             intakeTarget,
-            new URLSearchParams(window.location.search).get('desk'),
+            params.get('desk'),
           ].join(':')}
           companyId={workCompany}
           period={workPeriod}
@@ -629,7 +631,16 @@ export function WorkspaceRouteContent({
           }}
           initialBook={workBook}
           bankTask={intakeTarget}
-          onClearBankTask={() => navigate('workbench')}
+          onCloseImport={() => {
+            if (intakeTarget) navigate('workbench');
+            if (params.get('desk') === 'import' || params.get('desk') === 'stock') {
+              const next = new URLSearchParams(params);
+              next.delete('desk');
+              next.delete('item');
+              next.delete('intake');
+              setParams(next, { replace: true });
+            }
+          }}
           onTeam={onManageTeam}
           currentBook={detail?.book.id === workBook ? detail.book : undefined}
           onDeskOpen={onDeskOpen}

@@ -53,11 +53,13 @@
   color: #1b3454;
   font-size: 12px;
 }
-.finance-rail .finance-book-prompt .finance-book-prompt-hint {
-  margin-top: 3px;
-  color: #586c87;
+.finance-rail .finance-book-prompt:focus {
+  outline: 2px solid var(--blue);
 }
 .finance-rail .finance-book-choices {
+  max-height: 34dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
   display: grid;
   gap: 4px;
   margin-top: 6px;
