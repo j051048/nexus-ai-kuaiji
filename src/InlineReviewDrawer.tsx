@@ -518,7 +518,9 @@ export function InlineReviewDrawer({
       setAcknowledged(false);
       setNotice(
         action === 'approve'
-          ? '凭证已审核，后续仍由会计执行导出。'
+          ? detail.book.permissions.export
+            ? '凭证已审核，后续仍由会计执行导出。'
+            : '凭证已审核，请到凭证管理勾选后点击“冻结交档案岗”。'
           : '草稿已保存，原批量预览需按最新版本重新准备。',
       );
       onChanged?.(bookId, value);
@@ -676,11 +678,19 @@ export function InlineReviewDrawer({
                       ? '待会计审核'
                       : draft.status === 'approved'
                         ? '已审核，待导出'
-                        : '已导出'}
+                        : detail &&
+                            detail.book.permissions.review !== detail.book.permissions.export
+                          ? '已冻结'
+                          : '已导出'}
                   </b>
                 </span>
                 <span className="review-axis">
-                  外部交付：{draft.status === 'exported' ? '已导出，待回执核验' : '未导出'}
+                  外部交付：
+                  {draft.status === 'exported'
+                    ? detail && detail.book.permissions.review !== detail.book.permissions.export
+                      ? '已生成导出记录，不代表已下载或收到回执'
+                      : '已导出，待回执核验'
+                    : '未导出'}
                 </span>
                 <span className="review-axis">事实版本：v{draft.version}</span>
               </div>
@@ -855,6 +865,7 @@ export function InlineReviewDrawer({
                       canApproveResponsibility(review, session.user_id),
                     canOpenCase: false,
                     canExport: detail.book.permissions.export,
+                    canPrepareExport: detail.book.permissions.review,
                     periodClosed: detail.book.period_status === 'closed',
                     dirty,
                     balanced,

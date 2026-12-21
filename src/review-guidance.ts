@@ -10,6 +10,7 @@ export interface ReviewGuidanceInput {
   canReview: boolean;
   canOpenCase?: boolean;
   canExport: boolean;
+  canPrepareExport?: boolean;
   periodClosed: boolean;
   dirty: boolean;
   balanced: boolean;
@@ -19,6 +20,16 @@ export interface ReviewGuidanceInput {
   evidenceError: string;
   requiresAcknowledgement: boolean;
   acknowledged: boolean;
+}
+
+/** Preparing the reviewed set and downloading its file can belong to different people. */
+export function exportNext(review: boolean, download: boolean): string {
+  if (review && download)
+    return '返回列表，勾选已审核凭证，再使用现有导出流程；导出后仍须核验外部回执。';
+  if (review)
+    return '在凭证管理勾选已审核凭证，点击“冻结交档案岗”，由有导出权限的会计在“导出记录”下载。';
+  if (download) return '等待复核岗冻结交接，再到“导出记录”下载。档案岗无需勾选凭证。';
+  return '当前账号只能查看，请交由复核岗和有导出权限的会计办理。';
 }
 
 /** Presentation only: this explains existing controls and never authorizes an action. */
@@ -55,7 +66,7 @@ export function reviewGuidance(input: ReviewGuidanceInput): WorkflowGuidance {
       title: '四步完成会计复核',
       steps,
       tone: failed ? 'warning' : 'success',
-      status: `已导出，历史凭证不可直接修改${failed ? '；当前读取或操作异常' : ''}`,
+      status: `${input.canPrepareExport !== undefined && input.canPrepareExport !== input.canExport ? '已生成导出记录' : '已导出'}，历史凭证不可直接修改${failed ? '；当前读取或操作异常' : ''}`,
       next: failed
         ? '请先查看错误并重新读取，再返回交付流程核验已有导出和回执；如需更正，请使用后续调整流程。'
         : '返回交付流程核验导入回执；如需更正，请使用后续调整流程。',
@@ -106,9 +117,7 @@ export function reviewGuidance(input: ReviewGuidanceInput): WorkflowGuidance {
       );
     return result(
       '已审核，尚未导出',
-      input.canExport
-        ? '返回列表，勾选已审核凭证，再使用现有导出流程；导出后仍须核验外部回执。'
-        : '请交由有导出权限的会计，在列表勾选已审核凭证并完成导出；你可继续查看此凭证。',
+      exportNext(input.canPrepareExport ?? input.canReview, input.canExport),
       3,
       'neutral',
       ['已审核凭证已冻结；更正须走调整流程，不能在此覆盖历史。'],

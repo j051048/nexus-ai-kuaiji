@@ -818,8 +818,29 @@ def normalize_records(filename, data, category, mapping, context):
             if type(column) is not int or not 0 <= column < len(parsed["headers"]):
                 raise AccountingError("列映射位置无效", 422)
             resolved[field] = column
+        checked_sheet = None
+        if category == "voucher":
+            from .tplus_sheet import analyze, import_problem, recognized
+
+            if recognized(parsed):
+                checked_sheet = analyze(
+                    parsed, context["history_start"][:7], context["history_end"][:7]
+                )
+                problem = import_problem(parsed, checked_sheet, resolved)
+                if problem:
+                    issues.append(_issue("TPLUS_SHEET_UNVERIFIED", problem, category))
         for raw, position in zip(parsed["rows"], parsed["positions"]):
+            if checked_sheet:
+                if problem:
+                    break
+                # Only the validated final total can be excluded. A blank
+                # amount is zero only on the opposite side of a valid line.
+                if checked_sheet["footer"] and position == parsed["positions"][-1]:
+                    continue
             item = {field: raw[column].strip() for field, column in resolved.items()}
+            if checked_sheet:
+                for side in ("debit", "credit"):
+                    item[side] = item[side] or "0"
             scope_column = parsed["suggested_columns"].get("external_book_id")
             if (
                 scope_column is not None

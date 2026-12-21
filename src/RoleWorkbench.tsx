@@ -153,6 +153,7 @@ export function RoleWorkbench({
   companyId = '',
   period = '',
   onDeskOpen,
+  onOpenFrozen,
   onPhoto,
   onBusyChange,
 }: {
@@ -161,6 +162,7 @@ export function RoleWorkbench({
   companyId?: string;
   period?: string;
   onDeskOpen?: (target: DocumentsJumpTarget) => void;
+  onOpenFrozen?: (bookId: string) => void;
   session: Session;
   profile: WorkspaceProfile | null;
   profileError: string;
@@ -447,6 +449,19 @@ export function RoleWorkbench({
             <RefreshCw size={15} />
             刷新
           </button>
+          {activePerspective === 'archive' && onOpenFrozen && profile.can_accounting && (
+            <button
+              type="button"
+              className="rw-btn"
+              disabled={paused || !initialBook}
+              title={
+                initialBook ? '到凭证管理查看导出记录，按授权下载' : '请先选择单位、账套和月份'
+              }
+              onClick={() => initialBook && onOpenFrozen(initialBook)}
+            >
+              查看冻结凭证
+            </button>
+          )}
           {activePerspective === 'cashier' && showImports && (
             <button
               className="rw-btn"

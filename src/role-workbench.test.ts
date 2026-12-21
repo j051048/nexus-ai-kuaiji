@@ -49,6 +49,16 @@ function renderWorkbench(overrides: Partial<Parameters<typeof RoleWorkbench>[0]>
 }
 
 describe('P0 我的工作与蓝色外壳入口', () => {
+  it('档案岗可按账套查冻结记录，入口不虚报待办或下载结果', () => {
+    const props = { initialBook: 'book-a', onOpenFrozen: () => {} };
+    const html = renderWorkbench({ ...props, perspective: 'archive' });
+    expect(html).toContain('查看冻结凭证');
+    expect(html).not.toContain('已下载凭证');
+    expect(renderWorkbench({ ...props, perspective: 'cashier' })).not.toContain('查看冻结凭证');
+    expect(renderWorkbench({ ...props, perspective: 'archive', initialBook: '' })).toContain(
+      '请先选择单位、账套和月份',
+    );
+  });
   it('T61 五个财务岗从我的工作打开异常池，非账务人员不显示', () => {
     for (const perspective of ['cashier', 'accountant', 'tax', 'reviewer', 'archive'] as const) {
       const html = renderWorkbench({ perspective, onDeskOpen: () => {} });

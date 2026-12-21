@@ -243,6 +243,8 @@ export function BookWorkspaceShell({
   onOpenImport,
 }: BookWorkspaceShellProps) {
   const embeddedBusy = !!bookView && bookViewBusy;
+  const canPrepareExport =
+    !!detail?.book.permissions.review && detail.book.period_status !== 'closed';
   const embeddedDirty = !!bookView && bookViewDirty;
   const focused = !!bookView && routeView !== 'accounting';
   const [register, setRegister] = useState(false);
@@ -686,9 +688,7 @@ export function BookWorkspaceShell({
                                       type="checkbox"
                                       aria-label="选择全部可导出凭证"
                                       disabled={
-                                        !detail.book.permissions.review ||
-                                        !approvedDraftIds.length ||
-                                        !!busy
+                                        !canPrepareExport || !approvedDraftIds.length || !!busy
                                       }
                                       checked={
                                         approvedDraftIds.length > 0 &&
@@ -720,7 +720,7 @@ export function BookWorkspaceShell({
                                           type="checkbox"
                                           aria-label={`选择凭证 ${draft.description}`}
                                           disabled={
-                                            !detail.book.permissions.review ||
+                                            !canPrepareExport ||
                                             draft.status !== 'approved' ||
                                             !!busy
                                           }
@@ -771,7 +771,11 @@ export function BookWorkspaceShell({
                                             ? '已替代 / 隔离'
                                             : draft.status === 'draft' && draft.issues.length
                                               ? '需处理'
-                                              : statusLabels[draft.status]}
+                                              : draft.status === 'exported' &&
+                                                  detail.book.permissions.review !==
+                                                    detail.book.permissions.export
+                                                ? '已冻结'
+                                                : statusLabels[draft.status]}
                                         </span>
                                       </td>
                                       <td>
@@ -806,24 +810,40 @@ export function BookWorkspaceShell({
                           </EmptyState>
                         )}
                         <div className="export-bar">
-                          <span>
-                            已选 <strong>{selectedIds.length}</strong> 张已审核凭证
-                          </span>
-                          <button
-                            className="button secondary small"
-                            disabled={
-                              !detail.book.permissions.review ||
-                              !selectedIds.length ||
-                              !!busy ||
-                              reviewDirty
-                            }
-                            onClick={() => void exportDrafts()}
-                          >
-                            {busy === 'export' ? <Spinner /> : <Download size={14} />}
-                            {detail.book.permissions.review && !detail.book.permissions.export
-                              ? '冻结交档案岗'
-                              : '导出凭证 CSV'}
-                          </button>
+                          {!detail.book.permissions.review && detail.book.permissions.export ? (
+                            <button
+                              type="button"
+                              className="text-button"
+                              disabled={!!busy || reviewDirty}
+                              onClick={() => setListTab('exports')}
+                            >
+                              查看已冻结的导出记录
+                            </button>
+                          ) : canPrepareExport ? (
+                            <span>
+                              已选 <strong>{selectedIds.length}</strong> 张已审核凭证
+                            </span>
+                          ) : (
+                            <span>
+                              {detail.book.period_status === 'closed'
+                                ? '期间已关闭，不能新导出。'
+                                : '当前岗位不能发起导出。'}
+                            </span>
+                          )}
+                          {(!detail.book.permissions.export || detail.book.permissions.review) && (
+                            <button
+                              className="button secondary small"
+                              disabled={
+                                !canPrepareExport || !selectedIds.length || !!busy || reviewDirty
+                              }
+                              onClick={() => void exportDrafts()}
+                            >
+                              {busy === 'export' ? <Spinner /> : <Download size={14} />}
+                              {detail.book.permissions.review && !detail.book.permissions.export
+                                ? '冻结交档案岗'
+                                : '导出凭证 CSV'}
+                            </button>
+                          )}
                         </div>
                       </>
                     ) : listTab === 'exports' ? (
@@ -866,7 +886,12 @@ export function BookWorkspaceShell({
                                 type="button"
                                 className="button secondary small"
                                 disabled={!detail.book.permissions.export || !!busy}
-                                aria-label={`重新下载 ${record.filename}`}
+                                title={
+                                  detail.book.permissions.export
+                                    ? undefined
+                                    : '需由档案岗按授权下载'
+                                }
+                                aria-label={`${detail.book.permissions.review ? '重新下载' : '下载'} ${record.filename}`}
                                 onClick={() =>
                                   void runAction('download', async () => {
                                     if (!session) return;
@@ -882,14 +907,20 @@ export function BookWorkspaceShell({
                                 }
                               >
                                 {busy === 'download' ? <Spinner /> : <Download size={14} />}
-                                重新下载
+                                {detail.book.permissions.review
+                                  ? detail.book.permissions.export
+                                    ? '重新下载'
+                                    : '由档案岗下载'
+                                  : '下载凭证'}
                               </button>
                             </div>
                           ))}
                         </div>
                       ) : (
                         <EmptyState title="还没有导出记录" icon={<Download size={26} />}>
-                          审核并导出凭证后，可在这里重新下载历史文件。
+                          {!detail.book.permissions.review && detail.book.permissions.export
+                            ? '等待复核岗冻结交接后，在这里下载凭证。'
+                            : '审核并导出凭证后，可在这里重新下载历史文件。'}
                         </EmptyState>
                       )
                     ) : detail.sources.length ? (

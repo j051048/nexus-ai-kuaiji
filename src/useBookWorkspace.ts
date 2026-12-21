@@ -525,7 +525,7 @@ export function useBookWorkspace({
           await refresh(id);
           setNotice({
             kind: 'success',
-            text: '凭证已审核，可选中后导出。审核不会写入外部正式账本。',
+            text: '凭证已审核，请在凭证管理按权限办理交接或导出。审核不会写入外部正式账本。',
           });
         },
         { bookId: id, draftId: draft.id },

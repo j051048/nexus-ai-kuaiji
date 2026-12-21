@@ -381,6 +381,7 @@ export default function TplusSheetCheck({ book, session, onBusy }: Props) {
                     onChange={(e) => setReason(e.target.value)}
                   />
                 </label>
+                {!reason.trim() && <span role="status">请先填写上方的核对依据，再保留原件。</span>}
                 <button
                   type="button"
                   className="rw-btn"

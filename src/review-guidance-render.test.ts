@@ -101,6 +101,43 @@ describe('常规会计复核接入引导而不新增业务动作', () => {
     expect(render({ status: 'approved' })).toContain('已审核，尚未导出');
     expect(render({ status: 'approved' })).toContain('返回列表');
   });
+  it('分岗交接的导出记录不是下载或外部回执', () => {
+    for (const review of [true, false]) {
+      const html = render(
+        { status: 'exported' },
+        { permissions: { edit: false, review, export: !review, manage: false } },
+      );
+      expect(html).toContain('已生成导出记录');
+      expect(html).toContain('不代表已下载');
+    }
+  });
+  it('档案岗不能勾选待冻结凭证，从导出记录下载', () => {
+    const html = render(
+      { status: 'approved' },
+      { permissions: { edit: false, review: false, export: true, manage: false } },
+    );
+    expect(html).toContain('等待复核岗冻结');
+    expect(html).toContain('导出记录');
+    expect(html).not.toMatch(/选中后即可导出|勾选已审核凭证/);
+  });
+  it('分岗主管应冻结交接，不直接下载', () => {
+    const html = render(
+      { status: 'approved' },
+      { permissions: { edit: true, review: true, export: false, manage: false } },
+    );
+    expect(html).toContain('冻结交档案岗');
+    expect(html).not.toContain('选中后即可导出');
+  });
+  it('无复核和导出权的只读岗与关期不提示可导出', () => {
+    const html = render(
+      { status: 'approved' },
+      { permissions: { edit: false, review: false, export: false, manage: false } },
+    );
+    expect(html).not.toMatch(/选中后即可导出|勾选已审核凭证/);
+    expect(render({ status: 'approved' }, { period_status: 'closed' })).not.toContain(
+      '选中后即可导出',
+    );
+  });
   it('关期明确解释限制而不新增解锁按钮', () => {
     const html = render({}, { period_status: 'closed' });
     expect(html).toContain('期间已关闭');

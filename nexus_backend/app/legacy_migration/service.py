@@ -624,12 +624,16 @@ class LegacyMigrationService:
             metadata = self.storage.clone(LegacyOriginalStore).put(filename, data)
             try:
                 inspected = inspect_file(metadata["filename"], data, profile)
-                summary = self._sheet_summary(inspected,project,category)
-                inspected = {
-                    k: v
-                    for k, v in inspected.items()
-                    if k not in {"rows", "positions", "raw", "package"}
-                } | {"samples": inspected.get("rows", [])[:5]} | summary
+                summary = self._sheet_summary(inspected, project, category)
+                inspected = (
+                    {
+                        k: v
+                        for k, v in inspected.items()
+                        if k not in {"rows", "positions", "raw", "package"}
+                    }
+                    | {"samples": inspected.get("rows", [])[:5]}
+                    | summary
+                )
             except Exception:
                 self.storage.discard(metadata)
                 raise
@@ -904,56 +908,64 @@ class LegacyMigrationService:
         """Only analyze supplied bytes. Never create an archive or a voucher here."""
         from .normalization import inspect_file
         from .tplus_sheet import analyze
+
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, book_id, "edit")
             period = book["period"]
         if not filename or not filename.lower().endswith(".xlsx"):
             raise AccountingError("请选择 T+ 填制凭证 Excel 工作簿（.xlsx）", 422)
-        check=analyze(inspect_file(filename,data),period,period)
-        targets=[]
+        check = analyze(inspect_file(filename, data), period, period)
+        targets = []
         with self.db.transaction(actor=actor) as conn:
             current = self.access.book(conn, actor, book_id, "edit")
             if current["company_id"] != book["company_id"] or current["period"] != period:
-                raise AccountingError("账套范围变化，请重新选择",409)
-            candidates=conn.execute(
+                raise AccountingError("账套范围变化，请重新选择", 409)
+            candidates = conn.execute(
                 "SELECT p.id,p.book_id,p.version,p.external_book_id,p.cutover_date FROM migration_projects p "
                 "JOIN ledger_periods l ON l.ledger_id=p.ledger_id AND l.company_id=p.company_id AND l.firm_id=p.firm_id "
                 "WHERE l.book_id=? AND p.firm_id=? AND p.company_id=? AND p.status='collecting' "
                 "AND p.source_product='chanjet_tplus' AND substr(p.history_start,1,7)<=? AND substr(p.history_end,1,7)>=? "
                 "ORDER BY p.updated_at DESC,p.id LIMIT 64",
-                (book_id,actor.firm_id,current["company_id"],period,period),
+                (book_id, actor.firm_id, current["company_id"], period, period),
             ).fetchall()
             for row in candidates:
                 try:
-                    _,_,rights=self._project(conn,actor,row["book_id"],row["id"],"manage")
+                    _, _, rights = self._project(conn, actor, row["book_id"], row["id"], "manage")
                 except AccountingError as err:
-                    if err.status in (403,404):
+                    if err.status in (403, 404):
                         continue
                     raise
                 if rights["upload"]:
                     targets.append(dict(row))
-        return {"check":check,"targets":targets}
+        return {"check": check, "targets": targets}
 
     @staticmethod
     def _sheet_summary(table, project, category):
         from .tplus_sheet import analyze, recognized
-        if category=="vouchers" and recognized(table):
-            return {"voucher_check": analyze(table,project["history_start"][:7],project["history_end"][:7])}
+
+        if category == "vouchers" and recognized(table):
+            return {
+                "voucher_check": analyze(
+                    table, project["history_start"][:7], project["history_end"][:7]
+                )
+            }
         return {}
 
     def inspection(self, actor, book_id, project_id, file_id):
         from .normalization import inspect_file
 
         with self.db.transaction(actor=actor) as conn:
-            project,_,_=self._project(conn,actor,book_id,project_id)
+            project, _, _ = self._project(conn, actor, book_id, project_id)
             row = self._file(conn, actor, book_id, project_id, file_id)
             data = self._read_blob(row)
         if row["category"] == "attachment":
             return {"headers": [], "samples": [], "format": "attachment"}
         value = inspect_file(row["filename"], data, json.loads(row["mapping_json"]))
-        return {
-            k: v for k, v in value.items() if k not in {"rows", "positions", "raw", "package"}
-        } | {"samples": value.get("rows", [])[:5]} | self._sheet_summary(value,project,row["category"])
+        return (
+            {k: v for k, v in value.items() if k not in {"rows", "positions", "raw", "package"}}
+            | {"samples": value.get("rows", [])[:5]}
+            | self._sheet_summary(value, project, row["category"])
+        )
 
     def enqueue(self, actor, book_id, project_id, phase, body):
         if phase not in {"parse", "validate"}:

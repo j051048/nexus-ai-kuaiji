@@ -618,6 +618,15 @@ export function WorkspaceRouteContent({
             }
             setRouteView(view);
           }}
+          onOpenFrozen={(id) => {
+            if (navigationLocked || !id || id !== workBook || workPerspective !== 'archive') return;
+            progress.clearTrail();
+            setBookId(id);
+            focusBookRef.current = id;
+            setListTab('exports');
+            setRouteView('accounting');
+            void initialize(undefined, id);
+          }}
           initialBook={workBook}
           bankTask={intakeTarget}
           onClearBankTask={() => navigate('workbench')}

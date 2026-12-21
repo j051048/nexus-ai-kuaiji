@@ -18,7 +18,7 @@ import { IntelligencePanel } from './IntelligencePanel';
 import { BankDuplicatePanel } from './BankDuplicatePanel';
 import { SourceHistoryPanel } from './SourceHistoryPanel';
 import { WorkflowGuide } from './WorkflowGuide';
-import { reviewGuidance } from './review-guidance';
+import { exportNext, reviewGuidance } from './review-guidance';
 import { FormalEntries } from './FormalEntries';
 import { ClaimPreparation, ReviewResponsibility } from './ReviewResponsibility';
 import { canApproveResponsibility, canRecheck, parseReviewResponsibility } from './review-policy';
@@ -152,6 +152,7 @@ export function Reviewer({
           canReview: detail.book.permissions.review && eligibleReview,
           canOpenCase: !locked && detail.book.permissions.review,
           canExport: detail.book.permissions.export,
+          canPrepareExport: detail.book.permissions.review,
           periodClosed: detail.book.period_status === 'closed',
           dirty,
           balanced,
@@ -491,8 +492,14 @@ export function Reviewer({
               {draft.source_inactive
                 ? '此来源已被替代或隔离，历史凭据保留供追溯。'
                 : draft.status === 'exported'
-                  ? '此凭证已导出，修改入口已锁定。'
-                  : '此凭证已审核，选中后即可导出。'}
+                  ? detail.book.permissions.review !== detail.book.permissions.export
+                    ? '已生成导出记录，不代表已下载或已收到外部回执。'
+                    : '此凭证已导出，修改入口已锁定。'
+                  : detail.book.period_status === 'closed'
+                    ? '期间已关闭，不能新导出。'
+                    : detail.book.permissions.review && detail.book.permissions.export
+                      ? '此凭证已审核，选中后即可导出。'
+                      : exportNext(detail.book.permissions.review, detail.book.permissions.export)}
               <span>如需更正，请在后续调整流程中处理。</span>
             </p>
           </div>

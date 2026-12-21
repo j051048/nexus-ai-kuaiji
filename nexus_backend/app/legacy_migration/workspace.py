@@ -98,11 +98,16 @@ def workspace_branch(db, actor):
     # Project an active original. Replacements and revocations take effect on read.
     unconfirmed = (
         "COALESCE(f.mapping_json::jsonb->>'confirmed','false')<>'true'"
-        if db.is_postgres else "COALESCE(json_extract(f.mapping_json,'$.confirmed'),0)<>1"
+        if db.is_postgres
+        else "COALESCE(json_extract(f.mapping_json,'$.confirmed'),0)<>1"
     )
-    pending = ("(SELECT f.id FROM migration_files f WHERE " + files
-        + " AND f.category='vouchers' AND lower(f.filename) LIKE '%.xlsx' AND " + unconfirmed
-        + " ORDER BY f.created_at DESC,f.id DESC LIMIT 1)")
+    pending = (
+        "(SELECT f.id FROM migration_files f WHERE "
+        + files
+        + " AND f.category='vouchers' AND substr(lower(f.filename),length(f.filename)-4,5)='.xlsx' AND "
+        + unconfirmed
+        + " ORDER BY f.created_at DESC,f.id DESC LIMIT 1)"
+    )
     sql = (
         """SELECT 'migration' AS kind,m.id AS ref,m.company_id AS company_id,m.book_id AS book_id,
       NULL AS event_id,NULL AS draft_id,CASE WHEN m.can_manage=1 AND m.status='collecting' THEN m.pending_file END AS batch_id,
@@ -124,7 +129,9 @@ def workspace_branch(db, actor):
         WHEN m.status='processing' THEN '查看后台进度'
         WHEN m.status='ready' THEN '查看验收进度' ELSE '查看迁移进度' END AS action_label,
       CASE WHEN m.status='processing' AND NOT(m.can_manage=1 AND (m.has_failed_job=1 OR m.parse_complete_idle=1)) THEN '后台迁移任务' WHEN m.status='ready' THEN '独立复核会计' WHEN m.status='accepted' THEN '账套负责人' ELSE '资料经办会计' END AS responsible
-      FROM (SELECT p.*,q.status AS period_status,""" + pending + """ AS pending_file,
+      FROM (SELECT p.*,q.status AS period_status,"""
+        + pending
+        + """ AS pending_file,
         CASE WHEN """
         + manage
         + """ THEN 1 ELSE 0 END AS can_manage,
