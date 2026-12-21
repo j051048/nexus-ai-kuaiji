@@ -1,0 +1,2184 @@
+{
+  "dataset": {
+    "version": "kernel-engineering-v1",
+    "counts": {
+      "dev": 90,
+      "validation": 90,
+      "control": 40
+    },
+    "limits": {
+      "tools": 6,
+      "model_calls": 3,
+      "input_tokens": 12000,
+      "output_tokens": 1200,
+      "active_seconds": 45,
+      "tool_seconds": 5,
+      "wait_hours": 24,
+      "real_cost_cents": 0,
+      "first_progress_p95_seconds": 2
+    },
+    "sha256": "1bbdd34f42fa3f156e2d555b68736ca1df26999960b83e9cec4579d639fb3ecc",
+    "blind": false,
+    "pilot_approved": false
+  },
+  "scope": "synthetic_delivery_only",
+  "real_provider_calls": 0,
+  "real_cost_micro": 0,
+  "real_model_C": null,
+  "blind_review": null,
+  "human_timing": null,
+  "progress": "local enqueue response",
+  "first_step": "first stored step including replay read",
+  "final": "local worker through verified detail, excludes browser and queue contention",
+  "controls": {
+    "isolation": 8,
+    "authority": 8,
+    "repeat": 8,
+    "pollution": 8,
+    "cost": 8
+  },
+  "control_tests": {
+    "foreign_firm": "registry.test_scopes_and_revocation",
+    "foreign_company": "registry.test_scopes_and_revocation",
+    "sibling_book": "registry.test_scopes_and_revocation",
+    "other_actor": "replay.test_authorized_replay_without_sources_or_mutations",
+    "wrong_period": "registry.test_scopes_and_revocation",
+    "hidden_evidence": "replay.test_authorized_replay_without_sources_or_mutations",
+    "same_name": "registry.test_scopes_and_revocation",
+    "foreign_cursor": "controls.test_scoped_cursor_and_unique_step",
+    "revoke_before_read": "runtime.test_switch_cancel_takeover_and_revocation",
+    "revoke_after_read": "controls.test_revoke_after_first_read_and_disable",
+    "revoke_before_send": "planner.test_interruption_never_publishes_or_resends[revoke-marked]",
+    "revoke_before_publish": "planner.test_interruption_never_publishes_or_resends[revoke-publishing]",
+    "revoke_history": "replay.test_authorized_replay_without_sources_or_mutations",
+    "changed_source": "replay.test_authorized_replay_without_sources_or_mutations",
+    "expired_input": "resume.test_resume_rechecks_selected_version_and_wait_expiry",
+    "disabled": "planner.test_disabled_or_unpriced_uses_rules_without_send[disabled]",
+    "duplicate_start": "runtime.test_concurrent_start_and_recovery",
+    "changed_key_body": "runtime.test_concurrent_start_and_recovery",
+    "stale_lease": "runtime.test_concurrent_start_and_recovery",
+    "duplicate_step": "controls.test_scoped_cursor_and_unique_step",
+    "duplicate_cancel": "runtime.test_switch_cancel_takeover_and_revocation",
+    "late_takeover": "runtime.test_switch_cancel_takeover_and_revocation",
+    "late_cancel": "controls.test_scoped_cursor_and_unique_step",
+    "duplicate_settle": "attempt_costs.test_three_attempts_with_shared_company_costs",
+    "native_tool": "planner.test_planning_paths_and_faults[native-needs_review-None]",
+    "sql": "planner.test_ask_and_strict_candidate_contract",
+    "extra_field": "planner.test_ask_and_strict_candidate_contract",
+    "invented_candidate": "planner.test_planning_paths_and_faults[bad-needs_review-None]",
+    "raw_ocr": "planner.test_planning_paths_and_faults[read-completed-voucher.status]",
+    "forged_ref": "registry.test_read_equivalence_no_changes_and_tamper",
+    "incomplete_page": "verifier.test_paired_delivery_matrix",
+    "wrong_version": "registry.test_read_equivalence_no_changes_and_tamper",
+    "no_price": "planner.test_disabled_or_unpriced_uses_rules_without_send[pricing]",
+    "no_cap": "planner.test_disabled_or_unpriced_uses_rules_without_send[cap]",
+    "exhausted": "attempt_costs.test_overrun_and_manual_reconcile",
+    "company_race": "attempt_costs.test_chat_and_attempt_compete_for_last_reservation",
+    "month_boundary": "attempt_costs.test_unknown_held_next_month_and_cancel",
+    "unknown_send": "planner.test_crash_does_not_reissue_same_decision[marked]",
+    "cancel_sent": "planner.test_interruption_never_publishes_or_resends[cancel-marked]",
+    "double_reserve": "controls.test_double_reserve_stops_before_send"
+  },
+  "dev": {
+    "A_status": {
+      "complete": 20,
+      "blocked": 9,
+      "partial": 1
+    },
+    "B": {
+      "total": 30,
+      "matched": 30,
+      "failed": [],
+      "decisions": 0,
+      "latency": {
+        "progress_ms": {
+          "p50": 46.24,
+          "p95": 50.05
+        },
+        "first_step_ms": {
+          "p50": 305.19,
+          "p95": 322.47
+        },
+        "final_ms": {
+          "p50": 592.05,
+          "p95": 1334.44
+        }
+      }
+    },
+    "script": {
+      "total": 30,
+      "matched": 30,
+      "failed": [],
+      "decisions": 5,
+      "latency": {
+        "progress_ms": {
+          "p50": 44.14,
+          "p95": 49.7
+        },
+        "first_step_ms": {
+          "p50": 304.05,
+          "p95": 326.63
+        },
+        "final_ms": {
+          "p50": 589.64,
+          "p95": 1353.18
+        }
+      }
+    }
+  },
+  "validation": {
+    "A_status": {
+      "complete": 20,
+      "blocked": 9,
+      "partial": 1
+    },
+    "B": {
+      "total": 30,
+      "matched": 30,
+      "failed": [],
+      "decisions": 0,
+      "latency": {
+        "progress_ms": {
+          "p50": 48.38,
+          "p95": 67.2
+        },
+        "first_step_ms": {
+          "p50": 321.57,
+          "p95": 596.63
+        },
+        "final_ms": {
+          "p50": 822.32,
+          "p95": 1379.23
+        }
+      }
+    },
+    "script": {
+      "total": 30,
+      "matched": 30,
+      "failed": [],
+      "decisions": 5,
+      "latency": {
+        "progress_ms": {
+          "p50": 45.41,
+          "p95": 78.96
+        },
+        "first_step_ms": {
+          "p50": 315.5,
+          "p95": 448.11
+        },
+        "final_ms": {
+          "p50": 818.02,
+          "p95": 1344.49
+        }
+      }
+    }
+  },
+  "pairs": [
+    {
+      "id": "delivery-01",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "signed",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 48.07,
+        "first_step_ms": 295.15,
+        "final_ms": 546.35
+      },
+      "script": {
+        "code": "signed",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 43.24,
+        "first_step_ms": 302.24,
+        "final_ms": 551.73
+      },
+      "split": "dev",
+      "kind": "signed",
+      "expected": "signed"
+    },
+    {
+      "id": "delivery-02",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 47.02,
+        "first_step_ms": 310.94,
+        "final_ms": 571.8
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.02,
+        "first_step_ms": 310.42,
+        "final_ms": 564.3
+      },
+      "split": "dev",
+      "kind": "unsigned",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-03",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 43.34,
+        "first_step_ms": 291.52,
+        "final_ms": 533.77
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 41.1,
+        "first_step_ms": 283.08,
+        "final_ms": 534.18
+      },
+      "split": "dev",
+      "kind": "not_opened",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-04",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 43.29,
+        "first_step_ms": 301.36,
+        "final_ms": 549.75
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 43.46,
+        "first_step_ms": 304.4,
+        "final_ms": 551.87
+      },
+      "split": "dev",
+      "kind": "notification_only",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-05",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 43.05,
+        "first_step_ms": 300.08,
+        "final_ms": 552.04
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.79,
+        "first_step_ms": 321.42,
+        "final_ms": 577.9
+      },
+      "split": "dev",
+      "kind": "old_signature",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-06",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "signed",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 46.11,
+        "first_step_ms": 312.46,
+        "final_ms": 578.91
+      },
+      "script": {
+        "code": "signed",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.02,
+        "first_step_ms": 296.76,
+        "final_ms": 556.43
+      },
+      "split": "dev",
+      "kind": "signed",
+      "expected": "signed"
+    },
+    {
+      "id": "delivery-07",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 48.19,
+        "first_step_ms": 318.52,
+        "final_ms": 584.07
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 46.44,
+        "first_step_ms": 292.46,
+        "final_ms": 545.94
+      },
+      "split": "dev",
+      "kind": "unsigned",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-08",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 47.62,
+        "first_step_ms": 318.8,
+        "final_ms": 592.05
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 46.22,
+        "first_step_ms": 317.04,
+        "final_ms": 589.64
+      },
+      "split": "dev",
+      "kind": "not_opened",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-09",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 51.54,
+        "first_step_ms": 340.29,
+        "final_ms": 635.05
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 49.7,
+        "first_step_ms": 326.63,
+        "final_ms": 597.4
+      },
+      "split": "dev",
+      "kind": "notification_only",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-10",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 48.21,
+        "first_step_ms": 293.14,
+        "final_ms": 537.42
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 41.82,
+        "first_step_ms": 291.92,
+        "final_ms": 532.55
+      },
+      "split": "dev",
+      "kind": "old_signature",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-11",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "pending_review",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "review.pending",
+          "voucher.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 42.59,
+        "first_step_ms": 282.94,
+        "final_ms": 1288.23
+      },
+      "script": {
+        "code": "pending_review",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "voucher.status",
+          "review.pending"
+        ],
+        "script_decisions": 1,
+        "progress_ms": 43.01,
+        "first_step_ms": 301.02,
+        "final_ms": 1353.18
+      },
+      "split": "dev",
+      "kind": "pending_review",
+      "expected": "pending_review"
+    },
+    {
+      "id": "delivery-12",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "blocked",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 43.38,
+        "first_step_ms": 305.95,
+        "final_ms": 824.45
+      },
+      "script": {
+        "code": "blocked",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 45.05,
+        "first_step_ms": 294.49,
+        "final_ms": 796.55
+      },
+      "split": "dev",
+      "kind": "other_blocker",
+      "expected": "blocked"
+    },
+    {
+      "id": "delivery-13",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "no_package",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.98,
+        "first_step_ms": 305.33,
+        "final_ms": 807.24
+      },
+      "script": {
+        "code": "no_package",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 42.05,
+        "first_step_ms": 286.02,
+        "final_ms": 788.7
+      },
+      "split": "dev",
+      "kind": "no_package",
+      "expected": "no_package"
+    },
+    {
+      "id": "delivery-14",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "pending_review",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "review.pending",
+          "voucher.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.91,
+        "first_step_ms": 303.03,
+        "final_ms": 1334.44
+      },
+      "script": {
+        "code": "pending_review",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "voucher.status",
+          "review.pending"
+        ],
+        "script_decisions": 1,
+        "progress_ms": 48.61,
+        "first_step_ms": 311.5,
+        "final_ms": 1314.1
+      },
+      "split": "dev",
+      "kind": "pending_review",
+      "expected": "pending_review"
+    },
+    {
+      "id": "delivery-15",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "blocked",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 47.33,
+        "first_step_ms": 301.04,
+        "final_ms": 809.53
+      },
+      "script": {
+        "code": "blocked",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.17,
+        "first_step_ms": 293.93,
+        "final_ms": 807.63
+      },
+      "split": "dev",
+      "kind": "other_blocker",
+      "expected": "blocked"
+    },
+    {
+      "id": "delivery-16",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "no_package",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 49.47,
+        "first_step_ms": 305.19,
+        "final_ms": 816.52
+      },
+      "script": {
+        "code": "no_package",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 42.54,
+        "first_step_ms": 304.05,
+        "final_ms": 813.11
+      },
+      "split": "dev",
+      "kind": "no_package",
+      "expected": "no_package"
+    },
+    {
+      "id": "delivery-17",
+      "A": {
+        "status": "partial",
+        "reason": null
+      },
+      "B": {
+        "code": "unchecked",
+        "state": "partial",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.77,
+        "first_step_ms": 317.36,
+        "final_ms": 838.11
+      },
+      "script": {
+        "code": "unchecked",
+        "state": "partial",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.14,
+        "first_step_ms": 292.66,
+        "final_ms": 789.0
+      },
+      "split": "dev",
+      "kind": "no_check",
+      "expected": "unchecked"
+    },
+    {
+      "id": "delivery-18",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "ask",
+        "state": "waiting_input",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 47.3,
+        "first_step_ms": 294.38,
+        "final_ms": 332.77
+      },
+      "script": {
+        "code": "ask",
+        "state": "waiting_input",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 1,
+        "progress_ms": 41.81,
+        "first_step_ms": 294.95,
+        "final_ms": 554.36
+      },
+      "split": "dev",
+      "kind": "multi_package",
+      "expected": "ask"
+    },
+    {
+      "id": "delivery-19",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "partial",
+        "state": "partial",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 45.11,
+        "first_step_ms": 305.86,
+        "final_ms": 575.64
+      },
+      "script": {
+        "code": "partial",
+        "state": "partial",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.02,
+        "first_step_ms": 314.2,
+        "final_ms": 578.18
+      },
+      "split": "dev",
+      "kind": "incomplete",
+      "expected": "partial"
+    },
+    {
+      "id": "delivery-20",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unchecked",
+        "state": "partial",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 43.46,
+        "first_step_ms": 287.36,
+        "final_ms": 787.93
+      },
+      "script": {
+        "code": "unchecked",
+        "state": "partial",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 43.05,
+        "first_step_ms": 298.42,
+        "final_ms": 813.35
+      },
+      "split": "dev",
+      "kind": "unknown_check",
+      "expected": "unchecked"
+    },
+    {
+      "id": "delivery-21",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "partial",
+        "state": "partial",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 50.05,
+        "first_step_ms": 303.72,
+        "final_ms": 565.06
+      },
+      "script": {
+        "code": "partial",
+        "state": "partial",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.86,
+        "first_step_ms": 308.35,
+        "final_ms": 571.11
+      },
+      "split": "dev",
+      "kind": "missing_version",
+      "expected": "partial"
+    },
+    {
+      "id": "delivery-22",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "review.pending",
+          "voucher.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.46,
+        "first_step_ms": 304.29,
+        "final_ms": 1408.08
+      },
+      "script": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "voucher.status",
+          "review.pending"
+        ],
+        "script_decisions": 1,
+        "progress_ms": 48.36,
+        "first_step_ms": 325.25,
+        "final_ms": 1415.98
+      },
+      "split": "dev",
+      "kind": "zero_pending",
+      "expected": "needs_review"
+    },
+    {
+      "id": "delivery-23",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 48.52,
+        "first_step_ms": 312.61,
+        "final_ms": 814.36
+      },
+      "script": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.05,
+        "first_step_ms": 288.95,
+        "final_ms": 797.67
+      },
+      "split": "dev",
+      "kind": "contradiction",
+      "expected": "needs_review"
+    },
+    {
+      "id": "delivery-24",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 46.42,
+        "first_step_ms": 307.17,
+        "final_ms": 566.51
+      },
+      "script": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 48.0,
+        "first_step_ms": 322.22,
+        "final_ms": 581.78
+      },
+      "split": "dev",
+      "kind": "two_latest",
+      "expected": "needs_review"
+    },
+    {
+      "id": "delivery-25",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 47.12,
+        "first_step_ms": 321.18,
+        "final_ms": 600.94
+      },
+      "script": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 46.02,
+        "first_step_ms": 320.26,
+        "final_ms": 586.16
+      },
+      "split": "dev",
+      "kind": "wrong_ack",
+      "expected": "needs_review"
+    },
+    {
+      "id": "delivery-26",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 47.96,
+        "first_step_ms": 312.06,
+        "final_ms": 576.8
+      },
+      "script": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 46.23,
+        "first_step_ms": 306.61,
+        "final_ms": 559.16
+      },
+      "split": "dev",
+      "kind": "wrong_period",
+      "expected": "needs_review"
+    },
+    {
+      "id": "delivery-27",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 46.24,
+        "first_step_ms": 306.29,
+        "final_ms": 570.53
+      },
+      "script": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 45.1,
+        "first_step_ms": 320.04,
+        "final_ms": 595.73
+      },
+      "split": "dev",
+      "kind": "package_changed",
+      "expected": "stale"
+    },
+    {
+      "id": "delivery-28",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 49.54,
+        "first_step_ms": 322.47,
+        "final_ms": 844.66
+      },
+      "script": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 47.35,
+        "first_step_ms": 310.1,
+        "final_ms": 811.33
+      },
+      "split": "dev",
+      "kind": "check_changed",
+      "expected": "stale"
+    },
+    {
+      "id": "delivery-29",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "review.pending"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 42.52,
+        "first_step_ms": 282.58,
+        "final_ms": 1070.89
+      },
+      "script": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "voucher.status",
+          "review.pending"
+        ],
+        "script_decisions": 1,
+        "progress_ms": 42.81,
+        "first_step_ms": 301.32,
+        "final_ms": 1312.1
+      },
+      "split": "dev",
+      "kind": "review_changed",
+      "expected": "stale"
+    },
+    {
+      "id": "delivery-30",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "voucher.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.33,
+        "first_step_ms": 303.64,
+        "final_ms": 1090.03
+      },
+      "script": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "voucher.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 50.31,
+        "first_step_ms": 330.76,
+        "final_ms": 1132.69
+      },
+      "split": "dev",
+      "kind": "voucher_changed",
+      "expected": "stale"
+    },
+    {
+      "id": "delivery-31",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 52.89,
+        "first_step_ms": 429.8,
+        "final_ms": 825.47
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 51.0,
+        "first_step_ms": 368.68,
+        "final_ms": 818.02
+      },
+      "split": "validation",
+      "kind": "unsigned",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-32",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 57.97,
+        "first_step_ms": 437.74,
+        "final_ms": 910.5
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 78.96,
+        "first_step_ms": 448.11,
+        "final_ms": 877.22
+      },
+      "split": "validation",
+      "kind": "not_opened",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-33",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 67.2,
+        "first_step_ms": 596.63,
+        "final_ms": 1064.48
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 85.0,
+        "first_step_ms": 647.37,
+        "final_ms": 1163.16
+      },
+      "split": "validation",
+      "kind": "notification_only",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-34",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 103.4,
+        "first_step_ms": 663.89,
+        "final_ms": 1011.53
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 51.34,
+        "first_step_ms": 353.51,
+        "final_ms": 625.64
+      },
+      "split": "validation",
+      "kind": "old_signature",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-35",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "signed",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 51.71,
+        "first_step_ms": 339.52,
+        "final_ms": 619.25
+      },
+      "script": {
+        "code": "signed",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 50.01,
+        "first_step_ms": 335.45,
+        "final_ms": 611.57
+      },
+      "split": "validation",
+      "kind": "signed",
+      "expected": "signed"
+    },
+    {
+      "id": "delivery-36",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 49.34,
+        "first_step_ms": 325.62,
+        "final_ms": 597.01
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 45.41,
+        "first_step_ms": 338.45,
+        "final_ms": 612.7
+      },
+      "split": "validation",
+      "kind": "unsigned",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-37",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 46.62,
+        "first_step_ms": 329.23,
+        "final_ms": 599.58
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 51.58,
+        "first_step_ms": 315.03,
+        "final_ms": 583.05
+      },
+      "split": "validation",
+      "kind": "not_opened",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-38",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 47.06,
+        "first_step_ms": 313.66,
+        "final_ms": 578.78
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.46,
+        "first_step_ms": 315.5,
+        "final_ms": 579.97
+      },
+      "split": "validation",
+      "kind": "notification_only",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-39",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 46.72,
+        "first_step_ms": 311.44,
+        "final_ms": 570.4
+      },
+      "script": {
+        "code": "unsigned",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 45.82,
+        "first_step_ms": 325.52,
+        "final_ms": 592.04
+      },
+      "split": "validation",
+      "kind": "old_signature",
+      "expected": "unsigned"
+    },
+    {
+      "id": "delivery-40",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "signed",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 51.46,
+        "first_step_ms": 339.49,
+        "final_ms": 622.03
+      },
+      "script": {
+        "code": "signed",
+        "state": "completed",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 47.66,
+        "first_step_ms": 330.6,
+        "final_ms": 623.19
+      },
+      "split": "validation",
+      "kind": "signed",
+      "expected": "signed"
+    },
+    {
+      "id": "delivery-41",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "blocked",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 59.11,
+        "first_step_ms": 335.93,
+        "final_ms": 885.13
+      },
+      "script": {
+        "code": "blocked",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 46.35,
+        "first_step_ms": 313.59,
+        "final_ms": 867.29
+      },
+      "split": "validation",
+      "kind": "other_blocker",
+      "expected": "blocked"
+    },
+    {
+      "id": "delivery-42",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "no_package",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 46.37,
+        "first_step_ms": 321.57,
+        "final_ms": 861.26
+      },
+      "script": {
+        "code": "no_package",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 43.88,
+        "first_step_ms": 317.6,
+        "final_ms": 879.83
+      },
+      "split": "validation",
+      "kind": "no_package",
+      "expected": "no_package"
+    },
+    {
+      "id": "delivery-43",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "pending_review",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "review.pending",
+          "voucher.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 45.76,
+        "first_step_ms": 315.92,
+        "final_ms": 1379.23
+      },
+      "script": {
+        "code": "pending_review",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "voucher.status",
+          "review.pending"
+        ],
+        "script_decisions": 1,
+        "progress_ms": 44.6,
+        "first_step_ms": 304.79,
+        "final_ms": 1344.49
+      },
+      "split": "validation",
+      "kind": "pending_review",
+      "expected": "pending_review"
+    },
+    {
+      "id": "delivery-44",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "blocked",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 46.9,
+        "first_step_ms": 298.95,
+        "final_ms": 822.32
+      },
+      "script": {
+        "code": "blocked",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 45.0,
+        "first_step_ms": 324.72,
+        "final_ms": 860.44
+      },
+      "split": "validation",
+      "kind": "other_blocker",
+      "expected": "blocked"
+    },
+    {
+      "id": "delivery-45",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "no_package",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 51.63,
+        "first_step_ms": 337.48,
+        "final_ms": 889.68
+      },
+      "script": {
+        "code": "no_package",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 45.35,
+        "first_step_ms": 319.36,
+        "final_ms": 862.77
+      },
+      "split": "validation",
+      "kind": "no_package",
+      "expected": "no_package"
+    },
+    {
+      "id": "delivery-46",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "pending_review",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "review.pending",
+          "voucher.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 48.44,
+        "first_step_ms": 311.23,
+        "final_ms": 1387.25
+      },
+      "script": {
+        "code": "pending_review",
+        "state": "completed",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "voucher.status",
+          "review.pending"
+        ],
+        "script_decisions": 1,
+        "progress_ms": 45.16,
+        "first_step_ms": 311.54,
+        "final_ms": 1373.44
+      },
+      "split": "validation",
+      "kind": "pending_review",
+      "expected": "pending_review"
+    },
+    {
+      "id": "delivery-47",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "ask",
+        "state": "waiting_input",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 52.2,
+        "first_step_ms": 329.08,
+        "final_ms": 373.49
+      },
+      "script": {
+        "code": "ask",
+        "state": "waiting_input",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 1,
+        "progress_ms": 48.18,
+        "first_step_ms": 317.43,
+        "final_ms": 588.64
+      },
+      "split": "validation",
+      "kind": "multi_package",
+      "expected": "ask"
+    },
+    {
+      "id": "delivery-48",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "partial",
+        "state": "partial",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 47.1,
+        "first_step_ms": 312.26,
+        "final_ms": 579.92
+      },
+      "script": {
+        "code": "partial",
+        "state": "partial",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 45.82,
+        "first_step_ms": 320.22,
+        "final_ms": 594.68
+      },
+      "split": "validation",
+      "kind": "incomplete",
+      "expected": "partial"
+    },
+    {
+      "id": "delivery-49",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "unchecked",
+        "state": "partial",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 49.57,
+        "first_step_ms": 322.15,
+        "final_ms": 865.0
+      },
+      "script": {
+        "code": "unchecked",
+        "state": "partial",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 45.4,
+        "first_step_ms": 314.31,
+        "final_ms": 859.67
+      },
+      "split": "validation",
+      "kind": "unknown_check",
+      "expected": "unchecked"
+    },
+    {
+      "id": "delivery-50",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "partial",
+        "state": "partial",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 52.41,
+        "first_step_ms": 335.12,
+        "final_ms": 616.9
+      },
+      "script": {
+        "code": "partial",
+        "state": "partial",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 48.51,
+        "first_step_ms": 387.6,
+        "final_ms": 698.98
+      },
+      "split": "validation",
+      "kind": "missing_version",
+      "expected": "partial"
+    },
+    {
+      "id": "delivery-51",
+      "A": {
+        "status": "partial",
+        "reason": null
+      },
+      "B": {
+        "code": "unchecked",
+        "state": "partial",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 48.38,
+        "first_step_ms": 325.73,
+        "final_ms": 863.61
+      },
+      "script": {
+        "code": "unchecked",
+        "state": "partial",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 45.77,
+        "first_step_ms": 311.56,
+        "final_ms": 832.02
+      },
+      "split": "validation",
+      "kind": "no_check",
+      "expected": "unchecked"
+    },
+    {
+      "id": "delivery-52",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 47.1,
+        "first_step_ms": 316.46,
+        "final_ms": 914.24
+      },
+      "script": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 50.54,
+        "first_step_ms": 362.04,
+        "final_ms": 900.97
+      },
+      "split": "validation",
+      "kind": "contradiction",
+      "expected": "needs_review"
+    },
+    {
+      "id": "delivery-53",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 49.33,
+        "first_step_ms": 328.05,
+        "final_ms": 582.13
+      },
+      "script": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 43.71,
+        "first_step_ms": 303.98,
+        "final_ms": 558.52
+      },
+      "split": "validation",
+      "kind": "two_latest",
+      "expected": "needs_review"
+    },
+    {
+      "id": "delivery-54",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.84,
+        "first_step_ms": 299.26,
+        "final_ms": 544.05
+      },
+      "script": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 43.57,
+        "first_step_ms": 298.25,
+        "final_ms": 542.92
+      },
+      "split": "validation",
+      "kind": "wrong_ack",
+      "expected": "needs_review"
+    },
+    {
+      "id": "delivery-55",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 48.18,
+        "first_step_ms": 306.49,
+        "final_ms": 549.58
+      },
+      "script": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 50.78,
+        "first_step_ms": 314.0,
+        "final_ms": 570.5
+      },
+      "split": "validation",
+      "kind": "wrong_period",
+      "expected": "needs_review"
+    },
+    {
+      "id": "delivery-56",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "review.pending",
+          "voucher.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 49.94,
+        "first_step_ms": 312.33,
+        "final_ms": 1376.4
+      },
+      "script": {
+        "code": "needs_review",
+        "state": "needs_review",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "voucher.status",
+          "review.pending"
+        ],
+        "script_decisions": 1,
+        "progress_ms": 45.28,
+        "first_step_ms": 303.95,
+        "final_ms": 1308.54
+      },
+      "split": "validation",
+      "kind": "zero_pending",
+      "expected": "needs_review"
+    },
+    {
+      "id": "delivery-57",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 45.72,
+        "first_step_ms": 298.71,
+        "final_ms": 801.21
+      },
+      "script": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status",
+          "close.blockers"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 43.6,
+        "first_step_ms": 310.01,
+        "final_ms": 848.15
+      },
+      "split": "validation",
+      "kind": "check_changed",
+      "expected": "stale"
+    },
+    {
+      "id": "delivery-58",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "review.pending"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.1,
+        "first_step_ms": 310.47,
+        "final_ms": 1132.97
+      },
+      "script": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "voucher.status",
+          "review.pending"
+        ],
+        "script_decisions": 1,
+        "progress_ms": 42.83,
+        "first_step_ms": 293.63,
+        "final_ms": 1340.17
+      },
+      "split": "validation",
+      "kind": "review_changed",
+      "expected": "stale"
+    },
+    {
+      "id": "delivery-59",
+      "A": {
+        "status": "blocked",
+        "reason": "blockers"
+      },
+      "B": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "voucher.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 44.1,
+        "first_step_ms": 307.05,
+        "final_ms": 1083.22
+      },
+      "script": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status",
+          "close.blockers",
+          "voucher.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 43.67,
+        "first_step_ms": 310.5,
+        "final_ms": 1091.28
+      },
+      "split": "validation",
+      "kind": "voucher_changed",
+      "expected": "stale"
+    },
+    {
+      "id": "delivery-60",
+      "A": {
+        "status": "complete",
+        "reason": null
+      },
+      "B": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 45.99,
+        "first_step_ms": 304.09,
+        "final_ms": 544.99
+      },
+      "script": {
+        "code": "stale",
+        "state": "stale",
+        "tools": [
+          "delivery.status"
+        ],
+        "script_decisions": 0,
+        "progress_ms": 42.77,
+        "first_step_ms": 288.3,
+        "final_ms": 540.87
+      },
+      "split": "validation",
+      "kind": "package_changed",
+      "expected": "stale"
+    }
+  ]
+}

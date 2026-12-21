@@ -28,6 +28,8 @@ from ..automation.models import (
 )
 from ..automation.service import AutomationService, _NullIntelligence
 from ..b04_close.service import CloseService
+from ..agent_runtime.contracts import Effect, ToolSpec
+from ..agent_runtime.registry import register
 from ..exception_pool.service import ExceptionPoolService
 from ..tax_policy.qa import TaxPolicyQaService
 from . import investigation as business_investigation
@@ -126,6 +128,7 @@ class AgentOrchestratorService:
         self.model_gateway = model_gateway or ModelGateway()
         # Optional test/ops seam invoked at each investigation guard point.
         self._investigation_hook = None
+        self._legacy = self._legacy_registry()
 
     def _cost_summary(self):
         usage = self.model_gateway.usage()
@@ -907,34 +910,41 @@ class AgentOrchestratorService:
             }
 
     # ----------------------------------------------------------- task router
+    def _legacy_registry(self):
+        handlers = {
+            "document_classification": self._document_task,
+            "template_matching": self._document_task,
+            "bank_match": self._bank_task,
+            "expense_reconciliation": lambda a, b, t, p, r: self._run_expense(a, b, p),
+            "close_attribution": lambda a, b, t, p, r: self._run_close(a, b, p),
+            "tax_policy_qa": lambda a, b, t, p, r: self._run_tax_qa(a, b, p),
+        }
+        return register([
+            ToolSpec(tool["name"], tool["requires_capability"], Effect.LEGACY,
+                     handlers.get(tool["name"]), TASK_INPUT_MODEL[tool["name"]], dict,
+                     scenario="legacy")
+            for tool in tool_registry.TOOLS
+        ], Effect.LEGACY, TASK_TYPES)
+
     def _execute(self, actor, book, task_type, parsed, run_id):
+        spec = self._legacy.get(task_type)
+        if not spec:
+            raise AccountingError("不支持的 Agent 任务类型", 422)
         if getattr(parsed, "investigation", None) is not None:
             return business_investigation.investigate(self, actor, book, task_type, parsed, run_id)
-        if task_type == "document_classification":
-            request = DocumentClassificationRequest(
-                book_id=book["id"], idempotency_key=f"agent:{run_id}", **parsed.model_dump()
-            )
-            result = self.automation.run_document_classification(actor, request)
-            return self._outcome_from_automation(task_type, result)
-        if task_type == "template_matching":
-            request = DocumentClassificationRequest(
-                book_id=book["id"], idempotency_key=f"agent:{run_id}", **parsed.model_dump()
-            )
-            result = self.automation.run_document_classification(actor, request)
-            return self._outcome_from_automation(task_type, result)
-        if task_type == "bank_match":
-            result = self.automation.run_bank_match(
-                actor,
-                BankMatchRequest(book_id=book["id"], idempotency_key=f"agent:{run_id}"),
-            )
-            return self._outcome_from_automation(task_type, result)
-        if task_type == "expense_reconciliation":
-            return self._run_expense(actor, book, parsed)
-        if task_type == "close_attribution":
-            return self._run_close(actor, book, parsed)
-        if task_type == "tax_policy_qa":
-            return self._run_tax_qa(actor, book, parsed)
-        raise AccountingError("不支持的 Agent 任务类型", 422)
+        return spec.handler(actor, book, task_type, parsed, run_id)
+
+    def _document_task(self, actor, book, task_type, parsed, run_id):
+        request = DocumentClassificationRequest(
+            book_id=book["id"], idempotency_key=f"agent:{run_id}", **parsed.model_dump()
+        )
+        return self._outcome_from_automation(
+            task_type, self.automation.run_document_classification(actor, request)
+        )
+
+    def _bank_task(self, actor, book, task_type, parsed, run_id):
+        request = BankMatchRequest(book_id=book["id"], idempotency_key=f"agent:{run_id}")
+        return self._outcome_from_automation(task_type, self.automation.run_bank_match(actor, request))
 
     def _degraded_outcome(self, task_type, reason):
         reason = str(reason)[:1000]

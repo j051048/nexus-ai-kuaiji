@@ -100,6 +100,9 @@ class MeterService:
             (actor.firm_id, run["company_id"]),
         ).fetchone()
         enabled = bool(policy and policy["quota_enabled"])
+        kernel_id = run.get("kernel_attempt_id")
+        if kernel_id and (not enabled or run["kind"] != "chat" or kernel_id != run["id"]):
+            raise BudgetError("policy_invalid")
         reserve = (
             policy[
                 {
@@ -136,12 +139,13 @@ class MeterService:
         intake = bool(run.get("intake_id"))
         chat = run["kind"] == "chat"
         conn.execute(
-            "INSERT INTO model_costs(id,run_id,intake_run_id,chat_turn_id,firm_id,company_id,event_id,kind,created_by,period,provider,model,charge_token,pricing_json,quota_enabled,reserved_micro,state,version,created_at,overrun,manual_reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'reserved',1,?,0,'')",
+            "INSERT INTO model_costs(id,run_id,intake_run_id,chat_turn_id,kernel_attempt_id,firm_id,company_id,event_id,kind,created_by,period,provider,model,charge_token,pricing_json,quota_enabled,reserved_micro,state,version,created_at,overrun,manual_reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'reserved',1,?,0,'')",
             (
                 run["id"],
                 None if intake or chat else run["id"],
                 run["id"] if intake else None,
-                run["id"] if chat else None,
+                run["id"] if chat and not kernel_id else None,
+                kernel_id,
                 actor.firm_id,
                 run["company_id"],
                 run.get("event_id"),

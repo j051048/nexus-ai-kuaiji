@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError, errorMessage } from './api';
 import { AgentCompanyPicker } from './AgentCompanyPicker';
+import { KernelHistory } from './agent-runtime/KernelHistory';
 import {
   agentDestination,
   agentFilterLabels,
@@ -213,6 +214,12 @@ export function AgentActivityWorkspace({
           刷新状态
         </button>
       </header>
+      <KernelHistory
+        key={session.scope_key + ':' + company}
+        session={session}
+        company={company}
+        revision={revision + tick}
+      />
       <section className="agent-runtime-overview" aria-label="授权范围运行概览">
         <div className="agent-runtime-identity">
           <span className="agent-runtime-mark">

@@ -513,6 +513,15 @@ class OpenAICompatibleProvider:
             limits=limits,
         )
 
+    def structured_chat(self, *, output_type, prompt_version, system, user_content, limits, before_send):
+        """Same bounded JSON transport as the assistant, with a last-moment send fence."""
+        return self._request(
+            model=effective_settings(self.settings, "chat").model,
+            scenario="chat", output_type=output_type, prompt_version=prompt_version,
+            system=system, user_content=user_content, limits=limits,
+            max_tokens=limits.output_tokens, before_transport=before_send,
+        )
+
     def _request(self, **kwargs):
         # Reservation/attempt records precede this call. Only this actual
         # transport boundary can prove a local rejection never reached HTTP.
@@ -530,6 +539,7 @@ class OpenAICompatibleProvider:
         self,
         *,
         _send_state,
+        before_transport=None,
         model: str,
         output_type: type[T],
         prompt_version: str,
@@ -623,6 +633,8 @@ class OpenAICompatibleProvider:
                     if remaining <= 0:
                         raise ProviderError("timeout", "模型调用总截止时间已耗尽，未发送")
                     timeout_seconds = min(timeout_seconds, remaining)
+                if before_transport is not None:
+                    before_transport()
                 _send_state["started"] = True
                 with client.stream(
                     "POST",

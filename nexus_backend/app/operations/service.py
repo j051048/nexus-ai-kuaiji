@@ -729,6 +729,7 @@ class OperationsService:
     def _cost_json(row, manager):
         return {
             "id": row["id"],
+            "source": "investigation" if row["kernel_attempt_id"] else row["kind"],
             "kind": row["kind"],
             "model": row["model"],
             "state": row["state"],
@@ -807,6 +808,13 @@ class OperationsService:
             queue = {
                 key: value for key, value in metrics["queue"].items() if key != "risk_fingerprint"
             }
+            counts = conn.execute(
+                "SELECT * FROM accounting.kernel_cost_counts(?,?)" if self.db.is_postgres else
+                "SELECT COUNT(c.chat_turn_id) AS chat_requests, COUNT(c.kernel_attempt_id) AS investigation_requests,"
+                " COUNT(DISTINCT a.run_id) AS investigations FROM model_costs c "
+                "LEFT JOIN kernel_model_attempts a ON a.id=c.kernel_attempt_id WHERE c.company_id=? AND c.period=? AND c.firm_id=?",
+                (company_id, period) if self.db.is_postgres else (company_id, period, actor.firm_id),
+            ).fetchone()
             return {
                 "company": {"id": company["id"], "name": company["name"]},
                 "period": period,
@@ -814,6 +822,7 @@ class OperationsService:
                 "policy": self._policy_json(raw_policy, manager),
                 "pricing": self._pricing_json(),
                 "usage": {
+                    **dict(counts),
                     "requests": int(costs["run_count"]),
                     "input_tokens": int(costs["input_tokens"])
                     if costs.get("input_tokens") is not None

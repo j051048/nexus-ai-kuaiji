@@ -559,6 +559,9 @@ def create_app(
                 exception_pool=application.state.exception_pool,
             )
             application.state.automation_metrics = AutomationMetricsService(database)
+            from .agent_runtime.store import Runtime
+
+            application.state.kernel = Runtime(database)
             application.state.agent = AgentOrchestratorService(
                 database,
                 automation=application.state.automation,
@@ -1449,6 +1452,9 @@ def create_app(
     app.include_router(build_exception_pool_router(actor))
     app.include_router(build_automation_metrics_router(actor))
     app.include_router(build_automation_router(actor))
+    from .agent_runtime.router import kernel_router
+
+    app.include_router(kernel_router(actor))
     app.include_router(build_agent_router(actor))
     app.include_router(build_agent_eval_router(actor))
     app.include_router(build_connectors_router(actor))

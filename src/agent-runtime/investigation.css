@@ -1,0 +1,146 @@
+.ki-card {
+  color: var(--text, #21344a);
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #dbe2ea);
+  border-inline-start: 4px solid #a76b13;
+  border-radius: var(--radius-md, 10px);
+  padding: 14px;
+  margin-block: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+.ki-card[data-verified='true'] {
+  border-inline-start-color: #197457;
+}
+.ki-card .ki-context {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  border-bottom: 1px solid var(--border, #dbe2ea);
+  padding-bottom: 8px;
+}
+.ki-card h3 {
+  font-size: 1rem;
+  line-height: 1.5;
+  margin: 10px 0 6px;
+}
+.ki-card dl {
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr);
+  gap: 4px;
+  margin: 8px 0;
+}
+.ki-card dt,
+.ki-card .ki-context span {
+  color: var(--muted, #566579);
+}
+.ki-card dd {
+  margin: 0;
+}
+.ki-other {
+  flex: 1 0 100%;
+  min-width: 0;
+  border-top: 1px solid var(--border, #dbe2ea);
+  padding-top: 8px;
+}
+.ki-other summary {
+  cursor: pointer;
+  padding: 8px 0;
+  font-weight: 600;
+}
+.ki-fields {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  align-items: end;
+}
+.ki-fields label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.ki-fields small {
+  grid-column: 1/-1;
+}
+.ki-launch,
+.ki-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ki-launch {
+  margin: 12px 0;
+  padding: 12px 14px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #dbe2ea);
+  border-radius: 10px;
+}
+.ki-launch > div:first-child {
+  margin-inline-end: auto;
+}
+.ki-launch small {
+  display: block;
+  color: var(--muted, #566579);
+  margin-top: 4px;
+}
+.ki-launch > .ki-card {
+  flex: 1 1 100%;
+  margin: 0;
+}
+.ki-launch select,
+.ki-card select {
+  background: var(--surface, #fff);
+  color: inherit;
+  border: 1px solid var(--border, #dbe2ea);
+  padding: 7px;
+  border-radius: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.ki-actions button,
+.ki-launch button,
+.ki-card button,
+.ki-card select,
+.ki-launch select,
+.ki-trace summary {
+  min-height: 40px;
+  white-space: normal;
+  max-width: 100%;
+}
+.ki-trace {
+  border-top: 1px solid var(--border, #dbe2ea);
+  margin-top: 8px;
+  padding-top: 10px;
+}
+.ki-trace summary {
+  cursor: pointer;
+  padding: 7px 0;
+}
+@media (max-width: 540px) {
+  .ki-launch,
+  .ki-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .ki-launch,
+  .ki-card {
+    padding: 10px;
+  }
+  .ki-launch > .ki-card {
+    flex-basis: auto;
+  }
+  .ki-card button,
+  .ki-launch button,
+  .ki-launch select,
+  .ki-card select {
+    min-height: 44px;
+  }
+}

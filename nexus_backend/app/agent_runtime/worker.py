@@ -1,0 +1,308 @@
+"""One atomic batch per lease. Dispatcher credentials cannot read business results."""
+
+from contextlib import contextmanager
+import json
+import time
+from ..accounting.domain import Actor, AccountingError
+from .readers import read
+from .planner import choices
+from .attempts import usage
+from . import cases, memory, notices
+from .store import Runtime, event, observations, scope_of, EXPIRE_MS, policy, evaluate, recheck
+
+LEASE_MS = 15000
+
+
+@contextmanager
+def dispatch(db):
+    conn = db.connect()
+    try:
+        if db.is_postgres:
+            conn.begin(write=True, role="accounting_worker")
+        else:
+            conn.execute("BEGIN IMMEDIATE")
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def choose(items, selection):
+    if not items:
+        return "delivery.status"
+    last = items[-1]
+    if "delivery_batch" in last.missing:
+        return "delivery.status" if selection else None
+    seen = {i.tool for i in items}
+    return next((n for item in items for n in item.next_candidates if n not in seen), None)
+
+
+class KernelWorker:
+    def __init__(self, runtime: Runtime):
+        self.rt = runtime
+        self.db = runtime.db
+        self.clock = runtime.clock
+        self.last_company = ""
+        self.current = None
+
+    def _read_batch(self, actor, job, row, items, tool, start):
+        """Production executes one authorized read per claim."""
+        scope, selection = scope_of(row), row["input_id"]
+        args = {"package_id": selection} if tool == "delivery.status" else {}
+        with self.db.transaction(actor=actor) as conn:
+            fresh = self.rt.row(conn, actor, job["id"])
+            if not self._live(fresh, job):
+                return None
+            item = (
+                cases.observe(self.db, conn, actor, scope, row, selection)
+                if row["goal"] != cases.DELIVERY
+                else read(self.db, conn, actor, scope, tool, args)
+            )
+        return [item], [], None
+
+    def claim(self):
+        books = sorted(self.rt.enabled())
+        goals = sorted(self.rt.goals())
+        if not books or not goals:
+            return None
+        at = self.clock()
+        with dispatch(self.db) as conn:
+            row = conn.execute(
+                "SELECT id,actor_id,firm_id,company_id,book_id,generation,version,state,updated_ms "
+                "FROM kernel_runs WHERE book_id IN (" + ",".join("?" for _ in books) + ") "
+                "AND goal IN ("
+                + ",".join("?" for _ in goals)
+                + ") AND ((state IN ('queued','running','verifying') AND lease_until<=?) "
+                "OR (state='waiting_input' AND updated_ms<=?)) "
+                "ORDER BY CASE WHEN company_id>? THEN 0 ELSE 1 END,company_id,updated_ms,id LIMIT 1"
+                + (" FOR UPDATE SKIP LOCKED" if self.db.is_postgres else ""),
+                (*books, *goals, at, at - EXPIRE_MS, self.last_company),
+            ).fetchone()
+            if not row:
+                return None
+            self.last_company = row["company_id"]
+            cur = conn.execute(
+                "UPDATE kernel_runs SET state='running',generation=generation+1,heartbeat=?,lease_until=? "
+                "WHERE id=? AND generation=? AND version=?",
+                (at, at + LEASE_MS, row["id"], row["generation"], row["version"]),
+            )
+            if cur.rowcount != 1:
+                return None
+            return {**dict(row), "generation": row["generation"] + 1}
+
+    def heartbeat(self, job):
+        at = self.clock()
+        with dispatch(self.db) as conn:
+            return (
+                conn.execute(
+                    "UPDATE kernel_runs SET heartbeat=?,lease_until=? WHERE id=? "
+                    "AND generation=? AND version=? AND lease_until>? AND state='running'",
+                    (at, at + LEASE_MS, job["id"], job["generation"], job["version"], at),
+                ).rowcount
+                == 1
+            )
+
+    def _stop(self, job, state):
+        with dispatch(self.db) as conn:
+            conn.execute(
+                "UPDATE kernel_runs SET state=?,version=version+1,lease_until=0,updated_ms=? "
+                "WHERE id=? AND version=? AND generation=? AND state='running' AND lease_until>?",
+                (state, self.clock(), job["id"], job["version"], job["generation"], self.clock()),
+            )
+
+    def _live(self, row, job):
+        return (
+            row["state"] == "running"
+            and row["version"] == job["version"]
+            and row["generation"] == job["generation"]
+            and row["lease_until"] > self.clock()
+        )
+
+    def execute(self, job):
+        actor = Actor(job["actor_id"], job["firm_id"])
+        start = time.monotonic()
+        try:
+            with self.db.transaction(actor=actor) as conn:
+                row = self.rt.row(conn, actor, job["id"])
+                if not self._live(row, job):
+                    return False
+                items = observations(conn, row["id"])
+                scope = scope_of(row)
+                selection = row["input_id"]
+                tool = memory.preferred(row, items, self.clock()) or choose(items, selection)
+                current_notice = notices.current(conn, actor, row)
+                additional = row["goal"] != cases.DELIVERY
+                if additional:
+                    tool = (
+                        cases.NAMES[row["goal"]]
+                        if not items or ("source_choice" in items[-1].missing and selection)
+                        else None
+                    )
+                batch, durations, guard = [], [], None
+                mode = row["mode"] == "planner"
+                prior = usage(self.db, conn, job["id"]) if mode else []
+                options = choices(items) if mode and not selection else []
+            if any(c["state"] in {"reserved", "sent", "uncertain"} for c in prior):
+                state = "needs_reconciliation"
+            elif (
+                not current_notice
+                or job["state"] == "waiting_input"
+                or row["policy_version"] != policy(row["goal"])
+            ):
+                state = "stale"
+            elif row["active_ms"] >= 45000 or (tool and row["reads"] >= 6):
+                state = "partial"
+            else:
+                decision = "rules"
+                if options and self.rt.planner:
+                    decision = self.rt.planner.select(
+                        self.rt,
+                        job,
+                        actor,
+                        row,
+                        items,
+                        options,
+                        start + min(10, (45000 - row["active_ms"]) / 1000),
+                    )
+                if decision == "unknown":
+                    state = "needs_reconciliation"
+                elif decision == "handoff":
+                    state = "needs_review"
+                elif decision == "ask" or (
+                    not selection and items and "delivery_batch" in items[-1].missing
+                ):
+                    state = "waiting_input"
+                elif not tool:
+                    state = "completed"  # provisional until deterministic verification below
+                else:
+                    # A premature finish can never skip an outstanding read.
+                    if decision not in {"rules", "finish"}:
+                        if decision not in {c[1] for c in options if c[0] == "read"}:
+                            raise AccountingError("非法候选", 409)
+                        tool = decision
+                    result = self._read_batch(actor, job, row, items, tool, start)
+                    if result is None:
+                        return False
+                    batch, durations, guard = result
+                    if any(
+                        "delivery_batch" in item.missing or "source_choice" in item.missing
+                        for item in batch
+                    ):
+                        state = "queued" if mode else "waiting_input"
+                    else:
+                        state = "queued" if choose(items + batch, selection) else "verifying"
+            if mode and self.rt.planner:
+                self.rt.planner.checkpoint("publishing")
+            if not self.heartbeat(job):
+                return False
+            with self.db.transaction(
+                write=True, actor=actor, company_id=scope.company_id, write_scope="company"
+            ) as conn:
+                row = self.rt.row(conn, actor, job["id"])
+                if not self._live(row, job):
+                    return False
+                if not notices.current(conn, actor, row):
+                    state, batch = "stale", []
+                if state != "stale":
+                    try:
+                        for previous in items + batch:
+                            recheck(self.db, conn, actor, row, previous)
+                    except AccountingError as exc:
+                        if exc.status not in {404, 409}:
+                            raise
+                        state, batch = "stale", []
+                elapsed = max(1, int((time.monotonic() - start) * 1000))
+                if row["active_ms"] + elapsed > 45000 and state not in {
+                    "stale",
+                    "needs_reconciliation",
+                }:
+                    state, batch = "partial", []
+                if guard is not None and batch:
+                    stop = guard()
+                    if stop:
+                        state, batch = stop, []
+                return self._commit(conn, row, batch, state, elapsed, durations)
+        except AccountingError as e:
+            self._stop(job, "revoked" if e.status in {403, 404} else "stale")
+        except TimeoutError:
+            self._stop(job, "failed")
+        except Exception:
+            self._stop(job, "failed")
+            raise
+        return False
+
+    def _commit(self, conn, row, batch, state, elapsed, durations):
+        at = self.clock()
+        rid = row["id"]
+        version = row["version"] + max(1, len(batch))
+        finding = None
+        if state in {"completed", "partial", "needs_review", "waiting_input"}:
+            chain = observations(conn, rid) + batch
+            state, finding = evaluate(row, chain, state)
+        ok = conn.execute(
+            "UPDATE kernel_runs SET state=?,version=?,updated_ms=?,active_ms=active_ms+?,"
+            "lease_until=0,reads=reads+?,result_json=? WHERE id=? AND state='running' AND version=? AND generation=? AND lease_until>?",
+            (
+                state,
+                version,
+                at,
+                elapsed,
+                len(batch),
+                json.dumps(finding, ensure_ascii=False) if finding else None,
+                rid,
+                row["version"],
+                row["generation"],
+                at,
+            ),
+        )
+        if ok.rowcount != 1:
+            return False
+        for index, item in enumerate(batch, 1):
+            seq = row["reads"] + index
+            conn.execute(
+                "INSERT INTO kernel_steps(run_id,seq,generation,tool,version,duration_ms,observation)"
+                " VALUES(?,?,?,?,?,?,?)",
+                (
+                    rid,
+                    seq,
+                    row["generation"],
+                    item.tool,
+                    item.version,
+                    durations[index - 1] if durations else elapsed,
+                    item.model_dump_json(),
+                ),
+            )
+            for ref in item.evidence_refs:
+                conn.execute(
+                    "INSERT INTO kernel_evidence_refs(run_id,seq,object_type,object_id,version,fields_json)"
+                    " VALUES(?,?,?,?,?,?)",
+                    (rid, seq, ref.object_type, ref.object_id, ref.version, json.dumps(ref.fields)),
+                )
+            event(
+                conn,
+                rid,
+                row["version"] + index,
+                state if index == len(batch) else "queued",
+                item.tool,
+                at,
+            )
+        if not batch:
+            event(conn, rid, version, state, finding["reason"] if finding else state, at)
+        return True
+
+    def run_once(self):
+        job = self.claim()
+        if not job:
+            return None
+        self.current = job["id"]
+        try:
+            self.execute(job)
+            return job["id"]
+        finally:
+            self.current = None
+
+    def inflight_count(self):
+        return int(self.current is not None)

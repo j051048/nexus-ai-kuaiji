@@ -1,3 +1,4 @@
+import { StartInvestigation } from './agent-runtime/StartInvestigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -403,13 +404,13 @@ export function GlobalAccountingAssistant({
     initialContext?.eventId,
     clearSensitive,
   ]);
+  const previousPageCompany = useRef(activeCompanyId);
   useEffect(() => {
-    if (!activeCompanyId || activeCompanyId === companyId || revoked) return;
-    if (companies.some((company) => company.id === activeCompanyId)) {
-      setCompanyId(activeCompanyId);
-      setCreating(false);
-      setShowHistory(false);
-    }
+    // Only a new page context supersedes an explicit company selection inside the assistant.
+    if (previousPageCompany.current === activeCompanyId || revoked) return;
+    if (activeCompanyId && !companies.some((company) => company.id === activeCompanyId)) return;
+    previousPageCompany.current = activeCompanyId;
+    if (activeCompanyId && activeCompanyId !== companyId) changeCompany(activeCompanyId);
   }, [activeCompanyId, companies, companyId, revoked]);
   useEffect(() => {
     scopeController.current.abort();
@@ -1274,6 +1275,9 @@ export function GlobalAccountingAssistant({
         </section>
       ) : companyId && !revoked && creating ? (
         <section className="ga-scope-builder ga-scroll">
+          {bookIds.length <= 1 && (
+            <StartInvestigation session={session} company={companyId} bookId={bookIds[0]} />
+          )}
           <p className="ga-eyebrow">新会话 · 01 / 选择资料</p>
           <h3>这次核对什么？</h3>
           <p className="ga-help">
@@ -1457,6 +1461,20 @@ export function GlobalAccountingAssistant({
           )}
 
           <div className="ga-transcript ga-scroll" ref={transcript} aria-label="智能财税助手对话">
+            {!loading && (!current || current.context.books.length === 1) && (
+              <StartInvestigation
+                session={session}
+                company={companyId}
+                bookId={
+                  current
+                    ? current.context.books[0].id
+                    : bookIds.length === 1
+                      ? bookIds[0]
+                      : undefined
+                }
+                period={current?.context.books[0]?.period}
+              />
+            )}
             {loading && !current && !pendingQuestion ? (
               <div className="ga-inline-loading" role="status">
                 <LoaderCircle className="spinner" size={18} />

@@ -1,0 +1,174 @@
+{
+  "schema": "kernel-baseline-v1",
+  "base_commit": "300fac3e0fd7a4947d9c25eefdc66d5c97d130a1",
+  "python": "3.14.1",
+  "migration_heads": {
+    "sqlite": "293_connector_receivable_reversal.sql",
+    "postgres": "393_case_accounting_collector.sql"
+  },
+  "mode": "offline_synthetic_sqlite",
+  "real_model": null,
+  "real_provider_calls": 0,
+  "prompt": "accounting-assistant-facts-v3",
+  "prompt_sha256": "e2646ae36f912044e1e0863df28f512e3f6a19eeaa1e1c479d252dbf774f65fc",
+  "budget": "assistant-request-budget-v1",
+  "tools": [
+    "document_classification",
+    "template_matching",
+    "bank_match",
+    "expense_reconciliation",
+    "close_attribution",
+    "tax_policy_qa"
+  ],
+  "sha256_lf": {
+    "nexus_backend/app/agent/baseline.py": "23ae94f6375ab840cf0fe5f925719c9e89cad1be92332309a1fe02c3d549ae74",
+    "nexus_backend/app/agent/tools.py": "895e0dd70419fe22411b7b007c98d0298a5b51f8be594d8e56f85eb6ed4b6d5d",
+    "nexus_backend/app/agent/service.py": "2d7fc2bf0b0ec6cca301d5778adde0ab08868222bf2b4b8be4acc87ccedd015b",
+    "nexus_backend/app/agent/investigation.py": "6d4b69a2d47ac6dc13e4666edf9ec6fe121bdacd3aa891580725281ebfbd2f57",
+    "nexus_backend/app/assistant/answer_store.py": "970d0f8117453bd296bad8e66491100408eec3f19be5f462b84e34b39776254a",
+    "nexus_backend/app/assistant/paths.py": "407c4d590522b7aa95037b26f1013be1fcd80a5867ffe7a79e93134b09e73088",
+    "nexus_backend/app/assistant/investigation.py": "0197f096181a0cd653ba9dba07f34457e407e876360ac8f82412824620ced501",
+    "nexus_backend/app/assistant/routing.py": "03e4a0a5411e39128868681bcac038028feeee9b54d79f9748a749029941884f",
+    "nexus_backend/app/assistant/request_budget.py": "7ef389dee5f145bea70f6aeeaaa43a58ff3ca8d69a0626d7a82988eb164c8930",
+    "nexus_backend/app/assistant/provider.py": "fc45e9e3600870dd5b6fa2a7ee72982f134873273a301ea5a6707fa207065101",
+    "nexus_backend/app/assistant/service.py": "0ba2717138863b5f26259d84e322a1948000c8a72acf76fd8a74b7bd8c9bdad9",
+    "nexus_backend/app/intelligence/provider.py": "9a87dbfb684aeb6cbb9e005979a79cbb397ce948f17203871b009db892eb77e8",
+    "nexus_backend/app/automation/rules.py": "d81690b7ca727f9b6868b2d654443321c1879e32579d1ddc56271feaa2536d59",
+    "nexus_backend/tests/test_assistant_routing.py": "0497d9ce3ed2226bbf3ac46ca16dd64f8d47af0787e4a43d541daa969fd2fc93",
+    "nexus_backend/tests/test_assistant_routing_eval.py": "23a1240f466c0965a6cd6a5eefb602663df694b4cced07d89a278d0b41f7211b",
+    "nexus_backend/tests/test_f1f2_agent_orchestrator.py": "b47f92e3f946ac192f6d020254ae45bbad41f1123a5ca761e94a3ab2c243ed5e",
+    "nexus_backend/tests/test_opt11_investigation.py": "75edd04992f180e50db9b2ea4d85d876a8d1ac25dd0a352babd7d8b9a825ec1e",
+    "nexus_backend/tests/test_plt08_full_suite.py": "b3fc7fa23385f491a305de6a0df5ee056a2b305c859f266e1301dacd7d7f580e",
+    "nexus_backend/tests/test_assistant_investigation.py": "6ea613728fb060dd6fefa3e5763d01adde35c658f33e417ea04b30b5dd7e6225",
+    "nexus_backend/tests/test_dcp11_investigation.py": "d1b7e90b84f4409dc49bd2d8182d8ce28f58fdad47a848b23dd225d7637a67d6",
+    "nexus_backend/tests/test_ag04_investigation.py": "18a5953c2f2e4ef658c970c4758ca839e20290e277f27c754f1b252ed877bd27",
+    "nexus_backend/tests/evals/plt08_holdout/dataset.json": "cb86b75f8c16a3d6b67ec80f6c250aa41c6815b53b03a2ee24ef287c0fd954e1",
+    "nexus_backend/requirements.lock": "cacc1bf54c507861249bb616c39f3d918af25c68913fa20cc30379ebb8755a3d",
+    "docs/assistant_routing_eval_v1.json": "b02b562780f994646a1fdbffddcca8190f6dd16e8facff58c3074ddc426faea8",
+    "docs/assistant_routing_holdout_v3.json": "b314d9aff6ea755d635e72490d0726369a7419cb02962d1d37051dda70a7e64f"
+  },
+  "checks": {
+    "agent-labeled-baseline-v1": {
+      "denominator": 42,
+      "passed": 42,
+      "failures": [],
+      "ok": true
+    },
+    "assistant_routing_eval_v1": {
+      "denominator": 21,
+      "passed": 21,
+      "failures": [],
+      "ok": true,
+      "splits": {
+        "dev": {
+          "total": 12,
+          "passed": 12,
+          "failed": []
+        },
+        "holdout": {
+          "total": 9,
+          "passed": 9,
+          "failed": []
+        }
+      },
+      "critical_write_misses": []
+    },
+    "assistant_routing_holdout_v3": {
+      "denominator": 10,
+      "passed": 10,
+      "failures": [],
+      "ok": true,
+      "splits": {
+        "dev": {
+          "total": 0,
+          "passed": 0,
+          "failed": []
+        },
+        "holdout": {
+          "total": 10,
+          "passed": 10,
+          "failed": []
+        }
+      },
+      "critical_write_misses": []
+    },
+    "known_read_probes": {
+      "denominator": 4,
+      "passed": 2,
+      "failures": [
+        "probe-2",
+        "probe-4"
+      ],
+      "ok": false
+    },
+    "assistant_routing": {
+      "denominator": 4,
+      "passed": 4,
+      "failures": [],
+      "ok": true,
+      "skipped": []
+    },
+    "assistant_routing_eval": {
+      "denominator": 2,
+      "passed": 2,
+      "failures": [],
+      "ok": true,
+      "skipped": []
+    },
+    "f1f2_agent_orchestrator": {
+      "denominator": 18,
+      "passed": 18,
+      "failures": [],
+      "ok": true,
+      "skipped": []
+    },
+    "opt11_investigation": {
+      "denominator": 11,
+      "passed": 11,
+      "failures": [],
+      "ok": true,
+      "skipped": []
+    },
+    "plt08_full_suite": {
+      "denominator": 32,
+      "passed": 32,
+      "failures": [],
+      "ok": true,
+      "skipped": []
+    },
+    "assistant_investigation": {
+      "denominator": 29,
+      "passed": 29,
+      "failures": [],
+      "ok": true,
+      "skipped": []
+    },
+    "dcp11_investigation": {
+      "denominator": 7,
+      "passed": 7,
+      "failures": [],
+      "ok": true,
+      "skipped": []
+    },
+    "ag04_investigation": {
+      "denominator": 100,
+      "passed": 100,
+      "failures": [],
+      "ok": true,
+      "skipped": []
+    },
+    "fixed_paths": {
+      "denominator": 3,
+      "passed": 3,
+      "failures": [],
+      "ok": true
+    },
+    "business_investigations": {
+      "denominator": 5,
+      "passed": 5,
+      "failures": [],
+      "ok": true
+    }
+  },
+  "ok": false
+}

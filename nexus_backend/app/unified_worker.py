@@ -25,6 +25,7 @@ class UnifiedWorker:
         queue_worker=None,
         batch_worker=None,
         migration_worker=None,
+        kernel_worker=None,
         assistant_budget=1,
         queue_budget=2,
         batch_budget=2,
@@ -50,12 +51,15 @@ class UnifiedWorker:
             plan.append((batch_worker, batch_budget))
         if migration_worker is not None:
             plan.append((migration_worker, migration_budget))
+        if kernel_worker is not None:
+            plan.append((kernel_worker, 1))
         if not plan:
             raise ValueError("统一后台至少需要一类队列")
         self._plan = plan
         self.assistant_worker, self.queue_worker = assistant_worker, queue_worker
         self.batch_worker = batch_worker
         self.migration_worker = migration_worker
+        self.kernel_worker = kernel_worker
         self.idle_seconds = idle_seconds
         self._stop = threading.Event()
         self._thread = None
@@ -76,6 +80,7 @@ class UnifiedWorker:
             ("queue", queue_worker, queue_budget),
             ("batch", batch_worker, batch_budget),
             ("migration", migration_worker, migration_budget),
+            ("kernel", kernel_worker, 1),
         ):
             if candidate is not None:
                 self._background_sequence.extend([(label, candidate)] * budget)
@@ -457,8 +462,8 @@ def main(ready_callback=None):
         for part in os.getenv("ACCOUNTING_UNIFIED_ROLES", ",".join(ROLES)).split(",")
         if part.strip()
     }
-    if not roles or roles - set(ROLES):
-        parser.error("ACCOUNTING_UNIFIED_ROLES 仅支持 assistant,queue,batch,migration")
+    if not roles or roles - set(ROLES) - {"kernel"}:
+        parser.error("ACCOUNTING_UNIFIED_ROLES 仅支持 assistant,queue,batch,migration,kernel")
     worker_started = False
     worker = None
     database = None
@@ -469,6 +474,12 @@ def main(ready_callback=None):
         storage = create_attachment_store(root)
         storage.verify_private()
         queue_worker = assistant_worker = batch_worker = migration_worker = None
+        kernel_worker = None
+        if "kernel" in roles:
+            from .agent_runtime.store import Runtime
+            from .agent_runtime.worker import KernelWorker
+
+            kernel_worker = KernelWorker(Runtime(database))
         if "queue" in roles:
             queue = QueueService(database, IntelligenceService(database, storage))
             lease = int(os.getenv("ACCOUNTING_QUEUE_LEASE_SECONDS", "180"))
@@ -522,6 +533,7 @@ def main(ready_callback=None):
             queue_worker=queue_worker,
             batch_worker=batch_worker,
             migration_worker=migration_worker,
+            kernel_worker=kernel_worker,
             assistant_budget=int(os.getenv("ACCOUNTING_UNIFIED_ASSISTANT_BUDGET", "1")),
             queue_budget=int(os.getenv("ACCOUNTING_UNIFIED_QUEUE_BUDGET", "2")),
             batch_budget=int(os.getenv("ACCOUNTING_UNIFIED_BATCH_BUDGET", "2")),

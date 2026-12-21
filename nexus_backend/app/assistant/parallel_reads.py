@@ -4,7 +4,7 @@ Capacity is process-wide. A timed-out running reader retains its slot until it
 really finishes; its late result is never accepted or used to perform an action.
 """
 
-from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED, FIRST_EXCEPTION
 from threading import BoundedSemaphore
 import math
 import os
@@ -26,6 +26,53 @@ def _failure(error):
     ):
         return "timeout"
     return "refused" if isinstance(error, AccountingError) else "failed"
+
+
+class ReadPair:
+    """Reserve both readers or neither. Keep kernel traffic off the assistant pool."""
+
+    def __init__(self):
+        self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="kernel-read")
+        self.slots = BoundedSemaphore(2)
+
+    def run(self, reader, branches, deadline):
+        if len(branches) != 2:
+            raise ValueError("expected a pair")
+        if not self.slots.acquire(blocking=False):
+            return None
+        if not self.slots.acquire(blocking=False):
+            self.slots.release()
+            return None
+
+        def timed(branch):
+            with database_deadline(deadline):
+                if time.monotonic() >= deadline:
+                    raise TimeoutError()
+                return reader(branch)
+
+        futures = []
+        try:
+            for branch in branches:
+                future = self.pool.submit(timed, branch)
+                futures.append(future)
+                future.add_done_callback(lambda _: self.slots.release())
+            done, pending = wait(
+                futures, timeout=max(0, deadline - time.monotonic()), return_when=FIRST_EXCEPTION
+            )
+            for future in done:
+                future.result()
+            if pending or time.monotonic() >= deadline:
+                raise TimeoutError()
+            return [f.result() for f in futures]
+        except Exception as exc:
+            if _failure(exc) == "timeout":
+                raise TimeoutError("并行读取超时") from exc
+            raise
+        finally:
+            for _ in range(2 - len(futures)):
+                self.slots.release()
+            for future in futures:
+                future.cancel()
 
 
 def _reader(service, actor, book_id, period, name, deadline, on_step):

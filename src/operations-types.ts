@@ -25,6 +25,9 @@ export interface OperationsPricing {
   model: string;
 }
 export interface OperationsUsage {
+  chat_requests?: number;
+  investigation_requests?: number;
+  investigations?: number;
   requests: number;
   input_tokens: number | null;
   output_tokens: number | null;
@@ -52,6 +55,7 @@ export interface OperationsAlert {
   can_acknowledge?: boolean;
 }
 export interface OperationsCost {
+  source?: 'ocr' | 'proposal' | 'chat' | 'investigation';
   id: string;
   kind: 'ocr' | 'proposal' | 'chat';
   model: string;

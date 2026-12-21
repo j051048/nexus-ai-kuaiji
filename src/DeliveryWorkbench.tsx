@@ -1,3 +1,4 @@
+import { StartInvestigation } from './agent-runtime/StartInvestigation';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -57,6 +58,14 @@ export function DeliveryWorkbench(props: DeliveryWorkbenchProps) {
   }
   return (
     <>
+      {!tax && props.companyId && props.period && (
+        <StartInvestigation
+          session={props.session}
+          company={props.companyId}
+          bookId={props.bookId}
+          period={props.period}
+        />
+      )}
       <div className="delivery-sections" role="group" aria-label="本月交付作业">
         <button
           className="button secondary"

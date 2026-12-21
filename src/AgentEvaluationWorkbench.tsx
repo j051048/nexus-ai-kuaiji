@@ -1,3 +1,4 @@
+import { KernelHistory } from './agent-runtime/KernelHistory';
 import { useEffect, useState } from 'react';
 import { api, errorMessage } from './api';
 import { newIdempotencyKey } from './pool-types';
@@ -272,6 +273,14 @@ function OperationsPanel({ session, book }: { session: Session; book: Book }) {
 
   return (
     <section className="aev-section" aria-label="运营看板">
+      <KernelHistory
+        key={session.scope_key + book.id}
+        session={session}
+        company={book.company_id || ''}
+        bookId={book.id}
+        revision={revision}
+        readOnly
+      />
       <div className="aev-section-head">
         <div>
           <h3>运营看板</h3>

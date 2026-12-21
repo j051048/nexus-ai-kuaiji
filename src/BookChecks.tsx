@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from './api';
+import { InspectionStart } from './agent-runtime/InspectionStart';
 import type { Session } from './types';
 import type { PoolBook } from './PoolItemLink';
 import { poolTimeText } from './pool-types';
@@ -196,6 +197,24 @@ export function BookChecks({
                   <small>{canEdit ? '复查后登记待办' : '请经办人复查登记'}</small>
                 )}
               </div>
+              {canEdit &&
+                !check.summary_only &&
+                ['materials', 'close'].includes(check.code) &&
+                check.pool_ids.length > 0 &&
+                data.book_id === book.id &&
+                data.period === book.period && (
+                  <InspectionStart
+                    key={JSON.stringify([
+                      session.scope_key,
+                      book.id,
+                      data.checked_at,
+                      check.pool_ids,
+                    ])}
+                    session={session}
+                    book={book}
+                    ids={check.pool_ids}
+                  />
+                )}
             </li>
           ))}
         </ul>

@@ -1,0 +1,99 @@
+{
+  "dataset": "synthetic-k7-v1",
+  "companies": 10,
+  "books_per_company": 5,
+  "legacy_per_wave": {
+    "ocr": 17,
+    "proposal": 17,
+    "chat": 16
+  },
+  "provider_delay_ms": 40,
+  "timing": "wave start through observed terminal status, nearest rank, 40ms polling",
+  "shutdown_seconds": 16.412,
+  "measurements": [
+    {
+      "width": 0,
+      "runs": 0,
+      "mixed": 0,
+      "legacy": 50,
+      "p95_ms": null,
+      "mixed_ms": null,
+      "quiet_ms": null,
+      "legacy_ms": 45584.62,
+      "legacy_by_kind_ms": {
+        "ocr": 46240.84,
+        "proposal": 48822.16,
+        "chat": 10740.41
+      }
+    },
+    {
+      "width": 1,
+      "runs": 100,
+      "mixed": 50,
+      "legacy": 50,
+      "p95_ms": 63694.96,
+      "mixed_ms": 64104.45,
+      "quiet_ms": 34107.62,
+      "legacy_ms": 27989.41,
+      "legacy_by_kind_ms": {
+        "ocr": 28399.83,
+        "proposal": 29590.24,
+        "chat": 9246.32
+      }
+    },
+    {
+      "width": 2,
+      "runs": 100,
+      "mixed": 50,
+      "legacy": 50,
+      "p95_ms": 57486.49,
+      "mixed_ms": 57938.22,
+      "quiet_ms": 28968.14,
+      "legacy_ms": 28450.57,
+      "legacy_by_kind_ms": {
+        "ocr": 28819.92,
+        "proposal": 29967.48,
+        "chat": 8941.35
+      }
+    }
+  ],
+  "legacy_change_pct": {
+    "serial": -38.6,
+    "parallel": -37.59
+  },
+  "investigation_p95_reduction_pct": 9.75,
+  "performance_gates": {
+    "serial_legacy": true,
+    "parallel_legacy": true,
+    "speed": false
+  },
+  "real_model_calls": 0,
+  "signed_cost_limit": null,
+  "parallel_release": false,
+  "repeat_off": {
+    "measurement": {
+      "width": 0,
+      "runs": 0,
+      "mixed": 0,
+      "legacy": 50,
+      "p95_ms": null,
+      "mixed_ms": null,
+      "quiet_ms": null,
+      "legacy_ms": 26800.85,
+      "legacy_by_kind_ms": {
+        "ocr": 27088.17,
+        "proposal": 28321.33,
+        "chat": 8921.96
+      }
+    },
+    "legacy_change_pct": {
+      "serial": 4.43,
+      "parallel": 6.16
+    },
+    "performance_gates": {
+      "serial_legacy": true,
+      "parallel_legacy": true,
+      "speed": false
+    }
+  }
+}

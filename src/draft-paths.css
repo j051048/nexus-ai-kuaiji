@@ -68,7 +68,7 @@
   margin: 0;
   list-style: none;
 }
-.book-checks li {
+.book-checks > ul > li {
   border-top: 1px solid var(--line);
   display: grid;
   grid-template-columns: 8em 6em minmax(10em, 1fr) auto;
@@ -81,6 +81,9 @@
   display: block;
   margin-top: 3px;
 }
+.book-checks [data-inspection] > .ki-other {
+  grid-column: 1 / -1;
+}
 .book-checks .check-links {
   display: flex;
   flex-wrap: wrap;
@@ -88,10 +91,10 @@
   max-width: 16em;
 }
 @media (max-width: 860px) {
-  .book-checks li {
+  .book-checks > ul > li {
     grid-template-columns: 1fr auto;
   }
-  .book-checks li > span:nth-child(3),
+  .book-checks > ul > li > span:nth-child(3),
   .book-checks .check-links {
     grid-column: 1 / -1;
   }

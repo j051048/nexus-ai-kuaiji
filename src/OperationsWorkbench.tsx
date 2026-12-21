@@ -543,6 +543,13 @@ export function OperationsWorkbench({
                 <h2>供应商报告用量</h2>
                 <strong>
                   {overview.usage.reported_requests} / {overview.usage.requests} 次有用量回执
+                  {!!overview.usage.investigation_requests && (
+                    <span>
+                      {' '}
+                      · 对话 {overview.usage.chat_requests} 次，调查 {overview.usage.investigations}{' '}
+                      项，共请求 {overview.usage.investigation_requests} 次
+                    </span>
+                  )}
                 </strong>
                 <p>没有返回的 token 保持未知，费用仍需核对。</p>
                 <dl>
@@ -717,7 +724,11 @@ export function OperationsWorkbench({
                       {overview.costs.map((cost) => (
                         <tr key={cost.id}>
                           <td>
-                            <strong>{operatingKindLabel(cost.kind)}</strong>
+                            <strong>
+                              {cost.source === 'investigation'
+                                ? '交付调查'
+                                : operatingKindLabel(cost.kind)}
+                            </strong>
                             <small>{dateLabel(cost.created_at)}</small>
                           </td>
                           <td>
@@ -798,7 +809,7 @@ export function OperationsWorkbench({
           description={
             editor.kind === 'ack'
               ? editor.alert.message
-              : `${operatingKindLabel(editor.cost.kind)} · ${editor.cost.model || '模型待核对'}`
+              : `${editor.cost.source === 'investigation' ? '交付调查' : operatingKindLabel(editor.cost.kind)} · ${editor.cost.model || '模型待核对'}`
           }
           busy={!!busy}
           reason={reason}
