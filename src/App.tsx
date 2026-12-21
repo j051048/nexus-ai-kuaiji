@@ -952,14 +952,16 @@ export default function App() {
       view === 'archive' ||
       view === 'review' ||
       view === 'monthly' ||
+      view === 'insights' ||
       (workspaceUsesBook(view as WorkspaceView) && routeUsesBook);
-    setWorkCompany(preserveDesk ? workCompany : '');
+    const active = routeUsesBook && detail?.book.id === bookId ? detail.book : undefined;
+    setWorkCompany(preserveDesk ? active?.company_id || workCompany : '');
     setWorkPeriod(
-      view === 'monthly'
-        ? workPeriod || new Date().toISOString().slice(0, 7)
-        : preserveDesk
-          ? workPeriod
-          : '',
+      preserveDesk
+        ? active?.period ||
+            workPeriod ||
+            (view === 'monthly' ? new Date().toISOString().slice(0, 7) : '')
+        : '',
     );
     // A book chosen in the ribbon is a workspace context, not only a
     // book-page filter. Keep it when moving to company-level views so the
@@ -1032,7 +1034,11 @@ export default function App() {
       setWorkCompany(scope.companyId);
       setWorkPeriod(scope.period);
     };
-    if (target.type === 'material') {
+    if (target.type === 'bank_intake' && target.bookId) {
+      go('workbench');
+      setWorkBook(target.bookId);
+      setIntakeTarget(target.id);
+    } else if (target.type === 'material') {
       go('materials');
       setMaterialTarget(target.id);
       setWorkBook(profile?.can_accounting ? (task.book_id ?? '') : '');
@@ -1044,6 +1050,7 @@ export default function App() {
       else setBusinessTarget(target.id);
     } else if (target.type === 'case') {
       go('cases');
+      setWorkBook(task.book_id ?? '');
       setInitialCaseId(target.id);
     } else if (target.type === 'ocr' && target.id) {
       go('queue');
@@ -1266,6 +1273,7 @@ export default function App() {
       setRouteView('revision');
     } else if (issue.type === 'case') {
       setCaseTarget(undefined);
+      setWorkBook(issue.bookId);
       setInitialCaseId(issue.id);
       setRouteView('cases');
     } else if (issue.type === 'proposal_job') {
@@ -1374,7 +1382,15 @@ export default function App() {
       return next;
     });
   }
+  function resetCaseSelection() {
+    if (routeView !== 'cases') return;
+    setInitialCaseId('');
+    setCaseTarget(undefined);
+    setTaskVersion('');
+    setWorkBook('');
+  }
   function handleGlobalCompanyChange(nextCompanyId: string) {
+    if (nextCompanyId !== workCompany) resetCaseSelection();
     setWorkCompany(nextCompanyId);
     setOperationsTarget(routeView === 'operations' ? nextCompanyId : '');
     setWorkspaceRevision((n) => n + 1);
@@ -2347,7 +2363,10 @@ export default function App() {
                 bookId={routeUsesBook ? bookId : workBook || undefined}
                 fixedBook={
                   routeView === 'documents' ||
-                  (canSeeAccounting && primarySurface !== 'client' && (!!workBook || routeUsesBook))
+                  (routeView !== 'cases' &&
+                    canSeeAccounting &&
+                    primarySurface !== 'client' &&
+                    (!!workBook || routeUsesBook))
                 }
                 combined
                 manualMode={manualMode}
@@ -2359,7 +2378,10 @@ export default function App() {
                   ...(monthlyDirty ? ['月度办理说明'] : []),
                 ]}
                 onCompanyChange={handleGlobalCompanyChange}
-                onPeriodChange={(next) => setWorkPeriod(next)}
+                onPeriodChange={(next) => {
+                  if (workPeriod !== next) resetCaseSelection();
+                  setWorkPeriod(next);
+                }}
                 onOpenBooks={() => navigate('accounting')}
               />
             )}
@@ -2511,6 +2533,7 @@ export default function App() {
         >
           {' '}
           <ChineseImportWizard
+            key={session.scope_key + ':' + detail.book.id}
             session={session}
             book={detail.book}
             onBusyChange={changeBusinessBusy}
@@ -2519,11 +2542,13 @@ export default function App() {
               const id = detail.book.id;
               try {
                 await refresh(id);
+                if (sessionScope.current !== session.scope_key) return;
                 setModal(null);
+                bookWorkspace.setStatementImport({ ...result, scopeKey: session.scope_key });
                 setListTab('sources');
                 setNotice({
                   kind: 'success',
-                  text: `成功导入 ${result.imported} 条流水，跳过 ${result.duplicates} 条重复记录。可继续生成记账建议。`,
+                  text: `成功导入 ${result.imported} 条流水，跳过 ${result.duplicates} 条重复记录。`,
                 });
               } finally {
                 setBusinessBusy(false);

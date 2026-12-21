@@ -263,7 +263,7 @@ export function FrozenCloseReport({
       totals: [
         ['收入合计', content.profit_statement.revenue_cents],
         ['费用合计', content.profit_statement.expense_cents],
-        ['利润', content.profit_statement.profit_cents],
+        ['净利润', content.profit_statement.profit_cents],
       ] as const,
       items: content.profit_statement.items,
     },

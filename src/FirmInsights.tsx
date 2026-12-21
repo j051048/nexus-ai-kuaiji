@@ -28,7 +28,7 @@ import {
   formatCompactCny,
 } from './ExecutiveCharts';
 import type { Session } from './types';
-import { boardCny as cny } from './finance-board-data';
+import { boardCny as cny, boardPeriodSelection } from './finance-board-data';
 import ConsolidationWorksheetPanel, {
   worksheetCompanyIds,
   worksheetCompanyNames,
@@ -216,6 +216,8 @@ function useBoardPeriod(scope: string, initialPeriod?: string) {
 import { useScopedQuery } from './useScopedQuery';
 
 type BoardProps = {
+  initialCompanyId?: string;
+  onCompanyChange?: (id: string) => void;
   session: Session;
   initialPeriod?: string;
   onPeriodChange?: (period: string) => void;
@@ -230,11 +232,21 @@ export function FirmInsights(props: BoardProps) {
   );
 }
 
-function ReviewProgress({ session, initialPeriod, onPeriodChange }: BoardProps) {
+function ReviewProgress({
+  session,
+  initialPeriod,
+  initialCompanyId,
+  onCompanyChange,
+  onPeriodChange,
+}: BoardProps) {
   const scope = 'review-progress:' + session.scope_key;
   const { period, setPeriod, entry } = useBoardPeriod(scope, initialPeriod);
   const [selection, select] = useState<BoardSelection>(
-    lastBoard?.scope === scope && lastBoard.period === period ? lastBoard.selection : emptyBoard,
+    lastBoard?.scope === scope &&
+      lastBoard.period === period &&
+      (!initialCompanyId || lastBoard.selection.company === initialCompanyId)
+      ? lastBoard.selection
+      : { ...emptyBoard, company: initialCompanyId || '' },
   );
   const result = useScopedQuery(
     async (signal) => {
@@ -301,6 +313,7 @@ function ReviewProgress({ session, initialPeriod, onPeriodChange }: BoardProps) 
           money={false}
           selection={selection}
           change={(next) => {
+            if (selection.company !== next.company) onCompanyChange?.(next.company);
             select(next);
             lastBoard = { entry, scope, period: current, selection: next, money: false };
           }}
@@ -313,21 +326,23 @@ function ReviewProgress({ session, initialPeriod, onPeriodChange }: BoardProps) 
 function ManagementBoard({
   session,
   initialPeriod,
+  initialCompanyId,
+  onCompanyChange,
   onPeriodChange,
   onOpenBook,
-}: {
-  session: Session;
-  initialPeriod?: string;
-  onPeriodChange?: (period: string) => void;
-  onOpenBook?: (bookId: string) => void;
-}) {
+}: BoardProps) {
   const { period, setPeriod, entry } = useBoardPeriod(session.scope_key, initialPeriod);
   const restored =
     lastBoard?.scope === session.scope_key && lastBoard.period === period ? lastBoard : undefined;
-  const [selection, setSelection] = useState<BoardSelection>(restored?.selection ?? emptyBoard);
+  const [selection, setSelection] = useState<BoardSelection>(
+    initialCompanyId && restored?.selection.company !== initialCompanyId
+      ? { ...emptyBoard, company: initialCompanyId }
+      : (restored?.selection ?? emptyBoard),
+  );
   const [money, setMoney] = useState(restored?.money ?? false);
   function change(next: BoardSelection, finance = money) {
     if (next.company !== selection.company) {
+      onCompanyChange?.(next.company);
       setBookId('');
       setDrilldown(null);
     }
@@ -404,7 +419,7 @@ function ManagementBoard({
       if (initialPeriod !== period) {
         setPeriod(initialPeriod);
         setBookId('');
-        setSelection(emptyBoard);
+        setSelection(boardPeriodSelection);
         setDrilldown(null);
       }
       setReady(true);
@@ -671,7 +686,7 @@ function ManagementBoard({
     setBookId('');
     setCompanyRows([]);
     setDrilldown(null);
-    setSelection(emptyBoard);
+    setSelection(boardPeriodSelection);
     setPeriod(next);
     onPeriodChange?.(next);
   };

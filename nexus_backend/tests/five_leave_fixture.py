@@ -64,7 +64,17 @@ def exercise_leave(env, monkeypatch, matrix=None):
             backup.headers,
             dict(**payload, preview_digest=view["digest"]),
         )
+        overview = "/api/tplus/overview?book_id=" + book
+        pending = _call(env, "GET", overview, a)["handoff_batch"]
+        assert pending == {
+            "id": case.states[0]["batch_id"],
+            "status": "receipt_matched",
+            "claimed": False,
+        }
         result = _call(env, "POST", path, a, grant, 201)
+        viewed = _call(env, "GET", overview, a)
+        assert viewed["review_grant"] == grant
+        assert viewed["handoff_batch"] == {**pending, "claimed": True}
         # Reauthorization after a leave must not mint another identical file.
         assert result["batch"]["id"] == case.states[0]["batch_id"] and result["idempotent_replay"]
         content = path + "/" + result["batch"]["id"] + "/content"
@@ -79,6 +89,7 @@ def exercise_leave(env, monkeypatch, matrix=None):
     _call(env, "POST", path + "/review-preview", backup.headers, payload, 403)
     if live:
         _call(env, "GET", content, a, expected=409)
+        assert _call(env, "GET", overview, a)["handoff_batch"] is None
         return {
             "prior_invalidated": True,
             "substitute_release": True,

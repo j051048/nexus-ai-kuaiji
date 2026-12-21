@@ -1,0 +1,58 @@
+"""Restricted PG app sessions verify T+ supplement visibility and file identity."""
+from uuid import uuid4
+
+import pytest
+from app.accounting.domain import AccountingError
+from app.accounting.review import ReviewService
+from app.business.service import BusinessService
+from app.cases.service import CaseService
+from app.legacy_migration.service import LegacyMigrationService
+from app.legacy_migration.storage import LegacyOriginalStore
+from app.workspace.service import WorkspaceService
+from test_stage13_migration_postgres import migration_case, business_case, business_postgres, pytestmark  # noqa: F401
+from test_tplus_voucher_sheet import rows, sheet
+
+
+def test_archive_preserves_evidence_and_routes_only_to_scope(migration_case,tmp_path):
+    c=migration_case
+    legacy=LegacyMigrationService(c.db, LegacyOriginalStore(tmp_path/"objects"))
+    business=BusinessService(c.db)
+    workspace=WorkspaceService(c.db,c.service,business,ReviewService(c.db,c.service),CaseService(c.db,business))
+    def inbox(who):
+        return workspace.list(who,book_id=c.book,kind="migration",perspective="reviewer",bucket="action")["tasks"]
+    def upload(blob, prior=None):
+        version=legacy.get(c.owner,c.book,c.project)["project"]["version"]
+        return legacy.upload(c.owner,c.book,c.project,"synthetic.xlsx",blob,"vouchers",{},version,uuid4().hex,prior)
+    blob=sheet(rows())
+    first=upload(blob)
+    fid=first["file"]["id"]
+    assert upload(blob)["duplicate"] and first["inspection"]["voucher_check"]["vouchers"]==2
+    assert [(t["batch_id"],t["action_label"]) for t in inbox(c.owner)]==[(fid,"补充凭证资料")]
+    assert inbox(c.reviewer)==[]
+    for actor,book in ((c.owner,c.other_book),(c.reviewer,c.book)):
+        with pytest.raises(AccountingError) as denied:
+            legacy.inspection(actor,book,c.project,fid)
+        assert denied.value.status in (403,404)
+    changed=rows()
+    changed[0][5]="模拟修订"
+    new=upload(sheet(changed),fid)
+    assert new["file"]["id"]!=fid
+    assert [t["batch_id"] for t in inbox(c.owner)]==[new["file"]["id"]]
+    with c.db.transaction(actor=c.owner) as conn:
+        assert conn.execute("select count(*) from migration_jobs where project_id=?",(c.project,)).fetchone()[0]==0
+        for table in ("drafts","vouchers","exports"):
+            assert conn.execute("select count(*) from "+table+" where book_id=?",(c.book,)).fetchone()[0]==0
+
+
+def test_preview_does_not_confer_ledger_access(migration_case,tmp_path):
+    c=migration_case
+    legacy=LegacyMigrationService(c.db, LegacyOriginalStore(tmp_path/"objects"))
+    data=rows()
+    for row in data[:-1]:
+        row[0]=row[0].replace("-09-","-10-")
+    blob=sheet(data)
+    result=legacy.preview_tplus_sheet(c.reviewer,c.book,"test.xlsx",blob)
+    assert result["check"]["balanced"]==2 and result["targets"]==[]
+    for actor,book in ((c.viewer,c.book),(c.reviewer,c.other_book)):
+        with pytest.raises(AccountingError):
+            legacy.preview_tplus_sheet(actor,book,"test.xlsx",blob)

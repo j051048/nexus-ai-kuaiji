@@ -358,6 +358,13 @@ export type WriteoffPostedVoucher = {
   }[];
 };
 
+export function bankImportKinds(caps?: Record<string, boolean>) {
+  const kinds: ('bank_receipt' | 'bank_statement')[] = [];
+  if (caps?.edit && caps.register_bank) kinds.push('bank_receipt');
+  if (caps?.review && caps.import_statement) kinds.push('bank_statement');
+  return kinds;
+}
+
 export type WriteoffOverview = {
   book_id: string;
   period: string;

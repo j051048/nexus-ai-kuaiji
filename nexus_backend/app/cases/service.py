@@ -13,6 +13,19 @@ from app.business.service import encode
 ACTIVE = {"open", "awaiting_info", "response_submitted", "in_review"}
 
 
+def collector_role_sql(alias):
+    # Only the assigned user may collect. The assignment itself is never a grant.
+    return f"""(EXISTS(SELECT 1 FROM company_memberships cm WHERE cm.company_id={alias}.company_id
+               AND cm.user_id={alias}.assignee_id AND cm.role='finance')
+       OR EXISTS(SELECT 1 FROM book_duty_roles d JOIN memberships m
+               ON m.user_id=d.user_id AND m.firm_id=d.firm_id
+               JOIN effective_book_access ba ON ba.book_id=d.book_id AND ba.firm_id=d.firm_id
+               AND ba.user_id=d.user_id AND ba.role IN ('editor','reviewer')
+               WHERE d.book_id={alias}.book_id AND d.firm_id={alias}.firm_id
+               AND d.user_id={alias}.assignee_id AND d.role='accounting_operator'
+               AND d.state='active' AND m.role='operator'))"""
+
+
 class CaseService:
     def __init__(self, db, business):
         self.db, self.business, self.access = db, business, AccessControl()
@@ -23,6 +36,34 @@ class CaseService:
             if self.db.is_postgres
             else "case_tasks"
         )
+
+    def _scoped_tasks(self):
+        # Resolve before pagination and before the collector projection hides the book id.
+        occurred = (
+            "e.payload::jsonb ->> 'occurred_on'"
+            if self.db.is_postgres
+            else "json_extract(e.payload, '$.occurred_on')"
+        )
+        return f"""(SELECT c.*, b.id AS scope_book,
+                     COALESCE(b.period, substr({occurred},1,7)) AS scope_period
+                FROM {self._task_table()} c
+                LEFT JOIN business_events e ON e.id=c.event_id AND e.firm_id=c.firm_id
+                    AND e.company_id=c.company_id
+                LEFT JOIN business_mappings bm ON bm.event_id=e.id
+                LEFT JOIN books b ON b.id=COALESCE(bm.book_id,c.book_id)
+                    AND b.firm_id=c.firm_id AND b.company_id=c.company_id)"""
+
+    @staticmethod
+    def _check_scope(row, company_id=None, book_id=None, period=None):
+        if (
+            company_id
+            and row["company_id"] != company_id
+            or book_id
+            and row["scope_book"] != book_id
+            or period
+            and row["scope_period"] != period
+        ):
+            raise AccountingError("当前单位、账套或月份与任务不符，请重新选择", 404)
 
     def _current_target(self, conn, row):
         if row["event_id"]:
@@ -72,11 +113,15 @@ class CaseService:
             and row["assignee_id"] != actor.user_id
         ):
             return False
-        if self.access.company_role(conn, actor, row["company_id"]) != "finance":
-            return False
         try:
-            self.access.book(conn, actor, row["book_id"], "edit")
-            return True
+            book = self.access.book(conn, actor, row["book_id"], "edit")
+            return book["company_id"] == row["company_id"] and bool(
+                conn.execute(
+                    f"""SELECT 1 FROM (SELECT ? AS assignee_id, ? AS firm_id,
+                    ? AS company_id, ? AS book_id) target WHERE {collector_role_sql("target")}""",
+                    (actor.user_id, actor.firm_id, row["company_id"], row["book_id"]),
+                ).fetchone()
+            )
         except AccountingError as error:
             if error.status in {403, 404}:
                 return False
@@ -109,7 +154,7 @@ class CaseService:
         self.access.require_user(conn, actor.user_id)
         row = conn.execute(
             "SELECT t.* FROM "
-            + self._task_table()
+            + self._scoped_tasks()
             + " t JOIN firm_clients f ON f.firm_id=t.firm_id AND f.company_id=t.company_id AND f.status='active' WHERE t.id=? AND t.firm_id=?",
             (case_id, actor.firm_id),
         ).fetchone()
@@ -244,6 +289,8 @@ class CaseService:
     def _json(self, conn, actor, row, detail=True):
         manage, recipient = self._manage(conn, actor, row), self._recipient(conn, actor, row)
         result = dict(row)
+        result["period"] = result.pop("scope_period")
+        result.pop("scope_book")
         if manage:
             result.update(self._current_target(conn, row))
         result.pop("accepted_fact_revision", None)
@@ -263,6 +310,20 @@ class CaseService:
         result["permissions"] = {"manage": manage, "respond": can_respond, "upload": can_respond}
         if not manage and self._collector(conn, actor, row):
             result["collection_request"] = True
+            # A collector's redacted payload never carries the internal audit.
+            # Only an active accounting editor gets the draft shortcut.
+            if (
+                detail
+                and row["draft_id"]
+                and conn.execute(
+                    """SELECT 1 FROM book_duty_roles d JOIN memberships m
+                     ON m.user_id=d.user_id AND m.firm_id=d.firm_id
+                   WHERE d.book_id=? AND d.firm_id=? AND d.user_id=?
+                     AND d.role='accounting_operator' AND d.state='active' AND m.role='operator'""",
+                    (row["book_id"], actor.firm_id, actor.user_id),
+                ).fetchone()
+            ):
+                result["draft_target"] = {"book_id": row["book_id"], "draft_id": row["draft_id"]}
             publication = conn.execute(
                 "SELECT reason FROM case_history WHERE case_id=? AND audience='requester' ORDER BY created_at DESC,id DESC LIMIT 1",
                 (row["id"],),
@@ -342,10 +403,11 @@ class CaseService:
             "t.book_id",
             "COALESCE(t.book_id,(SELECT bm.book_id FROM business_mappings bm WHERE bm.event_id=t.event_id))",
         )
-        collector = """(t.kind='exception' AND t.event_id IS NULL AND t.assignee_id=? AND EXISTS(SELECT 1 FROM company_memberships cm WHERE cm.company_id=t.company_id AND cm.user_id=? AND cm.role='finance') AND
+        collector = f"""(t.kind='exception' AND t.event_id IS NULL AND t.assignee_id=? AND {collector_role_sql("t")} AND
          EXISTS(SELECT 1 FROM effective_book_access ba WHERE ba.book_id=t.book_id AND ba.firm_id=t.firm_id AND ba.user_id=? AND ba.role IN ('editor','reviewer') AND
           (NOT EXISTS(SELECT 1 FROM memberships m WHERE m.firm_id=t.firm_id AND m.user_id=?) OR EXISTS(SELECT 1 FROM memberships m WHERE m.firm_id=t.firm_id AND m.user_id=? AND m.role IN ('owner','admin','operator','reviewer')))))"""
-        return "(" + sql + " OR " + collector + ")", [actor.user_id] * 14
+        full_scope = "(" + sql + " OR " + collector + ")"
+        return full_scope, [actor.user_id] * full_scope.count("?")
 
     def list(
         self,
@@ -358,6 +420,7 @@ class CaseService:
         mine=False,
         limit=20,
         offset=0,
+        period=None,
     ):
         if type(limit) is not int or not 1 <= limit <= 100 or type(offset) is not int or offset < 0:
             raise AccountingError("分页参数无效")
@@ -369,16 +432,13 @@ class CaseService:
             parts, values = ["t.firm_id=?", "f.status='active'", scope], [actor.firm_id, *params]
             for key, value in (
                 ("company_id", company_id),
-                ("book_id", book_id),
+                ("scope_book", book_id),
+                ("scope_period", period),
                 ("event_id", event_id),
                 ("state", state),
             ):
                 if value:
-                    parts.append(
-                        "COALESCE(t.book_id,(SELECT bm.book_id FROM business_mappings bm WHERE bm.event_id=t.event_id))=?"
-                        if key == "book_id"
-                        else "t." + key + "=?"
-                    )
+                    parts.append("t." + key + "=?")
                     values.append(value)
             if overdue:
                 parts.append("t.state<>'closed' AND t.due_on<?")
@@ -388,7 +448,7 @@ class CaseService:
                 values.extend([actor.user_id, actor.user_id])
             base = (
                 " FROM "
-                + self._task_table()
+                + self._scoped_tasks()
                 + " t JOIN firm_clients f ON f.firm_id=t.firm_id AND f.company_id=t.company_id WHERE "
                 + " AND ".join(parts)
             )
@@ -406,9 +466,16 @@ class CaseService:
                 "offset": offset,
             }
 
-    def get(self, actor, case_id):
+    def get(self, actor, case_id, *, company_id=None, book_id=None, period=None):
         with self.db.transaction(actor=actor) as conn:
-            return self._json(conn, actor, self._case(conn, actor, case_id))
+            row = self._case(conn, actor, case_id)
+            self._check_scope(row, company_id, book_id, period)
+            return self._json(conn, actor, row)
+
+    def check_scope(self, actor, case_id, company_id, book_id, period):
+        if company_id or book_id or period:
+            with self.db.transaction(actor=actor) as conn:
+                self._check_scope(self._case(conn, actor, case_id), company_id, book_id, period)
 
     def _company_of_case(self, actor, case_id):
         """Resolve the case's company up front for a company-scoped write lock."""
@@ -421,7 +488,7 @@ class CaseService:
                 return self.business._event(conn, actor, payload.event_id)["company_id"]
             return self.access.book(conn, actor, payload.book_id)["company_id"]
 
-    def create(self, actor, payload, *, source_guard=None):
+    def create(self, actor, payload, *, source_guard=None, scope=None):
         company_id = self._company_of_source(actor, payload)
         with self.db.transaction(
             write=True, actor=actor, company_id=company_id, write_scope="company"
@@ -455,6 +522,17 @@ class CaseService:
             if bool(book_id) != bool(draft_id) or not event and not book_id:
                 raise AccountingError("必须指定业务事项或同一账套的来源凭证", 422)
             book = self.access.book(conn, actor, book_id) if book_id else None
+            if scope:
+                self._check_scope(
+                    {
+                        "company_id": company_id,
+                        "scope_book": book_id,
+                        "scope_period": book["period"]
+                        if book
+                        else json.loads(event["payload"])["occurred_on"][:7],
+                    },
+                    **scope,
+                )
             draft = (
                 conn.execute(
                     "SELECT * FROM drafts WHERE id=? AND book_id=?", (draft_id, book_id)
@@ -560,7 +638,7 @@ class CaseService:
                 )
                 if not allowed:
                     raise AccountingError(
-                        "被指派人必须已有当前企业财务或账套复核权限，指派不会授予权限", 403
+                        "被指派人须已有相应财务、核算补件或复核权限，指派不会授予权限", 403
                     )
                 return self._finish(
                     conn,

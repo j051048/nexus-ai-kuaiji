@@ -606,6 +606,7 @@ export function DocumentsWorkbench({
   canOpenOperations = false,
   workPerspective = null,
   onOpenFormalBooks,
+  onOpenWriteoff,
   initialTarget,
   onDocumentScope,
   onReturnDesk,
@@ -624,6 +625,7 @@ export function DocumentsWorkbench({
   canOpenAccounting?: boolean;
   canOpenOperations?: boolean;
   workPerspective?: WorkPerspectiveId | null;
+  onOpenWriteoff?: (book: Book) => void;
   onOpenFormalBooks?: (
     target: { bookId: string; companyId?: string; period?: string },
     panel: 'statements' | 'trial-balance',
@@ -3316,6 +3318,7 @@ export function DocumentsWorkbench({
           bookId={bookId}
           onBookChange={changeBook}
           resume={poolResume}
+          onOpenWriteoff={onOpenWriteoff}
           onOpenDocument={(documentId, fleet, position) => {
             setPoolOrigin(position);
             setPoolResume(undefined);

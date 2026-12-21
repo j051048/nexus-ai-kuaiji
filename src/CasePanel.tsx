@@ -12,7 +12,13 @@ import { api, apiBlob, errorMessage } from './api';
 import { attachmentForm, prepareDirectUpload } from './upload-client';
 import type { Session } from './types';
 import { directUploadLimitLabel, directUploadSizeError } from './transport-limits';
-import { caseCanClose, caseMissingFields, caseReasonError, caseStateLabels } from './case-types';
+import {
+  caseQuery,
+  caseCanClose,
+  caseMissingFields,
+  caseReasonError,
+  caseStateLabels,
+} from './case-types';
 import type { CaseTask } from './case-types';
 import { PoolSourceLink } from './PoolItemLink';
 import { QuickPhraseChips } from './QuickPhraseChips';
@@ -39,17 +45,29 @@ const actionLabels: Record<string, string> = {
 export function CasePanel({
   session,
   caseId,
+  companyId = '',
+  bookId = '',
+  period = '',
   onChanged,
   onClose,
+  onOpenDraft,
   fromPool = false,
 }: {
   session: Session;
   caseId: string;
+  companyId?: string;
+  bookId?: string;
+  period?: string;
   fromPool?: boolean;
+  onOpenDraft?: (book: string, draft: string) => void;
   onChanged?: () => void;
   onClose?: () => void;
 }) {
   const [task, setTask] = useState<CaseTask | null>(null);
+  const draftTarget =
+    task?.permissions.manage && task.book_id && task.draft_id
+      ? { book_id: task.book_id, draft_id: task.draft_id }
+      : task?.draft_target;
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -68,7 +86,10 @@ export function CasePanel({
   const [supersedes, setSupersedes] = useState<string[]>([]);
   const epoch = useRef(0);
   const lock = useRef(false);
-  const target = `${session.scope_key}:${caseId}`;
+  const scope = caseQuery(companyId, bookId, period);
+  const suffix = scope ? '?' + scope : '';
+  const target = `${session.scope_key}:${caseId}:${scope}`;
+  const actions = useRef<AbortController | null>(null);
   const currentTarget = useRef(target);
   currentTarget.current = target;
   const keys = useRef(new Map<string, string>());
@@ -77,10 +98,26 @@ export function CasePanel({
       const request = ++epoch.current;
       setLoading(true);
       try {
-        const value = await api<CaseTask>(`/cases/${encodeURIComponent(caseId)}`, session, {
-          signal,
-        });
+        const value = await api<CaseTask>(
+          `/cases/${encodeURIComponent(caseId)}${suffix}`,
+          session,
+          {
+            signal,
+          },
+        );
         if (signal?.aborted || request !== epoch.current) return;
+        if (
+          value.id !== caseId ||
+          (companyId && value.company_id !== companyId) ||
+          (period && value.period !== period) ||
+          (bookId &&
+            (value.book_id || value.draft_target?.book_id) &&
+            (value.book_id || value.draft_target?.book_id) !== bookId)
+        ) {
+          setTask(null);
+          setError('任务与当前单位、账套或月份不符，请重新选择');
+          return;
+        }
         setTask(value);
         setError('');
         setDue(value.due_on ?? '');
@@ -88,7 +125,7 @@ export function CasePanel({
         setAssignee(value.assignee_id ?? '');
         if (value.permissions.manage) {
           const choices = await api<{ assignees: { user_id: string; name: string }[] }>(
-            `/cases/${encodeURIComponent(caseId)}/assignees`,
+            `/cases/${encodeURIComponent(caseId)}/assignees${suffix}`,
             session,
             { signal },
           );
@@ -104,10 +141,12 @@ export function CasePanel({
         if (!signal?.aborted && request === epoch.current) setLoading(false);
       }
     },
-    [session, caseId],
+    [session, caseId, companyId, bookId, period, suffix],
   );
   useEffect(() => {
     const controller = new AbortController();
+    currentTarget.current = target;
+    actions.current = controller;
     setTask(null);
     setFields({});
     setFile(null);
@@ -120,6 +159,7 @@ export function CasePanel({
     void load(controller.signal);
     return () => {
       epoch.current += 1;
+      currentTarget.current = '';
       controller.abort();
     };
   }, [target, load]);
@@ -184,9 +224,9 @@ export function CasePanel({
     setError('');
     try {
       const result = await api<CaseTask>(
-        `/cases/${encodeURIComponent(task.id)}/${route}`,
+        `/cases/${encodeURIComponent(task.id)}/${route}${suffix}`,
         session,
-        { method: 'POST', body },
+        { method: 'POST', body, signal: actions.current?.signal },
       );
       if (started !== currentTarget.current) return;
       keys.current.delete(signature);
@@ -228,12 +268,18 @@ export function CasePanel({
     setBusy(true);
     setError('');
     try {
-      const direct = await prepareDirectUpload(session, file, 'case_attachment');
+      const direct = await prepareDirectUpload(
+        session,
+        file,
+        'case_attachment',
+        actions.current?.signal,
+      );
+      if (started !== currentTarget.current || actions.current?.signal.aborted) return;
       const body = attachmentForm(file, direct);
       const result = await api<CaseTask>(
-        `/cases/${encodeURIComponent(task.id)}/attachments?${query}`,
+        `/cases/${encodeURIComponent(task.id)}/attachments?${query}${scope ? '&' + scope : ''}`,
         session,
-        { method: 'POST', body },
+        { method: 'POST', body, signal: actions.current?.signal },
       );
       if (started !== currentTarget.current) return;
       setTask(result);
@@ -320,6 +366,16 @@ export function CasePanel({
                 {task.overdue ? ' · 已逾期' : ''}
               </span>
               <span>版本 {task.version}</span>
+              {draftTarget && onOpenDraft && (
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy || !!reason.trim()}
+                  onClick={() => onOpenDraft(draftTarget.book_id, draftTarget.draft_id)}
+                >
+                  查看原凭证草稿
+                </button>
+              )}
               {!fromPool && task.kind === 'exception' && task.permissions.manage && (
                 <PoolSourceLink
                   session={session}

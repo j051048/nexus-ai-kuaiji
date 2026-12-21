@@ -6,6 +6,10 @@ export const boardAmount = (cents: number | null | undefined) =>
   cents == null || !Number.isSafeInteger(cents)
     ? '—'
     : (cents / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export function boardPeriodSelection<T extends { row: string }>(current: T) {
+  return { ...current, row: '' };
+}
+
 export const boardCny = (cents: number | null) =>
   cents === null ? '暂无' : '¥' + boardAmount(cents);
 export const closed = (r: CloseMatrixRow) => r.steps.close.status === 'done';

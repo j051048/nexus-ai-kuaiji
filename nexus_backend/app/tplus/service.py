@@ -1135,6 +1135,9 @@ class TplusService:
                     (actor.firm_id, book["company_id"]),
                 ).fetchone()[0]
             )
+            grant, handoff = (
+                self._pending_grant(conn, actor, book) if restriction is None else (None, None)
+            )
             return {
                 "book_id": book_id,
                 "book_name": book["name"],
@@ -1143,9 +1146,8 @@ class TplusService:
                 "period": book["period"],
                 "can_export": not blocked,
                 "split_role": self._split_role(conn, actor, book) if restriction is None else None,
-                "review_grant": self._pending_grant(conn, actor, book)
-                if restriction is None
-                else None,
+                "review_grant": grant,
+                "handoff_batch": handoff,
                 "export_blocked_reason": export_blocked_reason,
                 "can_manage_authority": self._can_manage(conn, actor, book["company_id"]),
                 "ledger_authority": authority_summary(conn, actor.firm_id, book["company_id"]),
@@ -1290,7 +1292,7 @@ class TplusService:
             (book["firm_id"], book["id"]),
         ).fetchone()
 
-    def _review_grant(self, conn, actor, book, check=False):
+    def _review_grant(self, conn, actor, book, check=False, *, include_build=False):
         from ..documents.month_end import reviewer_active
 
         if self._split_role(conn, actor, book) != "archive":
@@ -1313,21 +1315,57 @@ class TplusService:
             or req.preview_digest != row["object_id"]
         ):
             raise AccountingError("复核依据与交接范围不符", 409)
-        if check:
-            result = self._preview(
-                conn, reviewer, book, req, self._generate_vouchers(conn, book), delegation
-            )
+        build = None
+        if check or include_build:
+            build = self._generate_vouchers(conn, book)
+            result = self._preview(conn, reviewer, book, req, build, delegation)
             if result["digest"] != req.preview_digest:
                 raise AccountingError("复核后凭证或权威版本已变化，请重新交接", 409)
-        return req.model_copy(
+        grant = req.model_copy(
             update={"idempotency_key": "handoff:" + row["object_id"]}
         ).model_dump()
+        return (grant, build) if include_build else grant
+
+    def _matching_batch(self, conn, book, dataset, build):
+        previous = conn.execute(
+            "SELECT * FROM tplus_export_batches WHERE firm_id=? AND company_id=? "
+            "AND book_id=? AND period=? AND dataset=? AND content_sha256=? "
+            "ORDER BY created_at DESC,id DESC LIMIT 1",
+            (
+                book["firm_id"],
+                book["company_id"],
+                book["id"],
+                book["period"],
+                dataset,
+                _sha256(build["content_text"]),
+            ),
+        ).fetchone()
+        return (
+            previous if previous is not None and self._same_build(conn, previous, build) else None
+        )
+
+    @staticmethod
+    def _reauthorized(conn, actor, book, row, grant_key):
+        acquired = conn.execute(
+            "SELECT details FROM audit_events WHERE firm_id=? AND book_id=? AND user_id=? "
+            "AND action='tplus_export.reauthorize' AND object_id=? ORDER BY id DESC LIMIT 1",
+            (book["firm_id"], book["id"], actor.user_id, row["id"]),
+        ).fetchone()
+        return bool(acquired and json.loads(acquired["details"]).get("grant") == grant_key)
 
     def _pending_grant(self, conn, actor, book):
         try:
-            return self._review_grant(conn, actor, book)
+            grant, build = self._review_grant(conn, actor, book, include_build=True)
         except AccountingError:
-            return None
+            return None, None
+        row = self._matching_batch(conn, book, "vouchers", build)
+        if row is None:
+            return grant, None
+        if row["current_version"] != 1 or not row["idempotency_key"].startswith("handoff:"):
+            return None, None
+        key = grant["idempotency_key"]
+        claimed = row["idempotency_key"] == key or self._reauthorized(conn, actor, book, row, key)
+        return grant, {"id": row["id"], "status": row["status"], "claimed": claimed}
 
     def _require_batch_write(self, conn, actor, book, row):
         key = row["idempotency_key"]
@@ -1340,16 +1378,9 @@ class TplusService:
         if key != grant["idempotency_key"]:
             # A newly authorized substitute may release identical content. Keep
             # the former batch and all receipts, but require a fresh pickup.
-            acquired = conn.execute(
-                "SELECT details FROM audit_events WHERE firm_id=? AND book_id=? AND user_id=? "
-                "AND action='tplus_export.reauthorize' AND object_id=? ORDER BY id DESC LIMIT 1",
-                (book["firm_id"], book["id"], actor.user_id, row["id"]),
-            ).fetchone()
-            if (
-                not acquired
-                or json.loads(acquired["details"]).get("grant") != grant["idempotency_key"]
-                or not self.current_voucher_export_matches(conn, book, row)
-            ):
+            if not self._reauthorized(
+                conn, actor, book, row, grant["idempotency_key"]
+            ) or not self.current_voucher_export_matches(conn, book, row):
                 raise AccountingError("批次不属于当前复核交接版本", 409)
 
     def _creation_book(self, conn, actor, payload, *, locked=False):
@@ -1399,32 +1430,12 @@ class TplusService:
                 raise AccountingError("导出来源或口径已变化，请重新预览", 409)
             # The enterprise write lock serializes concurrent keys. A duplicate file
             # may not displace its posted/unknown receipt or open another send path.
-            previous = conn.execute(
-                "SELECT * FROM tplus_export_batches WHERE firm_id=? AND company_id=? "
-                "AND book_id=? AND period=? AND dataset=? AND content_sha256=? "
-                "ORDER BY created_at DESC,id DESC LIMIT 1",
-                (
-                    book["firm_id"],
-                    book["company_id"],
-                    book["id"],
-                    book["period"],
-                    payload.dataset,
-                    _sha256(build["content_text"]),
-                ),
-            ).fetchone()
-            if previous is not None and self._same_build(conn, previous, build):
+            previous = self._matching_batch(conn, book, payload.dataset, build)
+            if previous is not None:
                 if payload.idempotency_key.startswith("handoff:") and previous[
                     "idempotency_key"
                 ].startswith("handoff:"):
-                    acquired = conn.execute(
-                        "SELECT details FROM audit_events WHERE firm_id=? AND book_id=? AND user_id=? "
-                        "AND action='tplus_export.reauthorize' AND object_id=? ORDER BY id DESC LIMIT 1",
-                        (book["firm_id"], book["id"], actor.user_id, previous["id"]),
-                    ).fetchone()
-                    if (
-                        not acquired
-                        or json.loads(acquired["details"]).get("grant") != payload.idempotency_key
-                    ):
+                    if not self._reauthorized(conn, actor, book, previous, payload.idempotency_key):
                         self._audit(
                             conn,
                             actor,

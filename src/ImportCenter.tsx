@@ -11,6 +11,7 @@ import { groups, progress, yuan, historyPage } from './intake-progress';
 import { checkCounts, monthBounds, periodHoles, sourceMenu } from './desk-collection';
 import './import-center.css';
 
+const SheetCheck = lazy(() => import('./TplusSheetCheck'));
 const Register = lazy(() => import('./PeriodRegister'));
 const MonthEvidence = lazy(() =>
   import('./MonthEvidence').then((m) => ({ default: m.MonthEvidence })),
@@ -30,6 +31,7 @@ type Props = {
   initialBook?: string;
   stockBook?: string;
   receipts?: boolean;
+  bankTask?: string;
   session: Session;
   company: string;
   period: string;
@@ -88,6 +90,7 @@ const tabs = [
   '计提摊销底稿',
   '资产与仓储记录',
   '本月进度',
+  'T+ 已有凭证核对',
 ];
 const kindName = (k: string) => (k === 'bank_receipt' ? '银行回单' : '银行流水');
 const workSources = [
@@ -100,6 +103,8 @@ const workSources = [
   'oa',
   'workbook',
   'assets',
+  undefined,
+  'tplus',
 ] as const;
 const route = '/writeoff/intake';
 export default function ImportCenter(props: Props) {
@@ -189,7 +194,7 @@ export default function ImportCenter(props: Props) {
             ))}
           </nav>
           <nav aria-label="后续办理">
-            {[9, 4, 2, 5]
+            {[9, 4, 2, 10, 5]
               .map((i) => tabs[i])
               .map((v) => ({ v, i: tabs.indexOf(v) }))
               .map(({ v, i }) => (
@@ -213,6 +218,7 @@ export default function ImportCenter(props: Props) {
               data-work-source={workSources[tab]}
               data-work-busy={busy}
             >
+              {tab === 10 && <SheetCheck session={session} book={book} onBusy={block} />}
               {tab === 9 && (
                 <History book={book} session={session} onOpen={onDeskOpen} onSource={setTab} />
               )}
@@ -260,6 +266,7 @@ export default function ImportCenter(props: Props) {
                   onBusy={block}
                   busy={busy}
                   bank={tab === 0}
+                  bankTask={tab === 0 && book.id === initialBook ? props.bankTask : undefined}
                   onNext={() => setTab(4)}
                 />
               )}
@@ -353,6 +360,7 @@ type FileTemplate = {
   headers: string[];
 };
 type ChannelProps = {
+  bankTask?: string;
   session: Session;
   book: Book;
   onBusy: (busy: boolean) => void;
@@ -798,6 +806,7 @@ function Elapsed({ stage }: { stage: string }) {
 }
 
 function BankPanel({
+  bankTask,
   book,
   session,
   onBusy,
@@ -807,8 +816,10 @@ function BankPanel({
   session: Session;
   onBusy: (b: boolean) => void;
   onNext: () => void;
+  bankTask?: string;
 }) {
   const [queue, setQueue] = useState<Queue>();
+  const reached = useRef('');
   const [kind, setKind] = useState('bank_receipt');
   const [bank, setBank] = useState('chengdu_bank');
   const [account, setAccount] = useState('');
@@ -914,6 +925,20 @@ function BankPanel({
       setTask(item);
     });
   }
+  useEffect(() => {
+    if (!bankTask || !queue || reached.current === bankTask) return;
+    reached.current = bankTask;
+    const current = queue.items.find((i) => i.id === bankTask);
+    if (!current?.can_register) {
+      setError(
+        current?.registered
+          ? '这份资料已登记，请返回待办。'
+          : '交接资料已变化或无权办理，请刷新待办。',
+      );
+      return;
+    }
+    inspect(current);
+  }, [bankTask, queue]);
   function confirm() {
     if (!result || unknown || lock.current) return;
     void run(

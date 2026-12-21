@@ -6,6 +6,7 @@ from ..accounting.domain import AccountingError
 DESKS = {
     "cashier": ("writeoff", "bridge_return", "fee_variance", "case", "handoff", "finance"),
     "accountant": (
+        "bank_intake",
         "handoff",
         "case",
         "ocr",
@@ -20,6 +21,8 @@ DESKS = {
     ),
     "tax": ("case", "material", "ocr", "fee_variance", "bridge_return"),
     "reviewer": (
+        "migration",
+        "bank_intake",
         "review",
         "case",
         "approval",

@@ -371,11 +371,12 @@ def test_periodic_accrual_asset_closing_reports_and_close(business):
         BankMatch(voucher_line_id=bank_line_id),
     )
     from test_fsc13_closing_authority import _confirm
-    _confirm(case,"internal")
+
+    _confirm(case, "internal")
     closing = periodic.generate_closing(
         case.manager,
         ClosingGenerate(
-            expected_basis=periodic.workspace(case.manager,case.book["id"])["closing_basis"],
+            expected_basis=periodic.workspace(case.manager, case.book["id"])["closing_basis"],
             book_id=case.book["id"],
             period="2026-10",
             idempotency_key="b04-closing-generate",
@@ -460,6 +461,15 @@ def test_periodic_accrual_asset_closing_reports_and_close(business):
         admin(case), run["close"]["id"], CloseCommand(expected_version=1, reason="内部锁期")
     )
     assert run["close"]["status"] == "locked"
+    # T74: the month workbench must not continue to advertise an open book.
+    from app.monthly.workbench import MonthlyWorkbenchService
+    from app.cases.service import CaseService
+
+    monthly = MonthlyWorkbenchService(
+        case.db, case.ledger, case.service, CaseService(case.db, case.service)
+    )
+    rows = monthly.list(case.manager, case.book["period"])["rows"]
+    assert next(row for row in rows if row["book_id"] == case.book["id"])["status"] == "closed"
     # Simulate a crash after the report publish committed but before the close
     # run moved from locked to published.
     reports.publish(

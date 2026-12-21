@@ -288,6 +288,8 @@ jobs:
           nexus_backend/tests/test_t69_archive_postgres.py
           nexus_backend/tests/test_t71_tax_actions_postgres.py
           nexus_backend/tests/test_t73_book_postgres.py
+          nexus_backend/tests/test_t77_handoffs_postgres.py
+          nexus_backend/tests/test_t90_pilot_roles_postgres.py
           nexus_backend/tests/test_next_p0_receipts_postgres.py::test_tax_receipt_upload_has_real_pg_consumed_binding_and_original
           nexus_backend/tests/test_dcp_r123_postgres.py::test_restricted_filings_and_handoff_success
           nexus_backend/tests/test_dcp_r123_postgres.py::test_native_filing_scope_identity_and_date

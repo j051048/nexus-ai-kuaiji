@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { PendingSheet } from './TplusSheetCheck';
 import {
   ArrowLeft,
   ArrowRight,
@@ -206,6 +207,7 @@ export function LegacyMigrationWorkspace({
     detailEpoch = useRef(0),
     recordEpoch = useRef(0),
     issueEpoch = useRef(0);
+  const reasonInput = useRef<HTMLInputElement>(null);
   const keys = useRef<Record<string, string>>({}),
     input = useRef<HTMLInputElement>(null);
   const denied = useRef(false);
@@ -932,6 +934,13 @@ export function LegacyMigrationWorkspace({
     setError('');
   }
   const validation = detail?.latest_validation;
+  const pendingSheets =
+    detail?.files.filter(
+      (file) =>
+        file.category === 'vouchers' &&
+        /\.xlsx$/i.test(file.filename) &&
+        migrationNeedsColumnConfirmation(file),
+    ) ?? [];
   const hasUnconfirmedFiles = detail?.files.some(migrationNeedsColumnConfirmation) ?? false;
   const acceptanceCurrent = !!detail && migrationAcceptanceCurrent(detail);
   const valid =
@@ -1346,6 +1355,7 @@ export function LegacyMigrationWorkspace({
                   <label className="legacy-migration-reason">
                     本次操作的核对依据
                     <input
+                      ref={reasonInput}
                       aria-label="旧账迁移操作依据"
                       value={reason}
                       maxLength={1000}
@@ -1374,6 +1384,35 @@ export function LegacyMigrationWorkspace({
                     </div>
                     {canManage && (
                       <>
+                        {pendingSheets.length > 0 && detail.project.state === 'collecting' && (
+                          <PendingSheet
+                            key={target}
+                            session={session}
+                            endpoint={endpoint}
+                            files={pendingSheets}
+                            busy={busy}
+                            onMap={(id) => {
+                              const file = pendingSheets.find((f) => f.id === id);
+                              if (file) void openFileMapping(file);
+                            }}
+                            onReplace={(id) => {
+                              setCategory('vouchers');
+                              setStoredMapping(null);
+                              setHeaders([]);
+                              setColumnsConfirmed(false);
+                              setPendingFiles([]);
+                              setReplaceFile(id);
+                              setFileError('');
+                              keys.current = {};
+                              if (input.current) {
+                                input.current.value = '';
+                                input.current.accept = '.csv,.xlsx';
+                                input.current.multiple = false;
+                                input.current.click();
+                              }
+                            }}
+                          />
+                        )}
                         <div className="legacy-migration-uploadrow">
                           <label>
                             资料类别
@@ -1498,14 +1537,32 @@ export function LegacyMigrationWorkspace({
                         )}
                         {pendingFiles.length > 0 &&
                           !['package', 'attachment'].includes(category) && (
-                            <button
-                              className="button secondary"
-                              disabled={busy || !reason.trim()}
-                              onClick={() => void upload(true)}
-                            >
-                              <FileSpreadsheet size={16} />
-                              读取表头并保留原件
-                            </button>
+                            <div className="legacy-migration-actions">
+                              <button
+                                className="button secondary"
+                                disabled={busy || !reason.trim()}
+                                onClick={() => void upload(true)}
+                              >
+                                <FileSpreadsheet size={16} />
+                                读取表头并保留原件
+                              </button>
+                              {!reason.trim() && (
+                                <>
+                                  <span role="status">读取前需填写本次操作的核对依据。</span>
+                                  <button
+                                    type="button"
+                                    className="button secondary small"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      reasonInput.current?.focus();
+                                      reasonInput.current?.scrollIntoView({ block: 'center' });
+                                    }}
+                                  >
+                                    去填写核对依据
+                                  </button>
+                                </>
+                              )}
+                            </div>
                           )}
                         {hasUnconfirmedFiles && (
                           <p className="legacy-migration-help">

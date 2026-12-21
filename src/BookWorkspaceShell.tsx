@@ -1,4 +1,12 @@
-import { lazy, Suspense, useEffect, useState, type MutableRefObject, type ReactNode } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type MutableRefObject,
+  type ReactNode,
+} from 'react';
 import {
   ArrowDownLeft,
   ArrowRight,
@@ -24,6 +32,7 @@ import { AnalysisEvidencePanel } from './AnalysisEvidencePanel';
 import { IndustryPanel } from './IndustryPanel';
 import { downloadCsv, formatMoney } from './csv';
 import type { Book, BookDetail, Draft, JournalLine, Me, Session, Workbench } from './types';
+import type { StatementImport } from './useBookWorkspace';
 import type { WorkspaceView } from './workspace-route';
 import { currentReviewError, type ReviewFeedbackNotice } from './review-operation-feedback';
 import './book-focused-shell.css';
@@ -137,6 +146,7 @@ export interface BookWorkspaceShellProps {
   runAction: (name: string, action: () => Promise<void>) => Promise<void>;
   chooseBook: (id: string) => void;
   generateSuggestions: () => unknown;
+  statementImport?: StatementImport | null;
   saveDraft: (
     draft: Draft,
     description: string,
@@ -208,6 +218,7 @@ export function BookWorkspaceShell({
   runAction,
   chooseBook,
   generateSuggestions,
+  statementImport,
   saveDraft,
   approveDraft,
   exportDrafts,
@@ -235,6 +246,19 @@ export function BookWorkspaceShell({
   const embeddedDirty = !!bookView && bookViewDirty;
   const focused = !!bookView && routeView !== 'accounting';
   const [register, setRegister] = useState(false);
+  const reviewPane = useRef<HTMLElement>(null);
+  const [origin, setOrigin] = useState<HTMLButtonElement | null>(null);
+  useEffect(() => setOrigin(null), [bookId, routeView]);
+  function reviewFrom(button: HTMLButtonElement, id: string) {
+    pendingReview.current = null;
+    setDraftId(id);
+    if (!window.matchMedia('(max-width: 900px)').matches) return;
+    setOrigin(button);
+    requestAnimationFrame(() => {
+      reviewPane.current?.focus({ preventScroll: true });
+      reviewPane.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+  }
   const [toolsOpen, setToolsOpen] = useState(
     () => typeof window === 'undefined' || window.innerWidth > 740,
   );
@@ -480,6 +504,39 @@ export function BookWorkspaceShell({
                     />
                   </details>
                 )}
+                {focused &&
+                  listTab === 'sources' &&
+                  statementImport?.scopeKey === session.scope_key &&
+                  statementImport?.book_id === bookId &&
+                  statementImport.imported > 0 &&
+                  !statementImport.replayed &&
+                  detail?.book.id === bookId &&
+                  detail.book.permissions.edit &&
+                  detail.book.period_status === 'open' && (
+                    <div className="statement-handoff" role="group" aria-label="流水导入后续办理">
+                      <span>
+                        已新增 {statementImport.imported}{' '}
+                        条流水。按规则处理本账套全部未制单流水，仅生成草稿，仍须独立审核。
+                      </span>
+                      <button
+                        type="button"
+                        className="button primary small"
+                        disabled={
+                          !!busy || bookLoading || reviewDirty || embeddedBusy || embeddedDirty
+                        }
+                        onClick={() => {
+                          pendingReview.current = null;
+                          setDraftId('');
+                          setSelectedIds([]);
+                          setRegister(false);
+                          setRouteView('accounting');
+                          void generateSuggestions();
+                        }}
+                      >
+                        生成记账建议并核对
+                      </button>
+                    </div>
+                  )}
                 {detail?.book.period && (
                   <details className="voucher-extra">
                     <summary>{configuring ? '核对依据' : '查看核对依据'}</summary>
@@ -577,6 +634,7 @@ export function BookWorkspaceShell({
                           className="text-button"
                           disabled={
                             !detail?.book.permissions.edit ||
+                            detail.book.period_status !== 'open' ||
                             !detail?.sources.length ||
                             !!busy ||
                             bookLoading ||
@@ -681,10 +739,9 @@ export function BookWorkspaceShell({
                                           type="button"
                                           className="draft-title"
                                           disabled={!!busy || reviewDirty}
-                                          onClick={() => {
-                                            pendingReview.current = null;
-                                            setDraftId(draft.id);
-                                          }}
+                                          onClick={(event) =>
+                                            reviewFrom(event.currentTarget, draft.id)
+                                          }
                                         >
                                           <strong>
                                             {draft.description ||
@@ -723,10 +780,9 @@ export function BookWorkspaceShell({
                                           className="icon-button review-arrow"
                                           aria-label={`复核 ${draft.description}`}
                                           disabled={!!busy || reviewDirty}
-                                          onClick={() => {
-                                            pendingReview.current = null;
-                                            setDraftId(draft.id);
-                                          }}
+                                          onClick={(event) =>
+                                            reviewFrom(event.currentTarget, draft.id)
+                                          }
                                         >
                                           <ChevronRight size={16} />
                                         </button>
@@ -895,7 +951,26 @@ export function BookWorkspaceShell({
             </div>
 
             {!bookView && !posted && (
-              <aside className="panel review-panel" aria-label="凭证复核">
+              <aside
+                ref={reviewPane}
+                tabIndex={-1}
+                style={{ scrollMarginTop: 100 }}
+                className="panel review-panel"
+                aria-label="凭证复核"
+              >
+                {origin?.isConnected && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => {
+                      origin.focus({ preventScroll: true });
+                      origin.scrollIntoView({ block: 'center', behavior: 'instant' });
+                      setOrigin(null);
+                    }}
+                  >
+                    返回凭证列表
+                  </button>
+                )}
                 <div className="review-panel-header">
                   <div className="review-heading">
                     <span className="review-icon">

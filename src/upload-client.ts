@@ -43,9 +43,10 @@ export async function prepareDirectUpload(
   session: Session,
   file: File,
   purpose: DirectUploadPurpose,
+  signal?: AbortSignal,
 ): Promise<string | null> {
   if (file.size <= DIRECT_UPLOAD_THRESHOLD) return null;
-  return prepareUploadIntent(session, file, purpose);
+  return prepareUploadIntent(session, file, purpose, signal);
 }
 
 /** 固定走两段式上传并返回凭证 id（用于没有 multipart 通道的导入接口）。 */
@@ -53,6 +54,7 @@ export async function prepareUploadIntent(
   session: Session,
   file: File,
   purpose: DirectUploadPurpose,
+  signal?: AbortSignal,
 ): Promise<string> {
   const intent = await api<{
     id: string;
@@ -60,6 +62,7 @@ export async function prepareUploadIntent(
     url: string;
     headers: Record<string, string>;
   }>('/uploads', session, {
+    signal,
     method: 'POST',
     body: {
       purpose,
@@ -80,6 +83,7 @@ export async function prepareUploadIntent(
   let response: Response;
   try {
     response = await fetch(intent.url, {
+      signal,
       method: intent.method,
       headers,
       body: file,
@@ -90,7 +94,10 @@ export async function prepareUploadIntent(
     throw new ApiError('文件直传失败，请检查网络后重试。', 0);
   }
   if (!response.ok) throw new ApiError('文件直传失败，请重试或缩小文件后重传。', 502);
-  await api(`/uploads/${encodeURIComponent(intent.id)}/complete`, session, { method: 'POST' });
+  await api(`/uploads/${encodeURIComponent(intent.id)}/complete`, session, {
+    method: 'POST',
+    signal,
+  });
   return intent.id;
 }
 

@@ -163,6 +163,22 @@ function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
 }
 
+function mayInvestigateInvoice(item: PoolItem) {
+  return (
+    !item.dedup_key?.startsWith('inspection:') || item.dedup_key.startsWith('inspection:invoice:')
+  );
+}
+
+function bankInspection(item: PoolItem, book: PoolBook) {
+  return (
+    item.source_type === 'manual' &&
+    item.book_id === book.id &&
+    item.company_id === book.company_id &&
+    item.dedup_key === item.source_id &&
+    item.dedup_key?.startsWith('inspection:bank:')
+  );
+}
+
 /** 业务单据内的异常池 / 自动化指标分区容器：共享当前账套选择，不新增独立路由。 */
 export function ExceptionPoolWorkbench({
   section,
@@ -170,6 +186,7 @@ export function ExceptionPoolWorkbench({
   books,
   bookId,
   onBookChange,
+  onOpenWriteoff,
   resume,
   onOpenDocument,
 }: {
@@ -178,6 +195,7 @@ export function ExceptionPoolWorkbench({
   books: Book[];
   bookId: string;
   onBookChange: (bookId: string) => void;
+  onOpenWriteoff?: (book: Book) => void;
   resume?: PoolPosition;
   onOpenDocument: (documentId: string, fleet: boolean, position: PoolPosition) => void;
 }) {
@@ -221,6 +239,7 @@ export function ExceptionPoolWorkbench({
           session={session}
           book={book}
           onOpenDocument={onOpenDocument}
+          onOpenWriteoff={onOpenWriteoff && (() => onOpenWriteoff(book))}
         />
       ) : (
         <AutomationMetricsPanel key={book.id} session={session} book={book} />
@@ -235,6 +254,7 @@ export function ExceptionPoolPanel({
   resume,
   directId,
   canEdit = false,
+  onOpenWriteoff,
   onOpenDocument,
 }: {
   session: Session;
@@ -242,6 +262,7 @@ export function ExceptionPoolPanel({
   resume?: PoolPosition;
   directId?: string;
   canEdit?: boolean;
+  onOpenWriteoff?: () => void;
   onOpenDocument?: (documentId: string, fleet: boolean, position: PoolPosition) => void;
 }) {
   const [source, setSource] = useState<PoolTrace | null>(null);
@@ -817,13 +838,15 @@ export function ExceptionPoolPanel({
                         >
                           {selectedId === item.id ? '查看中' : '查看处理'}
                         </button>
-                        <button
-                          type="button"
-                          className="dw-button"
-                          onClick={() => investigateItem(item)}
-                        >
-                          发起调查（发票异常）
-                        </button>
+                        {mayInvestigateInvoice(item) && (
+                          <button
+                            type="button"
+                            className="dw-button"
+                            onClick={() => investigateItem(item)}
+                          >
+                            发起调查（发票异常）
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -1078,16 +1101,29 @@ export function ExceptionPoolPanel({
               ) : null}
 
               <div className="ep-actions">
-                {book.id && book.period && (
-                  <button
-                    type="button"
-                    className="dw-button"
-                    disabled={busy}
-                    onClick={() => setInvestigating(true)}
-                  >
-                    {investigating ? '重新发起调查（发票异常）' : '发起调查（发票异常）'}
-                  </button>
-                )}
+                {bankInspection(detail, book)
+                  ? onOpenWriteoff && (
+                      <button
+                        type="button"
+                        className="dw-button"
+                        disabled={busy || detailLoading}
+                        onClick={onOpenWriteoff}
+                      >
+                        打开银行核销
+                      </button>
+                    )
+                  : mayInvestigateInvoice(detail) &&
+                    book.id &&
+                    book.period && (
+                      <button
+                        type="button"
+                        className="dw-button"
+                        disabled={busy}
+                        onClick={() => setInvestigating(true)}
+                      >
+                        {investigating ? '重新发起调查（发票异常）' : '发起调查（发票异常）'}
+                      </button>
+                    )}
                 {detail.permissions.can_claim ? (
                   <button
                     type="button"
@@ -1131,7 +1167,7 @@ export function ExceptionPoolPanel({
                 ) : null}
               </div>
 
-              {investigating ? (
+              {investigating && mayInvestigateInvoice(detail) ? (
                 <BusinessInvestigationPanel
                   key={`${session.scope_key}:${book.id}:${book.period}:${detail.id}`}
                   session={session}

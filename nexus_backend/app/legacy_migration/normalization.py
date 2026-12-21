@@ -17,7 +17,8 @@ from ..import_wizard.parser import convert_date
 
 MAX_BYTES = 10 * 1024 * 1024
 MAX_RECORDS = 50_000
-MAX_LINES = 500
+# One large voucher stays intact. File, cell and project limits still apply.
+MAX_LINES = 2_000
 MAX_COLUMNS = 64
 MAX_CELL = 4000
 MAX_EXPANDED = 64 * 1024 * 1024
@@ -555,16 +556,16 @@ def _normalize_payload(kind, raw, mapping, context):
             raise ValueError("凭证状态未明确映射为已记账、未记账或作废")
         raw_lines = take("lines")
         if not isinstance(raw_lines, list) or not 1 <= len(raw_lines) <= MAX_LINES:
-            raise ValueError("单凭证须含 1–500 条分录")
+            raise ValueError(f"单凭证须含 1–{MAX_LINES} 条分录")
         lines = []
         for raw_line in raw_lines:
             if not isinstance(raw_line, dict):
                 raise ValueError("分录须为对象")
             ordinal = raw_line.get("ordinal")
-            if isinstance(ordinal, str) and re.fullmatch(r"[1-9][0-9]{0,2}", ordinal):
+            if isinstance(ordinal, str) and re.fullmatch(r"[1-9][0-9]{0,3}", ordinal):
                 ordinal = int(ordinal)
             if type(ordinal) is not int or not 1 <= ordinal <= MAX_LINES:
-                raise ValueError("分录序号须为 1–500 的整数")
+                raise ValueError(f"分录序号须为 1–{MAX_LINES} 的整数")
             original_currency = raw_line.get("original_currency", "CNY")
             if original_currency not in {"CNY", "人民币"} or any(
                 raw_line.get(field) not in {None, "", "0", "0.00"}

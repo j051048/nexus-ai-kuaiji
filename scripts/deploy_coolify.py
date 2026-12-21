@@ -16,7 +16,7 @@ from pathlib import Path
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 SCHEMA = "deploy-coolify-v1"
 MAX_BODY = 2 * 1024 * 1024
@@ -31,6 +31,11 @@ class DeployError(RuntimeError):
 def _safe_message(error) -> str:
     text = str(error)
     return text.replace("SECRET", "[redacted]")
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 
 class CoolifyClient:
@@ -59,7 +64,7 @@ class CoolifyClient:
             headers["Content-Type"] = "application/json"
         request = Request(self.base_url + path, data=data, headers=headers, method=method)
         try:
-            with urlopen(request, timeout=self.timeout) as response:  # noqa: S310 - fixed origin
+            with build_opener(_NoRedirect()).open(request, timeout=self.timeout) as response:  # noqa: S310 - fixed origin
                 raw = response.read(MAX_BODY + 1)
         except HTTPError as error:
             raise DeployError(
@@ -188,6 +193,7 @@ def deploy_pinned(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Pin and deploy one Coolify application")
     parser.add_argument("--application", required=True)
+    parser.add_argument("--pilot-role")
     parser.add_argument("--commit", required=True)
     parser.add_argument("--image-tag")
     parser.add_argument("--out", required=True)
@@ -196,17 +202,40 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     import os
 
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from scripts import pilot_target as pilot
+
     try:
+        target = pilot.load_target(os.environ)
+        role = args.pilot_role
+        if (
+            role not in pilot.ROLES
+            or target["apps"][role]["uuid"] != args.application
+            or bool(args.image_tag) != (role == "web")
+            or os.getenv("COOLIFY_BASE_URL") != pilot.TUNNEL
+        ):
+            raise DeployError("Unbound pilot application")
+        _pinned_field(args.commit, None)
+        if args.image_tag:
+            import re
+
+            if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-" + args.commit[:12], args.image_tag):
+                raise DeployError("Unbound pilot image")
+        client = CoolifyClient(pilot.TUNNEL, os.getenv("COOLIFY_TOKEN", ""))
+        pilot.inspect(target, client)
         result = deploy_pinned(
             args.application,
             args.commit.lower(),
             token=os.getenv("COOLIFY_TOKEN", ""),
             base_url=os.getenv("COOLIFY_BASE_URL", ""),
             image_tag=args.image_tag,
+            client=client,
             wait_seconds=args.wait_seconds,
             poll_interval=args.poll_interval,
         )
-    except DeployError as error:
+    except (DeployError, pilot.Blocked) as error:
         result = {
             "schema": SCHEMA,
             "status": "blocked",

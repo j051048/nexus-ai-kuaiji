@@ -124,8 +124,8 @@ type Profit = {
   items: ProfitItem[];
   totals: {
     revenue_cents: number;
-    cost_and_expense_cents: number;
-    operating_profit_cents: number;
+    cost_and_expense_cents: number | null;
+    operating_profit_cents: number | null;
     nonoperating_cents: number;
     income_tax_cents: number | null;
     net_profit_cents: number | null;
@@ -1080,7 +1080,7 @@ export function TaxFPanel({
                 成本费用 <strong>{money(profit.totals.cost_and_expense_cents)}</strong>
               </span>
               <span>
-                营业利润 <strong>{money(profit.totals.operating_profit_cents)}</strong>
+                利润总额（税前） <strong>{money(profit.totals.operating_profit_cents)}</strong>
               </span>
               <span>
                 所得税 <strong>{money(profit.totals.income_tax_cents)}</strong>

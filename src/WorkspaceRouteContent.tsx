@@ -443,6 +443,7 @@ export function WorkspaceRouteContent({
               navigate('cases');
               setWorkCompany(task.company_id);
               setWorkPeriod(task.period || '');
+              setWorkBook(task.book_id ?? '');
               setInitialCaseId(task.ref);
             } else if (task.event_id) {
               navigate('business');
@@ -592,6 +593,7 @@ export function WorkspaceRouteContent({
             workPeriod,
             workPerspective,
             workBook,
+            intakeTarget,
             new URLSearchParams(window.location.search).get('desk'),
           ].join(':')}
           companyId={workCompany}
@@ -617,6 +619,8 @@ export function WorkspaceRouteContent({
             setRouteView(view);
           }}
           initialBook={workBook}
+          bankTask={intakeTarget}
+          onClearBankTask={() => navigate('workbench')}
           onTeam={onManageTeam}
           currentBook={detail?.book.id === workBook ? detail.book : undefined}
           onDeskOpen={onDeskOpen}
@@ -659,17 +663,50 @@ export function WorkspaceRouteContent({
           canOpenOperations={canFirmOperations}
           workPerspective={workPerspective}
           onOpenFormalBooks={openFormalBooks}
+          onOpenWriteoff={
+            canSeeAccounting
+              ? (book) => {
+                  if (navigationLocked || !book.company_id) return;
+                  navigate('accounting');
+                  setWorkCompany(book.company_id);
+                  setWorkPeriod(book.period);
+                  setWorkBook(book.id);
+                  setBookId(book.id);
+                  focusBookRef.current = book.id;
+                  setRouteView('writeoff');
+                }
+              : undefined
+          }
           initialTarget={documentsTarget}
         />
       ) : routeView === 'archive' ? (
-        <ArchiveCenter session={session} />
+        <ArchiveCenter
+          session={session}
+          initialBook={workBook}
+          company={workCompany}
+          period={workPeriod}
+          onSelect={(book) => {
+            setWorkCompany(book.company_id || '');
+            setWorkPeriod(book.period);
+            setWorkBook(book.id);
+            setBookId(book.id);
+          }}
+        />
       ) : routeView === 'insights' ? (
         <FirmInsights
-          key={session.scope_key + String(canFirmOperations)}
+          key={session.scope_key + String(canFirmOperations) + workCompany}
+          initialCompanyId={workCompany}
+          onCompanyChange={(id) => {
+            setWorkCompany(id);
+            setWorkBook('');
+          }}
           restricted={!canFirmOperations}
           session={session}
           initialPeriod={workPeriod}
-          onPeriodChange={setWorkPeriod}
+          onPeriodChange={(p) => {
+            setWorkPeriod(p);
+            setWorkBook('');
+          }}
           onOpenBook={(targetBookId) => {
             navigate('accounting');
             setBookId(targetBookId);
@@ -701,7 +738,10 @@ export function WorkspaceRouteContent({
                 }
               : undefined
           }
-          onPeriodChange={setWorkPeriod}
+          onPeriodChange={(p) => {
+            setWorkPeriod(p);
+            setWorkBook('');
+          }}
           onOpen={openMonthlyTarget}
           progress={progress.memory.getMonthly(workPeriod)}
           onProgressChange={progress.saveMonthly}
@@ -817,6 +857,8 @@ export function WorkspaceRouteContent({
             ':' +
             initialCaseId +
             ':' +
+            workPeriod +
+            ':' +
             workCompany +
             ':' +
             workBook
@@ -824,8 +866,10 @@ export function WorkspaceRouteContent({
           session={session}
           companyId={workCompany}
           bookId={workBook}
+          onOpenDraft={openDraftInBook}
           initialTarget={caseTarget}
           initialCaseId={initialCaseId}
+          period={workPeriod}
           onChanged={() => {
             if (bookId) void refresh(bookId);
           }}
@@ -1067,6 +1111,7 @@ export function WorkspaceRouteContent({
                 bookName={detail?.book.name}
                 companyId={detail?.book.company_id}
                 period={detail?.book.period}
+                rehearsal={detail?.book.purpose === 'rehearsal'}
                 canDownload={detail?.book.permissions.export ?? false}
                 canReview={detail?.book.permissions.review ?? false}
                 onBack={() => (progress.origin ? returnToWork() : setRouteView('accounting'))}
@@ -1148,6 +1193,7 @@ export function WorkspaceRouteContent({
           runAction={runAction}
           chooseBook={chooseBook}
           generateSuggestions={generateSuggestions}
+          statementImport={book.statementImport}
           saveDraft={saveDraft}
           approveDraft={approveDraft}
           exportDrafts={exportDrafts}

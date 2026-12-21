@@ -77,6 +77,8 @@ export interface ArchiveBlocker {
 }
 
 export interface ArchiveListData {
+  rehearsal?: boolean;
+  synthetic_lineage?: boolean;
   book: ArchiveBook;
   period: string;
   permissions: BookPermissions;
@@ -148,13 +150,42 @@ export function shortDigest(value: string | null | undefined, head = 12): string
   return value.length > head ? `${value.slice(0, head)}…` : value;
 }
 
+type ScopedBook = Pick<Book, 'company_id' | 'id' | 'period'>;
+
+export function archiveScope(books: ScopedBook[], id: string, company: string, period: string) {
+  const matching = books.filter(
+    (b) =>
+      (!id || b.id === id) &&
+      (!company || b.company_id === company) &&
+      (!period || b.period === period),
+  );
+  return matching.length === 1 ? matching[0].id : '';
+}
+
+export function archiveFileName(
+  book: Pick<Book, 'company_name' | 'company_id' | 'name' | 'period'>,
+  archive: Pick<ArchiveView, 'version' | 'archive_no'>,
+) {
+  const name = (book.company_name || book.name).slice(0, 48);
+  return (
+    [name, book.company_id, book.period, archive.archive_no, 'V' + archive.version]
+      .filter(Boolean)
+      .join('-')
+      .replace(/[\\/:*?"<>|]/g, '_') + '.zip'
+  );
+}
+
 export function archiveCreateBlocker(input: {
+  rehearsal?: boolean;
+  synthetic?: boolean;
   canArchive: boolean;
   hasPackage: boolean;
   hasBlockers: boolean;
   reason: string;
   confirmed: boolean;
 }): string {
+  if (input.rehearsal) return '演练账套仅供内部核对，不能归档或导出。';
+  if (input.synthetic) return '账套包含合成工资记录，仅可核对，不能归档或导出。';
   if (!input.canArchive) return '当前账号没有该账套的归档/导出权限。';
   if (!input.hasPackage) return '本期尚无冻结的月度交付包，请先完成月结并生成交付包。';
   if (input.hasBlockers) return '存在阻断项，暂不能建立归档。';

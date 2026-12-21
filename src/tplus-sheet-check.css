@@ -1,0 +1,72 @@
+.tps-result,
+.tps-archive,
+.tps-pending {
+  min-width: 0;
+  max-width: 100%;
+  padding: 14px;
+  border: 1px solid var(--line, #d6e1ee);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+  overflow-wrap: anywhere;
+}
+.tps-panel,
+.tps-archive,
+.tps-pending {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.tps-panel :is(input, select),
+.tps-pending select {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+}
+.tps-panel button,
+.tps-pending button {
+  justify-self: start;
+}
+.tps-panel p,
+.tps-result p {
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+.tps-result h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.tps-result .tps-note {
+  border-left: 3px solid #b56004;
+  background: #fff8ed;
+  padding: 8px 12px;
+  color: #7c4009;
+  margin: 8px 0;
+}
+.tps-result summary {
+  cursor: pointer;
+  margin-top: 10px;
+  color: #174fa7;
+}
+.tps-scroll {
+  max-width: 100%;
+  overflow: auto;
+  margin-block: 10px;
+}
+.tps-scroll table {
+  min-width: 630px;
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.tps-scroll :is(td, th) {
+  text-align: right;
+  white-space: nowrap;
+  padding: 6px 9px;
+  border-bottom: 1px solid #d6e1ee;
+}
+.tps-scroll :is(td, th):first-child {
+  text-align: left;
+}

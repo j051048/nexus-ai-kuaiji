@@ -57,6 +57,7 @@ export interface FormalBooksWorkbenchProps {
   companyId?: string;
   period?: string;
   canDownload?: boolean;
+  rehearsal?: boolean;
   canReview?: boolean;
   onBack: () => void;
   onReturnService?: () => void;
@@ -163,11 +164,13 @@ function FormalBooksContent({
   bookName,
   companyId,
   period,
-  canDownload = false,
+  canDownload: exportGranted = false,
+  rehearsal = false,
   canReview = false,
   onBack,
   onReturnService,
 }: FormalBooksWorkbenchProps) {
+  const canDownload = exportGranted && !rehearsal;
   const dest =
     typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('desk');
   const [kind, setKind] = useState<FormalBookKind>(
@@ -467,7 +470,7 @@ function FormalBooksContent({
       <header className="formal-books-heading">
         <div>
           <p className="eyebrow">已记账数据 / 人民币</p>
-          <h1>正式账簿</h1>
+          <h1>{rehearsal ? '演练账簿' : '正式账簿'}</h1>
           <p>
             {bookName || '当前账套'}
             {ledgerPeriod && !bookName?.trimEnd().endsWith(ledgerPeriod)
@@ -489,8 +492,9 @@ function FormalBooksContent({
         </div>
       </header>
       <p className="formal-books-boundary" hidden={taskOpen}>
-        余额来自已绑定的正式期初与正式凭证；未审核、未记账草稿不计入余额。查看与下载不会审核或记账。
-        本系统内的正式记账不代表外部财务软件已过账；外部结果需另行核对回执。
+        {rehearsal
+          ? '演练账套仅供内部核对，不能正式导出、归档或交付。'
+          : '余额来自已绑定的正式期初与正式凭证；未审核、未记账草稿不计入余额。查看与下载不会审核或记账。本系统内的正式记账不代表外部财务软件已过账；外部结果需另行核对回执。'}
       </p>
       <div id="formal-books-task-menu" tabIndex={-1}>
         {taskOpen && (
@@ -716,7 +720,7 @@ function FormalBooksContent({
             </button>
           </div>
         </section>
-        {!canDownload && (
+        {!canDownload && !rehearsal && (
           <p className="formal-books-help">
             下载权限由账套授权决定；如需账簿副本，请联系获授权复核会计。
           </p>
@@ -729,6 +733,23 @@ function FormalBooksContent({
         {error && (
           <section className="formal-books-error" role="alert">
             <p>{error}</p>
+            {period && companyId && canReview && error.includes('期初') && (
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => {
+                  returnToBooks();
+                  setSetupOpen(true);
+                  requestAnimationFrame(() =>
+                    document
+                      .getElementById('formal-books-task-menu')
+                      ?.scrollIntoView({ block: 'start' }),
+                  );
+                }}
+              >
+                核对开账与期初
+              </button>
+            )}
             <button type="button" className="button secondary" disabled={loading} onClick={refresh}>
               重新读取账簿
             </button>

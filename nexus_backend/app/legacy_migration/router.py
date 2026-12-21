@@ -87,6 +87,15 @@ def build_legacy_migration_router(actor_dependency):
             },
         )
 
+    @router.post("/tplus-check")
+    def preview_sheet(book_id: str, file: UploadFile = File(...), actor=Depends(actor_dependency), migration=Depends(service)):
+        try:
+            with migration.db.transaction(actor=actor) as conn:
+                migration.access.book(conn, actor, book_id, "edit")
+            return migration.preview_tplus_sheet(actor,book_id,file.filename,file.file.read(MAX_BYTES+1))
+        finally:
+            file.file.close()
+
     @router.get("/{project_id}")
     def project(
         book_id: str, project_id: str, actor=Depends(actor_dependency), migration=Depends(service)

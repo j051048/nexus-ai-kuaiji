@@ -24,6 +24,8 @@ from .queue_lanes import (
     partition_queue_lanes,
 )
 
+from ..cases.service import collector_role_sql
+from .bank_tasks import include_bank_handoffs
 from .desks import DESK_BOOKS_SQL, desk_names, task_scope
 
 logger = logging.getLogger(__name__)
@@ -47,6 +49,7 @@ KINDS = {
     "fee_variance",
     "bridge_return",
     "writeoff",
+    "bank_intake",
 }
 TEMPLATES = {
     "reimbursement": "报销",
@@ -569,15 +572,13 @@ class WorkspaceService:
             "ON cm.company_id=be.company_id WHERE be.id=p.event_id AND cm.user_id=? "
             "AND cm.role='finance' AND be.applicant_id<>?))"
         )
-        collector = (
-            "(p.event_id IS NULL AND p.assignee_id=? AND EXISTS(SELECT 1 FROM edit_books eb "
-            "JOIN company_memberships cm ON cm.company_id=eb.company_id WHERE eb.id=p.book_id "
-            "AND cm.user_id=? AND cm.role='finance'))"
-        )
+        collector = f"(p.event_id IS NULL AND p.assignee_id=? AND EXISTS(SELECT 1 FROM edit_books eb WHERE eb.id=p.book_id) AND {collector_role_sql('p')})"
         actionable = (
             f"(({recipient}) OR ({collector} AND p.state='open') OR ({manager} "
             "AND p.state IN ('open','in_review','response_submitted') "
-            "AND (p.assignee_id IS NULL OR p.assignee_id=?) AND " + independent + "))"
+            "AND (p.assignee_id IS NULL OR p.assignee_id=? OR (p.event_id IS NULL AND p.state IN ('response_submitted','in_review'))) AND "
+            + independent
+            + "))"
         )
         branch(
             "case",
@@ -585,7 +586,7 @@ class WorkspaceService:
                 "'case'",
                 "p.ref",
                 "p.company_id",
-                "NULL",
+                "CASE WHEN p.event_id IS NULL THEN p.book_id END",
                 "NULL",
                 "NULL",
                 "NULL",
@@ -601,7 +602,7 @@ class WorkspaceService:
             ],
             "p.kind='case' AND p.state IN ('open','awaiting_info','response_submitted','in_review') "
             "AND (" + scope + ")",
-            (actor.user_id,) * 21,
+            (actor.user_id,) * (actionable.count("?") + scope.count("?")),
         )
         branch(
             "fee_variance",
@@ -884,6 +885,8 @@ class WorkspaceService:
                 + ",".join("NULL AS " + column for column in columns)
                 + " FROM (SELECT 1) AS empty_projection WHERE 1=0"
             )
+        if gates.get("writeoff"):
+            include_bank_handoffs(actor, parts, params)
         return ctes + ", tasks AS (" + " UNION ALL ".join(parts) + ") ", params
 
     def _query(self, conn, actor, role_gates=None):
@@ -1066,8 +1069,8 @@ class WorkspaceService:
         recipient = "e.kind='supplement' AND e.recipient_id=? AND e.state='awaiting_info'"
         independent = "NOT EXISTS(SELECT 1 FROM case_responses r WHERE r.case_id=e.id AND r.created_by=? AND NOT EXISTS(SELECT 1 FROM case_responses newer WHERE newer.case_id=r.case_id AND (newer.created_at>r.created_at OR newer.created_at=r.created_at AND newer.id>r.id)))"
         manager = "(EXISTS(SELECT 1 FROM review_books rb WHERE rb.id=COALESCE(e.book_id,(SELECT bm.book_id FROM business_mappings bm WHERE bm.event_id=e.event_id))) OR EXISTS(SELECT 1 FROM visible_events be JOIN company_memberships cm ON cm.company_id=be.company_id WHERE be.id=e.event_id AND cm.user_id=? AND cm.role='finance' AND be.applicant_id<>?))"
-        collector = "(e.event_id IS NULL AND e.assignee_id=? AND EXISTS(SELECT 1 FROM edit_books eb JOIN company_memberships cm ON cm.company_id=eb.company_id WHERE eb.id=e.book_id AND cm.user_id=? AND cm.role='finance'))"
-        actionable = f"(({recipient}) OR ({collector} AND e.state='open') OR ({manager} AND e.state IN ('open','in_review','response_submitted') AND (e.assignee_id IS NULL OR e.assignee_id=?) AND {independent}))"
+        collector = f"(e.event_id IS NULL AND e.assignee_id=? AND EXISTS(SELECT 1 FROM edit_books eb WHERE eb.id=e.book_id) AND {collector_role_sql('e')})"
+        actionable = f"(({recipient}) OR ({collector} AND e.state='open') OR ({manager} AND e.state IN ('open','in_review','response_submitted') AND (e.assignee_id IS NULL OR e.assignee_id=? OR (e.event_id IS NULL AND e.state IN ('response_submitted','in_review'))) AND {independent}))"
         if self.db.is_postgres:
             source_open = "accounting.case_source_open(e.id)"
         else:
@@ -1078,6 +1081,7 @@ class WorkspaceService:
             "e.state IN ('open','awaiting_info','response_submitted','in_review')",
             {
                 "event_id": "NULL",
+                "book_id": "CASE WHEN e.event_id IS NULL THEN e.book_id END",
                 "title": "CASE WHEN e.kind='supplement' THEN '补充业务资料' ELSE '处理会计异常' END",
                 "state": "e.state",
                 "priority": "CASE e.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END",
@@ -1086,7 +1090,7 @@ class WorkspaceService:
                 "action_label": "'打开处理任务'",
                 "responsible": "CASE WHEN e.state='awaiting_info' THEN '资料提供人' ELSE '任务处理人' END",
             },
-            (actor.user_id,) * 7,
+            (actor.user_id,) * actionable.count("?"),
         )
         branch(
             "fee_variance",
@@ -1305,6 +1309,8 @@ class WorkspaceService:
             # SELECT placeholders precede the WHERE clause placeholders.
             (actor.user_id, actor.firm_id, actor.user_id, actor.user_id, actor.user_id),
         )
+        if gates.get("writeoff"):
+            include_bank_handoffs(actor, parts, params)
         return ctes + ", tasks AS (" + " UNION ALL ".join(parts) + ") ", params
 
     def authorized_task_query(self, conn, actor):

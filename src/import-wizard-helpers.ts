@@ -1,4 +1,23 @@
-import type { ImportField, ImportMapping, ImportProfile } from './import-wizard-types';
+import type {
+  ImportField,
+  ImportMapping,
+  ImportProfile,
+  ImportReceipt,
+} from './import-wizard-types';
+
+export function confirmedStatementReceipt(
+  result: ImportReceipt,
+  bookId: string,
+  previewId: string,
+  fileId?: string,
+): boolean {
+  return (
+    !!fileId &&
+    result.book_id === bookId &&
+    result.preview_id === previewId &&
+    result.file_id === fileId
+  );
+}
 
 export const IMPORT_FIELD_LABELS: Record<ImportField, string> = {
   external_id: '流水编号',

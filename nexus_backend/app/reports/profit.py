@@ -379,15 +379,6 @@ class ProfitDrilldownService:
                     if not mapping:
                         continue
                     amount = int(item["amount_cents"])
-                    if mapping["line_kind"] in {
-                        "cost",
-                        "tax",
-                        "selling",
-                        "admin",
-                        "finance",
-                        "income_tax",
-                    }:
-                        amount = abs(amount)
                     snapshot_amounts[mapping["line_code"]] += amount
                 for line in lines:
                     live = int(line["amount_cents"])
@@ -398,17 +389,13 @@ class ProfitDrilldownService:
                     if report_run_id:
                         line["amount_cents"] = snap
                 revenue = int(statement.get("revenue_cents") or 0)
-                cost = int(statement.get("expense_cents") or 0)
-                profit = int(statement.get("profit_cents") or 0)
-                tax_lines = [
-                    x
-                    for x in lines
-                    if x["line_kind"] == "income_tax" and x["snapshot_amount_cents"]
-                ]
-                income_tax = (
-                    sum(x["snapshot_amount_cents"] for x in tax_lines) if tax_lines else None
-                )
-                net_profit = None if income_tax is None else profit - income_tax
+                from .profit_basis import profit_basis
+
+                basis = profit_basis(statement)
+                income_tax = basis.income_tax if basis else None
+                profit = basis.before_tax if basis else None
+                net_profit = basis.net if basis else None
+                cost = int(statement["expense_cents"]) - basis.income_tax if basis else None
                 snapshot = {
                     "report_run_id": run["id"],
                     "version": int(run["version"]),

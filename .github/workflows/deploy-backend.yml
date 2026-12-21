@@ -30,6 +30,11 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       run_id: ${{ steps.resolve.outputs.run_id }}
     steps:
+      - name: Only the dispatch revision may receive pilot credentials
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          [[ "$CANDIDATE" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$CANDIDATE" ]]
       - name: Check out the immutable candidate
         uses: actions/checkout@v4
         with:
@@ -41,12 +46,13 @@ jobs:
       - name: Resolve the commit and the gate run that accepted it
         id: resolve
         env:
+          CANDIDATE: ${{ inputs.candidate }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 scripts/release_gate.py resolve \
             --event-name "${{ github.event_name }}" \
             --event "${{ github.event_path }}" \
-            --manual-commit "${{ inputs.candidate }}" \
+            --manual-commit "$CANDIDATE" \
             --repo "${{ github.repository }}" \
             --token "$GH_TOKEN" \
             --out tmp_test/release-gate/resolve.json \
@@ -109,6 +115,13 @@ jobs:
     # A completed gate run proves the candidate; it must never deploy by itself.
     # Production deployment stays an explicit operator action with a typed confirmation.
     if: inputs.confirm_deploy == 'DEPLOY'
+    environment: pilot
+    concurrency:
+      group: accounting-pilot-deployment
+      cancel-in-progress: false
+    env:
+      PILOT_TARGET_JSON: ${{ secrets.PILOT_TARGET_JSON }}
+      PILOT_TARGET_SHA256: ${{ vars.PILOT_TARGET_SHA256 }}
     needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -139,25 +152,28 @@ jobs:
           assert gate["runtime_verification_required"] is True
           assert gate["candidate"]["head"] == os.environ["COMMIT"], "receipt belongs to another candidate"
           PY
-      - name: Check all required runtime probe URLs before any deployment
+      - name: Bind the entire pilot target before opening SSH
         env:
           RELEASE_API_HEALTH_URL: ${{ secrets.RELEASE_API_HEALTH_URL }}
           RELEASE_WORKER_HEALTH_URL: ${{ secrets.RELEASE_WORKER_HEALTH_URL }}
           RELEASE_ASSISTANT_HEALTH_URL: ${{ secrets.RELEASE_ASSISTANT_HEALTH_URL }}
           RELEASE_MIGRATION_HEALTH_URL: ${{ secrets.RELEASE_MIGRATION_HEALTH_URL }}
+          RELEASE_BATCH_HEALTH_URL: ${{ secrets.RELEASE_BATCH_HEALTH_URL }}
+          RELEASE_SCHEDULER_HEALTH_URL: ${{ secrets.RELEASE_SCHEDULER_HEALTH_URL }}
         run: |
+          python3 -m scripts.pilot_target check --github-env "$GITHUB_ENV"
           python3 - <<'PY'
           import os
           from scripts.verify_release_runtime import normalize_services
           normalize_services([
               f"{role}={os.environ['RELEASE_' + role.upper() + '_HEALTH_URL']}"
-              for role in ('api', 'worker', 'assistant', 'migration')
+              for role in ('api', 'worker', 'assistant', 'migration', 'batch', 'scheduler')
           ], backend=True)
           PY
       - name: Install the deployment key and pinned host identity
         env:
-          RELEASE_SSH_KEY: ${{ secrets.RELEASE_SSH_KEY }}
-          RELEASE_SSH_KNOWN_HOSTS: ${{ secrets.RELEASE_SSH_KNOWN_HOSTS }}
+          RELEASE_SSH_KEY: ${{ secrets.PILOT_SSH_KEY }}
+          RELEASE_SSH_KNOWN_HOSTS: ${{ secrets.PILOT_SSH_KNOWN_HOSTS }}
         run: |
           install -d -m 700 "$HOME/.ssh"
           printf '%s\n' "$RELEASE_SSH_KEY" > "$HOME/.ssh/id_ed25519"
@@ -166,28 +182,31 @@ jobs:
           test -s "$HOME/.ssh/id_ed25519"
           test -s "$HOME/.ssh/known_hosts"
       - name: Open a private tunnel to the host-local Coolify API
-        env:
-          RELEASE_SSH_HOST: ${{ secrets.RELEASE_SSH_HOST }}
-          RELEASE_SSH_USER: ${{ secrets.RELEASE_SSH_USER }}
         run: |
           ssh -f -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
             -L 18000:127.0.0.1:8000 "$RELEASE_SSH_USER@$RELEASE_SSH_HOST"
+      - name: Read and compare all pilot resources before the first remote write
+        env:
+          COOLIFY_TOKEN: ${{ secrets.PILOT_COOLIFY_TOKEN }}
+        run: python3 -m scripts.pilot_target inspect
       - name: Pin every service to the commit and wait for each deployment
         env:
           COMMIT: ${{ needs.gate.outputs.commit }}
-          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          COOLIFY_TOKEN: ${{ secrets.PILOT_COOLIFY_TOKEN }}
         run: |
           set -euo pipefail
           export COOLIFY_BASE_URL="http://127.0.0.1:18000"
           for entry in \
-            "api=bugglqxqmyoph5rf1bhcqr7y" \
-            "worker=bqy1rhxtnopwvfntik2aosi3" \
-            "assistant=wif8r9srjkydpouwdi3uigat" \
-            "migration=d9pthzniwgeajhvlhqg9swyz"; do
+            "api=$PILOT_APP_API" \
+            "worker=$PILOT_APP_WORKER" \
+            "assistant=$PILOT_APP_ASSISTANT" \
+            "migration=$PILOT_APP_MIGRATION" \
+            "batch=$PILOT_APP_BATCH" \
+            "scheduler=$PILOT_APP_SCHEDULER"; do
             role="${entry%%=*}"
             uuid="${entry#*=}"
             python3 scripts/deploy_coolify.py \
-              --application "$uuid" \
+              --pilot-role "$role" --application "$uuid" \
               --commit "$COMMIT" \
               --out "tmp_test/release-gate/deploy-${role}.json"
           done
@@ -199,18 +218,27 @@ jobs:
           RELEASE_WORKER_HEALTH_URL: ${{ secrets.RELEASE_WORKER_HEALTH_URL }}
           RELEASE_ASSISTANT_HEALTH_URL: ${{ secrets.RELEASE_ASSISTANT_HEALTH_URL }}
           RELEASE_MIGRATION_HEALTH_URL: ${{ secrets.RELEASE_MIGRATION_HEALTH_URL }}
+          RELEASE_BATCH_HEALTH_URL: ${{ secrets.RELEASE_BATCH_HEALTH_URL }}
+          RELEASE_SCHEDULER_HEALTH_URL: ${{ secrets.RELEASE_SCHEDULER_HEALTH_URL }}
         run: |
           python3 scripts/verify_release_runtime.py \
             --service "api=${RELEASE_API_HEALTH_URL}" \
             --service "worker=${RELEASE_WORKER_HEALTH_URL}" \
             --service "assistant=${RELEASE_ASSISTANT_HEALTH_URL}" \
             --service "migration=${RELEASE_MIGRATION_HEALTH_URL}" \
-            --required-role api --required-role worker --required-role assistant --required-role migration \
+            --service "batch=${RELEASE_BATCH_HEALTH_URL}" \
+            --service "scheduler=${RELEASE_SCHEDULER_HEALTH_URL}" \
+            --required-role api --required-role worker --required-role assistant --required-role migration --required-role batch --required-role scheduler \
             --expected-commit "$COMMIT" \
             --expected-version "$VERSION" \
             --attempts 36 \
             --interval 10 \
             --out tmp_test/release-gate/runtime-verification.json
+      - name: Verify pilot database mode, login and API revision
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: python3 -m scripts.pilot_target health
       - name: Retain the runtime and deployment receipts
         if: always()
         uses: actions/upload-artifact@v4

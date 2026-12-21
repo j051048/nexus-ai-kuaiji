@@ -12,7 +12,7 @@ import { api, errorMessage } from './api';
 import type { Book, BookDetail, Session } from './types';
 import type { BusinessContext, BusinessEvent } from './business-types';
 import { CasePanel } from './CasePanel';
-import { caseReasonError, caseStateLabels } from './case-types';
+import { caseMatchesScope, caseQuery, caseReasonError, caseStateLabels } from './case-types';
 import type { CaseState, CaseTask } from './case-types';
 import './cases.css';
 
@@ -26,14 +26,21 @@ export interface CaseTarget {
 export function CaseCreatePanel({
   session,
   target,
+  companyId = '',
+  scopeBook = '',
+  period = '',
   onCreated,
   onClose,
 }: {
   session: Session;
   target?: CaseTarget;
+  companyId?: string;
+  scopeBook?: string;
+  period?: string;
   onCreated?: (task: CaseTask) => void;
   onClose?: () => void;
 }) {
+  const selection = caseQuery(companyId, scopeBook, period);
   const [events, setEvents] = useState<BusinessEvent[]>([]);
   const [books, setBooks] = useState<Book[]>([]);
   const [drafts, setDrafts] = useState<BookDetail['drafts']>([]);
@@ -70,15 +77,39 @@ export function CaseCreatePanel({
           : 'accounting';
         const [eventResult, bookResult] = await Promise.all([
           api<{ events: BusinessEvent[]; total: number }>(
-            `/business/events?scope=${scope}&limit=100`,
+            `/business/events?scope=${scope}&limit=100&${caseQuery(companyId, '', period)}`,
             session,
             { signal: controller.signal },
           ).catch(() => ({ events: [], total: 0 })),
-          api<{ books: Book[] }>('/workbench?limit=100', session, { signal: controller.signal }),
+          api<{ books: Book[] }>(
+            '/workbench?limit=100' +
+              (scopeBook ? '&focus_book_id=' + encodeURIComponent(scopeBook) : ''),
+            session,
+            { signal: controller.signal },
+          ),
         ]);
         if (controller.signal.aborted) return;
-        setEvents(eventResult.events);
-        setBooks(bookResult.books.filter((book) => book.permissions.review));
+        setEvents(
+          eventResult.events.filter((e) =>
+            caseMatchesScope(
+              {
+                company_id: e.company_id,
+                book_id: e.mapping?.book_id,
+                period: e.payload.occurred_on?.slice(0, 7),
+              },
+              companyId,
+              scopeBook,
+              period,
+            ),
+          ),
+        );
+        setBooks(
+          bookResult.books.filter(
+            (book) =>
+              book.permissions.review &&
+              caseMatchesScope({ ...book, book_id: book.id }, companyId, scopeBook, period),
+          ),
+        );
       } catch (failure) {
         if (!controller.signal.aborted) setError(errorMessage(failure));
       } finally {
@@ -89,9 +120,10 @@ export function CaseCreatePanel({
       active.current = false;
       controller.abort();
     };
-  }, [session]);
+  }, [session, companyId, scopeBook, period]);
+  const validBook = books.some((book) => book.id === bookId);
   useEffect(() => {
-    if (!bookId || source !== 'draft') {
+    if (!bookId || !validBook || source !== 'draft') {
       setDrafts([]);
       return;
     }
@@ -109,14 +141,19 @@ export function CaseCreatePanel({
         if (!controller.signal.aborted) setError(errorMessage(failure));
       });
     return () => controller.abort();
-  }, [session, bookId, source, target?.draftId]);
+  }, [session, bookId, source, target?.draftId, validBook]);
+  const sourceReady =
+    source === 'event'
+      ? events.some((event) => event.id === eventId)
+      : validBook && drafts.some((draft) => draft.id === draftId);
+
   async function create() {
     if (lock.current) return;
     if (!title.trim() || caseReasonError(reason)) {
       setError('请填写任务标题和具体处理依据');
       return;
     }
-    if ((source === 'event' && !eventId) || (source === 'draft' && (!bookId || !draftId))) {
+    if (!sourceReady) {
       setError('请选择当前可访问的业务事项或凭证');
       return;
     }
@@ -146,7 +183,7 @@ export function CaseCreatePanel({
     setBusy(true);
     setError('');
     try {
-      const result = await api<CaseTask>('/cases', session, {
+      const result = await api<CaseTask>(selection ? '/cases?' + selection : '/cases', session, {
         method: 'POST',
         body: { ...data, idempotency_key: key },
       });
@@ -223,9 +260,7 @@ export function CaseCreatePanel({
               onChange={(event) => setEventId(event.target.value)}
             >
               <option value="">选择已授权的业务事项</option>
-              {target?.eventId && !events.some((event) => event.id === target.eventId) && (
-                <option value={target.eventId}>{target.title || '当前业务事项'}</option>
-              )}
+
               {events.map((event) => (
                 <option value={event.id} key={event.id}>
                   {event.company_name} · {event.payload.description} · {event.payload.amount} 元
@@ -247,9 +282,6 @@ export function CaseCreatePanel({
                 }}
               >
                 <option value="">选择已授权的账套</option>
-                {target?.bookId && !books.some((book) => book.id === target.bookId) && (
-                  <option value={target.bookId}>当前授权账套</option>
-                )}
                 {books.map((book) => (
                   <option value={book.id} key={book.id}>
                     {book.company_name || book.name} · {book.period}
@@ -266,9 +298,6 @@ export function CaseCreatePanel({
                 onChange={(event) => setDraftId(event.target.value)}
               >
                 <option value="">选择待复核凭证</option>
-                {target?.draftId && !drafts.some((draft) => draft.id === target.draftId) && (
-                  <option value={target.draftId}>{target.title || '当前待复核凭证'}</option>
-                )}
                 {drafts.map((draft) => (
                   <option value={draft.id} key={draft.id}>
                     {draft.description}
@@ -355,7 +384,7 @@ export function CaseCreatePanel({
       </p>
       <button
         className="button secondary"
-        disabled={busy || loading || !title.trim() || !!caseReasonError(reason)}
+        disabled={busy || loading || !sourceReady || !title.trim() || !!caseReasonError(reason)}
         onClick={() => void create()}
       >
         {busy ? <LoaderCircle size={14} className="spinner" /> : <Plus size={14} />}创建处理任务
@@ -368,15 +397,19 @@ export function CasesWorkbench({
   session,
   companyId = '',
   bookId = '',
+  period = '',
   initialTarget,
   initialCaseId,
+  onOpenDraft,
   onChanged,
 }: {
   session: Session;
   companyId?: string;
   bookId?: string;
   initialTarget?: CaseTarget;
+  period?: string;
   initialCaseId?: string;
+  onOpenDraft?: (book: string, draft: string) => void;
   onChanged?: () => void;
 }) {
   const [tasks, setTasks] = useState<CaseTask[]>([]);
@@ -404,6 +437,7 @@ export function CasesWorkbench({
       if (state) query.set('state', state);
       if (companyId) query.set('company_id', companyId);
       if (bookId) query.set('book_id', bookId);
+      if (period) query.set('period', period);
       try {
         const value = await api<{ cases: CaseTask[]; total: number }>(`/cases?${query}`, session, {
           signal,
@@ -424,7 +458,7 @@ export function CasesWorkbench({
         if (!signal?.aborted && request === epoch.current) setLoading(false);
       }
     },
-    [session, companyId, bookId, offset, state, overdue, mine, initialCaseId],
+    [session, companyId, bookId, period, offset, state, overdue, mine, initialCaseId],
   );
   useEffect(() => {
     setTasks([]);
@@ -435,18 +469,28 @@ export function CasesWorkbench({
     const controller = new AbortController();
     void Promise.all([
       api<BusinessContext>('/business/context', session, { signal: controller.signal }),
-      api<{ books: Book[] }>('/workbench?limit=100', session, { signal: controller.signal }),
+      api<{ books: Book[] }>(
+        '/workbench?limit=100' + (bookId ? '&focus_book_id=' + encodeURIComponent(bookId) : ''),
+        session,
+        { signal: controller.signal },
+      ),
     ])
       .then(([context, workbench]) => {
         if (!controller.signal.aborted)
           setCanCreate(
-            context.companies.some((company) => company.can_finance) ||
-              workbench.books.some((book) => book.permissions.review),
+            context.companies.some(
+              (company) => company.can_finance && (!companyId || company.id === companyId),
+            ) ||
+              workbench.books.some(
+                (book) =>
+                  book.permissions.review &&
+                  caseMatchesScope({ ...book, book_id: book.id }, companyId, bookId, period),
+              ),
           );
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [session.scope_key, initialTarget, initialCaseId]);
+  }, [session.scope_key, initialTarget, initialCaseId, companyId, bookId, period]);
   useEffect(() => {
     const controller = new AbortController();
     void load(controller.signal);
@@ -497,6 +541,9 @@ export function CasesWorkbench({
         <CaseCreatePanel
           session={session}
           target={initialTarget}
+          companyId={companyId}
+          scopeBook={bookId}
+          period={period}
           onClose={() => setCreating(false)}
           onCreated={(task) => {
             setCreating(false);
@@ -509,6 +556,10 @@ export function CasesWorkbench({
           key={`${session.scope_key}:${selected}`}
           session={session}
           caseId={selected}
+          companyId={companyId}
+          bookId={bookId}
+          period={period}
+          onOpenDraft={onOpenDraft}
           onClose={() => setSelected(null)}
           onChanged={changed}
         />

@@ -61,6 +61,20 @@ describe('formal book workspace presentation', () => {
     for (const match of css.matchAll(/var\((--[a-z0-9-]+)\)/g))
       expect(tokens, match[1]).toContain(`${match[1]}:`);
   });
+  it('T80 演练账簿明确标识用途，禁止提示可正式导出', () => {
+    const html = renderToStaticMarkup(
+      createElement(FormalBooksWorkbench, {
+        session,
+        bookId: 'trial',
+        rehearsal: true,
+        canDownload: true,
+        onBack() {},
+      }),
+    );
+    expect(html).toContain('演练账簿');
+    expect(html).toContain('不能正式导出');
+    expect(html).not.toContain('<h1>正式账簿</h1>');
+  });
   it('exposes the four read-only books with a clear formal-data boundary', () => {
     const html = renderToStaticMarkup(
       createElement(FormalBooksWorkbench, { session, bookId: 'book-a', onBack() {} }),

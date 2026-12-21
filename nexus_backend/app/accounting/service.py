@@ -564,7 +564,10 @@ class AccountingService:
         # SQLite and PostgreSQL both enforce current application permissions;
         # PostgreSQL additionally applies FORCE RLS before aggregation/paging.
         scope = """SELECT b.id,b.name,b.period,b.purpose,b.company_id,c.name AS company_name,
-            p.status AS period_status,a.role AS book_role,cm.role AS company_role,
+            CASE WHEN EXISTS(SELECT 1 FROM internal_period_locks l
+                WHERE l.book_id=b.id AND l.firm_id=b.firm_id AND l.period=b.period)
+                THEN 'closed' ELSE p.status END AS period_status,
+            a.role AS book_role,cm.role AS company_role,
             EXISTS(SELECT 1 FROM book_document_voucher_roles r WHERE r.book_id=b.id
                 AND r.firm_id=b.firm_id AND r.user_id=? AND r.role='voucher_maker'
                 AND r.state='active') AS voucher_maker,

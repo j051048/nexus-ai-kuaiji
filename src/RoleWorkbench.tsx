@@ -135,6 +135,8 @@ function shortDate(value: string | null | undefined) {
 
 export function RoleWorkbench({
   initialBook,
+  bankTask,
+  onClearBankTask,
   session,
   profile,
   profileError,
@@ -165,6 +167,8 @@ export function RoleWorkbench({
   onRetryProfile: () => void;
   onOpenTask: (task: WorkspaceTask) => void;
   initialBook?: string;
+  bankTask?: string;
+  onClearBankTask?: () => void;
   onModuleOpen?: (
     view: import('./workspace-route').WorkspaceView,
     book?: import('./types').Book,
@@ -179,6 +183,7 @@ export function RoleWorkbench({
   onPerspectiveChange?: (id: WorkPerspectiveId) => void;
 }) {
   const [importing, setImporting] = useState<boolean | string | { receipts: true }>(() => {
+    if (bankTask && initialBook) return true;
     const dest = new URLSearchParams(
       typeof window === 'undefined' ? '' : window.location.search,
     ).get('desk');
@@ -359,6 +364,7 @@ export function RoleWorkbench({
         <Suspense fallback={<p role="status">正在读取导入中心…</p>}>
           <ImportCenter
             initialBook={initialBook}
+            bankTask={bankTask}
             receipts={typeof importing === 'object'}
             stockBook={typeof importing === 'string' ? importing : undefined}
             key={JSON.stringify([companyId, period, perspective])}
@@ -368,6 +374,7 @@ export function RoleWorkbench({
             onPhoto={profile.can_submit ? onPhoto : undefined}
             onClose={() => {
               setImporting(false);
+              if (bankTask) onClearBankTask?.();
               desk.refresh();
             }}
             onBusyChange={onBusyChange}

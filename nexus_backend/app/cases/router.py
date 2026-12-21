@@ -20,11 +20,39 @@ def build_cases_router(actor_dependency):
     def service(request: Request):
         return request.app.state.cases
 
+    def scope(
+        company_id: str | None = None,
+        book_id: str | None = None,
+        period: str | None = Query(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+    ):
+        return {
+            k: v
+            for k, v in dict(company_id=company_id, book_id=book_id, period=period).items()
+            if v
+        }
+
+    def bound(
+        case_id: str,
+        actor=Depends(actor_dependency),
+        cases=Depends(service),
+        selection=Depends(scope),
+    ):
+        if selection:
+            cases.check_scope(
+                actor,
+                case_id,
+                selection.get("company_id"),
+                selection.get("book_id"),
+                selection.get("period"),
+            )
+        return cases
+
     @router.get("")
     def listing(
         company_id: str | None = None,
         book_id: str | None = None,
         event_id: str | None = None,
+        period: str | None = Query(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
         state: Literal["open", "awaiting_info", "response_submitted", "in_review", "closed"]
         | None = None,
         overdue: bool = False,
@@ -34,11 +62,18 @@ def build_cases_router(actor_dependency):
         actor=Depends(actor_dependency),
         cases=Depends(service),
     ):
-        return cases.list(actor, company_id, book_id, event_id, state, overdue, mine, limit, offset)
+        return cases.list(
+            actor, company_id, book_id, event_id, state, overdue, mine, limit, offset, period
+        )
 
     @router.post("", status_code=201)
-    def create(payload: CaseCreate, actor=Depends(actor_dependency), cases=Depends(service)):
-        return cases.create(actor, payload)
+    def create(
+        payload: CaseCreate,
+        actor=Depends(actor_dependency),
+        cases=Depends(service),
+        selection=Depends(scope),
+    ):
+        return cases.create(actor, payload, scope=selection)
 
     @router.get("/attachments/{attachment_id}/content")
     def download(
@@ -59,28 +94,33 @@ def build_cases_router(actor_dependency):
         )
 
     @router.get("/{case_id}")
-    def detail(case_id: str, actor=Depends(actor_dependency), cases=Depends(service)):
-        return cases.get(actor, case_id)
+    def detail(
+        case_id: str,
+        actor=Depends(actor_dependency),
+        cases=Depends(service),
+        selection=Depends(scope),
+    ):
+        return cases.get(actor, case_id, **selection)
 
     @router.post("/{case_id}/assign")
     def assign(
-        case_id: str, payload: CaseAssign, actor=Depends(actor_dependency), cases=Depends(service)
+        case_id: str, payload: CaseAssign, actor=Depends(actor_dependency), cases=Depends(bound)
     ):
         return cases.command(actor, case_id, "assign", payload)
 
     @router.get("/{case_id}/assignees")
-    def assignees(case_id: str, actor=Depends(actor_dependency), cases=Depends(service)):
+    def assignees(case_id: str, actor=Depends(actor_dependency), cases=Depends(bound)):
         return cases.assignees(actor, case_id)
 
     @router.post("/{case_id}/comments")
     def comment(
-        case_id: str, payload: CaseComment, actor=Depends(actor_dependency), cases=Depends(service)
+        case_id: str, payload: CaseComment, actor=Depends(actor_dependency), cases=Depends(bound)
     ):
         return cases.command(actor, case_id, "comment", payload)
 
     @router.post("/{case_id}/respond")
     def respond(
-        case_id: str, payload: CaseRespond, actor=Depends(actor_dependency), cases=Depends(service)
+        case_id: str, payload: CaseRespond, actor=Depends(actor_dependency), cases=Depends(bound)
     ):
         return cases.command(actor, case_id, "respond", payload)
 
@@ -89,13 +129,13 @@ def build_cases_router(actor_dependency):
         case_id: str,
         payload: CaseReviewResponse,
         actor=Depends(actor_dependency),
-        cases=Depends(service),
+        cases=Depends(bound),
     ):
         return cases.command(actor, case_id, "review-response", payload)
 
     @router.post("/{case_id}/close")
     def close(
-        case_id: str, payload: CaseCommand, actor=Depends(actor_dependency), cases=Depends(service)
+        case_id: str, payload: CaseCommand, actor=Depends(actor_dependency), cases=Depends(bound)
     ):
         return cases.command(actor, case_id, "close", payload)
 
@@ -108,7 +148,7 @@ def build_cases_router(actor_dependency):
         file: UploadFile | None = File(default=None),
         upload_id: str | None = Form(default=None),
         actor=Depends(actor_dependency),
-        cases=Depends(service),
+        cases=Depends(bound),
     ):
         claimed = bool(upload_id)
         uploads = request.app.state.uploads if claimed else None

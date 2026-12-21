@@ -22,6 +22,9 @@ playwright-report
 coverage
 logs
 tmp
+tmp_test
+.tmp
+.ci-worktree
 **/.venv
 **/__pycache__
 **/.pytest_cache

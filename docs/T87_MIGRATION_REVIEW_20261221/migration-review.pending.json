@@ -1,0 +1,81 @@
+{
+  "schema": "migration-release-review-v1",
+  "status": "pending_human_review",
+  "candidate_migration_sha256": "ed37429701eee51ab89278c0a76e4b7e0d48125bf31d4eb4bcc30b14a9fac451",
+  "baseline_reference": "Git 4cee4eaffd8842e1a158f201dd98657c5ed9e3a1, PG 334 / SQLite 241, 561 migration files. Only the PG subset represents the historical Seoul ledger. No assumption about the current website's SQLite ledger.",
+  "baseline_digest": "afd38aff6aeff9e979914a16a9166dbd49dd4d6d0113a0fd17addf635dfc1fa5",
+  "apply_evidence": "Local T87 drill only. PG16/17, fresh 393 and synthetic 334 to 393 (+59), repeated no-op; cross-instance restore at both versions and re-upgrade. 27 tests per major on upgraded DB, 27 repeated after restore, 3 after fallback and re-upgrade. Separate PG393 assignment check per major. See docs/T87_MIGRATION_REVIEW_20261221/verification.json.",
+  "compatibility_review_reference": "docs/T87_MIGRATION_APPROVAL_20261221.md and docs/T87_MIGRATION_REVIEW_20261221/ten.csv. 2026-12-21 read-only snapshot of historical Seoul shows none of the ten disputed versions installed. Other targets require independent comparison. No blanket compatibility guarantee.",
+  "rollback": "forward_repair",
+  "reviewed_by": null,
+  "reviewed_at": null,
+  "notes": "Pending target selection, strict checksum comparison, actual backup and recovery evidence, approval and an explicit maintenance window. Do not rewrite installed scripts or ledger values. Treat any drift as a stop. Trial holds T47/T65.",
+  "local_verification": {
+    "status": "verified",
+    "scope": "Local isolated PG and SQLite drills. No live data copy. Not approval.",
+    "migration_sha256": "ed37429701eee51ab89278c0a76e4b7e0d48125bf31d4eb4bcc30b14a9fac451",
+    "sqlite": {
+      "stages": {
+        "245": 244,
+        "266": 21,
+        "287": 21,
+        "293": 6
+      },
+      "count": 292,
+      "objects": 2368,
+      "digest": "c7f6d5f307f9458faa799c644f2e97bee43889bf07716c3f9b54c3204441dedd",
+      "foreign_keys": true,
+      "integrity": true,
+      "upload_preserved": true
+    },
+    "postgres": {
+      "16": {
+        "server_version_num": 160015,
+        "rls_tables": 485,
+        "ledger_versions": 380,
+        "rls_all_enabled_and_forced": true,
+        "ledger_checksums_verified": true,
+        "restricted_tests": 27,
+        "skipped": 0,
+        "ledger_report_sha256": "8a6fdda28c280e1ecb12b09c4f92951db3e030e4c6ba9600c625b1620cb94813",
+        "junit_sha256": "1ad13efceccf97d372faa9679b905042354226d5111c7d3f0bfa16452fac3e07",
+        "case_boundary_extra": 1,
+        "source_backup_restored": true,
+        "post_upgrade_backup_restored": true,
+        "reupgrade_verified": true
+      },
+      "17": {
+        "server_version_num": 170011,
+        "rls_tables": 485,
+        "ledger_versions": 380,
+        "rls_all_enabled_and_forced": true,
+        "ledger_checksums_verified": true,
+        "restricted_tests": 27,
+        "skipped": 0,
+        "ledger_report_sha256": "18de27056801846f0ff599d7f89a604bf0654704434d3a412e034d560ee194df",
+        "junit_sha256": "09b2755bf6a374f6eb9ad4bd7237682ccd51b7ba60cac79eee13ef8b97c08d6c",
+        "case_boundary_extra": 1,
+        "source_backup_restored": true,
+        "post_upgrade_backup_restored": true,
+        "reupgrade_verified": true
+      }
+    }
+  },
+  "previous_pending_review": {
+    "commit": "59c4b1ec5405e455b74cda836bc23d697887faf9",
+    "candidate_migration_sha256": "480014d413855f78ec0067588d93c57770c898873f14a425a2e80323328ca687",
+    "status": "pending_index_392",
+    "changed_postgres_versions": [
+      377,
+      382,
+      384,
+      385,
+      386,
+      387,
+      388,
+      389,
+      390,
+      391
+    ]
+  }
+}

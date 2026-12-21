@@ -18,6 +18,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True)
     parser.add_argument("--out", required=True)
+    parser.add_argument(
+        "--t81", action="store_true", help="Five-role synthetic rehearsal with local PG17 identity"
+    )
     args = parser.parse_args()
     output = Path(args.out).resolve()
     if not output.is_relative_to(ROOT / "tmp_test") or output.exists():
@@ -55,7 +58,15 @@ def main():
         )
         cases = {}
         sessions = []
-        for mode in ("desktop", "mobile"):
+        if args.t81:
+            from t81_browser_fixture import prepare, process_bank_handoffs
+
+            session = stack.enter_context(
+                create_session(Path(args.config), output / "application", identity=identity)
+            )
+            sessions.append(session)
+            cases["t81"] = prepare(session, identity)
+        for mode in () if args.t81 else ("desktop", "mobile"):
             session = stack.enter_context(
                 create_session(Path(args.config), output / "application", identity=identity)
             )
@@ -137,7 +148,12 @@ def main():
         )
         print("P02 browser API ready; create stop file for orderly shutdown", flush=True)
         try:
+            processed = False
             while thread.is_alive() and not (output / "stop").exists():
+                if args.t81 and not processed and (output / "run-bank-jobs").exists():
+                    processed = True
+                    process_bank_handoffs(session, cases["t81"])
+                    (output / "bank-jobs-complete").touch(exist_ok=False)
                 time.sleep(0.25)
         finally:
             server.should_exit = True

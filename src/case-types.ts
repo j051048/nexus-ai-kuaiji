@@ -16,13 +16,36 @@ export interface CaseResponse {
   review_reason: string;
   attachments: CaseAttachment[];
 }
+export function caseMatchesScope(
+  item: { company_id?: string; period?: string | null; book_id?: string | null },
+  company = '',
+  book = '',
+  period = '',
+) {
+  return (
+    (!company || company === item.company_id) &&
+    (!book || book === item.book_id) &&
+    (!period || period === item.period)
+  );
+}
+
+export function caseQuery(company = '', book = '', period = '') {
+  const p = new URLSearchParams();
+  if (company) p.set('company_id', company);
+  if (book) p.set('book_id', book);
+  if (period) p.set('period', period);
+  return p.toString();
+}
+
 export interface CaseTask {
   id: string;
   company_id: string;
+  period?: string | null;
   company_name: string;
   event_id: string | null;
   book_id?: string | null;
   draft_id?: string | null;
+  draft_target?: { book_id: string; draft_id: string };
   kind: 'exception' | 'supplement';
   title: string;
   request_reason: string;

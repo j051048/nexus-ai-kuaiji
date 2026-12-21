@@ -11,7 +11,9 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { api } from './api';
+import { bankImportKinds } from './writeoff-types';
 import type { Session } from './types';
 import './writeoff.css';
 import { coverage, yuan } from './intake-progress';
@@ -108,6 +110,52 @@ const ACTION_NOTES: Record<WriteoffActionKind, string> = {
 
 const ProxyChecks = lazy(() => import('./ProxyChecks'));
 const EMPTY_OPEN_ITEMS: WriteoffOpenItem[] = [];
+
+function WriteoffDialog({
+  label,
+  busy,
+  onClose,
+  children,
+}: {
+  label: string;
+  busy: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    const opener = document.activeElement;
+    element?.showModal();
+    return () => {
+      element?.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="modal"
+      style={{ width: 'fit-content', maxWidth: '100vw', maxHeight: '94dvh' }}
+      aria-label={label}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onClose();
+      }}
+    >
+      {children}
+    </dialog>
+  );
+}
+
+function proposalHint(proposal: WriteoffProposal) {
+  if (proposal.match_state === 'none') return '请补充银行流水，再重新匹配。';
+  if (proposal.match_state !== 'unique' || proposal.candidates.length !== 1)
+    return '请先核对候选流水，确认唯一匹配。';
+  if (!proposal.candidate_allocations.length || proposal.unallocated_cents !== 0)
+    return '请补充未结事项，核对可分摊金额。';
+  return '';
+}
 
 export function WriteoffWorkbench({
   session,
@@ -224,6 +272,7 @@ export function WriteoffWorkbench({
         )
           return;
         setOverview(value);
+        setProposals([]);
         setAccounts(accountValue.accounts);
         setError('');
       } catch (failure) {
@@ -265,7 +314,10 @@ export function WriteoffWorkbench({
         force: true,
       },
     );
-    if (active.current) setOverview(value);
+    if (active.current) {
+      setOverview(value);
+      setProposals([]);
+    }
   }
 
   const openOrder = useCallback(
@@ -320,6 +372,9 @@ export function WriteoffWorkbench({
 
   const canEdit = overview?.permissions.edit !== false;
   const canReview = !!overview?.permissions.review;
+  const importKinds = bankImportKinds(overview?.permissions);
+  const importDisabled = busy || !!overview?.period_locked || !importKinds.length;
+  const importHint = !importKinds.length ? '回单由核算会计登记，流水需有复核权限' : undefined;
   const periodLocked = !!overview?.period_locked;
 
   const createContext: CreateContext = useMemo(
@@ -365,17 +420,39 @@ export function WriteoffWorkbench({
     setCreateOpen(true);
   }
 
-  function beginReceipt(receipt: WriteoffReceipt) {
-    const proposal = proposals.find((item) => item.receipt_id === receipt.id);
-    openCreate(
-      proposal
-        ? proposalCreateForm(createContext, proposal)
-        : receiptCreateForm(createContext, receipt),
+  function proposalAction(proposal: WriteoffProposal) {
+    const hint = proposalHint(proposal);
+    if (hint) return <span className="writeoff-muted">{hint}</span>;
+    return (
+      <button
+        type="button"
+        className="button primary small"
+        disabled={busy || loading || suggesting || !canEdit || periodLocked}
+        onClick={() => {
+          const form = proposalCreateForm(createContext, proposal);
+          if (form.bankLineId !== proposal.candidates[0].line_id) {
+            setError('银行流水已变化，请刷新数据后重新匹配。');
+            return;
+          }
+          const problem = validateCreateForm(form, createContext);
+          if (problem) {
+            setError(problem);
+            return;
+          }
+          openCreate(form);
+        }}
+      >
+        按建议建单
+      </button>
     );
   }
 
+  function beginReceipt(receipt: WriteoffReceipt) {
+    openCreate(receiptCreateForm({ ...createContext, proposals: [] }, receipt));
+  }
+
   function beginStatement(line: WriteoffStatementLine) {
-    openCreate(statementCreateForm(createContext, line));
+    openCreate(statementCreateForm({ ...createContext, proposals: [] }, line));
   }
 
   function openInvestigation(
@@ -466,6 +543,8 @@ export function WriteoffWorkbench({
   }
 
   async function beginImport() {
+    const kind = importKinds[0];
+    if (!kind || periodLocked) return;
     // The import format catalogue is not needed for receipt verification or write-off.
     const stamp = epoch.current;
     const result = await api<{ banks: WriteoffBankMeta[] }>('/writeoff/banks', session, {
@@ -479,8 +558,8 @@ export function WriteoffWorkbench({
     setImportError('');
     setImportForm({
       bank: firstBank,
-      kind: 'bank_receipt',
-      filename: `${firstBank}_bank_receipt_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.csv`,
+      kind,
+      filename: `${firstBank}_${kind}_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.csv`,
       content: '',
       bankAccountId: defaultAccount,
       reason: '银行文件导入',
@@ -508,6 +587,10 @@ export function WriteoffWorkbench({
 
   async function submitImport() {
     if (!importForm || busyRef.current) return;
+    if (periodLocked || !importKinds.includes(importForm.kind)) {
+      setImportError('本期已关闭或文件导入权限已变化，请刷新核对。');
+      return;
+    }
     if (!importForm.filename.trim()) {
       setImportError('请填写文件名。');
       return;
@@ -814,14 +897,8 @@ export function WriteoffWorkbench({
               <button
                 type="button"
                 className="button primary small"
-                disabled={
-                  busy || !canEdit || periodLocked || overview.permissions.register_bank === false
-                }
-                title={
-                  overview.permissions.register_bank === false
-                    ? '请从导入资料交核算岗登记'
-                    : undefined
-                }
+                disabled={importDisabled}
+                title={importHint}
                 onClick={() => void run(beginImport)}
               >
                 <FileUp size={15} />
@@ -984,18 +1061,7 @@ export function WriteoffWorkbench({
                             <td>{RECEIPT_STATE_LABELS[receipt.state] ?? receipt.state}</td>
                             <td>
                               <div className="writeoff-row-actions">
-                                {available && proposal && (
-                                  <button
-                                    type="button"
-                                    className="button primary small"
-                                    disabled={busy || !canEdit || periodLocked}
-                                    onClick={() => {
-                                      openCreate(proposalCreateForm(createContext, proposal));
-                                    }}
-                                  >
-                                    按建议建单
-                                  </button>
-                                )}
+                                {available && proposal && proposalAction(proposal)}
                                 {available && (
                                   <button
                                     type="button"
@@ -1133,16 +1199,7 @@ export function WriteoffWorkbench({
                             <small>{proposal.voucher_draft_hint}</small>
                           </div>
                         </div>
-                        <footer>
-                          <button
-                            type="button"
-                            className="button primary small"
-                            disabled={busy || !canEdit || periodLocked}
-                            onClick={() => openCreate(proposalCreateForm(createContext, proposal))}
-                          >
-                            按建议建单
-                          </button>
-                        </footer>
+                        <footer>{proposalAction(proposal)}</footer>
                       </article>
                     ))}
                   </div>
@@ -1414,8 +1471,9 @@ export function WriteoffWorkbench({
                 <button
                   type="button"
                   className="button primary small"
-                  disabled={busy || !canEdit || periodLocked}
-                  onClick={beginImport}
+                  disabled={importDisabled}
+                  title={importHint}
+                  onClick={() => void run(beginImport)}
                 >
                   <FileUp size={15} />
                   导入银行文件
@@ -1510,13 +1568,8 @@ export function WriteoffWorkbench({
       )}
 
       {createOpen && createForm && (
-        <div className="modal-backdrop">
-          <div
-            className="settlement-dialog writeoff-create-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label="新建核销单"
-          >
+        <WriteoffDialog label="新建核销单" busy={busy} onClose={() => setCreateOpen(false)}>
+          <div className="writeoff-create-dialog" style={{ padding: 20, overflowY: 'auto' }}>
             <div className="writeoff-dialog-head">
               <div>
                 <p className="eyebrow">往来核销 · 新建核销单</p>
@@ -1859,17 +1912,12 @@ export function WriteoffWorkbench({
               </button>
             </div>
           </div>
-        </div>
+        </WriteoffDialog>
       )}
 
       {importOpen && importForm && (
-        <div className="modal-backdrop">
-          <div
-            className="settlement-dialog writeoff-create-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label="导入银行文件"
-          >
+        <WriteoffDialog label="导入银行文件" busy={busy} onClose={() => setImportOpen(false)}>
+          <div className="writeoff-create-dialog" style={{ padding: 20, overflowY: 'auto' }}>
             <div className="writeoff-dialog-head">
               <div>
                 <p className="eyebrow">银行回单与流水 · 导入</p>
@@ -1905,6 +1953,7 @@ export function WriteoffWorkbench({
               <label>
                 <span>文件类型</span>
                 <select
+                  aria-label="文件类型"
                   value={importForm.kind}
                   onChange={(event) =>
                     patchImport({
@@ -1912,8 +1961,12 @@ export function WriteoffWorkbench({
                     })
                   }
                 >
-                  <option value="bank_receipt">银行回单（bank_receipt）</option>
-                  <option value="bank_statement">银行流水（bank_statement）</option>
+                  {importKinds.includes('bank_receipt') && (
+                    <option value="bank_receipt">银行回单</option>
+                  )}
+                  {importKinds.includes('bank_statement') && (
+                    <option value="bank_statement">银行流水</option>
+                  )}
                 </select>
               </label>
               <label className="writeoff-span-2">
@@ -2029,17 +2082,16 @@ export function WriteoffWorkbench({
               </button>
             </div>
           </div>
-        </div>
+        </WriteoffDialog>
       )}
 
       {action && (
-        <div className="modal-backdrop">
-          <div
-            className="settlement-dialog writeoff-action-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label={ACTION_TITLES[action.kind]}
-          >
+        <WriteoffDialog
+          label={ACTION_TITLES[action.kind]}
+          busy={busy}
+          onClose={() => setAction(null)}
+        >
+          <div className="writeoff-action-dialog" style={{ padding: 20, overflowY: 'auto' }}>
             <div className="writeoff-dialog-head">
               <div>
                 <p className="eyebrow">核销单 {action.order.order_no}</p>
@@ -2135,7 +2187,7 @@ export function WriteoffWorkbench({
               </button>
             </div>
           </div>
-        </div>
+        </WriteoffDialog>
       )}
     </Wrapper>
   );

@@ -603,7 +603,20 @@
 
 @media (max-width: 900px) {
   .ar {
-    padding: 16px;
+    padding: 12px;
+  }
+  .ar,
+  .ar-layout,
+  .ar-main,
+  .ar-card,
+  .ar-grid,
+  .ar-grid > *,
+  .ar-detail-head,
+  .ar-detail-filters,
+  .ar-table-wrap {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 
   .ar-layout {

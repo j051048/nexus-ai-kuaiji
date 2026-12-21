@@ -127,7 +127,9 @@ def classify_migrations(
 ):
     """Pure classification so status semantics can be tested without a DB."""
     result = []
+    unrecognized = set(current)
     for version, checksum in files:
+        unrecognized.discard(version)
         if version not in current:
             result.append((version, "缺失"))
         elif current[version] != checksum:
@@ -139,6 +141,7 @@ def classify_migrations(
             result.append((version, "兼容性标签不符"))
         else:
             result.append((version, "已应用"))
+    result.extend((version, "未知版本") for version in sorted(unrecognized))
     return result
 
 

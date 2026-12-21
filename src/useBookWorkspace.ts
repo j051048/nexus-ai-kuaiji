@@ -1,3 +1,4 @@
+import type { ImportReceipt } from './import-wizard-types';
 import { approvalBody } from './review-policy';
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { api, errorMessage } from './api';
@@ -9,6 +10,7 @@ import { reviewFailureNotice, type ReviewFeedbackNotice } from './review-operati
 export type BookFilter = 'all' | 'pending' | 'exception' | 'approved';
 export type BookListTab = 'drafts' | 'sources' | 'exports';
 export type BookNotice = ReviewFeedbackNotice;
+export type StatementImport = ImportReceipt & { scopeKey: string };
 type ExportRecord = { id: string; count: number; filename: string; created_at: string };
 
 export interface UseBookWorkspaceOptions {
@@ -44,6 +46,8 @@ export function useBookWorkspace({
   const [filter, setFilter] = useState<BookFilter>('all');
   const [search, setSearch] = useState('');
   const [listTab, setListTab] = useState<BookListTab>('drafts');
+  const [statementImport, setStatementImport] = useState<StatementImport | null>(null);
+  useEffect(() => setStatementImport(null), [bookId, routeView, session?.scope_key]);
   const [bookOffset, setBookOffset] = useState(0);
   const [draftOffset, setDraftOffset] = useState(0);
   const [sourceOffset, setSourceOffset] = useState(0);
@@ -432,7 +436,13 @@ export function useBookWorkspace({
   );
 
   const generateSuggestions = useCallback(async () => {
-    if (!session || !bookId) return;
+    if (
+      !session ||
+      !bookId ||
+      sessionScope.current !== session.scope_key ||
+      bookIdRef.current !== bookId
+    )
+      return;
     const id = bookId;
     await runAction('suggest', async () => {
       const result = await api<{ created: number }>(
@@ -440,7 +450,16 @@ export function useBookWorkspace({
         session,
         { method: 'POST', body: {} },
       );
+      if (sessionScope.current !== session.scope_key || bookIdRef.current !== id) return;
       await refresh(id);
+      if (sessionScope.current !== session.scope_key || bookIdRef.current !== id) return;
+      if (result.created && routeView !== 'accounting') {
+        // An earlier “已审核” filter or page must not hide newly prepared drafts.
+        focusBookRef.current = id;
+        setBookOffset(0);
+        setDraftOffset(0);
+        setFilter('pending');
+      }
       setListTab('drafts');
       setNotice({
         kind: 'success',
@@ -449,7 +468,7 @@ export function useBookWorkspace({
           : '没有待生成建议的流水。已有草稿不会重复生成。',
       });
     });
-  }, [bookId, refresh, runAction, session, setNotice]);
+  }, [bookId, refresh, routeView, runAction, session, sessionScope, setNotice]);
 
   const saveDraft = useCallback(
     async (draft: Draft, description: string, lines: JournalLine[], correctionReason = '') => {
@@ -666,6 +685,7 @@ export function useBookWorkspace({
     setHistoryLoading(false);
     setReviewNavigationLoading(false);
     setBookError('权限不足或授权已变更，请确认权限后刷新。');
+    setStatementImport(null);
     // Keep route selectors for a visible denial/retry at the original location.
   }, []);
 
@@ -688,6 +708,7 @@ export function useBookWorkspace({
     setFilter('all');
     setSearch('');
     setListTab('drafts');
+    setStatementImport(null);
     setBookOffset(0);
     setDraftOffset(0);
     setSourceOffset(0);
@@ -756,6 +777,8 @@ export function useBookWorkspace({
     setSearch,
     setSelectedIds,
     setSourceOffset,
+    setStatementImport,
+    statementImport,
     setReviewDirty,
     setWorkbench,
     sourceOffset,

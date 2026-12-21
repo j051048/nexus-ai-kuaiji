@@ -1,7 +1,7 @@
 """可溯源的本年累计利润参考值（企业所得税预缴预填）。
 
 企业所得税预缴按**本年累计利润**计征（同一法人、同一会计年度 ``YYYY-01`` 至目标月），
-而单张利润表快照中的 ``profit_statement.profit_cents`` 是当月发生额利润，底稿中的
+而单张利润表快照中的 ``profit_statement.profit_cents`` 是当月净利润，须加回带符号的所得税费用得到利润总额，底稿中的
 ``ledger_cents`` 是账载税额。绝不能拿单月利润或账载税额冒充本年累计利润：
 
 * 仅当同一法人在当年 ``YYYY-01`` 至目标月 **每个月都有唯一账套且具备有效利润表快照**
@@ -46,12 +46,6 @@ def _json(value: Any) -> dict:
     return loaded if isinstance(loaded, dict) else {}
 
 
-def _cents(value: Any) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value
-
-
 def _ytd_months(period: str) -> list[str]:
     year, month = int(period[:4]), int(period[5:7])
     return [f"{year:04d}-{m:02d}" for m in range(1, month + 1)]
@@ -83,28 +77,27 @@ def unavailable(
 
 
 def _pick_best_for_book(rows) -> dict | None:
-    best: dict | None = None
-    best_rank = -1
-    for row in rows:
-        statement = _json(_json(row["content_json"]).get("profit_statement"))
-        cents = _cents(statement.get("profit_cents"))
-        if cents is None:
-            continue
-        reviewed = row["status"] in REVIEWED_STATUSES
-        rank = (2 if reviewed else 1) * 1_000_000 + int(row["version"])
-        if rank <= best_rank:
-            continue
-        best_rank = rank
-        best = {
-            "period": row["period"],
-            "book_id": row["book_id"],
-            "report_run_id": row["id"],
-            "version": int(row["version"]),
-            "status": row["status"],
-            "reviewed": reviewed,
-            "profit_cents": cents,
-        }
-    return best
+    from app.reports.profit_basis import profit_basis
+
+    if not rows:
+        return None
+    # Pick the governing version before checking the amounts. Never fall back
+    # to a lower version or trial report to mask missing evidence.
+    row = max(rows, key=lambda item: (item["status"] in REVIEWED_STATUSES, int(item["version"])))
+    basis = profit_basis(_json(row["content_json"]).get("profit_statement"))
+    if basis is None:
+        return None
+    return {
+        "period": row["period"],
+        "book_id": row["book_id"],
+        "report_run_id": row["id"],
+        "version": int(row["version"]),
+        "status": row["status"],
+        "reviewed": row["status"] in REVIEWED_STATUSES,
+        "profit_cents": basis.before_tax,
+        "income_tax_cents": basis.income_tax,
+        "net_profit_cents": basis.net,
+    }
 
 
 def suggest(conn, book, period: str) -> dict:
@@ -183,7 +176,7 @@ def suggest(conn, book, period: str) -> dict:
             months=monthly_sources,
             notice=(
                 f"缺少 {listed} 的有效利润表快照，无法汇总 {start_period} 至 {period} 的本年累计利润；"
-                "系统已留空，不猜测也不拿单月利润或底稿账载税额代替，请补齐后重试或人工填写并说明依据。"
+                "请核实各月报表、费用明细和所得税费用，系统已留空，不拿净利润、单月利润或账载税额代替，请补齐后重试或人工填写并说明依据。"
             ),
         )
 

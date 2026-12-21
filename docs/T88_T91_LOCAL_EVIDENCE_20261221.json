@@ -1,0 +1,273 @@
+{
+  "scope": "local synthetic engineering checks only",
+  "production_operations": false,
+  "approval_verified": false,
+  "target_checked_online": false,
+  "release": {
+    "schema": "release-candidate-v1",
+    "source_files": 3521,
+    "source_sha256": "16463978b013f0d5bf7f1ad7e4f392077a8e21e71c535e239fc3a7fa4c07cc59",
+    "migration_files": 672,
+    "migration_sha256": "ed37429701eee51ab89278c0a76e4b7e0d48125bf31d4eb4bcc30b14a9fac451",
+    "upstream_local_ref": "1c9f2d5a2bc7795f106a93e6d58d34d24b85f196",
+    "head_local": "59c4b1ec5405e455b74cda836bc23d697887faf9",
+    "index_sha256": "076c916db00572ef1d18d0b4e052c18b4fddec7aa826642be2f22d0163d2e567",
+    "indexed_migrations": "480014d413855f78ec0067588d93c57770c898873f14a425a2e80323328ca687",
+    "previous_changes": 83,
+    "pilot_changes": 12,
+    "status": "local_projection_only",
+    "approval": "pending_human_review",
+    "deploy_allowed": false
+  },
+  "source_files_changed": [
+    ".dockerignore",
+    ".github/workflows/accounting.yml",
+    ".github/workflows/deploy-backend.yml",
+    ".github/workflows/deploy-paddle.yml",
+    ".github/workflows/deploy-web.yml",
+    "Dockerfile",
+    "deploy/pilot/target.example.json",
+    "nexus_backend/tests/test_t88_t91_pilot.py",
+    "nexus_backend/tests/test_t90_pilot_roles_postgres.py",
+    "scripts/deploy_coolify.py",
+    "scripts/pilot_candidate.py",
+    "scripts/pilot_target.py"
+  ],
+  "release_review_original_unchanged": true,
+  "all_migration_bytes_unchanged": true,
+  "external_data": false,
+  "docs_sha256": "d749ddfdbaecc179021721fea096787725c2cfb9a54530b6ce9dda834067040d",
+  "postgres": {
+    "16": {
+      "five_role_gate": {
+        "passed": 59,
+        "skipped": 0,
+        "failed": 0,
+        "junit_sha256": "011b64574546d9e7a8b9db42480d7b195619fb6a31ff12200d1408ea30cb6021",
+        "identities_sha256": "31b9b8c9a6c954f585e4475bea21e5a1474c1841f6d1dc1bd19db58a694a4b25"
+      },
+      "rls": {
+        "passed": 21,
+        "skipped": 0,
+        "failed": 0,
+        "junit_sha256": "a1686b62fedcd9f96667b228b56e5ef8ed9899d74a61d476a40b742803d7efac",
+        "identities_sha256": "b9f29482008bdff40ad47c233c43bf51bac2865eceb5621c780e5fbf1a96d1b9"
+      },
+      "prior_issue": "stopped on bad local source selection, no restore accepted",
+      "restore_retest": {
+        "post": {
+          "passed": 8,
+          "skipped": 0,
+          "failed": 0,
+          "junit_sha256": "a5eebe9e16f6e909e0ca32889659a5e0c789d3e601203159e107a732626d1e0f",
+          "identities_sha256": "65f2ca3ceb63a3779a91cf96084aa25877125ea1d9a2b05d99edbe2728437d05"
+        },
+        "state": {
+          "ledger": 380,
+          "high": 393,
+          "server": 160015,
+          "tables": 485,
+          "forced": true,
+          "rows": 12595,
+          "data_sha": "a9ab84644cc7aed311118e17cad477563a93a6b4a7137d9e51c8457ce56dce51",
+          "schema_sha": "2956ba93694221c88ea7bfe1345fde454b8ed65ef490950f542b37072912c575",
+          "seq_sha": "4bd5c53357f0323dfe9d1aeb16a43e6906dce108d1532def3947c75cb61d2492",
+          "legacy": {
+            "books": 151,
+            "companies": 132,
+            "sources": 51,
+            "drafts": 31,
+            "exports": 10
+          }
+        },
+        "backup_sha256": "8046b61dbfda3c1ad16d26f82eaaf344f38f9c687ea1ecdbf291e50c5f164b7c",
+        "stopped": true,
+        "content_match": true
+      }
+    },
+    "17": {
+      "five_role_gate": {
+        "passed": 59,
+        "skipped": 0,
+        "failed": 0,
+        "junit_sha256": "69307b5145d249166e7cafe3cf35a6f92a501acd2577d1e801dbf61b2f6217ab",
+        "identities_sha256": "31b9b8c9a6c954f585e4475bea21e5a1474c1841f6d1dc1bd19db58a694a4b25"
+      },
+      "rls": {
+        "passed": 21,
+        "skipped": 0,
+        "failed": 0,
+        "junit_sha256": "3ac8b600f7b35d775d928aea7f0241083c4fe427ef02704af049456b37f69bf1",
+        "identities_sha256": "b9f29482008bdff40ad47c233c43bf51bac2865eceb5621c780e5fbf1a96d1b9"
+      },
+      "prior_issue": "stopped on bad local source selection, no restore accepted",
+      "restore_retest": {
+        "post": {
+          "passed": 8,
+          "skipped": 0,
+          "failed": 0,
+          "junit_sha256": "b262bbf02de63a377204e6233cc8bd98ebe5c981cf69e10280501fa279c109d6",
+          "identities_sha256": "65f2ca3ceb63a3779a91cf96084aa25877125ea1d9a2b05d99edbe2728437d05"
+        },
+        "state": {
+          "ledger": 380,
+          "high": 393,
+          "server": 170011,
+          "tables": 485,
+          "forced": true,
+          "rows": 12591,
+          "data_sha": "685c82e737c32ff31d0a6db2903cb71e4e2eb66ac1ba01b13e17d838f0749913",
+          "schema_sha": "2956ba93694221c88ea7bfe1345fde454b8ed65ef490950f542b37072912c575",
+          "seq_sha": "4bd5c53357f0323dfe9d1aeb16a43e6906dce108d1532def3947c75cb61d2492",
+          "legacy": {
+            "books": 151,
+            "companies": 132,
+            "sources": 51,
+            "drafts": 31,
+            "exports": 10
+          }
+        },
+        "backup_sha256": "24785e58fb97af89aa57a2e7f6d16187183424ab611b0d40cc28b369bbc5994a",
+        "stopped": true,
+        "content_match": true
+      }
+    }
+  },
+  "simulated_offline": {
+    "passed": 337,
+    "skipped": 0,
+    "failed": 0,
+    "junit_sha256": "92938a6e3fbe66119ec216668a7fbe5955f256c2438bb9bdb1d8c67903eec3a5",
+    "identities_sha256": "dfdb48720f12ceed9e312654cbc2a9cc1c22f4aca47388723b4be347c9b7e708"
+  },
+  "workflow_commands_syntax": 30,
+  "ruff_format_files": 665,
+  "original_guide_tested_sha256": "755721a70f2cbfcece74ea3a97a331bb758e2dc892a3950c49f0c53523241401",
+  "delivery_12_files": {
+    ".dockerignore": "d6c60c2215ceb059bab8ffa1d3da381e728451654afbee2c024afda2b362cc97",
+    ".github/workflows/accounting.yml": "e1fc948cffb70cff4f5f6f6ab9860058e3316e655cf59ad824352b470dea3c22",
+    ".github/workflows/deploy-backend.yml": "abcf5075d9d03a140576f64ed695067f1c944d6b35ea4b3e28fdf88d5d5ad5f9",
+    ".github/workflows/deploy-paddle.yml": "91f19113f362f699fb25c64b8103961500a5db5f655e389ddf3fe253f6aaff0e",
+    ".github/workflows/deploy-web.yml": "249a2eb2b1f4066565d5f699bb90031654fe4bf0c4db530312b50697891d3639",
+    "Dockerfile": "48ebb2c1bc3c8501fcede334e1bc5094fccf8d148f98fa377a4efc4706b3fa85",
+    "deploy/pilot/target.example.json": "673f6594c8cb5d45e1ee74a7cbd6fa5b8675e81f750ec7b238c499e8a9b92605",
+    "nexus_backend/tests/test_t88_t91_pilot.py": "be61191c996d0a68b6a9c96e798e9d32bfad102856fb912cbeef3830f8385ccc",
+    "nexus_backend/tests/test_t90_pilot_roles_postgres.py": "54d17e9b99e2ff80d83acd6722b660595a9f29c54871f36f986751421a410db3",
+    "scripts/deploy_coolify.py": "5a0ce70bebb7280386c28f6a54db1848e30e94db5f7d6500d012fa3800dfe25e",
+    "scripts/pilot_candidate.py": "84581d6773ba0a741fa43a8b261f352d449c9cc4f0c13a0502557945dba90aa3",
+    "scripts/pilot_target.py": "1f62660be84eef5003be4d212944f40abf5192ab3698805af6bb83e3d455f7b7"
+  },
+  "prior_83_manifest_sha256": "21e162e6016231f441ff7ebd2991c80e0ca034ad3553ed5731714f5a2afa04d5",
+  "isolated_index_matches": true,
+  "migration_checks": {
+    "historical_versions": [
+      377,
+      382,
+      384,
+      385,
+      386,
+      387,
+      388,
+      389,
+      390,
+      391
+    ],
+    "all_pg_files_matched": 380,
+    "line_endings_only": {
+      "postgres": 79,
+      "sqlite": 45
+    }
+  },
+  "delivery_changes_sha256": "9db6a321e931c2d20cbc68a99285a9d18d3550dd96a7a89e2ef642a60db3200c",
+  "untracked_reviewed": 18,
+  "workflow_checks": "mock platform only, not deployed",
+  "new_local_tests": 48,
+  "new_pg_tests_per_version": 2,
+  "red_tests": [
+    {
+      "failed": 44,
+      "sha256": "a9e488ea5d0d2b9bf4c7b2a9b71f2864723644f450e9b588ff4d9ca987cecb70"
+    },
+    {
+      "failed": 3,
+      "sha256": "f13fff9b563046e33db470f78061c0f75421310eb808138046c7a2818f13d632"
+    }
+  ],
+  "projected_offline": {
+    "python314": {
+      "passed": 400,
+      "failed": 0,
+      "skipped": 0,
+      "junit_sha256": "0435f1a09dc9dcba1599fa4d7f39d7f75da31f67f8d2441f15ae6f91bc313b92",
+      "identities_sha256": "2b49f4d123d7c1cfb01abe3eecc67022cab77202ddb7a719fea91353886093d3"
+    },
+    "python311_locked": {
+      "passed": 400,
+      "failed": 0,
+      "skipped": 0,
+      "junit_sha256": "5c3d3a4768a67e0ee3c7013491199da8be16f4f5beb94931666c30159bde7d1c",
+      "identities_sha256": "2b49f4d123d7c1cfb01abe3eecc67022cab77202ddb7a719fea91353886093d3"
+    }
+  },
+  "workspace_offline": {
+    "python314": {
+      "passed": 399,
+      "failed": 1,
+      "skipped": 0,
+      "junit_sha256": "7e68faaeee08da882dbe44b22f4c7985e60eb49b7a94b6bf9d3318e234f746fa",
+      "identities_sha256": "2b49f4d123d7c1cfb01abe3eecc67022cab77202ddb7a719fea91353886093d3"
+    },
+    "python311_locked": {
+      "passed": 399,
+      "failed": 1,
+      "skipped": 0,
+      "junit_sha256": "7775c30839fe7496b75fec3ddb714684dca329e03e349f63000507283dc42c49",
+      "identities_sha256": "2b49f4d123d7c1cfb01abe3eecc67022cab77202ddb7a719fea91353886093d3"
+    },
+    "project_venv": {
+      "passed": 399,
+      "failed": 1,
+      "skipped": 0,
+      "junit_sha256": "08080da8cd4c1fca78e9d7185e787a3fb5ebf73191d6bee1f622072e34cfb84d",
+      "identities_sha256": "2b49f4d123d7c1cfb01abe3eecc67022cab77202ddb7a719fea91353886093d3"
+    }
+  },
+  "workspace_offline_issue": "test_real_cli_once_initializes_only_an_isolated_local_queue timed out at 15 s in Windows workspace runs. Both isolated delivery reruns passed unchanged. No timeout adjustment.",
+  "latest_runbook_and_guards": {
+    "passed": 48,
+    "failed": 0,
+    "skipped": 0,
+    "junit_sha256": "3689242336e294b68fe5dc3ee0fa749ad4f418e5c25f24b777d633942c4e845c",
+    "identities_sha256": "ececd6fba192385730df41e49fb4943576349aeb7815c85a857cd2b82f362c83"
+  },
+  "scope_notes": [
+    "The 337-test and 48-test results overlap with the 400-test selection. No cumulative count.",
+    "Local Git metadata only. Temporary Git copy index rehearsed, no change to project Git index.",
+    "Only isolated synthetic PG database restore. No integrated external identity or object recovery.",
+    "No hosted CI, production changes, customer data, financial channels, or model calls."
+  ],
+  "tests_selected": [
+    "nexus_backend/tests/test_t88_t91_pilot.py",
+    "nexus_backend/tests/test_release_gate.py",
+    "nexus_backend/tests/test_release_deploy_contract.py",
+    "nexus_backend/tests/test_deploy_coolify.py",
+    "nexus_backend/tests/test_demo_deployment.py",
+    "nexus_backend/tests/test_next_p0_release_contract.py",
+    "nexus_backend/tests/test_release_migration_history.py",
+    "nexus_backend/tests/test_migration_structure.py",
+    "nexus_backend/tests/test_pg_sql_hygiene.py",
+    "nexus_backend/tests/test_t77_handoffs.py",
+    "nexus_backend/tests/test_t82_case_http.py",
+    "nexus_backend/tests/test_t83_migration_scope.py",
+    "nexus_backend/tests/test_t84_signed_profit.py",
+    "nexus_backend/tests/test_admin_security.py",
+    "nexus_backend/tests/test_recovery_evidence.py",
+    "nexus_backend/tests/test_p01_recovery_gate.py",
+    "nexus_backend/tests/test_p01_recovery_inventory.py",
+    "nexus_backend/tests/test_queue_environment.py",
+    "nexus_backend/tests/test_environment.py",
+    "nexus_backend/tests/test_t73_candidate.py",
+    "nexus_backend/tests/test_release_candidate.py",
+    "nexus_backend/tests/test_plt00_release_gate.py"
+  ]
+}

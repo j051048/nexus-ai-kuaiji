@@ -9,6 +9,8 @@ import { currentEpoch, isCurrentScope } from './request-scope';
 import { poolTimeText } from './pool-types';
 import {
   authorityBoundaryText,
+  handoffMessage,
+  pickupNotice,
   authorityLabels,
   authorityNextMode,
   authoritySwitchErrors,
@@ -818,10 +820,17 @@ function BatchesPanel({
   } | null>(null);
   const reviewing = overview?.split_role === 'review';
   const receiving = overview?.split_role === 'archive';
-  const grant = overview?.review_grant;
+  const grant =
+    overview?.book_id === book.id &&
+    overview.company_id === book.company_id &&
+    overview.period === book.period &&
+    overview.review_grant?.book_id === book.id
+      ? overview.review_grant
+      : null;
+  const handoff = grant ? overview?.handoff_batch : null;
   const ready = preview?.key === previewKey && (canExport || reviewing) ? preview : null;
   async function receive() {
-    if (!receiving || !grant || grant.book_id !== book.id || busy) return;
+    if (!receiving || !grant || handoff?.claimed || busy) return;
     setBusy(true);
     setCreateError('');
     setNotice('');
@@ -833,12 +842,15 @@ function BatchesPanel({
       });
       if (
         result.batch.book_id !== book.id ||
+        result.batch.company_id !== book.company_id ||
+        result.batch.period !== book.period ||
+        (handoff && handoff.id !== result.batch.id) ||
         (result.batch.idempotency_key !== grant.idempotency_key && !result.idempotent_replay) ||
         !result.content_available
       )
         throw new Error('交接版本已变化，请刷新核对');
       setDetail(result);
-      setNotice('已领取复核版本。下载下方 CSV，导入后请登记回执。');
+      setNotice(pickupNotice(result.batch.status, !!result.idempotent_replay));
       onRefresh();
     } catch (failure) {
       setCreateError(errorMessage(failure));
@@ -992,11 +1004,44 @@ function BatchesPanel({
         {receiving ? (
           <>
             <p>
-              {grant ? '复核人已签认本期凭证。领取时再次核对版本。' : '等待复核人交接本期凭证。'}
+              {datasetFilter === 'trial_balance'
+                ? '已筛选余额表，请切回凭证文件核对交接记录。'
+                : loading || !data || error
+                  ? error
+                    ? '交接记录读取失败，请刷新后核对。'
+                    : '正在核对交接记录…'
+                  : handoffMessage(Boolean(grant), batches, grant?.idempotency_key, handoff)}
             </p>
-            <button type="button" disabled={busy || !grant} onClick={() => void receive()}>
-              领取已复核凭证
+            <button
+              type="button"
+              disabled={
+                busy ||
+                !grant ||
+                handoff?.claimed ||
+                loading ||
+                !data ||
+                !!error ||
+                datasetFilter === 'trial_balance' ||
+                batches.some(
+                  (b) =>
+                    b.book_id === book.id &&
+                    b.dataset === 'vouchers' &&
+                    b.idempotency_key === grant.idempotency_key,
+                )
+              }
+              onClick={() => void receive()}
+            >
+              {handoff && !handoff.claimed ? '重新授权查看原批次' : '领取已复核凭证'}
             </button>
+            {handoff?.claimed && (
+              <button
+                type="button"
+                disabled={busy || detailLoading}
+                onClick={() => void loadDetail(handoff.id)}
+              >
+                查看原批次和回执
+              </button>
+            )}
           </>
         ) : reviewing ? (
           <>

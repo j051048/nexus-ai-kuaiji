@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import io
 import zipfile
-from datetime import datetime, timezone
 from decimal import Decimal
 from xml.sax.saxutils import escape
 
@@ -46,6 +45,10 @@ _STYLE_NOTE = 7
 
 def _text(value: object) -> str:
     return escape(str(value))
+
+
+def _known(value: object) -> bool:
+    return isinstance(value, (int, Decimal)) and not isinstance(value, bool)
 
 
 def _money(cents: object) -> str:
@@ -83,7 +86,9 @@ class _Sheet:
         return ("n", cents, style)
 
     def formula(self, expression: str, cached_cents: object) -> tuple[str, object, int]:
-        return ("f", expression, 0 if cached_cents is None else int(cached_cents))
+        if not _known(cached_cents):
+            return self.inline("未取得")
+        return ("f", expression, int(cached_cents))
 
 
 def _cell_xml(reference: str, cell: tuple[str, object, int]) -> str:
@@ -133,7 +138,7 @@ def _append_section(
     has_unknown = False
     for item in items:
         amount = item.get("amount_cents")
-        if isinstance(amount, (int, Decimal)) and not isinstance(amount, bool):
+        if _known(amount):
             amount_cell = sheet.number(amount)
         else:
             amount_cell = sheet.inline("未取得", _STYLE_TEXT)
@@ -208,7 +213,7 @@ def _rows(
         ("资产合计", "asset", balance_sheet.get("assets")),
         ("负债合计", "liability", balance_sheet.get("liabilities")),
         ("所有者权益合计", "equity", balance_sheet.get("equity")),
-        ("未分配利润", None, balance_sheet.get("unclosed_profit")),
+        ("未结转利润", None, balance_sheet.get("unclosed_profit")),
     )
     total_rows: dict[str, int] = {}
     for label, section, cents in totals:
@@ -216,34 +221,28 @@ def _rows(
             sheet.inline("", _STYLE_TEXT),
             sheet.inline(label, _STYLE_TEXT),
         ]
-        if section is not None and section in unknown_sections:
+        if section in unknown_sections or not _known(cents):
             cells.append(sheet.inline("未取得", _STYLE_TEXT))
         elif section is not None and section in balance_refs:
             cells.append(sheet.formula(f"C{balance_refs[section]}", cents))
-        elif isinstance(cents, (int, Decimal)) and not isinstance(cents, bool):
-            cells.append(sheet.number(cents))
         else:
-            cells.append(sheet.inline("未取得", _STYLE_TEXT))
+            cells.append(sheet.number(cents))
         cells.append(sheet.inline("", _STYLE_TEXT))
         total_rows[label] = sheet.add(cells)
-    if {"资产合计", "负债合计", "所有者权益合计"} <= set(total_rows):
-        if {"asset", "liability", "equity"} & unknown_sections:
-            check_cell = sheet.inline("未取得", _STYLE_TEXT)
-        else:
-            check_cell = sheet.formula(
-                f"C{total_rows['资产合计']}-C{total_rows['负债合计']}-C{total_rows['所有者权益合计']}",
-                int(balance_sheet.get("assets") or 0)
-                - int(balance_sheet.get("liabilities") or 0)
-                - int(balance_sheet.get("equity") or 0),
-            )
-        sheet.add(
-            [
-                sheet.inline("", _STYLE_TEXT),
-                sheet.inline("平衡校验（资产−负债−所有者权益）", _STYLE_TEXT),
-                check_cell,
-                sheet.inline("结果应为 0", _STYLE_TEXT),
-            ]
-        )
+    # Mirror ReportService: unclosed profit contributes only until closing.
+    check_cell = sheet.inline("未取得")
+    if not unknown_sections and all(_known(value) for _, _, value in totals):
+        assets, liabilities, equity, pending = (int(value) for _, _, value in totals)
+        formula = "-".join(f"C{total_rows[label]}" for label, _, _ in totals)
+        check_cell = sheet.formula(f"ROUND({formula},2)", assets - liabilities - equity - pending)
+    sheet.add(
+        [
+            sheet.inline(""),
+            sheet.inline("平衡校验（资产−负债−所有者权益−未结转利润）"),
+            check_cell,
+            sheet.inline("结果应为 0"),
+        ]
+    )
 
     sheet.add([sheet.inline("", _STYLE_TEXT)])
     sheet.add([sheet.inline("利润表", _STYLE_SECTION)])
@@ -256,8 +255,9 @@ def _rows(
         if has_unknown:
             unknown_sections.add(section)
     profit = content.get("profit_statement") or {}
-    income_unknown = "income" in unknown_sections
-    expense_unknown = "expense" in unknown_sections
+    income_unknown = "income" in unknown_sections or not _known(profit.get("revenue_cents"))
+    expense_unknown = "expense" in unknown_sections or not _known(profit.get("expense_cents"))
+    profit_unknown = income_unknown or expense_unknown or not _known(profit.get("profit_cents"))
     income_row = sheet.add(
         [
             sheet.inline("", _STYLE_TEXT),
@@ -286,24 +286,39 @@ def _rows(
             sheet.inline("", _STYLE_TEXT),
         ]
     )
+    from .profit_basis import profit_basis
+
+    basis = profit_basis(profit)
+    for label, value in (
+        ("利润总额", basis.before_tax if basis else None),
+        ("减：所得税费用", basis.income_tax if basis else None),
+    ):
+        sheet.add(
+            [
+                sheet.inline("", _STYLE_TEXT),
+                sheet.inline(label, _STYLE_TEXT),
+                sheet.number(value) if value is not None else sheet.inline("未取得", _STYLE_TEXT),
+                sheet.inline("", _STYLE_TEXT),
+            ]
+        )
     profit_row = sheet.add(
         [
             sheet.inline("", _STYLE_TEXT),
-            sheet.inline("利润总额", _STYLE_TEXT),
+            sheet.inline("净利润", _STYLE_TEXT),
             sheet.inline("未取得", _STYLE_TEXT)
-            if income_unknown or expense_unknown
-            else sheet.number(profit.get("profit_cents", 0)),
+            if profit_unknown
+            else sheet.number(profit["profit_cents"]),
             sheet.inline("", _STYLE_TEXT),
         ]
     )
     sheet.add(
         [
             sheet.inline("", _STYLE_TEXT),
-            sheet.inline("利润校验（收入−费用−利润）", _STYLE_TEXT),
+            sheet.inline("利润校验（收入−含所得税的费用−净利润）", _STYLE_TEXT),
             sheet.inline("未取得", _STYLE_TEXT)
-            if income_unknown or expense_unknown
+            if profit_unknown
             else sheet.formula(
-                f"C{income_row}-C{expense_row}-C{profit_row}",
+                f"ROUND(C{income_row}-C{expense_row}-C{profit_row},2)",
                 int(profit.get("revenue_cents") or 0)
                 - int(profit.get("expense_cents") or 0)
                 - int(profit.get("profit_cents") or 0),
@@ -311,6 +326,26 @@ def _rows(
             sheet.inline("结果应为 0", _STYLE_TEXT),
         ]
     )
+    cash = content.get("cash_flow") or {}
+    sheet.add([sheet.inline("")])
+    sheet.add([sheet.inline("现金流量表", _STYLE_SECTION)])
+    for label, field in (
+        ("期初现金", "opening_cash_cents"),
+        ("期末现金", "closing_cash_cents"),
+        ("净变动", "net_change_cents"),
+        ("经营活动", "operating_cents"),
+        ("投资活动", "investing_cents"),
+        ("筹资活动", "financing_cents"),
+        ("未分类", "unclassified_cents"),
+    ):
+        value = cash.get(field)
+        sheet.add(
+            [
+                sheet.inline(""),
+                sheet.inline(label),
+                sheet.number(value) if _known(value) else sheet.inline("未取得"),
+            ]
+        )
     sheet.add([sheet.inline("", _STYLE_TEXT)])
     sheet.add(
         [
@@ -462,8 +497,10 @@ def _styles_xml() -> str:
 
 
 def _core_xml(company_name: str, period: str, created_at: str) -> str:
-    stamp = created_at or datetime.now(timezone.utc).isoformat(timespec="seconds").replace(
-        "+00:00", "Z"
+    created = (
+        f'<dcterms:created xsi:type="dcterms:W3CDTF">{_text(created_at)}</dcterms:created>'
+        if created_at
+        else ""
     )
     return (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -473,7 +510,7 @@ def _core_xml(company_name: str, period: str, created_at: str) -> str:
         'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
         f"<dc:title>{_text(company_name)} {period} 财务报表</dc:title>"
         "<dc:creator>Nexus AI 会计</dc:creator>"
-        f'<dcterms:created xsi:type="dcterms:W3CDTF">{_text(stamp)}</dcterms:created>'
+        f"{created}"
         "</cp:coreProperties>"
     )
 
@@ -496,12 +533,19 @@ def render_report_xlsx(
         published_at=published_at,
     )
     buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("[Content_Types].xml", _content_types_xml())
-        archive.writestr("_rels/.rels", _root_rels_xml())
-        archive.writestr("docProps/core.xml", _core_xml(company_name, period, published_at))
-        archive.writestr("xl/workbook.xml", _workbook_xml())
-        archive.writestr("xl/_rels/workbook.xml.rels", _workbook_rels_xml())
-        archive.writestr("xl/styles.xml", _styles_xml())
-        archive.writestr("xl/worksheets/sheet1.xml", _sheet_xml(sheet))
+    with zipfile.ZipFile(buffer, "w") as archive:
+        # ZIP entry defaults depend on the wall clock. Only core.xml and the
+        # worksheet carry the actual published time of the frozen snapshot.
+        def write(name, xml):
+            entry = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            entry.create_system = 3
+            archive.writestr(entry, xml, compress_type=zipfile.ZIP_DEFLATED)
+
+        write("[Content_Types].xml", _content_types_xml())
+        write("_rels/.rels", _root_rels_xml())
+        write("docProps/core.xml", _core_xml(company_name, period, published_at))
+        write("xl/workbook.xml", _workbook_xml())
+        write("xl/_rels/workbook.xml.rels", _workbook_rels_xml())
+        write("xl/styles.xml", _styles_xml())
+        write("xl/worksheets/sheet1.xml", _sheet_xml(sheet))
     return buffer.getvalue()

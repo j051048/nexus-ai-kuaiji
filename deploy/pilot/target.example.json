@@ -1,0 +1,47 @@
+{
+  "environment": "pilot",
+  "project_uuid": "projectpilot000000000001",
+  "ssh_host": "host.pilot.invalid",
+  "ssh_user": "pilot-release",
+  "registry": "registry.pilot.invalid/private",
+  "db_host": "pg.pilot.invalid",
+  "db_port": 5432,
+  "database": "accounting",
+  "supabase_url": "https://identity.pilot.invalid",
+  "bucket": "pilot-originals",
+  "protected": {
+    "web_uuid": "legacyweb000000000000001",
+    "db_host": "pg.legacy.invalid",
+    "supabase_url": "https://identity.legacy.invalid"
+  },
+  "apps": {
+    "web": {
+      "uuid": "web000000000000000000000",
+      "url": "https://finance.pilot.invalid"
+    },
+    "api": {
+      "uuid": "api000000000000000000000",
+      "url": "https://finance.pilot.invalid/api"
+    },
+    "worker": {
+      "uuid": "worker000000000000000000",
+      "url": "https://worker.pilot.invalid"
+    },
+    "assistant": {
+      "uuid": "assistant000000000000000",
+      "url": "https://assistant.pilot.invalid"
+    },
+    "migration": {
+      "uuid": "migration000000000000000",
+      "url": "https://migration.pilot.invalid"
+    },
+    "batch": {
+      "uuid": "batch0000000000000000000",
+      "url": "https://batch.pilot.invalid"
+    },
+    "scheduler": {
+      "uuid": "scheduler000000000000000",
+      "url": "https://scheduler.pilot.invalid"
+    }
+  }
+}

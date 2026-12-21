@@ -55,6 +55,72 @@ def _amount(row: dict, column: str = "C") -> Decimal:
     return Decimal(value)
 
 
+@pytest.mark.parametrize("pending", [-110029, 0, 12034, None])
+def test_t81_balance_check_matches_unclosed_profit(pending):
+    sheet = {
+        "assets": 779942,
+        "liabilities": 1000000,
+        "equity": -110029,
+        "unclosed_profit": pending,
+    }
+    _, rows = _read_xlsx(
+        render_report_xlsx(
+            {"balance_sheet": sheet},
+            company_name="合成法人4",
+            period="2027-01",
+            report_version=2,
+            published_at="2026-12-21T00:00:00Z",
+        )
+    )
+    check = next(r for r in rows if r.get("B", {}).get("text", "").startswith("平衡校验"))
+    if pending is None:
+        assert check["C"]["text"] == "未取得"
+    else:
+        assert _amount(check) == Decimal(-110029 - pending) / 100
+        refs = [
+            i
+            for i, r in enumerate(rows, 1)
+            if r.get("B", {}).get("text")
+            in {"资产合计", "负债合计", "所有者权益合计", "未结转利润"}
+        ]
+        assert len(refs) == 4
+        assert check["C"]["formula"] == "ROUND(" + "-".join(f"C{i}" for i in refs) + ",2)"
+
+
+def test_t81_cash_sections_and_unknown_totals():
+    content = {
+        "balance_sheet": {"assets": None, "liabilities": 0, "equity": 0, "unclosed_profit": 0},
+        "profit_statement": {"expense_cents": 1, "profit_cents": -1},
+        "cash_flow": {
+            "opening_cash_cents": 890000,
+            "closing_cash_cents": 779942,
+            "net_change_cents": -110058,
+            "operating_cents": -110029,
+            "investing_cents": -29,
+            "financing_cents": 0,
+            "unclassified_cents": None,
+        },
+    }
+    _, rows = _read_xlsx(
+        render_report_xlsx(
+            content,
+            company_name="合成法人4",
+            period="2027-01",
+            report_version=2,
+            published_at="",
+        )
+    )
+    assert _amount(_cell_by_name(rows, "经营活动")) == Decimal("-1100.29")
+    assert _amount(_cell_by_name(rows, "筹资活动")) == 0
+    for label in ("未分类", "资产合计", "营业收入合计"):
+        assert _cell_by_name(rows, label)["C"]["text"] == "未取得"
+    for label in ("平衡校验", "利润校验"):
+        assert (
+            next(r for r in rows if r.get("B", {}).get("text", "").startswith(label))["C"]["text"]
+            == "未取得"
+        )
+
+
 def test_renderer_keeps_negative_zero_unknown_and_long_names():
     long_name = "四川成都出租车有限公司（虚构试点主体，名称用于验证跨页标题与列宽）"
     content = {
@@ -126,14 +192,18 @@ def test_published_report_exports_excel_identical_to_customer_snapshot(drill):  
     state = journey.seed_nonzero_flow(client, headers, ids)
 
     # 报表只完成核验/复核、尚未发布时，不允许导出。
-    blocked = client.get(f"/api/reports/{state['report_id']}/export.xlsx", headers=headers["accountant"])
+    blocked = client.get(
+        f"/api/reports/{state['report_id']}/export.xlsx", headers=headers["accountant"]
+    )
     assert blocked.status_code == 409, blocked.text
     assert "xlsx" not in blocked.headers.get("content-disposition", "")
 
     journey.complete_close_delivery(client, headers, ids, state)
     assert state["report_status"] == "published"
 
-    exported = client.get(f"/api/reports/{state['report_id']}/export.xlsx", headers=headers["accountant"])
+    exported = client.get(
+        f"/api/reports/{state['report_id']}/export.xlsx", headers=headers["accountant"]
+    )
     assert exported.status_code == 200, exported.text
     assert exported.headers["content-type"].startswith(
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -145,12 +215,16 @@ def test_published_report_exports_excel_identical_to_customer_snapshot(drill):  
     assert len(exported.content) > 4000
 
     # 旧链接/同一报表重复导出是同一版本、同一字节，不会随新内容漂移。
-    again = client.get(f"/api/reports/{state['report_id']}/export.xlsx", headers=headers["accountant"])
+    again = client.get(
+        f"/api/reports/{state['report_id']}/export.xlsx", headers=headers["accountant"]
+    )
     assert again.status_code == 200
     assert again.content == exported.content
 
     # 另一家企业的人不能导出本企业报表，也不能从错误信息里看到企业名。
-    denied = client.get(f"/api/reports/{state['report_id']}/export.xlsx", headers=headers["outsider"])
+    denied = client.get(
+        f"/api/reports/{state['report_id']}/export.xlsx", headers=headers["outsider"]
+    )
     assert denied.status_code in {403, 404}, denied.text
     assert "合成出租车有限公司" not in denied.text
 
@@ -178,11 +252,32 @@ def test_published_report_exports_excel_identical_to_customer_snapshot(drill):  
             assert _amount(row) == expected, (item, row)
             assert row["B"]["text"] == item["name"]
 
+    for name, field in (
+        ("期初现金", "opening_cash_cents"),
+        ("期末现金", "closing_cash_cents"),
+        ("净变动", "net_change_cents"),
+        ("经营活动", "operating_cents"),
+        ("投资活动", "investing_cents"),
+        ("筹资活动", "financing_cents"),
+        ("未分类", "unclassified_cents"),
+    ):
+        assert _amount(_cell_by_name(rows, name)) == Decimal(content["cash_flow"][field]) / 100
     assert manifest["package_id"] == state["package_id"]
     assert manifest["version"] == state["package_version"]
     assert manifest["report_id"] == state["report_id"]
-    assert _amount(_cell_by_name(rows, "资产合计")) == Decimal(content["balance_sheet"]["assets"]) / 100
-    assert _amount(_cell_by_name(rows, "利润总额")) == Decimal(content["profit_statement"]["profit_cents"]) / 100
+    assert (
+        _amount(_cell_by_name(rows, "资产合计"))
+        == Decimal(content["balance_sheet"]["assets"]) / 100
+    )
+    net = Decimal(content["profit_statement"]["profit_cents"]) / 100
+    tax = sum(
+        Decimal(i["amount_cents"]) / 100
+        for i in content["profit_statement"]["items"]
+        if i["code"].startswith("6801") and i["section"] == "expense"
+    )
+    assert _amount(_cell_by_name(rows, "净利润")) == net
+    assert _amount(_cell_by_name(rows, "减：所得税费用")) == tax
+    assert _amount(_cell_by_name(rows, "利润总额")) == net + tax
 
 
 def test_unpublished_report_cannot_be_exported_by_another_company(drill):  # noqa: F811

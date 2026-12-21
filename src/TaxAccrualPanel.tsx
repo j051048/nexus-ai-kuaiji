@@ -477,7 +477,7 @@ export function TaxAccrualPanel({
           />
         </label>
         <span className="tax-accrual-note">
-          企业所得税预缴按累计利润计征；底稿里的账载税额不能代替利润，未填写时服务端会拒绝计提所得税。
+          请核对本年累计利润总额（税前），不能用净利润或底稿账载税额代替。未填写时无法计提所得税。
         </span>
       </p>
       {source ? (

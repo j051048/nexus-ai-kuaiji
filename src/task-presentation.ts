@@ -92,6 +92,7 @@ const details: Record<TaskKind, Readonly<Record<string, string>>> = {
     returned: '待补充重提',
     accepted: '已验收',
   },
+  bank_intake: { bank_statement: '银行流水待复核登记', bank_receipt: '银行回单待登记' },
   writeoff: { open: '待办理回单核销' },
 };
 
@@ -143,6 +144,7 @@ function capability(task: WorkspaceTask, profile: WorkspaceProfile): boolean {
     ],
     migration: ['collecting', 'processing', 'needs_attention', 'ready', 'accepted'],
     material: ['pending', 'returned', 'submitted'],
+    bank_intake: ['bank_receipt', 'bank_statement'],
     writeoff: ['open'],
   };
   if (!actionStates[task.kind].includes(task.state)) return false;
@@ -187,11 +189,12 @@ function capability(task: WorkspaceTask, profile: WorkspaceProfile): boolean {
     case 'migration':
       return task.state === 'ready'
         ? profile.can_review
-        : profile.can_accounting || profile.can_manage;
+        : profile.can_accounting || profile.can_manage || profile.can_review;
     case 'material':
       return task.state === 'submitted'
         ? profile.can_review
         : profile.can_submit || profile.can_finance || profile.can_accounting || profile.can_manage;
+    case 'bank_intake':
     case 'writeoff':
       return profile.can_accounting || profile.can_review || profile.can_manage;
   }
@@ -254,6 +257,7 @@ function actionNext(task: WorkspaceTask): string {
     case 'bridge_return':
       return '打开返回文件，对照冻结交付包核对这笔凭证的金额、科目与过账日期，填写原因和证据后再处置差异；不要改动对方原始数据。';
     case 'migration':
+      if (task.state === 'collecting' && task.batch_id) return '打开凭证原表，核实缺项并补充资料。';
       return task.state === 'ready'
         ? '核对迁移资料、余额与差异，再由独立复核人员按页面授权验收。'
         : '打开迁移项目，核对原资料、映射和差异，再按当前阶段的页面授权继续办理。';
@@ -261,6 +265,8 @@ function actionNext(task: WorkspaceTask): string {
       return task.state === 'submitted'
         ? '打开资料清单，对照原件和要求独立核验；有问题说明原因并退回。'
         : '按清单提供本期原始资料，核对后提交；提交后仍需独立验收。';
+    case 'bank_intake':
+      return '打开交接资料，核对账户、日期和金额，再确认登记。';
     case 'writeoff':
       return '打开回单核销单，核对回单、流水与往来余额，按页面授权完成接受建议、确认核销、凭证复核与过账；不要绕过复核或重复核销。';
   }

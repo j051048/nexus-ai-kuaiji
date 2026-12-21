@@ -1,9 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, apiBlob, errorMessage } from './api';
-import type { Session, Workbench } from './types';
+import type { Book, Session } from './types';
+import { deskBooks } from './desk-books';
 import {
   ARCHIVE_STATEMENT_FALLBACK,
   archiveCreateBlocker,
+  archiveScope,
+  archiveFileName,
   archiveStateLabel,
   archiveStatusLabel,
   bookOptionLabel,
@@ -16,8 +19,38 @@ import {
 } from './archive-types';
 import './archive-center.css';
 
-export function ArchiveCenter({ session }: { session: Session }) {
-  const [books, setBooks] = useState<Workbench['books']>([]);
+type ScopeProps = {
+  session: Session;
+  initialBook?: string;
+  company?: string;
+  period?: string;
+  onSelect?: (book: Book) => void;
+};
+
+export function ArchiveCenter(props: ScopeProps) {
+  return (
+    <ScopedArchive
+      key={JSON.stringify([
+        props.session.scope_key,
+        props.initialBook,
+        props.company,
+        props.period,
+      ])}
+      {...props}
+    />
+  );
+}
+
+function ScopedArchive({
+  session,
+  initialBook = '',
+  company = '',
+  period = '',
+  onSelect,
+}: ScopeProps) {
+  const [books, setBooks] = useState<Book[]>([]);
+  const download = useRef<AbortController | null>(null);
+  useEffect(() => () => download.current?.abort(), []);
   const [booksLoading, setBooksLoading] = useState(true);
   const [booksError, setBooksError] = useState('');
   const [bookId, setBookId] = useState('');
@@ -51,18 +84,17 @@ export function ArchiveCenter({ session }: { session: Session }) {
   useEffect(() => {
     const controller = new AbortController();
     setBooksLoading(true);
-    api<Workbench>('/workbench?limit=100&offset=0&filter=all', session, {
-      signal: controller.signal,
-    })
-      .then((data) => {
+    deskBooks(session, '', '', controller.signal)
+      .then((next) => {
         if (controller.signal.aborted) return;
-        const next = data.books ?? [];
         setBooks(next);
-        setBooksError('');
-        setBookId((current) => {
-          if (next.some((book) => book.id === current)) return current;
-          return (next.find((book) => book.permissions?.export) ?? next[0])?.id ?? '';
-        });
+        const id = archiveScope(next, initialBook, company, period);
+        setBooksError(
+          !id && (initialBook || company || period)
+            ? '当前范围未能唯一定位账套，请核对单位和期间后选择。'
+            : '',
+        );
+        setBookId(id);
       })
       .catch((failure) => {
         if (isAbort(failure)) return;
@@ -72,7 +104,7 @@ export function ArchiveCenter({ session }: { session: Session }) {
         if (!controller.signal.aborted) setBooksLoading(false);
       });
     return () => controller.abort();
-  }, [session]);
+  }, [session, initialBook, company, period]);
 
   useEffect(() => {
     setSelectedId('');
@@ -113,6 +145,17 @@ export function ArchiveCenter({ session }: { session: Session }) {
     ])
       .then(([listData, readinessData]) => {
         if (controller.signal.aborted) return;
+        const selected = books.find((b) => b.id === bookId);
+        if (
+          !selected ||
+          [listData, readinessData].some(
+            (x) =>
+              x.book.id !== bookId ||
+              x.period !== selected.period ||
+              x.book.company_id !== selected.company_id,
+          )
+        )
+          throw new Error('档案范围已变化，请重新选择单位和期间。');
         setList(listData);
         setReadiness(readinessData);
       })
@@ -126,7 +169,7 @@ export function ArchiveCenter({ session }: { session: Session }) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [bookId, appliedQuery, revision, session]);
+  }, [bookId, appliedQuery, revision, session, books]);
 
   useEffect(() => {
     if (!bookId || !selectedId) {
@@ -149,7 +192,15 @@ export function ArchiveCenter({ session }: { session: Session }) {
       { signal: controller.signal, force: true },
     )
       .then((data) => {
-        if (!controller.signal.aborted) setDetail(data);
+        if (controller.signal.aborted) return;
+        if (
+          data.archive.id !== selectedId ||
+          data.archive.book_id !== bookId ||
+          data.archive.period !== list?.period ||
+          data.archive.company_id !== list?.book.company_id
+        )
+          throw new Error('归档包与当前账套不一致，请刷新。');
+        setDetail(data);
       })
       .catch((failure) => {
         if (isAbort(failure)) return;
@@ -160,11 +211,23 @@ export function ArchiveCenter({ session }: { session: Session }) {
         if (!controller.signal.aborted) setDetailLoading(false);
       });
     return () => controller.abort();
-  }, [bookId, selectedId, category, stateFilter, appliedDetailQuery, detailRevision, session]);
+  }, [
+    bookId,
+    selectedId,
+    category,
+    stateFilter,
+    appliedDetailQuery,
+    detailRevision,
+    session,
+    list,
+  ]);
 
   const selectedBook = books.find((book) => book.id === bookId) ?? null;
   const permissions = list?.permissions ?? readiness?.permissions ?? selectedBook?.permissions;
-  const canArchive = Boolean(list?.can_archive ?? readiness?.can_archive ?? permissions?.export);
+  const rehearsal = list?.rehearsal || selectedBook?.purpose === 'rehearsal';
+  const canArchive = Boolean(
+    list?.can_archive && readiness?.can_archive && !rehearsal && !list?.synthetic_lineage,
+  );
   const latestPackage = list?.latest_package ?? readiness?.latest_package ?? null;
   const blockers = readiness?.blockers ?? [];
   const preview = readiness?.preview ?? null;
@@ -172,6 +235,8 @@ export function ArchiveCenter({ session }: { session: Session }) {
   const createBlocker = readiness
     ? archiveCreateBlocker({
         canArchive,
+        rehearsal,
+        synthetic: list?.synthetic_lineage,
         hasPackage: Boolean(latestPackage),
         hasBlockers: blockers.length > 0,
         reason,
@@ -188,7 +253,7 @@ export function ArchiveCenter({ session }: { session: Session }) {
   }
 
   async function createArchive() {
-    if (!bookId) return;
+    if (!bookId || loading || !readiness || !canArchive || creating) return;
     if (createBlocker) {
       setActionError(createBlocker);
       return;
@@ -225,18 +290,33 @@ export function ArchiveCenter({ session }: { session: Session }) {
   }
 
   async function downloadArchive(archive: ArchiveView) {
-    if (!bookId) return;
+    if (
+      !canArchive ||
+      !selectedBook ||
+      loading ||
+      downloading ||
+      archive.id !== selectedId ||
+      archive.book_id !== bookId ||
+      archive.company_id !== selectedBook.company_id ||
+      archive.period !== selectedBook.period
+    )
+      return;
+    download.current?.abort();
+    const controller = new AbortController();
+    download.current = controller;
     setDownloading(true);
     setActionError('');
     try {
       const blob = await apiBlob(
         `/books/${encodeURIComponent(bookId)}/archive/${encodeURIComponent(archive.id)}/download`,
         session,
+        { signal: controller.signal },
       );
+      if (controller.signal.aborted) return;
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `${archive.archive_no || 'voucher-archive'}.zip`;
+      anchor.download = archiveFileName(selectedBook, archive);
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -250,6 +330,7 @@ export function ArchiveCenter({ session }: { session: Session }) {
   }
 
   function openArchive(archiveId: string) {
+    setDetail(null);
     setSelectedId(archiveId);
     setCategory('');
     setStateFilter('');
@@ -317,12 +398,31 @@ export function ArchiveCenter({ session }: { session: Session }) {
                     type="button"
                     className={`ar-book${book.id === bookId ? ' ar-book-active' : ''}`}
                     aria-pressed={book.id === bookId}
-                    onClick={() => setBookId(book.id)}
+                    disabled={creating || downloading}
+                    onClick={() => {
+                      if (book.id === bookId) return;
+                      if (onSelect) onSelect(book);
+                      else {
+                        setBooksError('');
+                        setList(null);
+                        setReadiness(null);
+                        setDetail(null);
+                        setBookId(book.id);
+                      }
+                    }}
                   >
                     <span className="ar-book-name">{book.name}</span>
                     <span className="ar-book-meta">{bookOptionLabel(book)}</span>
-                    <span className={`ar-book-tag${book.permissions?.export ? ' ar-tag-ok' : ''}`}>
-                      {book.permissions?.export ? '可归档/导出' : '只读'}
+                    <span
+                      className={`ar-book-tag${book.purpose !== 'rehearsal' && book.permissions?.export ? ' ar-tag-ok' : ''}`}
+                    >
+                      {book.purpose === 'rehearsal'
+                        ? '演练 · 仅核对'
+                        : book.id === bookId && list?.synthetic_lineage
+                          ? '仅核对'
+                          : book.permissions?.export
+                            ? '可归档/导出'
+                            : '只读'}
                     </span>
                   </button>
                 </li>
@@ -611,7 +711,7 @@ export function ArchiveCenter({ session }: { session: Session }) {
                         <p className="ar-muted">{detail.archive.reason}</p>
                       </div>
                       <div className="ar-header-actions">
-                        {permissions?.export && (
+                        {canArchive && permissions?.export && (
                           <button
                             type="button"
                             className="ar-button ar-button-primary"

@@ -18,6 +18,7 @@ RUN pip install --no-cache-dir -r /app/nexus_backend/requirements.runtime.lock \
     && useradd --uid 10001 --gid accounting --no-create-home accounting
 
 COPY nexus_backend/app /app/nexus_backend/app
+COPY nexus_backend/run_accounting_batch.py nexus_backend/run_accounting_scheduler.py /app/nexus_backend/
 COPY nexus_backend/migrations /app/nexus_backend/migrations
 COPY scripts /app/scripts
 

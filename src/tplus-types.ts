@@ -173,6 +173,43 @@ export function tplusDiffTone(result: string): 'ok' | 'danger' | 'muted' {
   return 'muted';
 }
 
+type HandoffBatch = Pick<TplusBatch, 'id' | 'status'> & { claimed: boolean };
+
+export function pickupNotice(status: TplusBatchStatus, replay: boolean) {
+  if (status === 'receipt_matched') return '原批次回执已核对，请勿重复导入。';
+  if (status === 'receipt_diff') return '原批次回执有差异，请核对后处理，请勿重复导入。';
+  if (replay) return '已关联原批次，导入结果待确认，请人工核对回执，请勿重复导入。';
+  return '已领取复核版本。下载下方 CSV，导入后请登记回执。';
+}
+
+export function handoffMessage(
+  authorized: boolean,
+  batches: readonly (Pick<TplusBatch, 'dataset' | 'status'> & { idempotency_key?: string })[],
+  grantKey?: string,
+  handoff?: HandoffBatch | null,
+) {
+  if (authorized && handoff && !handoff.claimed)
+    return '复核人已重新签认，请领取原批次的查看授权，请勿重复导入。';
+  const previous =
+    (authorized && handoff?.claimed ? handoff : null) ??
+    batches.find(
+      (batch) =>
+        batch.dataset === 'vouchers' &&
+        (!authorized || (!!grantKey && batch.idempotency_key === grantKey)),
+    );
+  if (authorized && !previous) return '复核人已签认本期凭证。领取时再次核对版本。';
+  if (!previous) return '等待复核人交接本期凭证。';
+  const result =
+    previous.status === 'receipt_matched'
+      ? '回执已核对'
+      : previous.status === 'receipt_diff'
+        ? '回执有差异，请核对'
+        : '已导出，待核对回执';
+  return authorized
+    ? '本次签认已领取，' + result + '。请查看原批次，无需重复领取。'
+    : '最近凭证批次' + result + '。当前没有可领取的签认，请勿重复交接。';
+}
+
 export type TplusBatch = {
   id: string;
   firm_id: string;
@@ -330,6 +367,7 @@ export type TplusBatchesResponse = {
 
 export type TplusOverview = {
   split_role?: 'review' | 'archive' | null;
+  handoff_batch?: HandoffBatch | null;
   review_grant?: {
     book_id: string;
     dataset: 'vouchers';

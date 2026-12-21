@@ -25,6 +25,7 @@ import {
   IMPORT_TEMPLATE,
   changeAmountMode,
   compatibleProfile,
+  confirmedStatementReceipt,
   mappingError,
   mappingFields,
 } from './import-wizard-helpers';
@@ -732,6 +733,10 @@ export default function ChineseImportWizard({
                     session,
                     { method: 'POST', body: { remember_mapping: remember } },
                   );
+                  if (!mounted.current) return;
+                  if (!confirmedStatementReceipt(result, book.id, preview.id, file?.file_id)) {
+                    throw new Error('导入回执与本次账套或文件不符，请先核对原始流水，勿重复导入。');
+                  }
                   await onImported(result);
                 })
               }

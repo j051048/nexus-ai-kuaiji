@@ -28,6 +28,11 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       run_id: ${{ steps.resolve.outputs.run_id }}
     steps:
+      - name: Only the dispatch revision may receive pilot credentials
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          [[ "$CANDIDATE" =~ ^[a-f0-9]{40}$ && "$GITHUB_SHA" == "$CANDIDATE" ]]
       - name: Check out the immutable candidate
         uses: actions/checkout@v4
         with:
@@ -39,12 +44,13 @@ jobs:
       - name: Resolve the commit and the gate run that accepted it
         id: resolve
         env:
+          CANDIDATE: ${{ inputs.candidate }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 scripts/release_gate.py resolve \
             --event-name "${{ github.event_name }}" \
             --event "${{ github.event_path }}" \
-            --manual-commit "${{ inputs.candidate }}" \
+            --manual-commit "$CANDIDATE" \
             --repo "${{ github.repository }}" \
             --token "$GH_TOKEN" \
             --out tmp_test/release-gate/resolve.json \
@@ -182,6 +188,13 @@ jobs:
     # A completed gate run proves the candidate; it must never deploy by itself.
     # Production deployment stays an explicit operator action with a typed confirmation.
     if: inputs.confirm_deploy == 'DEPLOY'
+    environment: pilot
+    concurrency:
+      group: accounting-pilot-deployment
+      cancel-in-progress: false
+    env:
+      PILOT_TARGET_JSON: ${{ secrets.PILOT_TARGET_JSON }}
+      PILOT_TARGET_SHA256: ${{ vars.PILOT_TARGET_SHA256 }}
     needs: [gate, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -217,10 +230,20 @@ jobs:
         with:
           name: web-dist
           path: tmp_test/web-dist
+      - name: Bind the entire pilot target before opening SSH
+        env:
+          RELEASE_API_HEALTH_URL: ${{ secrets.RELEASE_API_HEALTH_URL }}
+          RELEASE_WORKER_HEALTH_URL: ${{ secrets.RELEASE_WORKER_HEALTH_URL }}
+          RELEASE_ASSISTANT_HEALTH_URL: ${{ secrets.RELEASE_ASSISTANT_HEALTH_URL }}
+          RELEASE_MIGRATION_HEALTH_URL: ${{ secrets.RELEASE_MIGRATION_HEALTH_URL }}
+          RELEASE_BATCH_HEALTH_URL: ${{ secrets.RELEASE_BATCH_HEALTH_URL }}
+          RELEASE_SCHEDULER_HEALTH_URL: ${{ secrets.RELEASE_SCHEDULER_HEALTH_URL }}
+        run: |
+          python3 -m scripts.pilot_target check --github-env "$GITHUB_ENV"
       - name: Install the deployment key and pinned host identity
         env:
-          RELEASE_SSH_KEY: ${{ secrets.RELEASE_SSH_KEY }}
-          RELEASE_SSH_KNOWN_HOSTS: ${{ secrets.RELEASE_SSH_KNOWN_HOSTS }}
+          RELEASE_SSH_KEY: ${{ secrets.PILOT_SSH_KEY }}
+          RELEASE_SSH_KNOWN_HOSTS: ${{ secrets.PILOT_SSH_KNOWN_HOSTS }}
         run: |
           install -d -m 700 "$HOME/.ssh"
           printf '%s\n' "$RELEASE_SSH_KEY" > "$HOME/.ssh/id_ed25519"
@@ -229,12 +252,18 @@ jobs:
           test -s "$HOME/.ssh/id_ed25519"
           test -s "$HOME/.ssh/known_hosts"
       - name: Open a private tunnel to the host-local Coolify API
-        env:
-          RELEASE_SSH_HOST: ${{ secrets.RELEASE_SSH_HOST }}
-          RELEASE_SSH_USER: ${{ secrets.RELEASE_SSH_USER }}
         run: |
           ssh -f -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
             -L 18000:127.0.0.1:8000 "$RELEASE_SSH_USER@$RELEASE_SSH_HOST"
+      - name: Read and compare all pilot resources before the first remote write
+        env:
+          COOLIFY_TOKEN: ${{ secrets.PILOT_COOLIFY_TOKEN }}
+        run: python3 -m scripts.pilot_target inspect
+      - name: Verify pilot database mode, login and API revision
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: python3 -m scripts.pilot_target health
       - name: Verify the artifact receipt before shipping
         env:
           COMMIT: ${{ needs.gate.outputs.commit }}
@@ -251,14 +280,11 @@ jobs:
         env:
           COMMIT: ${{ needs.gate.outputs.commit }}
           IMAGE_TAG: ${{ needs.build.outputs.image_tag }}
-          RELEASE_SSH_HOST: ${{ secrets.RELEASE_SSH_HOST }}
-          RELEASE_SSH_USER: ${{ secrets.RELEASE_SSH_USER }}
-          REGISTRY: ${{ secrets.RELEASE_WEB_REGISTRY }}
         run: |
           set -euo pipefail
           short_commit="${COMMIT:0:12}"
-          REMOTE="tmp_test/web-dist/release-${short_commit}"
-          ssh "$RELEASE_SSH_USER@$RELEASE_SSH_HOST" "rm -rf '$REMOTE' && mkdir -p '$REMOTE'"
+          REMOTE="tmp_test/web-dist/pilot-${IMAGE_TAG}"
+          ssh "$RELEASE_SSH_USER@$RELEASE_SSH_HOST" "mkdir -p tmp_test/web-dist && mkdir '$REMOTE'"
           scp tmp_test/web-dist/dist.tar.gz deploy/web/build-image.sh \
             "$RELEASE_SSH_USER@$RELEASE_SSH_HOST:$REMOTE/"
           ssh "$RELEASE_SSH_USER@$RELEASE_SSH_HOST" \
@@ -267,14 +293,13 @@ jobs:
         env:
           COMMIT: ${{ needs.gate.outputs.commit }}
           IMAGE_TAG: ${{ needs.build.outputs.image_tag }}
-          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
-          WEB_APPLICATION_UUID: ${{ secrets.COOLIFY_WEB_APPLICATION_UUID }}
+          COOLIFY_TOKEN: ${{ secrets.PILOT_COOLIFY_TOKEN }}
         run: |
           set -euo pipefail
           export COOLIFY_BASE_URL="http://127.0.0.1:18000"
-          test -n "$WEB_APPLICATION_UUID"
+          test -n "$PILOT_APP_WEB"
           python3 scripts/deploy_coolify.py \
-            --application "$WEB_APPLICATION_UUID" \
+            --pilot-role web --application "$PILOT_APP_WEB" \
             --commit "$COMMIT" \
             --image-tag "$IMAGE_TAG" \
             --out tmp_test/web-dist/deploy-web.json
@@ -282,22 +307,21 @@ jobs:
         env:
           COMMIT: ${{ needs.gate.outputs.commit }}
           TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.gate.outputs.version }}
           short_commit: ${{ needs.build.outputs.short_commit }}
-          RELEASE_SSH_HOST: ${{ secrets.RELEASE_SSH_HOST }}
-          RELEASE_SSH_USER: ${{ secrets.RELEASE_SSH_USER }}
-          RELEASE_WEB_CONTAINER: ${{ secrets.RELEASE_WEB_CONTAINER }}
-          RELEASE_WEB_BASE_URL: ${{ secrets.RELEASE_WEB_BASE_URL }}
         run: |
           set -euo pipefail
           IMG="$(ssh "$RELEASE_SSH_USER@$RELEASE_SSH_HOST" \
             "docker ps --filter name='$RELEASE_WEB_CONTAINER' --format '{{.Image}}' | head -n1")"
-          test -n "$IMG"
+          test "$IMG" = "$REGISTRY/kuaiji-web:$TAG-$short_commit"
           case "$IMG" in *"$TAG"*) echo "image carries the release tag" ;; *) echo "image $IMG is not from $TAG"; exit 1 ;; esac
           case "$IMG" in *"$short_commit"*) echo "image carries the candidate commit" ;; *) echo "image $IMG is not from $COMMIT"; exit 1 ;; esac
-          curl -fsS --max-time 30 "$RELEASE_WEB_BASE_URL/build.json" -o tmp_test/web-dist/served-build.json
+          response="$(curl -fsS --max-time 30 -w '%{http_code}' "$RELEASE_WEB_BASE_URL/build.json" -o tmp_test/web-dist/served-build.json)"
+          test "$response" = 200
           python3 - <<'PY'
           import json, os, pathlib
           served = json.loads(pathlib.Path("tmp_test/web-dist/served-build.json").read_text(encoding="utf-8"))
+          assert served["version"] == os.environ["VERSION"]
           assert served["commit"] == os.environ["COMMIT"], "the served bundle is not the accepted commit"
           PY
       - name: Retain the web deployment receipts

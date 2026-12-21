@@ -109,6 +109,11 @@ export function migrationAcceptanceCurrent(detail: MigrationDetail): boolean {
 export function migrationStep(detail: MigrationDetail): number {
   if (migrationFrozen(detail.project) || migrationAcceptanceCurrent(detail)) return 4;
   if (
+    detail.project.state === 'collecting' &&
+    detail.files.some((f) => f.category === 'vouchers' && migrationNeedsColumnConfirmation(f))
+  )
+    return 0;
+  if (
     detail.latest_validation ||
     detail.jobs.some((job) => job.kind === 'validate' && migrationActive(job))
   )
@@ -427,9 +432,14 @@ export const MIGRATION_COLUMNS: Record<
       key: 'external_id',
       label: '原凭证 ID',
       required: true,
-      aliases: ['原凭证ID', '凭证ID', 'external_id', 'voucher_id'],
+      aliases: ['原凭证 ID', '原凭证ID', '凭证ID', 'external_id', 'voucher_id'],
     },
-    { key: 'date', label: '凭证日期', required: true, aliases: ['凭证日期', '日期', 'date'] },
+    {
+      key: 'date',
+      label: '凭证日期',
+      required: true,
+      aliases: ['制单日期', '凭证日期', '日期', 'date'],
+    },
     {
       key: 'period',
       label: '会计期间（无时由凭证日期确定）',
@@ -442,7 +452,12 @@ export const MIGRATION_COLUMNS: Record<
       aliases: ['凭证字', '凭证类别', 'voucher_type'],
     },
     { key: 'number', label: '凭证号', required: true, aliases: ['凭证号', 'number'] },
-    { key: 'status', label: '原凭证状态', required: true, aliases: ['凭证状态', '状态', 'status'] },
+    {
+      key: 'status',
+      label: '原凭证状态',
+      required: true,
+      aliases: ['原凭证状态', '凭证状态', '状态', 'status'],
+    },
     { key: 'ordinal', label: '分录序号', required: true, aliases: ['分录序号', '行号', 'ordinal'] },
     {
       key: 'is_reversal',

@@ -143,7 +143,9 @@ export function AccountingBookToolbar({
       <div className="toolbar-primary">
         <button
           className="button secondary small"
-          disabled={!book?.permissions.edit || busy || loading || dirty}
+          disabled={
+            !book?.permissions.edit || book.period_status !== 'open' || busy || loading || dirty
+          }
           onClick={onImport}
         >
           <Upload size={14} />

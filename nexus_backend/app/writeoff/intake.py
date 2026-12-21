@@ -241,15 +241,32 @@ def validate_registration(conn, book, p, fp):
     return result
 
 
-def _may_register(conn, actor, book):
-    # Keep the registrar's original book grant. A narrow cashier duty allows handoff only.
-    return book["permissions"]["review"] or (
-        book["permissions"]["edit"]
-        and conn.execute(
-            "SELECT 1 FROM effective_book_access WHERE firm_id=? AND user_id=? AND book_id=? AND role IN ('editor','reviewer')",
-            (actor.firm_id, actor.user_id, book["id"]),
+# Both the live queue and the write transaction require a real book grant.
+# Revoking the last accountant must never turn a configured book back into legacy.
+RECEIPT_REGISTRAR = """
+    (EXISTS (SELECT 1 FROM book_duty_roles d
+        JOIN memberships m ON m.firm_id=d.firm_id AND m.user_id=d.user_id
+        WHERE d.firm_id=b.firm_id AND d.book_id=b.id AND d.user_id=me.uid
+          AND d.role='accounting_operator' AND d.state='active' AND m.role='operator')
+     OR NOT EXISTS (SELECT 1 FROM book_duty_roles d
+        WHERE d.firm_id=b.firm_id AND d.book_id=b.id
+          AND (d.role='accounting_operator' OR d.user_id=me.uid)))
+"""
+
+
+def _may_register(conn, actor, book, kind="bank_receipt"):
+    if kind == "bank_statement":
+        return book["permissions"]["review"]
+    if not book["permissions"]["edit"]:
+        return False
+    return bool(
+        conn.execute(
+            f"""SELECT 1 FROM books b CROSS JOIN (SELECT ? AS uid) me
+            WHERE b.firm_id=? AND b.id=? AND {RECEIPT_REGISTRAR}
+            AND (?=1 OR EXISTS(SELECT 1 FROM effective_book_access a WHERE a.firm_id=b.firm_id
+                AND a.book_id=b.id AND a.user_id=me.uid AND a.role IN ('editor','reviewer')))""",
+            (actor.user_id, actor.firm_id, book["id"], int(book["permissions"]["review"])),
         ).fetchone()
-        is not None
     )
 
 
@@ -391,6 +408,7 @@ class Intake:
                 (book_id, True),
             ).fetchall()
             can_register = _may_register(conn, actor, book)
+            open_period = not self.service._period_problem(conn, book)
             return dict(
                 book_id=book_id,
                 company=book["company_name"],
@@ -405,10 +423,14 @@ class Intake:
                         time=r["created_at"],
                         own=r["created_by"] == actor.user_id,
                         registered=bool(r["registered"]),
-                        can_register=can_register
+                        can_register=open_period
                         and not r["registered"]
                         and r["created_by"] != actor.user_id
-                        and (r["kind"] == "bank_receipt" or book["permissions"]["review"]),
+                        and (
+                            can_register
+                            if r["kind"] == "bank_receipt"
+                            else book["permissions"]["review"]
+                        ),
                     )
                     for r in rows
                 ],

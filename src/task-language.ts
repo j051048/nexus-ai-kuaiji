@@ -27,6 +27,7 @@ const kindLabels: Record<TaskKind, string> = {
   material: '需要提供的资料',
   fee_variance: '到账差异',
   bridge_return: '对方回传的差异',
+  bank_intake: '银行资料登记',
   writeoff: '回单核销',
 };
 
@@ -118,6 +119,7 @@ const clientDetails: Record<TaskKind, Readonly<Record<string, string>>> = {
     active: '旧账已接管',
     cancelled: '已取消',
   },
+  bank_intake: { bank_statement: '银行流水待复核登记', bank_receipt: '银行回单待登记' },
   writeoff: { open: '回单核销待办理' },
 };
 

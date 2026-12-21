@@ -93,7 +93,12 @@ export function WorkspaceContextBar({
       .then((data) => {
         if (!active || !isCurrentScope(scope.epoch)) return;
         setError('');
-        setClose(data.runs.find((row) => row.period === period) ?? null);
+        const current = data.runs.filter((row) => row.period === period);
+        setClose(
+          current.find((row) => row.status === 'locked' || row.status === 'published') ??
+            current[0] ??
+            null,
+        );
       })
       .catch(() => {
         if (!active || !isCurrentScope(scope.epoch)) return;

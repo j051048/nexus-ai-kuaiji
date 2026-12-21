@@ -1,0 +1,531 @@
+{
+  "approved": false,
+  "proposal": {
+    "schema": "release-candidate-v1",
+    "source_files": 3516,
+    "source_sha256": "b5653f97215da4e2b41e937b5fc0bf57e13f42dde40c92c8c64649fc17e7f5fd",
+    "migration_files": 672,
+    "migration_sha256": "ed37429701eee51ab89278c0a76e4b7e0d48125bf31d4eb4bcc30b14a9fac451",
+    "base_only_not_a_release": "1c9f2d5a2bc7795f106a93e6d58d34d24b85f196",
+    "stage": "preview_pending_human_review",
+    "tested_source_before_metadata_change": "3aaf610ceb3085c34108d7746978f1ee9638ed6cb60dee5f06d8e8f866b043cc"
+  },
+  "old_commit": "4cee4eaffd8842e1a158f201dd98657c5ed9e3a1",
+  "baseline_digest": "afd38aff6aeff9e979914a16a9166dbd49dd4d6d0113a0fd17addf635dfc1fa5",
+  "baseline_count": 561,
+  "site_health": "local / sqlite, 04:11:30Z and 04:28:22Z",
+  "read_only": [
+    {
+      "sampled_at": "2026-12-21 04:15:26.798518+00",
+      "pg": 170011,
+      "tx_read_only": "on",
+      "entries": 321,
+      "latest": 334,
+      "found10": 0,
+      "applied_last": "2026-12-08 12:57:36.724152+00",
+      "forced": true,
+      "tables": 345
+    },
+    {
+      "sampled_at": "2026-12-21 04:28:19.019185+00",
+      "pg": 170011,
+      "tx_read_only": "on",
+      "entries": 321,
+      "latest": 334,
+      "found10": 0,
+      "applied_last": "2026-12-08 12:57:36.724152+00",
+      "forced": true,
+      "tables": 345,
+      "post334": 0,
+      "helpers": 3,
+      "invalid_indexes": 0,
+      "invalid_constraints": 0
+    }
+  ],
+  "target_ledger_sha": "e4e56bda3a8e8c814c7d766643b9075c0017e20d44ec984d552f312517c9176d",
+  "sqlite": {
+    "stages": {
+      "245": 244,
+      "266": 21,
+      "287": 21,
+      "293": 6
+    },
+    "count": 292,
+    "objects": 2368,
+    "digest": "c7f6d5f307f9458faa799c644f2e97bee43889bf07716c3f9b54c3204441dedd",
+    "foreign_keys": true,
+    "integrity": true,
+    "upload_preserved": true
+  },
+  "sqlite_junit_hash": "307b85b7a64fd272325b61b85d68bcd9c13fde1685adb86065938cf35c9594af",
+  "sessions": {
+    "16": {
+      "drill": {
+        "major": 16,
+        "sha256": "ed37429701eee51ab89278c0a76e4b7e0d48125bf31d4eb4bcc30b14a9fac451",
+        "stages": {
+          "fresh393": {
+            "ledger": 380,
+            "high": 393,
+            "server": 160015,
+            "tables": 485,
+            "forced": true,
+            "rows": 381,
+            "data_sha": "53a7f59de15d8ec9a582a8a43f3988518a3670a8ea6c657f95eca035fbf2464c",
+            "schema_sha": "2956ba93694221c88ea7bfe1345fde454b8ed65ef490950f542b37072912c575",
+            "seq_sha": "ac03c19a00fbcab9b86c740c2294d83f7068e627d535de66977feb301c55e48b",
+            "legacy": {
+              "books": 0,
+              "companies": 0,
+              "sources": 0,
+              "drafts": 0,
+              "exports": 0
+            }
+          },
+          "historical334": {
+            "ledger": 321,
+            "high": 334,
+            "server": 160015,
+            "tables": 345,
+            "forced": true,
+            "rows": 501,
+            "data_sha": "6577ac660eb42b7eea3388ae951c50e0a579ceea360fa6c3e0595eab0f051693",
+            "schema_sha": "014d1a820248f9aa531e526f45456b1ce3d7acaf124ca71c7a9d3e811b20146e",
+            "seq_sha": "a8553c69f6a2991a6be0818359a8f6430a4eefedcffdebf507ddc48b63d2e20b",
+            "legacy": {
+              "books": 3,
+              "companies": 3,
+              "sources": 3,
+              "drafts": 3,
+              "exports": 1
+            }
+          },
+          "preRestored334": {
+            "ledger": 321,
+            "high": 334,
+            "server": 160015,
+            "tables": 345,
+            "forced": true,
+            "rows": 501,
+            "data_sha": "6577ac660eb42b7eea3388ae951c50e0a579ceea360fa6c3e0595eab0f051693",
+            "schema_sha": "014d1a820248f9aa531e526f45456b1ce3d7acaf124ca71c7a9d3e811b20146e",
+            "seq_sha": "a8553c69f6a2991a6be0818359a8f6430a4eefedcffdebf507ddc48b63d2e20b",
+            "legacy": {
+              "books": 3,
+              "companies": 3,
+              "sources": 3,
+              "drafts": 3,
+              "exports": 1
+            }
+          },
+          "new393": {
+            "ledger": 380,
+            "high": 393,
+            "server": 160015,
+            "tables": 485,
+            "forced": true,
+            "rows": 560,
+            "data_sha": "327c38176ca69c1861a11492c4054ea36b4c3fb9eb2fbf4dddce3674ad6d402f",
+            "schema_sha": "2956ba93694221c88ea7bfe1345fde454b8ed65ef490950f542b37072912c575",
+            "seq_sha": "a8553c69f6a2991a6be0818359a8f6430a4eefedcffdebf507ddc48b63d2e20b",
+            "legacy": {
+              "books": 3,
+              "companies": 3,
+              "sources": 3,
+              "drafts": 3,
+              "exports": 1
+            }
+          },
+          "withCases393": {
+            "ledger": 380,
+            "high": 393,
+            "server": 160015,
+            "tables": 485,
+            "forced": true,
+            "rows": 3600,
+            "data_sha": "1960e3e4f5801f865072927f4a15c7c77847a942334636aa0c6732a253b7cee2",
+            "schema_sha": "2956ba93694221c88ea7bfe1345fde454b8ed65ef490950f542b37072912c575",
+            "seq_sha": "88430592f8170e69a13f0fbc28ef9bf0e1fa9cdf6ff7ff8192322a7ee111f699",
+            "legacy": {
+              "books": 50,
+              "companies": 50,
+              "sources": 20,
+              "drafts": 20,
+              "exports": 1
+            }
+          },
+          "postRestored393": {
+            "ledger": 380,
+            "high": 393,
+            "server": 160015,
+            "tables": 485,
+            "forced": true,
+            "rows": 3600,
+            "data_sha": "1960e3e4f5801f865072927f4a15c7c77847a942334636aa0c6732a253b7cee2",
+            "schema_sha": "2956ba93694221c88ea7bfe1345fde454b8ed65ef490950f542b37072912c575",
+            "seq_sha": "88430592f8170e69a13f0fbc28ef9bf0e1fa9cdf6ff7ff8192322a7ee111f699",
+            "legacy": {
+              "books": 50,
+              "companies": 50,
+              "sources": 20,
+              "drafts": 20,
+              "exports": 1
+            }
+          },
+          "fallback334": {
+            "ledger": 321,
+            "high": 334,
+            "server": 160015,
+            "tables": 345,
+            "forced": true,
+            "rows": 501,
+            "data_sha": "6577ac660eb42b7eea3388ae951c50e0a579ceea360fa6c3e0595eab0f051693",
+            "schema_sha": "014d1a820248f9aa531e526f45456b1ce3d7acaf124ca71c7a9d3e811b20146e",
+            "seq_sha": "a8553c69f6a2991a6be0818359a8f6430a4eefedcffdebf507ddc48b63d2e20b",
+            "legacy": {
+              "books": 3,
+              "companies": 3,
+              "sources": 3,
+              "drafts": 3,
+              "exports": 1
+            }
+          },
+          "retry393": {
+            "ledger": 380,
+            "high": 393,
+            "server": 160015,
+            "tables": 485,
+            "forced": true,
+            "rows": 560,
+            "data_sha": "fb37844e5ff2f17ea379936a17b22fb680e8a39fdb7ab8caf6b85547dbefa6e0",
+            "schema_sha": "2956ba93694221c88ea7bfe1345fde454b8ed65ef490950f542b37072912c575",
+            "seq_sha": "a8553c69f6a2991a6be0818359a8f6430a4eefedcffdebf507ddc48b63d2e20b",
+            "legacy": {
+              "books": 3,
+              "companies": 3,
+              "sources": 3,
+              "drafts": 3,
+              "exports": 1
+            }
+          }
+        },
+        "tests": {
+          "baseline334": 3,
+          "afterUpgrade": 27,
+          "afterRestore": 27,
+          "afterRetry": 3
+        },
+        "source": {
+          "stage": "source",
+          "db": "ak01_local_ak05_test_t87_source",
+          "hash": "210fcdf4edb48dacc5b7b23f4fc595a494ffeefd2671a2150cdcccbf53b583d9",
+          "size": 3521495,
+          "restore": true
+        },
+        "new393Seconds": 2.307,
+        "upgrade": {
+          "stage": "upgrade",
+          "db": "ak01_local_ak05_test_t87_upgrade",
+          "hash": "d9db640dc7857f5c95152a7f3138a7ef509e6a795fe1e50e4d632ef0a9ea208c",
+          "size": 5109532,
+          "restore": true
+        },
+        "repeat": {
+          "stage": "repeat",
+          "db": "ak01_local_ak05_test_t87_repeat",
+          "hash": "210fcdf4edb48dacc5b7b23f4fc595a494ffeefd2671a2150cdcccbf53b583d9",
+          "size": 3521495,
+          "restore": true
+        },
+        "retry393Seconds": 2.367,
+        "historicalMismatchBlocked": true,
+        "equal_before_after_dump": true,
+        "restored_and_reupgraded": true,
+        "real_data_copied": false,
+        "stopped": true
+      },
+      "supplement": {
+        "major": 16,
+        "sha256": "ed37429701eee51ab89278c0a76e4b7e0d48125bf31d4eb4bcc30b14a9fac451",
+        "stages": {
+          "fresh393": {
+            "ledger": 380,
+            "high": 393,
+            "server": 160015,
+            "tables": 485,
+            "forced": true,
+            "rows": 381,
+            "data_sha": "5f0b7509814527adabee86ee5e6f4689ff3c49f5abba029b7fc38691ceca32b9",
+            "schema_sha": "2956ba93694221c88ea7bfe1345fde454b8ed65ef490950f542b37072912c575",
+            "seq_sha": "ac03c19a00fbcab9b86c740c2294d83f7068e627d535de66977feb301c55e48b",
+            "legacy": {
+              "books": 0,
+              "companies": 0,
+              "sources": 0,
+              "drafts": 0,
+              "exports": 0
+            }
+          }
+        },
+        "tests": {
+          "boundaries393": 1
+        },
+        "stopped": true
+      },
+      "junit_sha256": {
+        "baseline334": "3525fd54526dfa2ac94c5ce41e0ae198a7d58bd6a5b94081ed05aa6bff00b511",
+        "afterUpgrade": "75b4558ef47bf346c4331e0f96717bcb6a4f44c6343564e5ff15ab28cb70bb3d",
+        "afterRestore": "1ad13efceccf97d372faa9679b905042354226d5111c7d3f0bfa16452fac3e07",
+        "afterRetry": "a50c021d3db4d67a4f0ad17955734f1a51a9f8a4fc1d7d9b719164134b39b2eb",
+        "boundaries393": "095f66cf513e7055e1b84ec26324afff520ac43851ae8b47fce2ca0bd46d2e40"
+      },
+      "counts": {
+        "columns": 6392,
+        "policies": 906,
+        "triggers": 1282,
+        "views": 21,
+        "indexes": 1333,
+        "functions": 703,
+        "objects": 1841,
+        "grants": 4722,
+        "functiongrants": 1022
+      },
+      "case_tasks": 15,
+      "earlier_public_history_visible_after_reassignment": true
+    },
+    "17": {
+      "drill": {
+        "major": 17,
+        "sha256": "ed37429701eee51ab89278c0a76e4b7e0d48125bf31d4eb4bcc30b14a9fac451",
+        "stages": {
+          "fresh393": {
+            "ledger": 380,
+            "high": 393,
+            "server": 170011,
+            "tables": 485,
+            "forced": true,
+            "rows": 381,
+            "data_sha": "6ed1a72635781575ed829a29f1fa0155992fe70dc1a0779c465cf02b75091f09",
+            "schema_sha": "2956ba93694221c88ea7bfe1345fde454b8ed65ef490950f542b37072912c575",
+            "seq_sha": "ac03c19a00fbcab9b86c740c2294d83f7068e627d535de66977feb301c55e48b",
+            "legacy": {
+              "books": 0,
+              "companies": 0,
+              "sources": 0,
+              "drafts": 0,
+              "exports": 0
+            }
+          },
+          "historical334": {
+            "ledger": 321,
+            "high": 334,
+            "server": 170011,
+            "tables": 345,
+            "forced": true,
+            "rows": 501,
+            "data_sha": "7cc4bda486200dd85be8333be130c68cd20b54f5ed54bb1a5716e4f7cd0d11f7",
+            "schema_sha": "014d1a820248f9aa531e526f45456b1ce3d7acaf124ca71c7a9d3e811b20146e",
+            "seq_sha": "a8553c69f6a2991a6be0818359a8f6430a4eefedcffdebf507ddc48b63d2e20b",
+            "legacy": {
+              "books": 3,
+              "companies": 3,
+              "sources": 3,
+              "drafts": 3,
+              "exports": 1
+            }
+          },
+          "preRestored334": {
+            "ledger": 321,
+            "high": 334,
+            "server": 170011,
+            "tables": 345,
+            "forced": true,
+            "rows": 501,
+            "data_sha": "7cc4bda486200dd85be8333be130c68cd20b54f5ed54bb1a5716e4f7cd0d11f7",
+            "schema_sha": "014d1a820248f9aa531e526f45456b1ce3d7acaf124ca71c7a9d3e811b20146e",
+            "seq_sha": "a8553c69f6a2991a6be0818359a8f6430a4eefedcffdebf507ddc48b63d2e20b",
+            "legacy": {
+              "books": 3,
+              "companies": 3,
+              "sources": 3,
+              "drafts": 3,
+              "exports": 1
+            }
+          },
+          "new393": {
+            "ledger": 380,
+            "high": 393,
+            "server": 170011,
+            "tables": 485,
+            "forced": true,
+            "rows": 560,
+            "data_sha": "942ddd41b4c8ef8cb76251c4f65007df90d35e8c6de46bfb0b39f937c97f5112",
+            "schema_sha": "2956ba93694221c88ea7bfe1345fde454b8ed65ef490950f542b37072912c575",
+            "seq_sha": "a8553c69f6a2991a6be0818359a8f6430a4eefedcffdebf507ddc48b63d2e20b",
+            "legacy": {
+              "books": 3,
+              "companies": 3,
+              "sources": 3,
+              "drafts": 3,
+              "exports": 1
+            }
+          },
+          "withCases393": {
+            "ledger": 380,
+            "high": 393,
+            "server": 170011,
+            "tables": 485,
+            "forced": true,
+            "rows": 3599,
+            "data_sha": "51d7dc2802f2b4937854a55baf37b95eec3a73bec6065d23da91d19bfbe50500",
+            "schema_sha": "2956ba93694221c88ea7bfe1345fde454b8ed65ef490950f542b37072912c575",
+            "seq_sha": "88430592f8170e69a13f0fbc28ef9bf0e1fa9cdf6ff7ff8192322a7ee111f699",
+            "legacy": {
+              "books": 50,
+              "companies": 50,
+              "sources": 20,
+              "drafts": 20,
+              "exports": 1
+            }
+          },
+          "postRestored393": {
+            "ledger": 380,
+            "high": 393,
+            "server": 170011,
+            "tables": 485,
+            "forced": true,
+            "rows": 3599,
+            "data_sha": "51d7dc2802f2b4937854a55baf37b95eec3a73bec6065d23da91d19bfbe50500",
+            "schema_sha": "2956ba93694221c88ea7bfe1345fde454b8ed65ef490950f542b37072912c575",
+            "seq_sha": "88430592f8170e69a13f0fbc28ef9bf0e1fa9cdf6ff7ff8192322a7ee111f699",
+            "legacy": {
+              "books": 50,
+              "companies": 50,
+              "sources": 20,
+              "drafts": 20,
+              "exports": 1
+            }
+          },
+          "fallback334": {
+            "ledger": 321,
+            "high": 334,
+            "server": 170011,
+            "tables": 345,
+            "forced": true,
+            "rows": 501,
+            "data_sha": "7cc4bda486200dd85be8333be130c68cd20b54f5ed54bb1a5716e4f7cd0d11f7",
+            "schema_sha": "014d1a820248f9aa531e526f45456b1ce3d7acaf124ca71c7a9d3e811b20146e",
+            "seq_sha": "a8553c69f6a2991a6be0818359a8f6430a4eefedcffdebf507ddc48b63d2e20b",
+            "legacy": {
+              "books": 3,
+              "companies": 3,
+              "sources": 3,
+              "drafts": 3,
+              "exports": 1
+            }
+          },
+          "retry393": {
+            "ledger": 380,
+            "high": 393,
+            "server": 170011,
+            "tables": 485,
+            "forced": true,
+            "rows": 560,
+            "data_sha": "77169a9775f63015fed98d5f36b00bfe843e8b88c7271b9f4a5063a3dc58002b",
+            "schema_sha": "2956ba93694221c88ea7bfe1345fde454b8ed65ef490950f542b37072912c575",
+            "seq_sha": "a8553c69f6a2991a6be0818359a8f6430a4eefedcffdebf507ddc48b63d2e20b",
+            "legacy": {
+              "books": 3,
+              "companies": 3,
+              "sources": 3,
+              "drafts": 3,
+              "exports": 1
+            }
+          }
+        },
+        "tests": {
+          "baseline334": 3,
+          "afterUpgrade": 27,
+          "afterRestore": 27,
+          "afterRetry": 3
+        },
+        "source": {
+          "stage": "source",
+          "db": "ak01_local_ak05_test_t87_source",
+          "hash": "c106e2fe3f9d3e4b1a0cbf421e340266762d949f87553802fa0a98efc9a52086",
+          "size": 3551914,
+          "restore": true
+        },
+        "new393Seconds": 1.358,
+        "upgrade": {
+          "stage": "upgrade",
+          "db": "ak01_local_ak05_test_t87_upgrade",
+          "hash": "4152dc8df3c5341c0cc358a3d6db3d1ff1f5796b816d8dedfedf9d4a1198be6e",
+          "size": 5151641,
+          "restore": true
+        },
+        "repeat": {
+          "stage": "repeat",
+          "db": "ak01_local_ak05_test_t87_repeat",
+          "hash": "c106e2fe3f9d3e4b1a0cbf421e340266762d949f87553802fa0a98efc9a52086",
+          "size": 3551914,
+          "restore": true
+        },
+        "retry393Seconds": 1.428,
+        "historicalMismatchBlocked": true,
+        "equal_before_after_dump": true,
+        "restored_and_reupgraded": true,
+        "real_data_copied": false,
+        "stopped": true
+      },
+      "supplement": {
+        "major": 17,
+        "sha256": "ed37429701eee51ab89278c0a76e4b7e0d48125bf31d4eb4bcc30b14a9fac451",
+        "stages": {
+          "fresh393": {
+            "ledger": 380,
+            "high": 393,
+            "server": 170011,
+            "tables": 485,
+            "forced": true,
+            "rows": 381,
+            "data_sha": "0b77011995c34d58f4b24c147857f7e5f019be2b06d503af5dfa271b562e977d",
+            "schema_sha": "2956ba93694221c88ea7bfe1345fde454b8ed65ef490950f542b37072912c575",
+            "seq_sha": "ac03c19a00fbcab9b86c740c2294d83f7068e627d535de66977feb301c55e48b",
+            "legacy": {
+              "books": 0,
+              "companies": 0,
+              "sources": 0,
+              "drafts": 0,
+              "exports": 0
+            }
+          }
+        },
+        "tests": {
+          "boundaries393": 1
+        },
+        "stopped": true
+      },
+      "junit_sha256": {
+        "baseline334": "d42f0f5bca3c417a96252d6164d22ffe74d609bf1368c1cf84964b57b19aa10f",
+        "afterUpgrade": "0bf463151688da26958d3d2d471b7c1e5d60e9c95e9aa829de678ef4b540730a",
+        "afterRestore": "09b2755bf6a374f6eb9ad4bd7237682ccd51b7ba60cac79eee13ef8b97c08d6c",
+        "afterRetry": "a4d718960c35450a4fff30bb4417aae07bfedfa204f610477b697614aea5e624",
+        "boundaries393": "e5721f5db68b5cf677c3b211bd413382c79129d3f25dd103c2843a7edef975be"
+      },
+      "counts": {
+        "columns": 6392,
+        "policies": 906,
+        "triggers": 1282,
+        "views": 21,
+        "indexes": 1333,
+        "functions": 703,
+        "objects": 1841,
+        "grants": 4722,
+        "functiongrants": 1022
+      },
+      "case_tasks": 15,
+      "earlier_public_history_visible_after_reassignment": true
+    }
+  }
+}

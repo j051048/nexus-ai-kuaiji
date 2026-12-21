@@ -384,10 +384,10 @@ class WriteoffService:
             from .bank_overlap import mapped_statements, specific_conflict
             from .intake import _may_register, validate_registration
 
-            if not _may_register(conn, actor, book):
+            if not _may_register(conn, actor, book, payload.kind):
+                if payload.kind == "bank_statement":
+                    raise AccountingError("银行流水导入需要复核权限，请交有权复核人办理", 403)
                 raise AccountingError("请从导入资料交有账套编辑授权的核算岗登记", 403)
-            if payload.kind == "bank_statement" and not book["permissions"].get("review"):
-                raise AccountingError("银行流水导入需要复核权限", 403)
             self._require_open_period(conn, book)
             prior = conn.execute(
                 "SELECT * FROM writeoff_bank_files WHERE firm_id=? AND company_id=? "
@@ -995,6 +995,7 @@ class WriteoffService:
                 "permissions": {
                     **book["permissions"],
                     "register_bank": _may_register(conn, actor, book),
+                    "import_statement": _may_register(conn, actor, book, "bank_statement"),
                 },
                 "period_status": book["period_status"],
                 "period_locked": period_problem is not None,
