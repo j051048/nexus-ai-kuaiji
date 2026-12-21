@@ -141,15 +141,22 @@ test('跨企业月度矩阵分页覆盖全部授权账套，精确下钻同企�
   expect((await request.post(`/api/books/${target.id}/suggestions`, { headers })).status()).toBe(
     200,
   );
+  let releaseWorkbench = () => {};
+  const workbenchGate = new Promise<void>((resolve) => {
+    releaseWorkbench = resolve;
+  });
   await page.route('**/api/monthly/workbench**', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await workbenchGate;
     await route.continue();
   });
   await page.goto('/workspace/monthly?period=2026-10');
   await expect(page.locator('.monthly-skeleton-row')).toHaveCount(3);
   const skeletonBox = await page.locator('.monthly-skeleton-row').first().boundingBox();
   expect(skeletonBox?.height ?? 0).toBeGreaterThanOrEqual(100);
-  await expect(page.locator('.monthly-matrix-row:not(.monthly-skeleton-row)').first()).toBeVisible();
+  releaseWorkbench();
+  await expect(
+    page.locator('.monthly-matrix-row:not(.monthly-skeleton-row)').first(),
+  ).toBeVisible();
   await page.unroute('**/api/monthly/workbench**');
   await page.getByLabel('搜索月度客户').fill(tag);
   await page.getByRole('button', { name: '查找', exact: true }).click();
@@ -171,7 +178,10 @@ test('跨企业月度矩阵分页覆盖全部授权账套，精确下钻同企�
     'step',
   );
   await row.locator('.monthly-stage-context').scrollIntoViewIfNeeded();
-  await page.screenshot({ path: 'artifacts/stage17-monthly-six-stages-desktop.png', fullPage: false });
+  await page.screenshot({
+    path: 'artifacts/stage17-monthly-six-stages-desktop.png',
+    fullPage: false,
+  });
   await row.getByRole('button', { name: '会计复核：1 待审', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`book=${target.id}`));
   await expect(page.getByLabel('复核企业')).toHaveValue(company.id);
@@ -191,7 +201,10 @@ test('跨企业月度矩阵分页覆盖全部授权账套，精确下钻同企�
     .getByText('查看各环节明细', { exact: true })
     .click();
   await page.locator('.monthly-stage-context').scrollIntoViewIfNeeded();
-  await page.screenshot({ path: 'artifacts/stage17-monthly-six-stages-mobile.png', fullPage: false });
+  await page.screenshot({
+    path: 'artifacts/stage17-monthly-six-stages-mobile.png',
+    fullPage: false,
+  });
   await page.screenshot({ path: 'artifacts/stage17-monthly-matrix-mobile.png', fullPage: false });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
@@ -511,7 +524,9 @@ test('企业财务兼账套编辑身份保留客户门户，月度资料范围�
     expect(matrixRow.materials.business_pending).toBeGreaterThanOrEqual(1);
     await page.goto('/');
     await choosePersona(page, 'finance');
-    await expect(page.getByRole('navigation', { name: '子公司财税服务', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: '子公司财税服务', exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole('navigation', { name: '主导航', exact: true })).toHaveCount(0);
     // An extra editor grant must not replace the finance user's primary
     // surface. Follow its real navigation and select the same company instead
@@ -531,7 +546,9 @@ test('企业财务兼账套编辑身份保留客户门户，月度资料范围�
     await expect(
       page.getByRole('button').filter({ has: page.getByText(description, { exact: true }) }),
     ).toBeVisible();
-    await expect(page.getByRole('navigation', { name: '子公司财税服务', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: '子公司财税服务', exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole('navigation', { name: '主导航', exact: true })).toHaveCount(0);
   } finally {
     expect(

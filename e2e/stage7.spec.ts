@@ -100,6 +100,7 @@ test('第七阶段真实分页与辅助核算：二十五笔待办按需读取�
   page,
   request,
 }) => {
+  test.setTimeout(90_000);
   const session = await (await request.get('/api/session?persona=accountant')).json();
   const headers = { Authorization: `Bearer ${session.token}` };
   const created = await request.post('/api/books', {
@@ -188,6 +189,11 @@ test('第七阶段真实分页与辅助核算：二十五笔待办按需读取�
   await independentReviewer(request, headers, book.id);
   await pinReviewer(page);
   await page.reload();
+  await expect(pagination).toContainText('第 2 页');
+  await page
+    .getByRole('button', { name: /^复核 办公用品分页验证/ })
+    .first()
+    .click();
   await expect(page.getByRole('button', { name: '确认审核', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: '确认审核', exact: true }).click();
   await expect(page.getByLabel('第 1 行project辅助核算', { exact: true })).toBeDisabled();
