@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from ..accounting.domain import AccountingError
 from ..business.service import encode
+from ..jobs.restore_hold import permitted_epoch
 from .pricing import Pricing, MAX_TOKENS
 
 BILLING_TIMEZONE = timezone(timedelta(hours=8))
@@ -178,11 +179,13 @@ class MeterService:
         if not valid:
             raise BudgetError("authorization_changed")
 
-    def settle(self, actor, run, token, usage=None, safe_rejection=False):
+    def settle(self, actor, run, token, usage=None, safe_rejection=False, *, restore_epoch=None):
         values = (getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None))
         if any(type(value) is not int or not 0 <= value <= MAX_TOKENS for value in values):
             values = (None, None)
         with self.db.transaction(write=True, actor=actor) as conn:
+            if restore_epoch is not None and permitted_epoch(self.db, conn) != restore_epoch:
+                return False
             if self.db.is_postgres:
                 return conn.execute(
                     "SELECT accounting.settle_model_cost(?,?,?,?,?)",

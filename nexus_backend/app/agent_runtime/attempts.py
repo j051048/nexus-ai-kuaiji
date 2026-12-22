@@ -5,6 +5,7 @@ from uuid import uuid4
 import json
 
 from ..accounting.service import fingerprint
+from ..jobs.restore_hold import permitted_epoch
 from ..operations.meter import BudgetError
 
 
@@ -12,6 +13,7 @@ from ..operations.meter import BudgetError
 class Ticket:
     id: str
     token: str
+    epoch: str
 
 
 def usage(db, conn, rid):
@@ -65,6 +67,9 @@ class Attempts:
         self.cap = cap_micro
 
     def _check(self, conn, actor, job):
+        epoch = permitted_epoch(self.rt.db, conn)
+        if epoch is None or epoch != job["restore_epoch"]:
+            raise BudgetError("authorization_changed")
         row = self.rt.row(conn, actor, job["id"])
         if (
             row["mode"] != "planner"
@@ -81,7 +86,7 @@ class Attempts:
             (actor.firm_id, row["company_id"]),
         ).fetchone():
             raise BudgetError("authorization_changed")
-        return row
+        return row, epoch
 
     def reserve(self, actor, job, request, policy_hash, input_bound, output_bound):
         if (
@@ -101,11 +106,11 @@ class Attempts:
             + 999999
         ) // 1000000
         request_hash = fingerprint(request)
-        ticket = Ticket(uuid4().hex, uuid4().hex)
         with self.rt.db.transaction(
             write=True, actor=actor, company_id=job["company_id"], write_scope="company"
         ) as conn:
-            r = self._check(conn, actor, job)
+            r, epoch = self._check(conn, actor, job)
+            ticket = Ticket(uuid4().hex, uuid4().hex, epoch)
             if self.rt.db.is_postgres:
                 status = conn.execute(
                     "SELECT accounting.kernel_reserve(?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -185,11 +190,14 @@ class Attempts:
         with self.rt.db.transaction(
             write=True, actor=actor, company_id=job["company_id"], write_scope="company"
         ) as conn:
-            row = self._check(conn, actor, job)
-            if not conn.execute(
-                "SELECT 1 FROM kernel_model_attempts WHERE run_id=? AND id=? AND generation=?",
-                (row["id"], ticket.id, job["generation"]),
-            ).fetchone():
+            row, epoch = self._check(conn, actor, job)
+            if (
+                epoch != ticket.epoch
+                or not conn.execute(
+                    "SELECT 1 FROM kernel_model_attempts WHERE run_id=? AND id=? AND generation=?",
+                    (row["id"], ticket.id, job["generation"]),
+                ).fetchone()
+            ):
                 raise BudgetError("authorization_changed")
             if self.rt.db.is_postgres:
                 if not conn.execute(
@@ -202,5 +210,10 @@ class Attempts:
     def finish(self, actor, ticket, usage=None, *, unsent=False):
         # Accounting survives cancellation and permission revocation. No new call here.
         return self.meter.settle(
-            actor, {"id": ticket.id}, ticket.token, usage, safe_rejection=unsent
+            actor,
+            {"id": ticket.id},
+            ticket.token,
+            usage,
+            safe_rejection=unsent,
+            restore_epoch=ticket.epoch,
         )

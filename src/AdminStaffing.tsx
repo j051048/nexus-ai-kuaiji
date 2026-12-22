@@ -9,6 +9,14 @@ const AdminOperations = lazy(() => import('./AdminOperations'));
 
 const roles = { B: '核算会计', C: '税务会计', D: '出纳', E: '财务主管', A: '档案管理' };
 type Position = keyof typeof roles;
+type StaffingAction = {
+  kind: string;
+  ref: string;
+  label: string;
+  candidates: Pick<Member, 'user_id' | 'name' | 'until'>[];
+  reason: string;
+  next: string;
+};
 type Member = {
   user_id: string;
   name: string;
@@ -34,10 +42,102 @@ type StaffingRow = Unit & {
   independent: boolean;
   conflicts: string[];
   positions: Record<Position, Member[]>;
+  actions?: StaffingAction[];
 };
 type Result = { period: string; absent: string | null; rows: StaffingRow[]; units: Unit[] };
 const order = Object.keys(roles) as Position[];
 const labels: Record<string, string> = { editor: '编辑', reviewer: '复核', viewer: '查看' };
+const expiry = (until: string) =>
+  new Date(until).toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
+
+function ActionChecks({
+  rows,
+  open,
+}: {
+  rows: StaffingRow[];
+  open: (unit: Unit, book: string) => void;
+}) {
+  const [limit, setLimit] = useState(10);
+  const [onlyBlocked, setOnlyBlocked] = useState(false);
+  const items = rows.flatMap((row) => (row.actions ?? []).map((action) => ({ row, action })));
+  const blocked = items.filter(({ action }) => !action.candidates.length);
+  const visible = onlyBlocked
+    ? blocked
+    : [...blocked, ...items.filter(({ action }) => action.candidates.length)];
+  return (
+    <section className="staff-actions" aria-label="逐单办理资格">
+      <div className="staff-line">
+        <h3>逐单办理资格</h3>
+        <span>待办 {items.length} 笔</span>
+        <label>
+          <input
+            type="checkbox"
+            checked={onlyBlocked}
+            onChange={(e) => setOnlyBlocked(e.target.checked)}
+          />
+          只看停办（{blocked.length}）
+        </label>
+      </div>
+      <p>
+        检查银行交接、单据和凭证复核、税务回执核验、T+
+        领取。人员变动后请重新检查，实际办理时再次核对权限和业务状态。
+      </p>
+      {rows.some((row) => !row.actions) ? (
+        <p role="alert">部分账套未返回逐单检查结果，请重新检查。</p>
+      ) : !visible.length ? (
+        <p>{onlyBlocked ? '当前没有停办事项。' : '当前范围没有待检查事项。'}</p>
+      ) : (
+        <ul>
+          {visible.slice(0, limit).map(({ row, action }) => (
+            <li key={JSON.stringify([row.book_id, action.kind, action.ref])}>
+              <div>
+                <strong>{action.label}</strong> · {row.company_name} / {row.book_name}
+                <small title={action.ref}>编号 {action.ref.slice(0, 12)}</small>
+              </div>
+              {action.candidates.length ? (
+                <div>
+                  可接手人员　
+                  {action.candidates
+                    .map((p) => p.name + (p.until ? '（临时复核至 ' + expiry(p.until) + '）' : ''))
+                    .join('、')}
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <strong>停办</strong> · {action.reason}。{action.next}。
+                  </div>
+                  <button
+                    className="button secondary small"
+                    type="button"
+                    onClick={() => open(row, row.book_id)}
+                  >
+                    核对账套分工
+                  </button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {visible.length > limit && (
+        <button
+          type="button"
+          className="button secondary small"
+          onClick={() => setLimit(limit + 10)}
+        >
+          再看 10 笔
+        </button>
+      )}
+    </section>
+  );
+}
 
 export function AdminStaffing({
   session,
@@ -58,9 +158,9 @@ export function AdminStaffing({
   const [member, setMember] = useState('');
   const [absent, setAbsent] = useState('');
   const [reload, setReload] = useState(0);
-  const key = JSON.stringify([session.scope_key, period, revision, reload, absent]);
+  const key = JSON.stringify([session.scope_key, period, revision, reload, absent, overview]);
   const [snapshot, setSnapshot] = useState<{ key: string; error?: string; result?: Result }>();
-  const [roster, setRoster] = useState<Member[]>([]);
+  const [roster, setRoster] = useState<Pick<Member, 'name' | 'user_id'>[]>([]);
   const current = snapshot?.key === key ? snapshot : undefined;
   const result = current?.result;
   useEffect(() => {
@@ -68,15 +168,19 @@ export function AdminStaffing({
     const controller = new AbortController();
     const params = new URLSearchParams({ period });
     if (absent) params.set('absent', absent);
+    if (!overview) params.set('actions', 'true');
     void api<Result>('/admin/staffing?' + params, session, { signal: controller.signal })
       .then((data) => {
         if (controller.signal.aborted) return;
         if (data.period !== period || (data.absent ?? '') !== absent)
           throw new Error('分工范围已变化，请重新检查。');
-        const people = new Map<string, Member>();
-        for (const row of data.rows)
+        const people = new Map<string, Pick<Member, 'name' | 'user_id'>>();
+        for (const row of data.rows) {
           for (const k of order)
             for (const item of row.positions[k]) people.set(item.user_id, item);
+          for (const action of row.actions ?? [])
+            for (const item of action.candidates) people.set(item.user_id, item);
+        }
         if (!absent) setRoster([...people.values()]);
         setSnapshot({ key, result: data });
       })
@@ -87,12 +191,29 @@ export function AdminStaffing({
         }
       });
     return () => controller.abort();
-  }, [key, period, session, absent]);
+  }, [key, period, session, absent, overview]);
+  useEffect(() => {
+    if (overview || !result) return;
+    const deadlines = result.rows.flatMap((row) => [
+      ...row.positions.E.map((person) => person.until),
+      ...(row.actions ?? []).flatMap((a) => a.candidates.map((person) => person.until)),
+    ]);
+    let soonest = Infinity;
+    for (const until of deadlines) if (until) soonest = Math.min(soonest, Date.parse(until));
+    if (!Number.isFinite(soonest)) return;
+    const timer = window.setTimeout(
+      () => setReload((value) => value + 1),
+      Math.min(2_000_000_000, Math.max(1000, soonest - Date.now() + 100)),
+    );
+    return () => window.clearTimeout(timer);
+  }, [overview, result]);
   const rows =
     result?.rows.filter(
       (row) =>
         (row.company_name + row.book_name).includes(query.trim()) &&
-        (!member || order.some((k) => row.positions[k].some((p) => p.user_id === member))),
+        (!member ||
+          order.some((k) => row.positions[k].some((p) => p.user_id === member)) ||
+          row.actions?.some((a) => a.candidates.some((p) => p.user_id === member))),
     ) ?? [];
   const empty =
     result?.units.filter(
@@ -274,6 +395,7 @@ export function AdminStaffing({
               按当前有效权限检查。五岗须能由不同人员承担，管理权限不抵缺岗。导出仍需财务主管独立复核并授权。
             </p>
           )}
+          {!!rows.length && <ActionChecks key={key} rows={rows} open={open} />}
           {rows.length + empty.length === 0 ? (
             <p>未找到符合条件的单位。</p>
           ) : (
@@ -303,7 +425,7 @@ export function AdminStaffing({
                                 {p.name}
                                 <small>
                                   {p.temporary
-                                    ? '临时复核至 ' + p.until?.slice(0, 10)
+                                    ? '临时复核至 ' + (p.until ? expiry(p.until) : '待核对')
                                     : '账套' + (labels[p.role ?? ''] ?? '授权')}
                                 </small>
                               </div>
@@ -324,7 +446,9 @@ export function AdminStaffing({
                               : row.payment_gap
                                 ? '缺少独立付款审批授权'
                                 : row.independent
-                                  ? '五岗已配齐'
+                                  ? row.actions?.some((a) => !a.candidates.length)
+                                    ? '五岗已配齐，仍有事项停办'
+                                    : '五岗已配齐'
                                   : '需核对复核政策')}
                         </div>
                         {row.manager_dependent && <small>依赖管理员</small>}

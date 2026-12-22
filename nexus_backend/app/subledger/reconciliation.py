@@ -9,6 +9,7 @@ from collections import Counter, defaultdict
 
 from ..accounting.domain import AccountingError
 from ..accounting.invariants import money_to_cents
+from ..import_wizard.batch import repeated_lines
 from ..posting.service import PostingService
 
 
@@ -194,8 +195,10 @@ def statement_source_evidence(conn, book, account, coverage):
     if not preview:
         return {"statement_source_matches": False, "source_line_count": None}
     payload = json.loads(preview["payload_json"])
-    if payload["request"]["bank_account"] != account["id"] or any(
-        row["errors"] for row in payload["rows"]
+    if (
+        payload["request"]["bank_account"] != account["id"]
+        or any(repeated_lines(payload["rows"]))
+        or any(row["errors"] for row in payload["rows"])
     ):
         return {"statement_source_matches": False, "source_line_count": None}
     expected = Counter(

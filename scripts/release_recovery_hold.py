@@ -28,8 +28,10 @@ REQUIRED_CHECKS = {
     "permissions",
     "workflow",
     "outbound_reconciled",
+    "agent_reconciled",
 }
 try:
+    from scripts import recovery_kernel_contract as kernel
     from scripts.recovery_review_contract import TABLE_FIELDS as REVIEW_FIELDS
     from scripts.recovery_finance_contract import TABLE_FIELDS as FINANCE_FIELDS
     from scripts.recovery_opt_contract import (
@@ -37,6 +39,7 @@ try:
         TABLE_FIELDS as OPT_FIELDS,
     )
 except ModuleNotFoundError:
+    import recovery_kernel_contract as kernel
     from recovery_review_contract import TABLE_FIELDS as REVIEW_FIELDS
     from recovery_finance_contract import TABLE_FIELDS as FINANCE_FIELDS
     from recovery_opt_contract import HASHED_FIELDS as OPT_HASHED_FIELDS, TABLE_FIELDS as OPT_FIELDS
@@ -48,7 +51,7 @@ INVENTORY_TABLES = (
     "proposal_attempts",
     "assistant_turns",
     "intake_runs",
-    "model_costs",
+    *kernel.TABLE_FIELDS,
     "bridge_outbox",
     "delivery_receipt_items",
     "delivery_notifications",
@@ -224,6 +227,7 @@ BUSINESS_EVIDENCE_FIELDS = {
     ),
 }
 REQUIRED_COLUMNS = {
+    **{table: tuple(fields.split()) for table, fields in kernel.TABLE_FIELDS.items()},
     "delivery_notifications": DELIVERY_INVENTORY_FIELDS,
     **BUSINESS_EVIDENCE_FIELDS,
     **{table: tuple(fields.split()) for table, fields in REVIEW_FIELDS.items()},
@@ -309,7 +313,7 @@ def pending_inventory(conn):
             if table == "notification_investigations":
                 for name in ("evidence_ref", "reason"):
                     item[name] = hashlib.sha256(str(item[name]).encode()).hexdigest()
-            for name in OPT_HASHED_FIELDS.get(table, ()):
+            for name in OPT_HASHED_FIELDS.get(table, ()) + kernel.HASHED_FIELDS.get(table, ()):
                 if item.get(name) is not None:
                     item[name] = hashlib.sha256(str(item[name]).encode()).hexdigest()
             for name in (
@@ -347,7 +351,7 @@ def release_local_hold(database, restore_directory, *, operator, reason, checks,
     ):
         raise ValueError("此工具只允许明确的本机隔离恢复库，不支持生产释放")
     if set(checks) != REQUIRED_CHECKS or any(value is not True for value in checks.values()):
-        raise ValueError("数据库、原件、身份、权限、业务与未知外发核对必须全部完成")
+        raise ValueError("数据库、原件、身份、权限、业务、未知外发与调查费用核对必须全部完成")
     if (
         not isinstance(operator, str)
         or not operator.strip()
@@ -364,6 +368,15 @@ def release_local_hold(database, restore_directory, *, operator, reason, checks,
         raise ValueError("恢复的权限清单尚未验证")
     with psycopg.connect(database) as conn:
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (6_420_031_786_281_903_101,))
+        # No concurrent insertion of a second hold or mutation of reviewed rows.
+        conn.execute(
+            psycopg.sql.SQL("LOCK TABLE {} IN SHARE ROW EXCLUSIVE MODE NOWAIT").format(
+                psycopg.sql.SQL(",").join(
+                    psycopg.sql.Identifier("accounting", name)
+                    for name in ("restore_state", *INVENTORY_TABLES)
+                )
+            )
+        )
         hold = conn.execute(
             "SELECT restore_id,hold FROM accounting.restore_state WHERE instance_id='restored' FOR UPDATE"
         ).fetchone()
@@ -383,14 +396,16 @@ def release_local_hold(database, restore_directory, *, operator, reason, checks,
         inventory = pending_inventory(conn)
         if inventory["sha256"] != inventory_sha256:
             raise ValueError("在途任务、费用或外部回执已变化，必须重新核对")
+        stamp = datetime.now(timezone.utc)
         proof = {
+            "agent": kernel.fence(conn, inventory["tables"], int(stamp.timestamp() * 1000)),
             "checks": checks,
             "local_drill_only": True,
             "outbound_disabled": True,
             "worker_autostart": False,
             "inventory_sha256": inventory_sha256,
         }
-        stamp = datetime.now(timezone.utc).isoformat()
+        stamp = stamp.isoformat()
         conn.execute(
             "INSERT INTO accounting.recovery_release_audit(restore_id,operator,reason,proof_json,inventory_sha256,created_at) VALUES(%s,%s,%s,%s,%s,%s)",
             (

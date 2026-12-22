@@ -45,6 +45,16 @@ export interface ImportPreviewRow {
   status: 'new' | 'duplicate' | 'conflict' | 'error';
   errors: string[];
   warnings: string[];
+  duplicate_kind?: 'historical' | 'same_file';
+  repeated_position?: number;
+  previous_position?: number;
+  previous_raw?: string[];
+  changed_fields?: string[];
+  change?: 'added' | 'updated';
+}
+interface AmountPair {
+  income: string;
+  expense: string;
 }
 export interface ImportPreview {
   id: string;
@@ -53,6 +63,23 @@ export interface ImportPreview {
   error_count: number;
   new_count: number;
   duplicate_count: number;
+  same_file_count: number;
+  historical_count: number;
+  amounts: {
+    original: AmountPair | null;
+    coverage: AmountPair | null;
+    historical: AmountPair;
+    excluded: AmountPair;
+    new: AmountPair;
+  };
+  changes: {
+    previous_count: number;
+    previous_file_id: string;
+    previous_sha256: string;
+    updated: number;
+    added: number;
+    removed: { original_position: number; reason: string; raw: string[] }[];
+  } | null;
   company_name: string;
   period: string;
   namespace: string;

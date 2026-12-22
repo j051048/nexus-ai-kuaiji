@@ -119,10 +119,11 @@ def build_admin_router(actor_dependency):
     def staffing_preview(
         period: str = Query(pattern=r"^20[0-9]{2}-(?:0[1-9]|1[0-2])$"),
         absent: str | None = Query(default=None, min_length=1, max_length=128),
+        actions: bool = False,
         current=Depends(actor_dependency),
         service=Depends(admin),
     ):
-        return staffing(service, current, period, absent)
+        return staffing(service, current, period, absent, actions=actions)
 
     @router.get("/companies/{company_id}/onboarding")
     def onboarding(

@@ -828,6 +828,8 @@ class AutomationService:
 
     # -------------------------------------------------- document classification
     def run_document_classification(self, actor, payload):
+        if payload.source_ref.strip().casefold().startswith("chuguan:"):
+            raise AccountingError("出管应收须从资料导入核对来源", 409)
         request_data = payload.model_dump(exclude={"idempotency_key"})
 
         def evaluate(conn, book, settings_row):
@@ -2052,6 +2054,10 @@ class AutomationService:
                 if draft_control.duplicate(conn, book, row["source_ref"], exclude=suggestion_id):
                     raise AccountingError("此来源已有单据，请核对原单", 409)
                 detail = self.documents._insert_draft(conn, actor, book, plan["create"])
+                if row["source_ref"].startswith("chuguan:"):
+                    from ..connectors.income import link_registered
+
+                    link_registered(self.db, conn, actor, book, row, detail)
                 draft_control.link(conn, actor, book, row, detail)
                 result = {
                     "document_id": detail["id"],

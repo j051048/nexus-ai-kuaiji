@@ -362,6 +362,7 @@ class ChuguanReceivableAdapter(ConnectorAdapter):
         "due_date": "到期日期",
         "amount": "应收金额",
         "status": "收款状态",
+        "included_tax": "其中税额",
     }
     required = ("receivable_no", "customer_name", "receivable_date", "amount")
     default_mapping = dict(fields)
@@ -390,6 +391,12 @@ class ChuguanReceivableAdapter(ConnectorAdapter):
         amount = _money(values, "amount", "应收金额", options)
         if amount <= 0:
             raise ValueError("应收金额须大于 0")
+        tax = {}
+        if _text(values, "included_tax"):
+            cents = _money(values, "included_tax", "其中税额", options)
+            if not 0 <= cents < amount:
+                raise ValueError("其中税额必须非负且小于应收金额")
+            tax["included_tax_cents"] = cents
         raw_status = _text(values, "status")
         status = self.STATUS.get(raw_status)
         if status is None:
@@ -397,6 +404,7 @@ class ChuguanReceivableAdapter(ConnectorAdapter):
         return {
             "external_key": number,
             "record": {
+                **tax,
                 "receivable_no": number,
                 "contract_no": contract_no,
                 "customer_name": customer,

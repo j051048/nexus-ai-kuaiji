@@ -50,6 +50,19 @@ def restore_hold_active(database_path=None, attachment_root=None):
     )
 
 
+def permitted_epoch(db, conn):
+    """Recheck a running worker's snapshot. None means held, '' means never restored."""
+    if restore_hold_active(None if db.is_postgres else db.path):
+        return None
+    rows = conn.execute(
+        "SELECT hold,restore_id FROM restore_state "
+        "WHERE instance_id='restored' OR hold<>FALSE OR hold IS NULL"
+    ).fetchall()
+    if not rows:
+        return ""
+    return rows[0][1] if len(rows) == 1 and rows[0][0] == 0 and rows[0][1] else None
+
+
 def enforce_restore_hold(database_path=None, attachment_root=None):
     explicit = os.environ.get("ACCOUNTING_RESTORE_HOLD_FILE", "").strip()
     if explicit:

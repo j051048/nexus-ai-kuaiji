@@ -1627,7 +1627,7 @@ def verify_receipt(service, actor, payload) -> dict:
     with service.db.transaction(
         write=True, actor=actor, company_id=scoped["company_id"], write_scope="company"
     ) as conn:
-        book = service.access.book(conn, actor, book_id, "review")
+        book = service.access.book(conn, actor, book_id, "review", allow_delegation=False)
         receipt = conn.execute(
             "SELECT * FROM tax_filing_receipts WHERE id=? AND book_id=? AND firm_id=? AND company_id=?",
             (receipt_id, book["id"], actor.firm_id, book["company_id"]),
@@ -1799,7 +1799,7 @@ def verify_fund(service, actor, payload) -> dict:
     with service.db.transaction(
         write=True, actor=actor, company_id=scoped["company_id"], write_scope="company"
     ) as conn:
-        book = service.access.book(conn, actor, book_id, "review")
+        book = service.access.book(conn, actor, book_id, "review", allow_delegation=False)
         receipt = conn.execute(
             "SELECT * FROM tax_filing_receipts WHERE id=? AND book_id=? AND firm_id=? AND company_id=?",
             (receipt_id, book["id"], actor.firm_id, book["company_id"]),

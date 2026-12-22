@@ -1,7 +1,7 @@
 import json
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
-from pydantic import ValidationError
+from pydantic import Field, StrictStr, ValidationError
 
 from ..accounting.access import AccessControl
 from ..accounting.bank_imports import BankImportService
@@ -9,13 +9,21 @@ from ..accounting.domain import AccountingError
 from ..accounting.models import ImportRequest, SourceRow, money_to_cents
 from ..accounting.service import fingerprint, now
 from ..security.redaction import mask_bank_account
+from .batch import classify, compare_rows
 from .models import PreviewRequest
-from .parser import convert_row, parse_file, validate_import_original
+from .parser import MAX_ROWS, convert_row, parse_file, validate_import_original
 from .storage import ImportOriginalStore
 
 
 def dumped(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+class WizardBatch(ImportRequest):
+    """Validated server-side files have a separate bound from direct JSON imports."""
+
+    source_name: StrictStr = Field(min_length=1, max_length=150)
+    rows: list[SourceRow] = Field(min_length=1, max_length=MAX_ROWS)
 
 
 class ImportWizardService:
@@ -191,7 +199,7 @@ class ImportWizardService:
         table = json.loads(item["table_json"])
         if any(column >= len(table["headers"]) for column in request.mapping.columns.values()):
             raise AccountingError("映射列超出文件实际列数", 422)
-        output, seen, seen_facts, cents = [], {}, set(), {"income": 0, "expense": 0}
+        output, seen, seen_facts = [], {}, set()
         for number, raw in enumerate(table["rows"], 2):
             errors, warnings, source, status = [], [], None, "new"
             try:
@@ -269,8 +277,6 @@ class ImportWizardService:
                     )
                 seen_facts.add(facts)
                 seen[stable] = digest
-                if status == "new" and not errors:
-                    cents[source_row.direction] += money_to_cents(source_row.amount)
             except ValidationError as error:
                 labels = {
                     "external_id": "流水编号",
@@ -307,10 +313,44 @@ class ImportWizardService:
                     "warnings": warnings,
                 }
             )
-        # Each transaction obeys MAX_CENTS; a batch aggregate may legitimately
-        # exceed that per-transaction ceiling, still formatted with integers.
-        return output, {
-            direction: f"{amount // 100}.{amount % 100:02d}" for direction, amount in cents.items()
+        return output, classify(output)
+
+    def _require_latest(self, conn, book_id, preview_id):
+        previous = (
+            "payload_json::jsonb->'request'->>'previous_preview_id'"
+            if self.db.is_postgres
+            else "json_extract(payload_json,'$.request.previous_preview_id')"
+        )
+        if conn.execute(
+            f"SELECT 1 FROM bank_import_previews WHERE book_id=? AND {previous}=? LIMIT 1",
+            (book_id, preview_id),
+        ).fetchone():
+            raise AccountingError("该预览已有更正版本，请使用最新复验结果", 409)
+
+    def _compare(self, conn, actor, book_id, item, request, rows):
+        parent = conn.execute(
+            "SELECT * FROM bank_import_previews WHERE book_id=? AND id=? AND created_by=?",
+            (book_id, request.previous_preview_id, actor.user_id),
+        ).fetchone()
+        if not parent:
+            raise AccountingError("原预览不存在或无权复验", 404)
+        old = json.loads(parent["payload_json"])
+        original = self._file(conn, book_id, parent["file_id"])
+        self.storage.read(original)
+        headers = json.loads(item["table_json"])["headers"]
+        if (
+            fingerprint(old) != parent["fingerprint"]
+            or old["request"]["namespace"] != request.namespace
+            or old["request"]["bank_account"] != request.bank_account
+            or old["request"]["mapping"] != request.mapping.model_dump()
+            or json.loads(original["table_json"])["headers"] != headers
+        ):
+            raise AccountingError("原预览、来源、账号、表头或字段对应已变化，请重新核对", 409)
+        return {
+            "previous_file_id": original["id"],
+            "previous_sha256": original["sha256"],
+            "previous_count": len(old["rows"]),
+            **compare_rows(old["rows"], rows, headers, request.mapping.columns),
         }
 
     def preview(self, actor, book_id, request: PreviewRequest):
@@ -329,13 +369,22 @@ class ImportWizardService:
                 if canonical_account != request.bank_account
                 else request
             )
-            rows, totals = self._rows(conn, actor, book, item, effective_request)
+            rows, amounts = self._rows(conn, actor, book, item, effective_request)
+            changes = None
+            if request.previous_preview_id:
+                self._require_latest(conn, book_id, request.previous_preview_id)
+                changes = self._compare(conn, actor, book_id, item, effective_request, rows)
+            totals = amounts["new"]
             identifier = uuid4().hex
             payload = {
                 "request": effective_request.model_dump(),
                 "rows": rows,
                 "totals": totals,
-                "parser_version": 1,
+                "parser_version": 2,
+                "sha256": item["sha256"],
+                "period": book["period"],
+                "amounts": amounts,
+                "changes": changes,
             }
             conn.execute(
                 "INSERT INTO bank_import_previews(id,book_id,firm_id,company_id,file_id,payload_json,fingerprint,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -355,6 +404,10 @@ class ImportWizardService:
                 "id": identifier,
                 "rows": rows,
                 "totals": totals,
+                "amounts": amounts,
+                "changes": changes,
+                "same_file_count": sum(r.get("duplicate_kind") == "same_file" for r in rows),
+                "historical_count": sum(r.get("duplicate_kind") == "historical" for r in rows),
                 "error_count": sum(bool(row["errors"]) for row in rows),
                 "new_count": sum(row["status"] == "new" for row in rows),
                 "duplicate_count": sum(row["status"] == "duplicate" for row in rows),
@@ -381,16 +434,38 @@ class ImportWizardService:
             ).fetchone()
             if prior:
                 return {**json.loads(prior[0]), "replayed": True}
+            self._require_latest(conn, book_id, preview_id)
             payload = json.loads(preview["payload_json"])
             request = PreviewRequest(**payload["request"])
             item = self._file(conn, book_id, request.file_id)
             self.storage.read(item)
             if any(row["errors"] for row in payload["rows"]):
                 raise AccountingError("预览存在错误，请修正后重新预览，不能跳过错误行", 409)
-            current_rows, _ = self._rows(conn, actor, book, item, request)
+            if (
+                fingerprint(payload) != preview["fingerprint"]
+                or request.file_id != preview["file_id"]
+            ):
+                raise AccountingError("预览与原件不符，请重新预览", 409)
+            current_rows, amounts = self._rows(conn, actor, book, item, request)
             if any(row["errors"] for row in current_rows):
                 raise AccountingError("预览后交易身份或内容已变化，请重新核对；整批未导入", 409)
-            imported_request = ImportRequest(
+            changes = None
+            if request.previous_preview_id:
+                changes = self._compare(conn, actor, book_id, item, request, current_rows)
+            if payload.get("parser_version") == 1:
+                # Old immutable previews predate the duplicate subtypes.
+                classify(payload["rows"])
+            elif (
+                payload.get("parser_version") != 2
+                or payload["sha256"] != item["sha256"]
+                or payload["period"] != book["period"]
+                or payload["changes"] != changes
+                or payload["amounts"] != amounts
+            ):
+                raise AccountingError("预览依据或金额已变化，请重新预览，整批未导入", 409)
+            if current_rows != payload["rows"] or amounts["new"] != payload["totals"]:
+                raise AccountingError("预览后流水状态已变化，请重新预览，整批未导入", 409)
+            imported_request = WizardBatch(
                 source_name=item["filename"],
                 namespace=request.namespace,
                 bank_account=request.bank_account,
@@ -461,7 +536,15 @@ class ImportWizardService:
                     actor.user_id,
                     "source.import.wizard",
                     preview_id,
-                    dumped({"file_sha256": item["sha256"], "parser_version": 1, **result}),
+                    dumped(
+                        {
+                            "file_sha256": item["sha256"],
+                            "parser_version": payload["parser_version"],
+                            "previous_preview_id": request.previous_preview_id,
+                            "amounts": amounts,
+                            **result,
+                        }
+                    ),
                     now(),
                 ),
             )

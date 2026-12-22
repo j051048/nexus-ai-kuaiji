@@ -10,10 +10,11 @@ from uuid import uuid4
 from pydantic import Field, StrictStr
 
 from ..accounting.domain import AccountingError
+from .bank_formats import MAX_WIRE_LENGTH
 from ..accounting.models import InputModel
 from ..accounting.service import now
 from .bank_overlap import mapped_statements, specific_conflict
-from .bank_formats import BANK_FORMATS, parse_bank_file
+from .bank_formats import BANK_FORMATS, parse_bank_file, file_bytes, _decode
 from .models import WriteoffImportCreate
 from .service import _fp
 
@@ -27,7 +28,7 @@ class Upload(InputModel):
     kind: Literal["bank_statement", "bank_receipt"]
     bank: Literal["chengdu_bank", "icbc"]
     filename: StrictStr = Field(min_length=1, max_length=200)
-    content: StrictStr = Field(min_length=1, max_length=2_000_000)
+    content: StrictStr = Field(min_length=1, max_length=MAX_WIRE_LENGTH)
     account: StrictStr = Field(min_length=1, max_length=100)
     bank_account_id: StrictStr | None = Field(default=None, max_length=100)
 
@@ -72,8 +73,9 @@ def _check(conn, book, p):
         ).fetchone():
             raise AccountingError("本方账号与已登记的银行账户不一致，请核对原件", 409)
     problems = []
-    data = parse_bank_file(p.bank, p.kind, p.filename, p.content.encode(), issues=problems)
-    headers = [h.strip() for h in next(csv.reader(io.StringIO(p.content.lstrip("\ufeff"))))]
+    raw = file_bytes(p.content)
+    data = parse_bank_file(p.bank, p.kind, p.filename, raw, issues=problems)
+    headers = [h.strip() for h in next(csv.reader(io.StringIO(_decode(raw, p.filename))))]
     fmt = BANK_FORMATS[p.bank]["formats"][p.kind]
     meta = "writeoff_statement_meta"
     receipts = "writeoff_receipts"
@@ -191,7 +193,7 @@ def _check(conn, book, p):
         if r["status"] == "suggested" and any(counts[match] > 1 for match in r["matches"]):
             r.update(status="review", reason="多行指向同一笔资料，请逐笔核对原件")
     checked.sort(key=lambda r: r["line"])
-    sha = hashlib.sha256(p.content.encode()).hexdigest()
+    sha = hashlib.sha256(raw).hexdigest()
     fp = _fp(
         [
             RULE,

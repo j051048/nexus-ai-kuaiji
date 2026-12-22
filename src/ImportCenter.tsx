@@ -1,3 +1,4 @@
+import { bankFile } from './bank-file';
 import { ImportReview } from './ImportReview';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useScopedQuery } from './useScopedQuery';
@@ -552,7 +553,7 @@ function BusinessImport({
         setName('');
         if (!file.name.toLowerCase().endsWith('.csv') || file.size > 2000000)
           throw new Error('请选择 2 MB 以内的 CSV 文件');
-        change(new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()));
+        change(bankFile(new Uint8Array(await file.arrayBuffer())).text);
         setName(file.name);
       } else if (confirm && preview) {
         const saved = await api<{
@@ -568,6 +569,24 @@ function BusinessImport({
             preview_fingerprint: preview.fingerprint,
           },
         });
+        if (channel === 'chuguan_receivable') {
+          try {
+            rows(
+              await api<IncomeSource[]>(
+                '/connectors/income?book_id=' + encodeURIComponent(book.id),
+                session,
+                { force: true },
+              ),
+            );
+          } catch {
+            rows(undefined);
+            report('应收资料已登记，暂时无法读取核对结果。请点“核对应收来源”，无需重传。');
+            show(undefined);
+            change('');
+            setName('');
+            return;
+          }
+        }
         setCheckedBatch(channel.startsWith('bank_') && saved.accepted_rows ? saved.id : undefined);
         report(
           '已登记 ' +
@@ -695,13 +714,17 @@ function BusinessImport({
       {busy && <Elapsed stage="正在核对业务资料" />}
       {channel === 'chuguan_receivable' && !preview && !content && (
         <>
+          <p>
+            应收金额含税。填写“其中税额”且账套已授权时，系统核对后可生成草稿。未填税额请交核算会计核实。
+          </p>
           <button className="rw-btn" disabled={busy} onClick={() => void checkSources()}>
             核对应收来源
           </button>
           {sources && (
             <>
               <p>
-                本期 {sources.length} 笔 · 根据合同核对应收清单。草稿须人工补全分录，不会自动入账。
+                本期 {sources.length} 笔 ·
+                根据合同核对应收清单。请核实分录和税额，交独立复核。不会自动入账。
               </p>
               {sources.slice(0, limit).map((r) => (
                 <div
@@ -824,6 +847,7 @@ function BankPanel({
   const [bank, setBank] = useState('chengdu_bank');
   const [account, setAccount] = useState('');
   const [binding, setBinding] = useState('');
+  const [previewText, setPreviewText] = useState('');
   const [content, setContent] = useState('');
   const [filename, setName] = useState('');
   const [result, setResult] = useState<Result>();
@@ -882,6 +906,7 @@ function BankPanel({
       setTask(undefined);
       if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
         setQueue(undefined);
+        setPreviewText('');
         setContent('');
         setAccount('');
       }
@@ -898,13 +923,15 @@ function BankPanel({
   function read(file?: File) {
     if (!file || lock.current || unknown) return;
     reset();
+    setPreviewText('');
     setContent('');
     setName('');
     void run('正在读取文件', async () => {
       if (!/\.csv$/i.test(file.name) || file.size > 2000000)
         throw new Error('请选择不超过 2 MB 的 CSV 文件');
-      const value = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
-      setContent(value);
+      const value = bankFile(new Uint8Array(await file.arrayBuffer()));
+      setContent(value.content);
+      setPreviewText(value.text);
       setName(file.name);
     });
   }
@@ -956,6 +983,7 @@ function BankPanel({
           },
         );
         setRegistered(task ? saved.file?.id : undefined);
+        setPreviewText('');
         setContent('');
         setName('');
         setResult(undefined);
@@ -1098,7 +1126,7 @@ function BankPanel({
                   >
                     <UploadCloud size={24} />
                     <strong>{filename || '选择或拖入银行文件'}</strong>
-                    <span>UTF-8 CSV · 2 MB 以内 · 本地样表格式</span>
+                    <span>UTF-8 或 GB18030 CSV · 2 MB 以内 · 本地样表格式</span>
                     <input
                       type="file"
                       aria-label="选择银行文件"
@@ -1112,7 +1140,7 @@ function BankPanel({
                   <label>
                     粘贴表格
                     <textarea
-                      value={content}
+                      value={filename ? previewText : content}
                       rows={3}
                       placeholder="也可从表格复制，首行保留列名"
                       onChange={(e) => {

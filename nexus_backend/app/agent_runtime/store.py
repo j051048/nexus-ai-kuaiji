@@ -12,6 +12,7 @@ from pydantic import Field
 from ..accounting.domain import AccountingError
 from ..accounting.access import AccessControl
 from ..accounting.service import fingerprint
+from ..jobs.restore_hold import permitted_epoch
 from .contracts import Contract, Observation, Scope
 from .readers import verify
 from .scope import bind, permitted_goals
@@ -125,6 +126,8 @@ class Runtime:
     def start(self, actor, body: Start, *, notice=None):
         self.check(body.book_id, body.goal)
         with self.db.transaction(actor=actor, write=True) as conn:
+            if permitted_epoch(self.db, conn) is None:
+                raise AccountingError("恢复隔离期间禁止发起调查", 409)
             scope = bind(conn, actor, body.book_id, body.period, body.goal)
             cases.check_access(self.db, conn, actor, scope, body.goal)
             selection = body.selection or cases.Selection()
@@ -547,6 +550,8 @@ class Runtime:
         ):
             raise AccountingError("请选择交付批次或填写接管理由", 422)
         with self.db.transaction(actor=actor, write=True) as conn:
+            if permitted_epoch(self.db, conn) is None:
+                raise AccountingError("恢复隔离期间禁止修改调查", 409)
             row = self.row(conn, actor, rid)
             digest = fingerprint([op, body.model_dump()])
             prior = conn.execute(

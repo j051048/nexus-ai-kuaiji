@@ -31,7 +31,7 @@ from ..subledger.models import (
     BankMatch,
 )
 from ..subledger.service import SubledgerService
-from .bank_formats import parse_bank_file
+from .bank_formats import parse_bank_file, file_bytes
 from .models import (
     WriteoffConfirm,
     WriteoffImportCreate,
@@ -362,10 +362,9 @@ class WriteoffService:
         return item
 
     def import_file(self, actor, payload: WriteoffImportCreate, *, intake=None):
-        sha = hashlib.sha256(payload.content.encode("utf-8")).hexdigest()
-        rows = parse_bank_file(
-            payload.bank, payload.kind, payload.filename, payload.content.encode("utf-8")
-        )
+        raw = file_bytes(payload.content)
+        sha = hashlib.sha256(raw).hexdigest()
+        rows = parse_bank_file(payload.bank, payload.kind, payload.filename, raw)
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, payload.book_id, "edit")
             company_id = book["company_id"]
@@ -1059,7 +1058,22 @@ class WriteoffService:
                 },
             }
 
+    @staticmethod
+    def _source_contracts(conn, book_id):
+        # Only authoritative connector links for this book. Never infer a contract from a name.
+        rows = conn.execute(
+            "SELECT l.entity_id,r.record_json FROM connector_record_links l "
+            "JOIN connector_records r ON r.id=l.record_id AND r.firm_id=l.firm_id "
+            "AND r.company_id=l.company_id AND r.channel=l.channel "
+            "WHERE l.book_id=? AND l.channel='chuguan_receivable' AND l.engine='subledger' "
+            "AND l.entity_type='subledger_item' AND l.status='linked'",
+            (book_id,),
+        ).fetchall()
+        return {r["entity_id"]: json.loads(r["record_json"]).get("contract_no") for r in rows}
+
     def suggestions(self, actor, query: WriteoffSuggestionQuery):
+        from .recheck import proxy_hint
+
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, query.book_id, "read")
             receipts = conn.execute(
@@ -1073,8 +1087,15 @@ class WriteoffService:
             item_rows = self._open_items(conn, query.book_id)
             proposals = []
             item_by_id = {item["id"]: item for item in item_rows}
+            contracts = self._source_contracts(conn, query.book_id)
             for receipt in receipts:
+                if query.contract_no and receipt["contract_no"] != query.contract_no.strip():
+                    continue
                 candidates = self._receipt_candidates(conn, query.book_id, receipt)
+                contract = receipt["contract_no"] or (
+                    candidates[0]["contract_no"] if len(candidates) == 1 else ""
+                )
+                proxy = proxy_hint(receipt)
                 target_name = query.counterparty_name or receipt["counterparty_name"]
                 relevant = [
                     item
@@ -1088,18 +1109,15 @@ class WriteoffService:
                 ]
                 if len({(i["counterparty_id"], i["control_account_id"]) for i in relevant}) > 1:
                     relevant = []
-                if query.contract_no:
-                    with_contract = [
+                if proxy:
+                    relevant = []
+                elif any(item["id"] in contracts for item in relevant):
+                    # Don't silently substitute an unlinked manual balance for another contract.
+                    relevant = [
                         item
                         for item in relevant
-                        if query.contract_no
-                        in (
-                            f"{item['kind']} {item['original_date']} {item['counterparty_name']} "
-                            f"{item['period']} {item['counterparty_id']}"
-                        )
+                        if contract and contracts.get(item["id"]) == contract
                     ]
-                    # 未结事项不单独存合同号，合同号只作为来源线索展示，不臆造过滤。
-                    _ = with_contract
                 running = int(receipt["amount_cents"])
                 allocations = []
                 for item in relevant:
@@ -1140,6 +1158,16 @@ class WriteoffService:
                     if len(candidates) > 1
                     else "none"
                 )
+                outstanding = sum(x["remaining_after_cents"] for x in allocations)
+                hint = (
+                    "回单标有代付，请核实付款人和代付证明，不能按同名直接分摊。"
+                    if proxy
+                    else "需先核对唯一流水和分配差额，再由核算岗制单。"
+                    if running or match_state != "unique"
+                    else "回单已分配，核对后可生成凭证草稿。"
+                )
+                if outstanding:
+                    hint += f" 本次分摊后所选往来尚欠 {_money(outstanding)} 元。"
                 proposals.append(
                     {
                         "receipt_id": receipt["id"],
@@ -1167,11 +1195,7 @@ class WriteoffService:
                         )
                         if running == 0 and match_state == "unique"
                         else None,
-                        "voucher_draft_hint": (
-                            "回单金额已按候选分摊全部分配，可直接生成凭证草稿。"
-                            if running == 0 and match_state == "unique"
-                            else "需先核对唯一流水和分配差额，再由核算岗制单。"
-                        ),
+                        "voucher_draft_hint": hint,
                     }
                 )
             return {
@@ -1481,9 +1505,9 @@ class WriteoffService:
                     iter(counterparties)
                 ):
                     raise AccountingError("核销单交易对象与未结事项交易对象不一致", 422)
-                if payload.contract_no:
-                    # 合同号只作为匹配线索；未结事项本身不带合同号，不强制拒绝。
-                    pass
+                self._check_contract(
+                    conn, book["id"], item_rows, receipt, line_meta, payload.contract_no
+                )
             allocated_total = 0
             for part, item in zip(payload.allocations, item_rows):
                 amount = money_to_cents(part.amount)
@@ -1522,6 +1546,7 @@ class WriteoffService:
                 payload.voucher_spec.model_dump() if payload.voucher_spec else None,
                 payload.existing_voucher_id,
                 actor.user_id,
+                statement=line_meta,
             )
             if receipt is not None and payload.source_type != "receipt":
                 raise AccountingError("回单来源核销单必须声明 source_type=receipt", 422)
@@ -2066,7 +2091,21 @@ class WriteoffService:
             fresh = conn.execute("SELECT * FROM writeoff_orders WHERE id=?", (order_id,)).fetchone()
             return self._order_view(conn, actor, book, fresh)
 
-    def _validate_collection(self, conn, source, items, total, spec, voucher_id, actor_id):
+    def _check_contract(self, conn, book_id, items, receipt, line, declared):
+        contracts = self._source_contracts(conn, book_id)
+        bank = {r["contract_no"] for r in (receipt, line) if r and r["contract_no"]}
+        if declared:
+            bank.add(declared.strip())
+        if len(bank) > 1 or any(
+            i["id"] in contracts and contracts[i["id"]] not in bank for i in items
+        ):
+            raise AccountingError("请核对出管应收、回单和流水的合同编号，不能跨合同分摊", 409)
+
+    def _validate_collection(
+        self, conn, source, items, total, spec, voucher_id, actor_id, *, statement=None
+    ):
+        from .recheck import proxy_hint
+
         if source is None:
             return
         party = conn.execute(
@@ -2074,8 +2113,12 @@ class WriteoffService:
             (items[0]["counterparty_id"],),
         ).fetchone()
         checked = None
-        if not party or self._normalize_name(party["name"]) != self._normalize_name(
-            source["counterparty_name"]
+        if (
+            proxy_hint(source)
+            or (statement and proxy_hint(statement))
+            or not party
+            or self._normalize_name(party["name"])
+            != self._normalize_name(source["counterparty_name"])
         ):
             from .proxy import require_proxy
 
@@ -2153,6 +2196,15 @@ class WriteoffService:
             source = self._receipt(conn, order["book_id"], order["receipt_id"])
         elif order["bank_line_id"]:
             source = self._line_meta(conn, order["bank_line_id"])
+        statement = self._line_meta(conn, order["bank_line_id"]) if order["bank_line_id"] else None
+        self._check_contract(
+            conn,
+            order["book_id"],
+            [p["item"] for p in parts],
+            source,
+            statement,
+            order["contract_no"],
+        )
         checked = self._validate_collection(
             conn,
             source,
@@ -2161,6 +2213,7 @@ class WriteoffService:
             json.loads(order["voucher_spec_json"] or "{}"),
             order["existing_voucher_id"],
             order["created_by"],
+            statement=statement,
         )
         if checked != json.loads(order["suggestion_json"] or "{}").get("proxy_check") or (
             checked and checked["confirmed_by"] == actor_id

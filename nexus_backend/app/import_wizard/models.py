@@ -64,6 +64,14 @@ class PreviewRequest(InputModel):
     namespace: StrictStr = Field(min_length=1, max_length=100)
     bank_account: StrictStr = Field(min_length=1, max_length=100)
     mapping: MappingSettings
+    previous_preview_id: StrictStr | None = Field(default=None, min_length=1, max_length=100)
+    correction_reason: StrictStr | None = Field(default=None, min_length=3, max_length=500)
+
+    @model_validator(mode="after")
+    def correction_basis(self):
+        if bool(self.previous_preview_id) != bool(self.correction_reason):
+            raise ValueError("复验须同时提供上次预览和更正原因")
+        return self
 
 
 class ConfirmRequest(InputModel):

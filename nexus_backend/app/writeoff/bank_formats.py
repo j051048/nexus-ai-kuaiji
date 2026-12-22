@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import csv
 import io
 from datetime import date
@@ -16,6 +18,19 @@ from decimal import Decimal, InvalidOperation
 from ..accounting.domain import AccountingError
 
 MAX_FILE_BYTES = 2_000_000
+CSV_HEADER = "data:text/csv;base64,"
+MAX_WIRE_LENGTH = len(CSV_HEADER) + 4 * ((MAX_FILE_BYTES + 2) // 3)
+
+
+def file_bytes(content: str) -> bytes:
+    if not content.startswith(CSV_HEADER):
+        return content.encode("utf-8")
+    try:
+        return base64.b64decode(content[len(CSV_HEADER) :], validate=True)
+    except (ValueError, binascii.Error) as exc:
+        raise AccountingError("银行原件不完整，请重新选择文件", 422) from exc
+
+
 MAX_ROWS = 5000
 
 PENDING_VERIFICATION = (

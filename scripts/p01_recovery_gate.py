@@ -154,6 +154,7 @@ REGRESSION_FILES = (
     "test_p01_r2_gate.py",
     "test_legacy_review_recheck.py",
     "test_finance_recovery_contract.py",
+    "test_t95r_kernel_recovery.py",
 )
 
 

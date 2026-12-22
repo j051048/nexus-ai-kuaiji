@@ -1883,29 +1883,25 @@ class AssistantService:
                     (conversation_id,),
                 ).fetchone()
             )
-        level, matched_rule, route_reason = self.routing.classify(
-            body.question, has_context=has_context
-        )
-        if matched_rule == "delivery_inquiry":
-            from ..agent_runtime.store import allowed_books
+        from ..agent_runtime.store import allowed_books
 
-            # A direct API caller cannot implicitly start a background run.
-            # Legacy conversations outside the allowlist keep their scoped delivery projection.
-            books = preview["book_ids"]
-            if len(books) != 1 or books[0] not in allowed_books():
-                level, route_reason = "model", "未启用单账套交付调查，沿用原对话的只读交付核验。"
-            else:
-                with self.db.transaction(actor=actor) as look:
-                    book = self.access.book(look, actor, books[0])
-                    if not book["permissions"]["review"]:
-                        route_reason = (
-                            "交付调查需要复核权限，请联系本单位复核人员。未提交模型请求。"
-                        )
+        books = preview["book_ids"]
+        level, matched_rule, route_reason = self.routing.classify(
+            body.question,
+            has_context=has_context,
+            delivery_enabled=len(books) == 1 and books[0] in allowed_books(),
+        )
         if level in {"blocked", "deterministic"}:
             # Commit the audit row before refusing: raising inside the turn
             # transaction would roll the evidence back too.
             with self.db.transaction(write=True, actor=actor) as audit:
                 conversation = self._conversation(audit, actor, conversation_id)
+                if matched_rule == "delivery_inquiry":
+                    book = self.access.book(audit, actor, books[0])
+                    if not book["permissions"]["review"]:
+                        route_reason = (
+                            "交付调查需要复核权限，请联系本单位复核人员。未提交模型请求。"
+                        )
                 self.routing.record(
                     audit,
                     actor,

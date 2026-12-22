@@ -8,6 +8,7 @@ from ..accounting.domain import AccountingError
 from ..accounting.invariants import money_to_cents, signed_money_to_cents, signed_cents_to_money
 from ..accounting.service import now
 from ..import_wizard.storage import ImportOriginalStore
+from ..import_wizard.batch import repeated_lines
 
 
 def _open(conn, book):
@@ -21,7 +22,7 @@ def _open(conn, book):
         raise AccountingError("已关闭期间不能修改银行覆盖", 409)
 
 
-def _evidence(service, conn, actor, request):
+def _evidence(service, conn, actor, request, *, rejecting=False):
     book, _ = service._book(conn, actor, request.book_id)
     service.accounting.access.preparation_book(conn, actor, request.book_id)
     if request.period != book["period"]:
@@ -61,6 +62,10 @@ def _evidence(service, conn, actor, request):
     payload = json.loads(preview["payload_json"])
     if payload["request"]["bank_account"] != account["id"]:
         raise AccountingError("导入批次与银行账户不一致", 409)
+    # The immutable evidence contract sums every original row. A historical
+    # transaction belongs here once, but a second occurrence needs a clean file.
+    if not rejecting and any(repeated_lines(payload["rows"])):
+        raise AccountingError("原表存在同批重复，请上传去重后的完整流水复验再声明覆盖", 409)
     net = 0
     for row in payload["rows"]:
         fact = row["source"]
@@ -177,7 +182,9 @@ def review_coverage(service, actor, coverage_id, request):
             raise AccountingError("覆盖提交人不能复核本人声明", 403)
         if row["state"] == "legacy_unverified":
             raise AccountingError("历史覆盖须重新提交真实证据，不能直接核验", 409)
-        _, source, _ = _evidence(service, conn, actor, _request(row))
+        _, source, _ = _evidence(
+            service, conn, actor, _request(row), rejecting=request.decision == "rejected"
+        )
     if request.decision == "verified":
         _read_original(service, source)
     with service.db.transaction(
@@ -187,7 +194,7 @@ def review_coverage(service, actor, coverage_id, request):
             "SELECT * FROM bank_statement_coverages WHERE id=?", (coverage_id,)
         ).fetchone()
         book, _ = service._book(conn, actor, row["book_id"], write=True)
-        _evidence(service, conn, actor, _request(row))
+        _evidence(service, conn, actor, _request(row), rejecting=request.decision == "rejected")
         if actor.user_id == row["created_by"]:
             raise AccountingError("覆盖提交人不能复核本人声明", 403)
         if (

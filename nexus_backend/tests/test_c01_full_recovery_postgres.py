@@ -41,6 +41,7 @@ from c01_identity_fixture import (
     _secure,
 )
 from test_intelligence_workflow import FakeProvider
+from test_t95r_kernel_recovery_postgres import check_agent_copy, seed_agent
 from c01_wsl_bridge import call as bridge_call
 from scripts.p01_recovery_gate import REQUIRED_CHECKS as P01_CHECKS
 from p01_recovery_business import (
@@ -548,6 +549,15 @@ def test_fresh_cluster_database_objects_signed_identity_and_http_recovery(
                     delivery_book=latest_business["delivery_book"],
                     strip_fixture=strip_fixture,
                 )
+                reviewer = Actor(users["reviewer"]["id"], firm)
+                agent_seed = seed_agent(
+                    source_app.state.service.db,
+                    latest_worker,
+                    Actor(users["owner"]["id"], firm),
+                    reviewer,
+                    company,
+                    book,
+                )
             finally:
                 latest_worker.close()
         # All business writers are now closed: this is a quiesced drill, not a distributed live snapshot.
@@ -589,6 +599,11 @@ def test_fresh_cluster_database_objects_signed_identity_and_http_recovery(
             source_inventory = pending_inventory(conn)
             require_latest_business_inventory(source_inventory)
             assert source_inventory["tables"]["delivery_receipt_items"]
+            assert source_inventory["tables"]["kernel_consumer_signals"]
+            assert any(
+                c["kernel_attempt_id"] == agent_seed[1].id and c["state"] == "sent"
+                for c in source_inventory["tables"]["model_costs"]
+            )
             snapshot_version = conn.execute("SHOW server_version").fetchone()[0]
             assert (
                 conn.execute(
@@ -687,6 +702,30 @@ def test_fresh_cluster_database_objects_signed_identity_and_http_recovery(
                 actor = Actor(users["reviewer"]["id"], firm)
                 before = accounting.get_book(actor, book)
                 remaining = next(row for row in before["drafts"] if row["status"] == "draft")
+            finally:
+                database.close()
+            restored_worker = Database(target["worker"])
+            try:
+                check_agent_copy(restored_worker, reviewer, book, agent_seed, held=True)
+            finally:
+                restored_worker.close()
+            proof = {name: True for name in REQUIRED_CHECKS}
+            with psycopg.connect(target["admin"]) as conn:
+                inventory_before_release = pending_inventory(conn)
+                assert inventory_before_release["sha256"] == source_inventory["sha256"]
+            released = release_local_hold(
+                target["admin"],
+                restored_directory,
+                operator="C01-local-recovery-verifier",
+                reason="已核验数据库原件身份权限业务与未决调用，保留费用并隔离旧调查，仅本地演练",
+                checks=proof,
+                inventory_sha256=inventory_before_release["sha256"],
+            )
+            assert released["agent"]["pending_costs"] == {"sent": 1}
+            assert released["agent"]["quarantined"] == 2
+            database = Database(target["app"])
+            try:
+                accounting = AccountingService(database)
                 accounting.approve(
                     actor,
                     book,
@@ -699,26 +738,16 @@ def test_fresh_cluster_database_objects_signed_identity_and_http_recovery(
                         book,
                         ExportRequest(
                             draft_ids=[remaining["id"]],
-                            idempotency_key="c01-held-direct-service-export",
+                            idempotency_key="c01-released-direct-service-export",
                         ),
                     )["count"]
                     == 1
                 )
             finally:
                 database.close()
-            proof = {name: True for name in REQUIRED_CHECKS}
-            with psycopg.connect(target["admin"]) as conn:
-                inventory_before_release = pending_inventory(conn)
-            release_local_hold(
-                target["admin"],
-                restored_directory,
-                operator="C01-local-recovery-verifier",
-                reason="已实证核验数据库原件身份权限业务与在途未知状态，限定本地演练释放",
-                checks=proof,
-                inventory_sha256=inventory_before_release["sha256"],
-            )
             restored_worker = Database(target["worker"])
             try:
+                check_agent_copy(restored_worker, reviewer, book, agent_seed, held=False)
                 notification_proof = assert_notifications_fenced(restored_worker, latest_business)
             finally:
                 restored_worker.close()
@@ -915,6 +944,7 @@ def test_fresh_cluster_database_objects_signed_identity_and_http_recovery(
                     "ocr_jobs",
                     "ocr_attempts",
                     "model_costs",
+                    "kernel_model_attempts",
                     "bridge_outbox",
                     "delivery_receipt_items",
                 ):

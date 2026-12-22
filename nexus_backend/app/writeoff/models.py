@@ -9,6 +9,7 @@ from typing import Literal
 
 from pydantic import Field, StrictStr, field_validator, model_validator
 
+from .bank_formats import MAX_WIRE_LENGTH
 from ..accounting.models import InputModel, money_to_cents
 
 Scenario = Literal[
@@ -39,7 +40,7 @@ class WriteoffImportCreate(InputModel):
     bank: Literal["chengdu_bank", "icbc"]
     kind: Literal["bank_receipt", "bank_statement"]
     filename: StrictStr = Field(min_length=1, max_length=255)
-    content: StrictStr = Field(min_length=1, max_length=2_000_000)
+    content: StrictStr = Field(min_length=1, max_length=MAX_WIRE_LENGTH)
     bank_account_id: StrictStr | None = Field(default=None, max_length=100)
     idempotency_key: StrictStr = Field(min_length=8, max_length=120)
     reason: StrictStr = Field(min_length=3, max_length=1000)

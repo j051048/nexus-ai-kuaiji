@@ -2,7 +2,8 @@
 
 Levels are intentionally narrow:
 - blocked: an explicit request to make an accounting decision/write is refused;
-- model: read-only advisory question forwarded to the configured provider.
+- deterministic: guide the user to an enabled delivery investigation without a model.
+- model: read-only conversation path, still subject to policy and usage checks.
 
 The trace never stores the raw question, only its SHA-256 and the fingerprint.
 """
@@ -107,7 +108,9 @@ class AIRoutingService:
         self.db, self.access = db, access
 
     @staticmethod
-    def classify(question: str, *, has_context: bool = False) -> tuple[str, str, str]:
+    def classify(
+        question: str, *, has_context: bool = False, delivery_enabled: bool = False
+    ) -> tuple[str, str, str]:
         intent = _intent(question)
         if intent == "mixed_intent":
             return (
@@ -128,6 +131,8 @@ class AIRoutingService:
                 "会计助手只做只读核对，不能代为记账、复核、签收、发送或导出；请在业务入口由有权限的人办理。",
             )
         if intent == "delivery_inquiry":
+            if not delivery_enabled:
+                return ("model", intent, "未启用单账套交付调查，沿用原对话的只读交付核验。")
             return (
                 "deterministic",
                 intent,

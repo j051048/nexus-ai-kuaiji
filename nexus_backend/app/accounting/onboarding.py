@@ -69,7 +69,9 @@ def company_onboarding(service, actor, company_id, period):
         return inspect_company(service, conn, actor, company_id, period)
 
 
-def inspect_company(service, conn, actor, company_id, period, *, staff=None, absent=None):
+def inspect_company(
+    service, conn, actor, company_id, period, *, staff=None, absent=None, actions=False
+):
     company = service.require_admin_company(conn, actor, company_id)
     link = conn.execute(
         "SELECT status FROM firm_clients WHERE firm_id=? AND company_id=?",
@@ -121,6 +123,7 @@ def inspect_company(service, conn, actor, company_id, period, *, staff=None, abs
         external=external,
         recipients=recipients,
         absent=absent,
+        actions=actions and staff is not None,
     )
     if internal:
         eligible = recipients["direct" if direct else "finance"]

@@ -133,12 +133,14 @@ def _trial_export(conn, firm_id, company_id, book_id, period):
     )
 
 
-def book_coverage(service, conn, actor, company_id, period, *, external, recipients, absent=None):
+def book_coverage(
+    service, conn, actor, company_id, period, *, external, recipients, absent=None, actions=False
+):
     controls = FirmReviewControlService.get_in_transaction(conn, actor.firm_id)
     duty = DutyRoleService(service.db, service.access)
     rows = []
     books = conn.execute(
-        """SELECT b.id,b.name,p.status FROM books b JOIN periods p ON p.book_id=b.id AND p.period=b.period
+        """SELECT b.id,b.name,b.purpose,p.status FROM books b JOIN periods p ON p.book_id=b.id AND p.period=b.period
         WHERE b.firm_id=? AND b.company_id=? AND b.period=? ORDER BY b.name,b.id""",
         (actor.firm_id, company_id, period),
     ).fetchall()
@@ -252,10 +254,21 @@ def book_coverage(service, conn, actor, company_id, period, *, external, recipie
                 and _trial_export(conn, actor.firm_id, company_id, bid, period),
             }
         )
+        if actions:
+            from .staffing_actions import check_actions
+
+            scope = dict(
+                book,
+                firm_id=actor.firm_id,
+                company_id=company_id,
+                period=period,
+                period_status=book["status"],
+            )
+            rows[-1]["actions"] = check_actions(conn, scope, users, service.db)
     return rows
 
 
-def staffing(service, actor, period, absent=None):
+def staffing(service, actor, period, absent=None, *, actions=False):
     from .onboarding import inspect_company
 
     rows = []
@@ -277,7 +290,9 @@ def staffing(service, actor, period, absent=None):
         for company in companies:
             cid = company["id"]
             detail = []
-            result = inspect_company(service, conn, actor, cid, period, staff=detail, absent=absent)
+            result = inspect_company(
+                service, conn, actor, cid, period, staff=detail, absent=absent, actions=actions
+            )
             first = next((s for s in result["blockers"] if s["id"] != "trial"), None)
             unit = {
                 "company_id": cid,

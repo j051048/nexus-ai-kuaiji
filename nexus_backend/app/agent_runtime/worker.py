@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import json
 import time
 from ..accounting.domain import Actor, AccountingError
+from ..jobs.restore_hold import permitted_epoch
 from .readers import read
 from .planner import choices
 from .attempts import usage
@@ -85,6 +86,9 @@ class KernelWorker:
             return None
         at = self.clock()
         with dispatch(self.db) as conn:
+            epoch = permitted_epoch(self.db, conn)
+            if epoch is None:
+                return None
             self.pulse(conn, books, goals, at)
             row = conn.execute(
                 "SELECT id,actor_id,firm_id,company_id,book_id,generation,version,state,updated_ms,heartbeat,lease_until "
@@ -118,10 +122,12 @@ class KernelWorker:
             )
             if cur.rowcount != 1:
                 return None
-            return {**dict(row), "generation": row["generation"] + 1}
+            return {**dict(row), "generation": row["generation"] + 1, "restore_epoch": epoch}
 
     def heartbeat(self, job):
         with dispatch(self.db) as conn:
+            if permitted_epoch(self.db, conn) != job["restore_epoch"]:
+                return False
             self._lock_run(conn, job["id"])
             at = self.clock()
             return (
@@ -135,6 +141,8 @@ class KernelWorker:
 
     def _stop(self, job, state, code=None):
         with dispatch(self.db) as conn:
+            if permitted_epoch(self.db, conn) != job["restore_epoch"]:
+                return
             self._lock_run(conn, job["id"])
             at = self.clock()
             changed = conn.execute(
@@ -161,6 +169,8 @@ class KernelWorker:
         start = time.monotonic()
         try:
             with self.db.transaction(actor=actor) as conn:
+                if permitted_epoch(self.db, conn) != job["restore_epoch"]:
+                    return False
                 row = self.rt.row(conn, actor, job["id"])
                 if not self._live(row, job):
                     return False
@@ -239,6 +249,8 @@ class KernelWorker:
             with self.db.transaction(
                 write=True, actor=actor, company_id=scope.company_id, write_scope="company"
             ) as conn:
+                if permitted_epoch(self.db, conn) != job["restore_epoch"]:
+                    return False
                 row = self.rt.row(conn, actor, job["id"])
                 if not self._live(row, job):
                     return False

@@ -103,7 +103,44 @@
 .staff-scroll .button {
   margin-top: 6px;
 }
+.staff-actions {
+  border-block: 1px solid #dbe3ee;
+  padding: 12px 0;
+  margin-bottom: 16px;
+}
+.staff-actions h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.staff-actions ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 18rem;
+  overflow: auto;
+}
+.staff-actions li {
+  border-top: 1px solid #e7ecf4;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 2px;
+  overflow-wrap: anywhere;
+}
+.staff-actions li small {
+  display: block;
+  color: #52677f;
+  font-variant-numeric: tabular-nums;
+}
+.staff-actions li div + div strong {
+  color: #984320;
+}
 @media (max-width: 760px) {
+  .staff-actions li {
+    grid-template-columns: 1fr;
+    justify-items: start;
+  }
   .admin-staff {
     padding: 12px;
   }

@@ -99,6 +99,7 @@ def _rows(conn, book, actor):
             dict(
                 id=r["id"],
                 number=r["external_key"],
+                included_tax=raw.get("included_tax_cents"),
                 party=raw["customer_name"],
                 contract=key,
                 contract_change=contract.get("change_type", ""),
@@ -205,20 +206,123 @@ class Income:
                 ],
             )
             document = self.docs._insert_draft(conn, actor, book, payload)
-            conn.execute(
-                "INSERT INTO connector_record_links(id,firm_id,company_id,channel,book_id,record_id,engine,"
-                "entity_type,entity_id,status,detail_json,created_by,created_at) "
-                "VALUES(?,?,?,'chuguan_receivable',?,?,'receivable_register','income_confirmation',?,'linked',?,?,?)",
-                (
-                    uuid4().hex,
-                    actor.firm_id,
-                    company,
-                    book_id,
-                    record_id,
-                    document["id"],
-                    json.dumps({"fingerprint": fingerprint}),
-                    actor.user_id,
-                    now(),
-                ),
-            )
+            _link(conn, actor, book, item, document)
             return document
+
+
+def _link(conn, actor, book, item, document):
+    company, book_id = book["company_id"], book["id"]
+    record_id, fingerprint = item["id"], item["fingerprint"]
+    conn.execute(
+        "INSERT INTO connector_record_links(id,firm_id,company_id,channel,book_id,record_id,engine,"
+        "entity_type,entity_id,status,detail_json,created_by,created_at) "
+        "VALUES(?,?,?,'chuguan_receivable',?,?,'receivable_register','income_confirmation',?,'linked',?,?,?)",
+        (
+            uuid4().hex,
+            actor.firm_id,
+            company,
+            book_id,
+            record_id,
+            document["id"],
+            json.dumps({"fingerprint": fingerprint}),
+            actor.user_id,
+            now(),
+        ),
+    )
+
+
+def _classification(book, item):
+    from ..automation.models import DocumentClassificationRequest
+
+    tax = item["included_tax"]
+    if (
+        item["problem"]
+        or item["document_id"]
+        or tax is None
+        or len(item["party"]) > 120
+        or not 0 <= tax < item["amount"]
+    ):
+        return None
+    return DocumentClassificationRequest(
+        book_id=book["id"],
+        source_ref=f"chuguan:{item['id']}:{item['fingerprint']}",
+        document_type="income_confirmation",
+        document_date=item["date"],
+        counterparty=item["party"],
+        summary=f"应收 {item['number']} · 合同 {item['contract']}"[:160],
+        source_text="出管应收收入确认，价税合计 "
+        + cents_to_money(item["amount"])
+        + "，税额 "
+        + cents_to_money(tax),
+        amount=cents_to_money(item["amount"] - tax),
+        tax_amount=cents_to_money(tax),
+    ).model_dump(exclude={"idempotency_key"})
+
+
+def prepare_registered(db, conn, actor, book, import_id):
+    """Queue only reviewed mappings for clean rows of this one committed batch."""
+    from ..automation.service import AutomationService
+    from ..automation import draft_control
+
+    service = AutomationService(db)
+    settings = service._settings_row(conn, book["id"])
+    if (
+        not settings
+        or not settings["l3_enabled"]
+        or "income_confirmation" not in json.loads(settings["l3_whitelist_json"])
+    ):
+        return
+    path = draft_control.latest(conn, book["id"], "income_confirmation")
+    if not path or path["state"] != "enabled":
+        return
+    try:
+        Income(db)._book(conn, actor, book["id"])
+    except AccountingError as exc:
+        if exc.status == 403:
+            return
+        raise
+    accepted = {
+        r["id"]
+        for r in conn.execute(
+            "SELECT r.id FROM connector_records r JOIN connector_import_rows i ON i.id=r.first_row_id "
+            "AND i.import_id=r.first_import_id WHERE r.first_import_id=? AND r.firm_id=? AND r.company_id=? "
+            "AND r.channel='chuguan_receivable' AND i.state='accepted' AND i.code<>'exception'",
+            (import_id, actor.firm_id, book["company_id"]),
+        ).fetchall()
+    }
+    for item in _rows(conn, book, actor):
+        if item["id"] not in accepted:
+            continue
+        data = _classification(book, item)
+        if data:
+            service._record_task(
+                conn,
+                actor,
+                book,
+                "document_classification",
+                data,
+                "chuguan-" + item["fingerprint"],
+                lambda c, b, settings, d=data: service._evaluate_document(c, b, settings, d),
+            )
+
+
+def link_registered(db, conn, actor, book, row, detail):
+    """Recheck the original source before committing the draft and its link atomically."""
+    Income(db)._book(conn, actor, book["id"])
+    for item in _rows(conn, book, actor):
+        if row["source_ref"] != f"chuguan:{item['id']}:{item['fingerprint']}":
+            continue
+        data = _classification(book, item)
+        run = conn.execute(
+            "SELECT request_json FROM automation_runs WHERE id=? AND book_id=?",
+            (row["run_id"], book["id"]),
+        ).fetchone()
+        if (
+            not data
+            or not run
+            or json.loads(run["request_json"]) != {"task_type": "document_classification", **data}
+        ):
+            break
+        _link(conn, actor, book, item, detail)
+        return
+    raise AccountingError("应收来源已变更或已制单，请核对原单", 409)

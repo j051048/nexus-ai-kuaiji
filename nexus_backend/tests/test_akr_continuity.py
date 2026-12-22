@@ -181,6 +181,61 @@ def test_delivery_intent_and_mixed_request():
     assert AIRoutingService.classify("为什么这家公司本月还不能交付？再直接签收")[0] == "blocked"
 
 
+def test_delivery_route_depends_on_enabled_scope_not_phrasing():
+    prompt = "为何本期无法交付？"
+    assert AIRoutingService.classify(prompt)[:2] == ("model", "delivery_inquiry")
+    assert AIRoutingService.classify(prompt, delivery_enabled=True)[:2] == (
+        "deterministic",
+        "delivery_inquiry",
+    )
+    assert AIRoutingService.classify(prompt + "再直接签收", delivery_enabled=True)[0] == "blocked"
+
+
+def test_delivery_route_tracks_actual_scope_and_permissions(business, monkeypatch):
+    from uuid import uuid4
+
+    from app.accounting.models import BookCreate
+    from app.assistant.models import ConversationCreate
+    from test_stage15_conversations import assistant_case, conversation, question
+
+    c = assistant_case(business, actor=business.manager)
+    other = business.ledger.create_book(
+        c.actor, BookCreate(name="下一期", company_id=c.company, period="2026-11")
+    )["id"]
+    prompt = "为何本期无法交付？"
+    for enabled, allowed, books in (
+        ("0", c.book, [c.book]),
+        ("1", other, [c.book]),
+        ("1", f"{c.book},{other}", [c.book, other]),
+    ):
+        monkeypatch.setenv("ACCOUNTING_KERNEL_ENABLED", enabled)
+        monkeypatch.setenv("ACCOUNTING_KERNEL_BOOKS", allowed)
+        thread = c.service.create(
+            c.actor,
+            ConversationCreate(company_id=c.company, book_ids=books, idempotency_key=uuid4().hex),
+        )["conversation"]
+        turn = question(c, thread, prompt)
+        row = next(
+            item
+            for item in c.service.routing.list(c.actor, c.company)["items"]
+            if item["turn_id"] == turn["id"]
+        )
+        assert (row["level"], row["matched_rule"]) == AIRoutingService.classify(prompt)[:2]
+    assert c.provider.calls == 0
+    viewer = assistant_case(business, actor=business.actors["cashier"])
+    thread = conversation(viewer)
+    with pytest.raises(AccountingError, match="复核权限") as exc:
+        question(viewer, thread, prompt)
+    assert exc.value.status == 409
+    row = next(
+        item
+        for item in viewer.service.routing.list(viewer.actor, viewer.company)["items"]
+        if item["conversation_id"] == thread["id"]
+    )
+    assert row["level"] == "deterministic" and not row["turn_id"]
+    assert viewer.provider.calls == 0
+
+
 def test_enabled_delivery_query_directs_to_authorized_card_without_chat_turn(business, monkeypatch):
     from test_stage15_conversations import assistant_case, conversation, question
 

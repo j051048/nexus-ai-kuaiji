@@ -1,3 +1,22 @@
+.import-wizard-recheck {
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  padding: 12px 16px;
+  background: #f0f3f6;
+  border-radius: 10px;
+}
+.import-wizard-recheck p {
+  margin: 4px 0;
+}
+.import-wizard-recheck summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.import-wizard-recheck input:not([hidden]) {
+  width: min(100%, 320px);
+  margin: 6px;
+}
 .import-wizard-backdrop {
   position: fixed;
   inset: 0;

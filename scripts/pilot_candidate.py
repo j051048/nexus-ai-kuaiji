@@ -1,8 +1,9 @@
-"""T91: rehearse the reviewed T87 file set without staging, committing or signing."""
+"""T91-R: inspect a local pilot projection. Never create an approval or alter the Git index."""
 
 import argparse
-import csv
-from hashlib import sha256
+import re
+import subprocess
+from hashlib import sha1, sha256
 import json
 from pathlib import Path
 
@@ -10,7 +11,6 @@ from scripts import release_candidate as rc
 from scripts import release_gate
 
 REVIEW = "deploy/release/migration-review.json"
-T87 = "docs/T87_MIGRATION_REVIEW_20261221"
 REQUIRED = {
     "nexus_backend/migrations/postgres/393_case_accounting_collector.sql",
     "nexus_backend/app/workspace/bank_tasks.py",
@@ -24,21 +24,13 @@ REQUIRED = {
     "src/CasePanel.tsx",
     "src/upload-client.ts",
     "scripts/t81_browser_gate.cjs",
+    "nexus_backend/app/assistant/routing.py",
+    "nexus_backend/app/assistant/service.py",
+    "nexus_backend/tests/test_akr_continuity.py",
+    "nexus_backend/migrations/postgres/401_kernel_receipt_scope.sql",
+    "scripts/recovery_kernel_contract.py",
+    "scripts/release_recovery_hold.py",
     REVIEW,
-}
-PREPARATION = {
-    ".dockerignore",
-    "Dockerfile",
-    ".github/workflows/accounting.yml",
-    ".github/workflows/deploy-web.yml",
-    ".github/workflows/deploy-backend.yml",
-    ".github/workflows/deploy-paddle.yml",
-    "deploy/pilot/target.example.json",
-    "scripts/deploy_coolify.py",
-    "scripts/pilot_candidate.py",
-    "scripts/pilot_target.py",
-    "nexus_backend/tests/test_t88_t91_pilot.py",
-    "nexus_backend/tests/test_t90_pilot_roles_postgres.py",
 }
 
 
@@ -76,6 +68,39 @@ def require_pending(review, expected):
         raise ValueError("pending review must match the exact migration inventory")
 
 
+def pending_scope(files, review):
+    # These are the last versions described by the existing unsigned review.
+    limits = {"postgres": 392, "sqlite": 293}
+    past = []
+    additions = []
+    seen = set()
+    for path, raw in sorted(files.items()):
+        if not path.startswith("nexus_backend/migrations/"):
+            continue
+        match = re.fullmatch(
+            r"nexus_backend/migrations/(postgres|sqlite)/([0-9]+)_[^/]+\.sql", path
+        )
+        if not match:
+            raise ValueError("invalid migration path: " + path)
+        engine, version = match.groups()
+        key = engine, int(version)
+        if key in seen:
+            raise ValueError("duplicate migration version: " + path)
+        seen.add(key)
+        if int(version) <= limits[engine]:
+            past.append((path, digest(raw)))
+        else:
+            additions.append({"path": path, "sha256": digest(raw)})
+    require_pending(review, rc._digest(past))
+    return {
+        "review_matches": not additions,
+        "review_inventory": len(past),
+        "new_migrations": additions,
+        "deploy_allowed": False,
+        "signed": False,
+    }
+
+
 def tree(root, revision):
     listing = bytearray()
     for row in rc._git(root, "ls-tree", "-r", "-z", revision).split(b"\0"):
@@ -92,6 +117,8 @@ def current(root, base):
     for name, sha in work:
         if sha is None:
             raise ValueError("candidate contains deletion")
+        if (root / name).is_symlink() or not (root / name).resolve().is_relative_to(root):
+            raise ValueError("unexpected source link")
         raw = (root / name).read_bytes()
         if digest(raw) != sha:
             raise ValueError("source moved during inspection")
@@ -101,7 +128,21 @@ def current(root, base):
         else:
             if b"\0" in raw or b"\r" in normalized:
                 raise ValueError("review non-text change separately")
-            actual[name] = normalized
+            obj = subprocess.run(
+                ["git", "hash-object", "--path=" + name, "--stdin"],
+                cwd=root,
+                input=raw,
+                capture_output=True,
+                check=True,
+                timeout=20,
+            )
+            for data in (normalized, raw):
+                blob = b"blob " + str(len(data)).encode() + b"\0" + data
+                if obj.stdout.strip() == sha1(blob, usedforsecurity=False).hexdigest().encode():
+                    actual[name] = data
+                    break
+            else:
+                raise ValueError("non-standard Git filter: " + name)
     return actual, work
 
 
@@ -127,31 +168,19 @@ def rehearse(root, out):
     actual, work = current(root, base)
     src = overlay(base, before, actual)
     require_delivery(src)
-    folder = root / T87
-    with (folder / "delivery.csv").open(encoding="utf-8-sig", newline="") as f:
-        rows = list(csv.reader(f))[1:]
-    expected = {name: sha for _, name, _, sha, _ in rows}
-    if (
-        len(rows) != len(expected)
-        or not REQUIRED <= expected.keys()
-        or PREPARATION & expected.keys()
+    if any(
+        src[k] != v
+        for k, v in before.items()
+        if k == REVIEW or k.startswith("nexus_backend/migrations/")
     ):
-        raise ValueError("invalid T87 change manifest")
-    original_review = src[REVIEW]
+        raise ValueError("historical SQL or review changed")
     index_inv = sorted((k, digest(v)) for k, v in base.items())
     indexed = rc._fingerprint(index_inv, head)
-    require_pending(json.loads(original_review), indexed["migration_sha256"])
-    # Pair the proposed review only in memory and the isolated rehearsal copy.
-    src[REVIEW] = (folder / "migration-review.pending.json").read_bytes().replace(b"\r\n", b"\n")
     inventory = sorted((name, digest(value)) for name, value in src.items())
     delta = {name: sha for name, sha in inventory if base.get(name) != src[name]}
-    if delta.keys() != expected.keys() | PREPARATION or any(
-        delta[k] != v for k, v in expected.items()
-    ):
-        raise ValueError("T87 manifest changed or unreviewed files present")
     fp = rc._fingerprint(inventory, up)
     review = json.loads(src[REVIEW])
-    require_pending(review, fp["migration_sha256"])
+    scope = pending_scope(src, review)
     try:
         release_gate.verify_migration(review, fp)
     except release_gate.GateError:
@@ -164,12 +193,11 @@ def rehearse(root, out):
         head_local=head,
         index_sha256=digest(index),
         indexed_migrations=indexed["migration_sha256"],
-        previous_changes=len(expected),
-        pilot_changes=len(PREPARATION),
+        pilot_changes=len(delta),
+        **scope,
         untracked=sorted(src.keys() - base.keys() - before.keys()),
         status="local_projection_only",
         approval="pending_human_review",
-        deploy_allowed=False,
     )
     if (
         out.exists()

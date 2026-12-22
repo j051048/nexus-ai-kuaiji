@@ -82,7 +82,7 @@ class AccessControl:
         tag_authorized_company(company_id)
         return {key: row[key] for key in row.keys() if not key.startswith("_access_")}
 
-    def book(self, conn, actor: Actor, book_id, capability="read"):
+    def book(self, conn, actor: Actor, book_id, capability="read", *, allow_delegation=True):
         now = _now()
         book = conn.execute(
             "SELECT b.*,m.role AS _access_firm_role,a.role AS _access_book_role,"
@@ -175,7 +175,9 @@ class AccessControl:
             )
             if flag
         )
-        delegated = self.valid_delegation(
+        # A tax evidence decision needs the actor's own review authority. Keep
+        # the actual delegation for conflict checks even when it grants nothing.
+        delegated = allow_delegation and self.valid_delegation(
             delegated,
             book["_access_archive_managed"],
             book["_access_firm_role"],

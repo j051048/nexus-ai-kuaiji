@@ -770,7 +770,11 @@ class ConnectorService:
                 raw.setdefault(
                     field,
                     cells[index[adapter.fields[field]]]
-                    if p.channel == "chuguan_contract" and adapter.fields[field] in index
+                    if (
+                        p.channel == "chuguan_contract"
+                        or (p.channel == "chuguan_receivable" and field == "included_tax")
+                    )
+                    and adapter.fields[field] in index
                     else "",
                 )
             try:
@@ -1049,7 +1053,13 @@ class ConnectorService:
                         raw.setdefault(
                             field,
                             cells[index[adapter.fields[field]]]
-                            if row["channel"] == "chuguan_contract"
+                            if (
+                                row["channel"] == "chuguan_contract"
+                                or (
+                                    row["channel"] == "chuguan_receivable"
+                                    and field == "included_tax"
+                                )
+                            )
                             and adapter.fields[field] in index
                             else "",
                         )
@@ -1311,6 +1321,15 @@ class ConnectorService:
             from ..writeoff.recheck import schedule_import
 
             schedule_import(conn, actor, book, row)
+        if (
+            book
+            and state == "completed"
+            and totals["accepted"]
+            and row["channel"] == "chuguan_receivable"
+        ):
+            from .income import prepare_registered
+
+            prepare_registered(self.db, conn, actor, book, import_id)
         return state
 
     def _import_detail(self, conn, row, include_content=False):

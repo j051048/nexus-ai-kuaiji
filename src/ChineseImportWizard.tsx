@@ -64,8 +64,11 @@ export default function ChineseImportWizard({
   const [error, setError] = useState('');
   const [page, setPage] = useState(0);
   const [errorsOnly, setErrorsOnly] = useState(false);
+  const [changesOnly, setChangesOnly] = useState(false);
+  const [reason, setReason] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const correction = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
   const active = useRef(false);
@@ -141,10 +144,12 @@ export default function ChineseImportWizard({
     );
   }
 
-  async function upload(selected?: File) {
+  async function upload(selected?: File, recheck = false) {
     if (!selected) return;
-    setFile(null);
-    setPreview(null);
+    if (!recheck) {
+      setFile(null);
+      setPreview(null);
+    }
     setConfirmed(false);
     setPaste('');
     await perform(async () => {
@@ -156,9 +161,12 @@ export default function ChineseImportWizard({
         method: 'POST',
         body,
       });
-      if (mounted.current) inspected(value);
+      if (!mounted.current) return;
+      if (recheck && preview) await requestPreview(value, preview.id);
+      else inspected(value);
     });
     if (input.current) input.current.value = '';
+    if (correction.current) correction.current.value = '';
   }
 
   function chooseProfile(id: string) {
@@ -180,27 +188,36 @@ export default function ChineseImportWizard({
       setError(message);
       return;
     }
-    await perform(async () => {
-      const value = await api<ImportPreview>(`${endpoint}/previews`, session, {
-        method: 'POST',
-        body: {
-          file_id: file.file_id,
-          namespace: namespace.trim(),
-          bank_account: bank.trim(),
-          mapping,
-        },
-      });
-      if (mounted.current) {
-        setPreview(value);
-        setStep(3);
-        setPage(0);
-        setErrorsOnly(false);
-        setConfirmed(false);
-      }
-    });
+    await perform(() => requestPreview(file));
   }
 
-  const displayRows = preview?.rows.filter((row) => !errorsOnly || row.errors.length > 0) ?? [];
+  async function requestPreview(next: ImportFileInfo, previous?: string) {
+    const value = await api<ImportPreview>(`${endpoint}/previews`, session, {
+      method: 'POST',
+      body: {
+        file_id: next.file_id,
+        ...(previous && { previous_preview_id: previous, correction_reason: reason.trim() }),
+        namespace: namespace.trim(),
+        bank_account: bank.trim(),
+        mapping,
+      },
+    });
+    if (mounted.current) {
+      setFile(next);
+      setReason('');
+      setPreview(value);
+      setStep(3);
+      setPage(0);
+      setErrorsOnly(false);
+      setChangesOnly(false);
+      setConfirmed(false);
+    }
+  }
+
+  const displayRows =
+    preview?.rows.filter(
+      (row) => (!errorsOnly || row.errors.length > 0) && (!changesOnly || row.change),
+    ) ?? [];
   const maxPage = Math.max(0, Math.ceil(displayRows.length / 20) - 1);
   const visible = displayRows.slice(page * 20, page * 20 + 20);
   function keydown(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -556,17 +573,111 @@ export default function ChineseImportWizard({
               </div>
               {preview.error_count > 0 && (
                 <p className="form-error" role="alert">
-                  {preview.error_count}行有错误。请返回确认字段或修改原文件后重传，整批不会导入。
+                  {preview.error_count}行有错误。请返回确认字段或另存更正文件后复验，整批不会导入。
                 </p>
+              )}
+              {preview.amounts && (
+                <section className="import-wizard-recheck">
+                  <p>
+                    共 {preview.rows.length} 行，新增 {preview.new_count} 行，历史已登记{' '}
+                    {preview.historical_count} 行，同批重复 {preview.same_file_count} 行，错误{' '}
+                    {preview.error_count} 行。
+                  </p>
+                  {(
+                    [
+                      ['原表发生额', preview.amounts.original],
+                      ['同批重复排除', preview.amounts.excluded],
+                      ['历史已登记', preview.amounts.historical],
+                      ['有效流水（含历史）', preview.amounts.coverage],
+                    ] as const
+                  ).map(([label, pair]) => (
+                    <p key={label}>
+                      <strong>{label}</strong>{' '}
+                      {pair
+                        ? `收入 ${formatMoney(pair.income)} · 支出 ${formatMoney(pair.expense)}`
+                        : '待核实，错误行不按零计算'}
+                    </p>
+                  ))}
+                  {preview.same_file_count > 0 && (
+                    <p className="import-wizard-warning">
+                      月末覆盖须另存去重后的完整文件并复验。历史已登记的交易应保留一次。
+                    </p>
+                  )}
+                  {preview.changes && (
+                    <>
+                      <p>
+                        复验前 {preview.changes.previous_count} 行，修改 {preview.changes.updated}{' '}
+                        行，增加 {preview.changes.added} 行，排除 {preview.changes.removed.length}{' '}
+                        行。
+                      </p>
+                      {preview.changes.removed.length > 0 && (
+                        <details>
+                          <summary>核对排除的原始行</summary>
+                          {preview.changes.removed.map((r) => (
+                            <p key={r.original_position}>
+                              原表第{r.original_position}行 · {r.reason} · {r.raw.join(' / ')}
+                            </p>
+                          ))}
+                        </details>
+                      )}
+                    </>
+                  )}
+                  <details open={preview.error_count > 0 || preview.same_file_count > 0}>
+                    <summary>上传更正文件并复验</summary>
+                    <p>保留原件，另存相同表头的完整文件。请保留交易号，复验会重新检查全部行。</p>
+                    <label>
+                      更正原因
+                      <input
+                        value={reason}
+                        maxLength={500}
+                        disabled={busy}
+                        onChange={(event) => setReason(event.target.value)}
+                        placeholder="至少 3 个字，说明核对依据"
+                      />
+                    </label>
+                    <input
+                      ref={correction}
+                      type="file"
+                      accept=".csv,.xlsx"
+                      hidden
+                      aria-label="选择更正后的银行流水文件"
+                      disabled={busy || reason.trim().length < 3}
+                      onChange={(event) => void upload(event.target.files?.[0], true)}
+                    />
+                    <button
+                      className="button secondary"
+                      type="button"
+                      disabled={busy || reason.trim().length < 3}
+                      onClick={() => correction.current?.click()}
+                    >
+                      选择文件并全批复验
+                    </button>
+                  </details>
+                </section>
               )}
               <div className="import-wizard-list-head">
                 <h4>逐行预览</h4>
+                {preview.changes && (
+                  <label className="import-wizard-check">
+                    <input
+                      type="checkbox"
+                      checked={changesOnly}
+                      onChange={(event) => {
+                        setChangesOnly(event.target.checked);
+                        setErrorsOnly(false);
+                        setPage(0);
+                      }}
+                    />
+                    只看改动
+                  </label>
+                )}
                 <label className="import-wizard-check">
                   <input
                     type="checkbox"
                     checked={errorsOnly}
                     onChange={(event) => {
                       setErrorsOnly(event.target.checked);
+                      setChangesOnly(false);
                       setPage(0);
                     }}
                   />
@@ -585,7 +696,9 @@ export default function ChineseImportWizard({
                         {row.status === 'new'
                           ? '待导入'
                           : row.status === 'duplicate'
-                            ? '重复跳过'
+                            ? row.duplicate_kind === 'same_file'
+                              ? `与第${row.repeated_position}行重复，跳过`
+                              : '历史已登记，重复跳过'
                             : '需修正'}
                       </span>
                       <strong>
@@ -595,6 +708,16 @@ export default function ChineseImportWizard({
                       </strong>
                     </div>
                     <h4>{row.source?.description ?? '请检查此行'}</h4>
+                    {row.change === 'added' && <p>本次新增行</p>}
+                    {row.changed_fields?.map((header) => {
+                      const column = file.headers.indexOf(header);
+                      return (
+                        <p className="import-wizard-warning" key={header}>
+                          原表第{row.previous_position}行 · {header}　
+                          {row.previous_raw?.[column] || '空值'} → {row.raw[column] || '空值'}
+                        </p>
+                      );
+                    })}
                     <p>
                       {row.source?.date} · {row.source?.counterparty || '未填交易对方'}
                     </p>
