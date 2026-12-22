@@ -28,22 +28,13 @@ class ReviewService:
     def _authorized_books(self, conn, actor, items):
         # Deliberately precedes any snapshot, command or journal mutation.
         ids = sorted({item["book_id"] for item in items})
-        scope, values, role = self._review_scope(conn, actor)
-        rows = conn.execute(
-            scope + " AND b.id IN (" + ",".join("?" for _ in ids) + ")", values + ids
-        ).fetchall()
+        scope, values, _ = self._review_scope(conn, actor, ids=ids)
+        rows = conn.execute(scope, values).fetchall()
         if len(rows) != len(ids):
             raise AccountingError("所选账套不存在或当前没有完整复核权限", 404)
-        return {
-            row["id"]: {
-                **dict(row),
-                "firm_id": actor.firm_id,
-                "permissions": self.access.permissions(role, row["book_role"], row["company_role"]),
-            }
-            for row in rows
-        }
+        return {row["id"]: dict(row) | {"firm_id": actor.firm_id} for row in rows}
 
-    def _review_scope(self, conn, actor, role=_UNSET_ROLE):
+    def _review_scope(self, conn, actor, role=_UNSET_ROLE, *, ids=None):
         # Callers that already resolved the live firm role in the same
         # transaction pass it in; no second identity round trip.
         if role is _UNSET_ROLE:
@@ -55,6 +46,12 @@ class ReviewService:
                 scope += " AND cm.role='finance'"
             elif role != "reviewer":
                 scope += " AND 1=0"
+        allowed = self.access.review_books(conn, actor, ids)
+        if allowed:
+            scope += " AND b.id IN (" + ",".join("?" for _ in allowed) + ")"
+            values.extend(allowed)
+        else:
+            scope += " AND 1=0"
         return scope, values, role
 
     def list_drafts(

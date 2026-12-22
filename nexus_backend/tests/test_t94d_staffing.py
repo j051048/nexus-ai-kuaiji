@@ -66,6 +66,41 @@ def test_ledger_delegation_does_not_grant_tax_verification(case):
     assert denied.value.status == 403
 
 
+def test_t107_tax_pending_in_reviewer_queue(case):
+    from types import SimpleNamespace
+    from test_stage12_workspace import workspace
+    from app.accounting.service import AccountingService
+    from app.business.service import BusinessService
+
+    w = workspace(
+        SimpleNamespace(
+            db=case.db, ledger=AccountingService(case.db), service=BusinessService(case.db)
+        )
+    )
+    ret = _prepare_vat_confirmed(case)
+    receipt = _register_receipt(case, ret, "filing", "T107-TAX-Q", "30.00")
+    book = case.book["id"]
+
+    def refs(actor, projected):
+        data = w.list(
+            actor, perspective="reviewer", book_id=book, use_projection=projected, q="回执核验"
+        )
+        return [i["ref"] for i in data["tasks"] if i["state"] == "tax_receipt"]
+
+    u = _user(case.directory, "independent-" + uuid4().hex)
+    case.directory.grant_firm_member(case.manager, FirmMemberGrant(email=u.email, role="reviewer"))
+    case.directory.grant_book_member(
+        case.manager, book, u.user_id, BookMemberGrant(role="reviewer")
+    )
+    independent = Actor(u.user_id, case.manager.firm_id)
+    for mode in [True, False]:
+        assert refs(case.actor_accountant, mode) == []
+        assert refs(case.manager, mode) == []
+        assert refs(independent, mode) == [receipt["id"]]
+    _verify_receipt(case, receipt, actor=independent)
+    assert refs(independent, True) == []
+
+
 def check_bank(c):
     flow, bid, tid, fp = handover(c)
     with pytest.raises(AccountingError) as denied:
@@ -179,7 +214,7 @@ def test_full_five_person_roster_still_stops_on_registration_conflict(case):
     assert len(row["actions"]) == 1
     assert not row["actions"][0]["candidates"]
     assert "核验" in row["actions"][0]["reason"]
-    for actor in (tax_actor, c.actor_accountant):
+    for actor in (tax_actor, c.actor_accountant, c.manager):
         with pytest.raises(AccountingError) as denied:
             _verify_receipt(c, receipt, actor=actor)
         assert denied.value.status == 403

@@ -677,6 +677,16 @@ def _assert_matrix_matches_access(case, row, actor):
     assert row["capabilities"] == expected
 
 
+def test_t107_separated_manager_cannot_select_review_book(business):
+    from app.accounting.review import ReviewService
+
+    c = business
+    _enable_separation(c)
+    with c.db.transaction(actor=c.manager) as conn:
+        with pytest.raises(AccountingError):
+            ReviewService(c.db)._authorized_books(conn, c.manager, [{"book_id": c.book["id"]}])
+
+
 def test_permission_matrix_matches_access_control_under_management_separation(business):
     """管理复核分离与复核替补都直接影响有效权限，矩阵必须与访问控制逐项一致。"""
     case = business

@@ -1611,6 +1611,24 @@ def _fail_detail(failed):
     return "；".join(f"{item['label']}（{item['detail']}）" for item in failed)
 
 
+def roster_verifier(conn, book, actor):
+    """Do not turn a management account into a substitute verifier on staffed books."""
+    assigned = conn.execute(
+        "SELECT 1 FROM book_duty_roles WHERE firm_id=? AND book_id=? LIMIT 1",
+        (actor.firm_id, book["id"]),
+    ).fetchone()
+    if not assigned:
+        return True
+    return bool(
+        conn.execute(
+            "SELECT 1 FROM effective_book_access a JOIN memberships m ON m.firm_id=a.firm_id "
+            "AND m.user_id=a.user_id WHERE a.firm_id=? AND a.book_id=? AND a.user_id=? "
+            "AND m.role='reviewer' AND a.role='reviewer'",
+            (actor.firm_id, book["id"], actor.user_id),
+        ).fetchone()
+    )
+
+
 def verify_receipt(service, actor, payload) -> dict:
     """核验外部申报/缴款回执（仅独立复核人；只追加记录）。"""
     if not isinstance(payload, dict):
@@ -1628,6 +1646,8 @@ def verify_receipt(service, actor, payload) -> dict:
         write=True, actor=actor, company_id=scoped["company_id"], write_scope="company"
     ) as conn:
         book = service.access.book(conn, actor, book_id, "review", allow_delegation=False)
+        if not roster_verifier(conn, book, actor):
+            raise AccountingError("本账套已分岗，请另行安排独立核验人，管理员不能代办", 403)
         receipt = conn.execute(
             "SELECT * FROM tax_filing_receipts WHERE id=? AND book_id=? AND firm_id=? AND company_id=?",
             (receipt_id, book["id"], actor.firm_id, book["company_id"]),
@@ -1800,6 +1820,8 @@ def verify_fund(service, actor, payload) -> dict:
         write=True, actor=actor, company_id=scoped["company_id"], write_scope="company"
     ) as conn:
         book = service.access.book(conn, actor, book_id, "review", allow_delegation=False)
+        if not roster_verifier(conn, book, actor):
+            raise AccountingError("本账套已分岗，请另行安排独立核验人，管理员不能代办", 403)
         receipt = conn.execute(
             "SELECT * FROM tax_filing_receipts WHERE id=? AND book_id=? AND firm_id=? AND company_id=?",
             (receipt_id, book["id"], actor.firm_id, book["company_id"]),

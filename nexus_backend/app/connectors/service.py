@@ -140,8 +140,15 @@ class ConnectorService:
                         version=row["version"] if row else 0,
                     )
                 )
+            from .income import can_check_income
+
             return dict(
-                company_id=company, book_id=book_id, period=book["period"], templates=templates
+                company_id=company,
+                book_id=book_id,
+                period=book["period"],
+                templates=templates,
+                can_check_income="chuguan_receivable" in allowed
+                and can_check_income(conn, self.access, actor, book),
             )
 
     def _require_import(self, conn, actor, company_id, book_id, channel):

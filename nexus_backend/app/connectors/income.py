@@ -155,6 +155,15 @@ def verify_income(conn, row, party, date, total, *, actor, ready=False):
         raise AccountingError("收入单与应收来源不一致，须回源核对后再办理", 409)
 
 
+def can_check_income(conn, access, actor, book):
+    """Use the same live rule for the handoff hint and the protected action."""
+    from ..writeoff.intake import _may_register
+
+    return _may_register(conn, actor, book) and (
+        not access.duty_roles(conn, actor, book["id"]) or access.can_prepare(conn, actor, book)
+    )
+
+
 class Income:
     def __init__(self, db):
         self.db = db
@@ -162,13 +171,7 @@ class Income:
 
     def _book(self, conn, actor, book_id):
         book = self.docs.access.book(conn, actor, book_id, "edit")
-        # A cashier-only duty permits collecting originals, not drafting income.
-        from ..writeoff.intake import _may_register
-
-        if not _may_register(conn, actor, book) or (
-            self.docs.access.duty_roles(conn, actor, book_id)
-            and not self.docs.access.can_prepare(conn, actor, book)
-        ):
+        if not can_check_income(conn, self.docs.access, actor, book):
             raise AccountingError("请交给获授权的核算岗核对收入", 403)
         return book
 

@@ -2097,8 +2097,17 @@ class TaxWorkbenchService:
         from . import facts
 
         with self.db.transaction(actor=actor) as conn:
-            book = self.access.book(conn, actor, book_id, "read")
-            return facts.project(conn, book, book["period"])
+            book = self.access.book(conn, actor, book_id, "read", allow_delegation=False)
+            data = facts.project(conn, book, book["period"])
+            qualified = book["permissions"]["review"] and facts.roster_verifier(conn, book, actor)
+            for kind in data["kinds"].values():
+                for row in kind.get("receipts", []):
+                    row["can_verify"] = bool(
+                        qualified
+                        and not row.get("superseded")
+                        and actor.user_id not in (row.get("registered_by"), row.get("created_by"))
+                    )
+            return data
 
     def verify_receipt(self, actor, payload):
         from . import facts

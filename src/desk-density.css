@@ -834,3 +834,90 @@
     padding-inline: 6px;
   }
 }
+
+/* 岗位工作台共用同一组数量筛选。任务的标题与责任信息保持可换行。 */
+.desk-shell .role-workbench .rw-kpis button.rw-kpi {
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 8px;
+}
+.desk-shell .role-workbench .rw-kpi strong {
+  font-size: 16px;
+}
+.desk-shell .rw-return {
+  color: var(--ink);
+}
+.desk-shell .rw-task:hover {
+  background: var(--brand-soft);
+}
+.desk-shell .rw-task:focus-within {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+@media (min-width: 1100px) {
+  .desk-shell .role-workbench .rw-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(230px, 24%);
+  }
+  .desk-shell .role-workbench .rw-kpis,
+  .desk-shell .role-workbench .rw-perspectives {
+    margin: 5px 0;
+    padding: 2px;
+  }
+  .desk-shell .role-workbench .rw-kpis button.rw-kpi {
+    min-height: 34px;
+  }
+  .desk-shell .role-workbench .rw-tab {
+    padding-block: 7px;
+  }
+  .desk-shell .role-workbench .rw-queue {
+    padding: 0 10px;
+  }
+  .desk-shell .role-workbench .desk-search {
+    padding: 5px 0;
+  }
+  .desk-shell .role-workbench .desk-search :is(input, button, select) {
+    height: 32px;
+    min-height: 32px;
+    padding-block: 3px;
+  }
+  .desk-shell .role-workbench .rw-queue .rw-task {
+    padding: 5px 6px;
+    gap: 10px;
+    min-height: 52px;
+  }
+  .desk-shell .role-workbench .rw-task-main {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 1px 8px;
+    align-items: center;
+  }
+  .desk-shell .role-workbench .rw-task-main p {
+    grid-column: 1/-1;
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .desk-shell .role-workbench .rw-task h3 {
+    margin: 0;
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .desk-shell .role-workbench .rw-task-tags {
+    margin: 0;
+    max-width: 170px;
+  }
+  .desk-shell .role-workbench .rw-task-side {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    max-width: 48%;
+  }
+  .desk-shell .role-workbench .rw-task-side .rw-action {
+    min-height: 32px;
+    padding: 5px 9px;
+    flex: none;
+  }
+}

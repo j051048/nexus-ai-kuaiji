@@ -71,7 +71,7 @@ def _bank(conn, book, people):
         )
 
 
-def _tax(conn, book, people):
+def pending_tax_receipts(conn, book):
     # Apply the same current-return and supersession rules as receipt verification.
     scope = (book["firm_id"], book["company_id"], book["id"], book["period"])
     receipts = conn.execute(
@@ -111,9 +111,14 @@ def _tax(conn, book, people):
                     if not f["current"]:
                         stale = True
                     excluded.add(f["registered_by"])
+        yield r, excluded, stale
+
+
+def _tax(conn, book, people):
+    for r, excluded, stale in pending_tax_receipts(conn, book):
         yield _item(
             "tax_receipt",
-            "申报回执核验" if target == "filing_receipt" else "缴款回执核验",
+            "申报回执核验" if r["receipt_type"] == "filing" else "缴款回执核验",
             r["id"],
             (
                 u

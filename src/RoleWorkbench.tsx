@@ -28,6 +28,7 @@ import {
   roleHome,
   type PresentationNavItem,
 } from './workspace-presentation';
+import { reviewGroup } from './desk-continuity';
 import { taskKindLabel } from './task-language';
 import { taskStateLabel } from './workspace-types';
 import {
@@ -204,6 +205,14 @@ export function RoleWorkbench({
     initialBook,
   );
   const { tasks, counts, loading, error } = desk;
+  const grouped = perspective === 'reviewer' && desk.queue === 'action';
+  function groupOf(task: DeskTask) {
+    return reviewGroup(task.kind, task.state);
+  }
+  const categories = ['凭证', '单据', '银行', '税务'];
+  const category = grouped ? desk.category : '';
+  const visibleTasks = category ? tasks.filter((t) => groupOf(t) === category) : tasks;
+  const visibleDocs = !category || category === '单据' ? desk.docs : [];
   const home = roleHome(role, profile);
   const roleName = roleNames[role] ?? home.name;
   const activePerspective = perspective;
@@ -255,6 +264,16 @@ export function RoleWorkbench({
   function openTask(task: DeskTask) {
     desk.remember(task.key);
     if (task.kind !== 'inspection') return onOpenTask(task);
+    if (task.state === 'tax_receipt' && task.book_id) {
+      onDeskOpen?.({
+        section: 'tax',
+        bookId: task.book_id,
+        companyId: task.company_id,
+        period: task.period ?? undefined,
+        taxReceipt: task.ref,
+      });
+      return;
+    }
     if (task.book_id)
       onDeskOpen?.({
         section: 'exceptions',
@@ -278,9 +297,9 @@ export function RoleWorkbench({
   // Keep the first visible row and the main action on the same object.
   const first =
     desk.queue === 'action' && !(activePerspective === 'accountant' && desk.docs.length)
-      ? tasks[0]
+      ? visibleTasks[0]
       : undefined;
-  const doc = !first ? desk.docs[0] : undefined;
+  const doc = !first ? visibleDocs[0] : undefined;
   const primaryLabel =
     first?.kind === 'review'
       ? desk.reviewCount
@@ -288,7 +307,7 @@ export function RoleWorkbench({
         : '复核凭证'
       : (first?.action_label ??
         (doc ? (doc.can_review ? '复核业务单据' : '完善业务单据') : entry?.[2]));
-  const documentRows = desk.docs.map((item) => (
+  const documentRows = visibleDocs.map((item) => (
     <article key={item.id} className="rw-task">
       <div className="rw-task-main">
         <div className="rw-task-tags">
@@ -607,6 +626,23 @@ export function RoleWorkbench({
                   desk.change({ query: desk.search.trim() });
                 }}
               >
+                {grouped && (
+                  <select
+                    aria-label="本页待审类别"
+                    value={category}
+                    onChange={(e) => desk.filterCategory(e.target.value)}
+                  >
+                    <option value="">本页全部</option>
+                    {categories.map((c) => (
+                      <option key={c} value={c}>
+                        {c}（
+                        {tasks.filter((t) => groupOf(t) === c).length +
+                          (c === '单据' ? desk.docs.length : 0)}
+                        ）
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <input
                   type="search"
                   aria-label="搜索本岗事项"
@@ -647,6 +683,13 @@ export function RoleWorkbench({
                   <RefreshCw size={18} className="rw-spin" />
                   <span>正在读取岗位任务…</span>
                 </div>
+              ) : category && !visibleTasks.length && !visibleDocs.length ? (
+                <div className="rw-empty">
+                  本页没有该类待办{' '}
+                  <button className="rw-link" onClick={() => desk.filterCategory('')}>
+                    查看本页全部
+                  </button>
+                </div>
               ) : !tasks.length && !desk.docs.length ? (
                 <div className="rw-empty">
                   <CheckCircle2 size={22} />
@@ -667,14 +710,16 @@ export function RoleWorkbench({
                 </div>
               ) : (
                 <>
-                  {tasks.map((task) => (
+                  {visibleTasks.map((task) => (
                     <article key={task.key} className="rw-task">
                       <div className="rw-task-main">
                         <div className="rw-task-tags">
                           <span className="rw-tag">
-                            {task.kind === 'inspection'
-                              ? '巡检异常'
-                              : taskKindLabel(task.kind, profile)}
+                            {grouped
+                              ? groupOf(task)
+                              : task.kind === 'inspection'
+                                ? '巡检异常'
+                                : taskKindLabel(task.kind, profile)}
                           </span>
                           {task.overdue ? <span className="rw-tag rw-tag-danger">超期</span> : null}
                         </div>
@@ -695,7 +740,11 @@ export function RoleWorkbench({
                               : '待核对'
                             : taskStateLabel(task)}
                           <span className="rw-dot">·</span>
-                          {task.period} · {task.responsible || perspectiveRole}
+                          {task.period} ·{' '}
+                          {task.current_handler || task.responsible || perspectiveRole}
+                          {task.return_reason && (
+                            <strong className="rw-return"> · 退回原因 {task.return_reason}</strong>
+                          )}
                         </p>
                       </div>
                       <div className="rw-task-side">

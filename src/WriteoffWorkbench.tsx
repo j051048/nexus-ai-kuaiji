@@ -157,7 +157,9 @@ function proposalHint(proposal: WriteoffProposal) {
   return '';
 }
 
+import { pendingFile } from './bank-batch';
 export function WriteoffWorkbench({
+  batch,
   session,
   bookId,
   embedded = false,
@@ -170,6 +172,7 @@ export function WriteoffWorkbench({
   session: Session;
   bookId: string;
   embedded?: boolean;
+  batch?: { id: string; kind: string };
   onBack?: () => void;
   onBusyChange?: (busy: boolean) => void;
   onChanged?: () => void;
@@ -184,11 +187,12 @@ export function WriteoffWorkbench({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const entryTab = focusIssue?.line_id
-    ? 'statements'
-    : focusIssue?.receipt_id || !focusIssue
-      ? 'receipts'
-      : 'imports';
+  const entryTab =
+    batch?.kind === 'bank_statement' || focusIssue?.line_id
+      ? 'statements'
+      : focusIssue?.receipt_id || !focusIssue
+        ? 'receipts'
+        : 'imports';
   const [tab, setTab] = useState<Tab>(entryTab);
   const [focus, setFocus] = useState(!!focusIssue);
   const [order, setOrder] = useState<WriteoffOrder | null>(null);
@@ -738,14 +742,22 @@ export function WriteoffWorkbench({
   }
 
   const Wrapper = embedded ? 'div' : 'main';
-  const receipts = (overview?.receipts ?? []).filter(
-    (r) => !focus || r.id === focusIssue?.receipt_id,
-  );
+  const pending = batch ? pendingFile(overview, bookId, batch.id) : null;
+  const receipts =
+    pending?.receipts ??
+    (overview?.receipts ?? []).filter((r) => !focus || r.id === focusIssue?.receipt_id);
   const pairing = coverage(overview?.receipts ?? []);
-  const statementLines = (overview?.statement_lines ?? []).filter(
-    (r) => !focus || r.id === focusIssue?.line_id,
+  const statementLines =
+    pending?.lines ??
+    (overview?.statement_lines ?? []).filter((r) => !focus || r.id === focusIssue?.line_id);
+  const orders = (overview?.orders ?? []).filter(
+    (o) =>
+      !batch ||
+      overview?.receipts.some((r) => r.source_file_id === batch.id && r.id === o.receipt_id) ||
+      overview?.statement_lines.some(
+        (l) => l.source_file_id === batch.id && l.id === o.bank_line_id,
+      ),
   );
-  const orders = overview?.orders ?? [];
   const exceptions = overview?.exceptions ?? [];
   const files = (overview?.files ?? []).filter((f) => !focus || f.id === focusIssue?.file_id);
   const proposalByReceipt = new Map(proposals.map((item) => [item.receipt_id, item]));
@@ -769,6 +781,19 @@ export function WriteoffWorkbench({
             <p>回单、流水配对、银行分录关联、往来核销与凭证记账是四种独立事实，逐项留痕可追溯。</p>
           </div>
           <div className="writeoff-heading-actions">
+            {pending && (
+              <>
+                <strong>本批待核对 {pending.count} 笔</strong>
+                <button
+                  className="rw-btn"
+                  type="button"
+                  disabled={busy || orderLoading || suggesting}
+                  onClick={onBack}
+                >
+                  返回原批次
+                </button>
+              </>
+            )}
             <button
               type="button"
               className="button secondary small"
@@ -830,7 +855,7 @@ export function WriteoffWorkbench({
 
       {overview && !order && (
         <>
-          {overview.book_id === bookId && canEdit && (
+          {!batch && overview.book_id === bookId && canEdit && (
             <details open={proofOpen} onToggle={(e) => setProofOpen(e.currentTarget.open)}>
               <summary>代付核实与补证</summary>
               {proofOpen && (
@@ -873,38 +898,40 @@ export function WriteoffWorkbench({
                 {canReview ? ' · 复核' : ''}
               </strong>
             </div>
-            <div className="writeoff-scope-actions">
-              <button
-                type="button"
-                className="button secondary small"
-                disabled={busy || suggesting || !canEdit}
-                title={!canEdit ? '当前账号没有往来核销经办权限' : undefined}
-                onClick={() => void loadSuggestions()}
-              >
-                <Sparkles size={15} />
-                {suggesting ? '正在核对…' : '读取系统匹配建议'}
-              </button>
-              <button
-                type="button"
-                className="button secondary small"
-                disabled={busy || !canEdit || periodLocked}
-                title={!canEdit ? '当前账号没有往来核销经办权限' : undefined}
-                onClick={beginBlank}
-              >
-                <Plus size={15} />
-                手工新建核销单
-              </button>
-              <button
-                type="button"
-                className="button primary small"
-                disabled={importDisabled}
-                title={importHint}
-                onClick={() => void run(beginImport)}
-              >
-                <FileUp size={15} />
-                导入银行文件
-              </button>
-            </div>
+            {!batch && (
+              <div className="writeoff-scope-actions">
+                <button
+                  type="button"
+                  className="button secondary small"
+                  disabled={busy || suggesting || !canEdit}
+                  title={!canEdit ? '当前账号没有往来核销经办权限' : undefined}
+                  onClick={() => void loadSuggestions()}
+                >
+                  <Sparkles size={15} />
+                  {suggesting ? '正在核对…' : '读取系统匹配建议'}
+                </button>
+                <button
+                  type="button"
+                  className="button secondary small"
+                  disabled={busy || !canEdit || periodLocked}
+                  title={!canEdit ? '当前账号没有往来核销经办权限' : undefined}
+                  onClick={beginBlank}
+                >
+                  <Plus size={15} />
+                  手工新建核销单
+                </button>
+                <button
+                  type="button"
+                  className="button primary small"
+                  disabled={importDisabled}
+                  title={importHint}
+                  onClick={() => void run(beginImport)}
+                >
+                  <FileUp size={15} />
+                  导入银行文件
+                </button>
+              </div>
+            )}
           </section>
 
           {periodLocked && (
@@ -933,22 +960,30 @@ export function WriteoffWorkbench({
           )}
           <div className="writeoff-tabs" role="tablist" aria-label="核销工作区">
             {(
-              [
-                [
-                  'receipts',
-                  `回单 ${overview.counts.receipts_unmatched + overview.counts.receipts_ambiguous}/${overview.counts.receipts_total}`,
-                ],
-                [
-                  'statements',
-                  `银行流水 ${overview.counts.statements_unmatched}/${overview.counts.statements_total}`,
-                ],
-                ['orders', `核销单 ${overview.counts.orders}`],
-                [
-                  'exceptions',
-                  `异常池 ${overview.counts.exceptions_open}/${overview.counts.exceptions}`,
-                ],
-                ['imports', `导入记录 ${overview.files.length}`],
-              ] as [Tab, string][]
+              (pending
+                ? [
+                    [
+                      batch?.kind === 'bank_statement' ? 'statements' : 'receipts',
+                      '本批待核对 ' + pending.count,
+                    ],
+                    ['orders', '本批核销单 ' + orders.length],
+                  ]
+                : [
+                    [
+                      'receipts',
+                      `回单 ${overview.counts.receipts_unmatched + overview.counts.receipts_ambiguous}/${overview.counts.receipts_total}`,
+                    ],
+                    [
+                      'statements',
+                      `银行流水 ${overview.counts.statements_unmatched}/${overview.counts.statements_total}`,
+                    ],
+                    ['orders', `核销单 ${overview.counts.orders}`],
+                    [
+                      'exceptions',
+                      `异常池 ${overview.counts.exceptions_open}/${overview.counts.exceptions}`,
+                    ],
+                    ['imports', `导入记录 ${overview.files.length}`],
+                  ]) as [Tab, string][]
             ).map(([key, label]) => (
               <button
                 key={key}
@@ -976,12 +1011,17 @@ export function WriteoffWorkbench({
                   </p>
                 </div>
                 <span className="writeoff-muted">
-                  配对 {pairing.matched}/{pairing.total} 笔 · 收支绝对额{' '}
-                  {yuan(pairing.matchedCents)}/{yuan(pairing.cents)} 元
-                  {pairing.other > 0 && <> · 未解释 {pairing.other} 笔</>}
-                  <br />
-                  未处理 {overview.counts.receipts_unmatched} · 待人工判断{' '}
-                  {overview.counts.receipts_ambiguous} · 已匹配 {overview.counts.receipts_matched}
+                  {!pending && (
+                    <>
+                      配对 {pairing.matched}/{pairing.total} 笔 · 收支绝对额{' '}
+                      {yuan(pairing.matchedCents)}/{yuan(pairing.cents)} 元
+                      {pairing.other > 0 && <> · 未解释 {pairing.other} 笔</>}
+                      <br />
+                      未处理 {overview.counts.receipts_unmatched} · 待人工判断{' '}
+                      {overview.counts.receipts_ambiguous} · 已匹配{' '}
+                      {overview.counts.receipts_matched}
+                    </>
+                  )}
                 </span>
               </div>
               {receipts.length === 0 ? (
@@ -1218,8 +1258,12 @@ export function WriteoffWorkbench({
                   </p>
                 </div>
                 <span className="writeoff-muted">
-                  未匹配 {overview.counts.statements_unmatched} · 已匹配{' '}
-                  {overview.counts.statements_matched}
+                  {!pending && (
+                    <>
+                      未匹配 {overview.counts.statements_unmatched} · 已匹配{' '}
+                      {overview.counts.statements_matched}
+                    </>
+                  )}
                 </span>
               </div>
               {statementLines.length === 0 ? (
@@ -1670,7 +1714,7 @@ export function WriteoffWorkbench({
                   disabled={createForm.sourceType === 'statement_line'}
                   onChange={(event) => {
                     const lineId = event.target.value;
-                    const line = statementLines.find((item) => item.id === lineId);
+                    const line = createContext.statementLines.find((item) => item.id === lineId);
                     patchCreate({
                       bankLineId: lineId,
                       ...(line
@@ -1683,7 +1727,7 @@ export function WriteoffWorkbench({
                   }}
                 >
                   <option value="">不关联银行流水</option>
-                  {statementLines
+                  {createContext.statementLines
                     .filter(
                       (line) =>
                         line.status === 'unmatched' &&

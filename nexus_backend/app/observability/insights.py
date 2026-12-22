@@ -680,27 +680,28 @@ class FirmInsightsService:
                 "AND a.firm_id=b.firm_id WHERE a.user_id=? AND b.firm_id=? AND b.period=?",
                 (actor.user_id, actor.firm_id, period),
             ).fetchall()
-            allowed = []
-            for candidate in candidates:
-                bid = candidate["id"]
-                if bid in grants and self.access.book(conn, actor, bid)["permissions"]["review"]:
-                    allowed.append(bid)
+            scoped = [row["id"] for row in candidates if row["id"] in grants]
+            allowed = list(self.access.review_books(conn, actor, scoped))
             items, sources, materials, drafts, reviewed = [], {}, {}, {}, set()
             if allowed:
                 marks = ",".join("?" for _ in allowed)
                 inactive = inactive_source_sql(self.db.dialect)
-                active_drafts = (
-                    "FROM drafts d JOIN sources s ON s.book_id=d.book_id AND s.id=d.source_id "
-                    f"WHERE d.book_id=b.id AND NOT ({inactive})"
-                )
+                # Materialize only this request's scoped IDs. The PG disposition
+                # function also checks book authority; evaluate it once per source.
                 rows = conn.execute(
+                    "WITH active_sources AS MATERIALIZED ("
+                    "SELECT s.book_id,s.id FROM sources s "
+                    f"WHERE s.book_id IN ({marks}) AND NOT ({inactive})), "
+                    "totals AS (SELECT s.book_id,COUNT(DISTINCT s.id) AS sources, "
+                    "COUNT(d.id) AS total,COUNT(CASE WHEN d.status='draft' THEN d.id END) AS pending "
+                    "FROM active_sources s LEFT JOIN drafts d ON d.book_id=s.book_id "
+                    "AND d.source_id=s.id GROUP BY s.book_id) "
                     "SELECT b.id AS book_id,b.name AS book_name,b.company_id,c.name AS company_name,b.period,"
                     "COALESCE(p.status,'open') AS period_status, "
-                    f"(SELECT COUNT(*) FROM sources s WHERE s.book_id=b.id AND NOT ({inactive})) AS sources, "
+                    "COALESCE(t.sources,0) AS sources, "
                     "(SELECT COUNT(*) FROM material_requests r WHERE r.book_id=b.id AND r.firm_id=b.firm_id AND r.period=b.period AND r.required=1 "
                     "AND NOT EXISTS (SELECT 1 FROM material_request_actions a WHERE a.request_id=r.id AND a.state='accepted')) AS materials, "
-                    f"(SELECT COUNT(*) {active_drafts} AND d.status='draft') AS pending, "
-                    f"(SELECT COUNT(*) {active_drafts}) AS total, "
+                    "COALESCE(t.pending,0) AS pending,COALESCE(t.total,0) AS total, "
                     "(SELECT rr.status FROM report_runs rr WHERE rr.book_id=b.id AND rr.period=b.period "
                     "AND rr.status IN ('reviewed','published') ORDER BY rr.version DESC LIMIT 1) AS report_status, "
                     "sp.due_on,u.name AS lead_name "
@@ -709,12 +710,15 @@ class FirmInsightsService:
                     "LEFT JOIN service_plan_versions sp ON sp.book_id=b.id AND sp.firm_id=b.firm_id "
                     "AND sp.version=(SELECT MAX(version) FROM service_plan_versions v WHERE v.book_id=b.id) "
                     "LEFT JOIN users u ON u.id=sp.lead_user_id "
+                    "LEFT JOIN totals t ON t.book_id=b.id "
                     f"WHERE b.firm_id=? AND b.period=? AND b.id IN ({marks}) ORDER BY c.name,b.id",
-                    (actor.firm_id, period, *allowed),
+                    (*allowed, actor.firm_id, period, *allowed),
                 ).fetchall()
+                renewed = self.access.review_books(conn, actor, allowed)
+                if len(renewed) != len(allowed):
+                    raise AccountingError("复核权限已变化，请刷新后重新核对", 403)
                 for row in rows:
                     bid = row["book_id"]
-                    self.access.book(conn, actor, bid, "review")
                     sources[bid], materials[bid] = row["sources"], row["materials"]
                     drafts[bid] = dict(pending=row["pending"], total=row["total"], exported=0)
                     if row["report_status"]:

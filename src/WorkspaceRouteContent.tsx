@@ -55,9 +55,7 @@ const ClientMessages = lazy(() =>
 const FirmInbox = lazy(() =>
   import('./FirmInbox').then((module) => ({ default: module.FirmInbox })),
 );
-const FirmInsights = lazy(() =>
-  import('./FirmInsights').then((module) => ({ default: module.FirmInsights })),
-);
+const FirmInsights = lazy(() => import('./BoardRoute'));
 const FirmObservability = lazy(() =>
   import('./FirmObservability').then((module) => ({ default: module.FirmObservability })),
 );

@@ -3,7 +3,7 @@ import { pinPersona } from './n04-tax-fixtures';
 import { seedBookId, SEED_BOOK } from './seed-book';
 
 for (const width of [1366, 390]) {
-  test(width + ' 合同清单必须先修错再登记', async ({ page, request }, info) => {
+  test(width + ' 合同清单必须先修错再登记', async ({ page, request, browser }, info) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 768 });
     const id = await seedBookId(request);
     await pinPersona(page, 'accountant');
@@ -17,7 +17,8 @@ for (const width of [1366, 390]) {
       'true',
     );
 
-    await panel.getByRole('button', { name: '出管与已付清单' }).click();
+    await panel.getByRole('button', { name: /出管与已付清单/ }).click();
+    await panel.getByLabel('资料类别').selectOption('chuguan_contract');
     const csv =
       '合同编号,客户名称,合同名称,签订日期,开始日期,结束日期,合同金额,合同状态\nHT-' +
       width +
@@ -46,18 +47,34 @@ for (const width of [1366, 390]) {
     await preview.click();
     await submit.click();
     await expect(panel.getByText(/已登记 1 行/)).toBeVisible();
-    await panel.getByRole('button', { name: '核对应收来源' }).click();
-    const source = panel.getByRole('group', { name: '应收 YS-' + width });
-    await expect(source.getByText(/800.00/)).toBeVisible();
-    await source.getByRole('button', { name: '生成待核草稿' }).click();
-    await source.getByRole('button', { name: '打开收入确认单' }).click();
-    await expect(
-      page.getByText('应收 YS-' + width + ' · 合同 HT-' + width, { exact: true }).first(),
-    ).toBeVisible();
-    await page.screenshot({ path: info.outputPath('income.png'), fullPage: true });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      width,
-    );
+    await expect(panel.getByText(/应收已登记，请交核算会计核对收入。/)).toBeVisible();
+    await expect(panel.getByRole('button', { name: '核对应收来源' })).toHaveCount(0);
+    const registrar = await browser.newPage({
+      baseURL: new URL(page.url()).origin,
+      viewport: page.viewportSize()!,
+    });
+    try {
+      await pinPersona(registrar, 'desk-registrar');
+      await registrar.goto('/workspace/workbench?desk=import&book=' + id);
+      const work = registrar.getByRole('region', { name: '资料导入中心' });
+      await expect(work.getByLabel('办理账套')).toHaveValue(id);
+      await work.getByRole('button', { name: /出管与已付清单/ }).click();
+      await work.getByLabel('资料类别').selectOption('chuguan_receivable');
+      await work.getByRole('button', { name: '核对应收来源' }).click();
+      const source = work.getByRole('group', { name: '应收 YS-' + width });
+      await expect(source.getByText(/800.00/)).toBeVisible();
+      await source.getByRole('button', { name: '生成待核草稿' }).click();
+      await source.getByRole('button', { name: '打开收入确认单' }).click();
+      await expect(
+        registrar.getByText('应收 YS-' + width + ' · 合同 HT-' + width, { exact: true }).first(),
+      ).toBeVisible();
+      await registrar.screenshot({ path: info.outputPath('income.png'), fullPage: true });
+      expect(
+        await registrar.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+    } finally {
+      await registrar.context().close();
+    }
   });
 
   test(

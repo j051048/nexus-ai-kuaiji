@@ -1654,6 +1654,8 @@ export default function App() {
           ? prev
           : {
               ...prev,
+              taxReceipt:
+                prev?.bookId === book?.id && section === 'tax' ? prev?.taxReceipt : undefined,
               bookId: book?.id,
               companyId: book?.company_id,
               period: book?.period,

@@ -13,7 +13,7 @@ import {
   TrendingUp,
   Wallet,
 } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
+
 import { api, clearApiReadCache, errorMessage } from './api';
 import { Spinner } from './AppPrimitives';
 import { bookOptionLabel } from './desk-books';
@@ -198,132 +198,8 @@ const STAGE_COLORS = ['#246b4f', '#3c8568', '#68a48c', '#98c3b3', '#c1dad0', '#d
 import { FinanceBoard, emptyBoard, type BoardSelection } from './FinanceBoard';
 const EfficiencyWorkload = lazy(() => import('./EfficiencyWorkload'));
 
-let lastBoard:
-  | { scope: string; period: string; selection: BoardSelection; money: boolean; entry: string }
-  | undefined;
-
-// A history entry without a period in its URL may still represent a resolved month.
-// Only restore the selection, never carry amounts or permissions between visits.
-function useBoardPeriod(scope: string, initialPeriod?: string) {
-  const { key: entry } = useLocation();
-  const [period, setPeriod] = useState(
-    () =>
-      initialPeriod ||
-      (lastBoard?.scope === scope && lastBoard.entry === entry ? lastBoard.period : ''),
-  );
-  return { period, setPeriod, entry };
-}
-import { useScopedQuery } from './useScopedQuery';
-
-type BoardProps = {
-  initialCompanyId?: string;
-  onCompanyChange?: (id: string) => void;
-  session: Session;
-  initialPeriod?: string;
-  onPeriodChange?: (period: string) => void;
-  onOpenBook?: (id: string) => void;
-  restricted?: boolean;
-};
-export function FirmInsights(props: BoardProps) {
-  return props.restricted ? (
-    <ReviewProgress {...props} />
-  ) : (
-    <ManagementBoard key={props.session.scope_key} {...props} />
-  );
-}
-
-function ReviewProgress({
-  session,
-  initialPeriod,
-  initialCompanyId,
-  onCompanyChange,
-  onPeriodChange,
-}: BoardProps) {
-  const scope = 'review-progress:' + session.scope_key;
-  const { period, setPeriod, entry } = useBoardPeriod(scope, initialPeriod);
-  const [selection, select] = useState<BoardSelection>(
-    lastBoard?.scope === scope &&
-      lastBoard.period === period &&
-      (!initialCompanyId || lastBoard.selection.company === initialCompanyId)
-      ? lastBoard.selection
-      : { ...emptyBoard, company: initialCompanyId || '' },
-  );
-  const result = useScopedQuery(
-    async (signal) => {
-      let month = period;
-      if (!month) {
-        const work = await api<{ books: { period: string; permissions?: { review: boolean } }[] }>(
-          '/workbench',
-          session,
-          { signal, force: true },
-        );
-        month =
-          work.books
-            .filter((b) => b.permissions?.review)
-            .map((x) => x.period)
-            .sort()
-            .at(-1) ||
-          work.books
-            .map((x) => x.period)
-            .sort()
-            .at(-1) ||
-          new Date().toISOString().slice(0, 7);
-      }
-      return api<Pick<Insights, 'period' | 'generated_on' | 'close_matrix'>>(
-        '/firm/observability/review-progress?period=' + encodeURIComponent(month),
-        session,
-        { signal, force: true },
-      );
-    },
-    scope + ':' + period,
-  );
-  const data = result.data && (!period || result.data.period === period) ? result.data : null;
-  const current = period || data?.period || '';
-  return (
-    <main className="firm-insights" aria-label="数据看板">
-      <header className="firm-insights-head">
-        <div>
-          <h1>数据看板</h1>
-          <p>仅显示有审核权限的账套</p>
-        </div>
-        <div className="firm-insights-controls">
-          <input
-            type="month"
-            aria-label="会计期间"
-            value={current}
-            onChange={(e) => {
-              if (e.target.value) {
-                setPeriod(e.target.value);
-                select((old) => ({ ...old, row: '' }));
-                onPeriodChange?.(e.target.value);
-              }
-            }}
-          />
-          <button onClick={result.reload} disabled={result.loading}>
-            刷新
-          </button>
-        </div>
-      </header>
-      {result.error && <p role="alert">{result.error}</p>}
-      {result.loading && <p role="status">正在读取结账进度…</p>}
-      {data && (
-        <FinanceBoard
-          key={current}
-          data={{ ...data, trends: [] }}
-          money={false}
-          selection={selection}
-          change={(next) => {
-            if (selection.company !== next.company) onCompanyChange?.(next.company);
-            select(next);
-            lastBoard = { entry, scope, period: current, selection: next, money: false };
-          }}
-          onDetail={() => {}}
-        />
-      )}
-    </main>
-  );
-}
-function ManagementBoard({
+import { lastBoard, rememberBoard, useBoardPeriod, type BoardProps } from './board-session';
+export default function ManagementBoard({
   session,
   initialPeriod,
   initialCompanyId,
@@ -348,7 +224,7 @@ function ManagementBoard({
     }
     setSelection(next);
     setMoney(finance);
-    lastBoard = { entry, scope: session.scope_key, period, selection: next, money: finance };
+    rememberBoard({ entry, scope: session.scope_key, period, selection: next, money: finance });
   }
   const [ready, setReady] = useState(Boolean(initialPeriod));
   const [showWorkload, setShowWorkload] = useState(false);

@@ -167,6 +167,7 @@ interface PanelProps {
   canEdit: boolean;
   canReview: boolean;
   target?: TaxTarget;
+  initialReceipt?: string;
   openTax: OpenTax;
 }
 
@@ -1562,6 +1563,7 @@ function FundSourcePanel({
 }
 
 function FactsPanel({
+  initialReceipt,
   session,
   bookId,
   canReview,
@@ -1583,10 +1585,16 @@ function FactsPanel({
   } | null>(null);
   const facts = useTaxFacts(session, book, revision);
   useEffect(() => {
+    if (initialReceipt && facts.data && !facts.loading) {
+      const item = document.getElementById('tax-receipt-' + initialReceipt);
+      if (item) item.focus();
+      else setNotice('这笔回执已变化或不在当前期间，请返回待办刷新。');
+      return;
+    }
     if (target?.receiptType && facts.data && !facts.loading) {
       document.getElementById('verify-' + target.kind)?.scrollIntoView({ block: 'start' });
     }
-  }, [target, facts.loading, facts.data]);
+  }, [target, facts.loading, facts.data, initialReceipt]);
 
   const verifyReceipt = async (
     kind: TaxFactKind,
@@ -1834,7 +1842,12 @@ function FactsPanel({
                       </div>
                       <ul className="tw-list">
                         {kind.receipts.map((receipt) => (
-                          <li key={receipt.id} className="tw-row tw-row-block">
+                          <li
+                            key={receipt.id}
+                            id={'tax-receipt-' + receipt.id}
+                            tabIndex={-1}
+                            className="tw-row tw-row-block"
+                          >
                             <div className="tw-row-head">
                               <Tag tone={receipt.receipt_type === 'filing' ? 'ok' : 'pending'}>
                                 {receiptTypeLabels[receipt.receipt_type]}
@@ -1871,6 +1884,10 @@ function FactsPanel({
                               receipt.registered_by === session.user_id ? (
                               <span className="tw-action-note">
                                 本回执由你登记，请交另一位复核人核验。
+                              </span>
+                            ) : receipt.can_verify === false ? (
+                              <span className="tw-action-note">
+                                请由未参与登记的授权复核人核验。无人符合时暂停办理，请负责人调整分工。
                               </span>
                             ) : canReview ? (
                               <div className="tw-row">
@@ -2702,6 +2719,7 @@ function QaPanel({ session, bookId }: PanelProps) {
 }
 
 export function TaxWorkbench({
+  initialReceipt,
   session,
   books,
   bookId,
@@ -2709,6 +2727,7 @@ export function TaxWorkbench({
 }: {
   session: Session;
   books: Book[];
+  initialReceipt?: string;
   bookId: string;
   onBookChange: (bookId: string) => void;
 }) {
@@ -2721,7 +2740,7 @@ export function TaxWorkbench({
     book?.period,
   ]);
   const [view, setView] = useState<{ tab: TaxTab; scope: string; target?: TaxTarget }>({
-    tab: 'overview',
+    tab: initialReceipt ? 'facts' : 'overview',
     scope,
   });
   const tab = scope === view.scope ? view.tab : 'overview';
@@ -2819,7 +2838,12 @@ export function TaxWorkbench({
         ) : tab === 'receipts' ? (
           <ReceiptsPanel key={`receipts-${book.id}`} {...panelProps} />
         ) : tab === 'facts' ? (
-          <FactsPanel book={book} key={`facts-${book.id}`} {...panelProps} />
+          <FactsPanel
+            initialReceipt={initialReceipt}
+            book={book}
+            key={`facts-${book.id}`}
+            {...panelProps}
+          />
         ) : tab === 'variance' ? (
           <VariancePanel key={`variance-${book.id}`} {...panelProps} />
         ) : tab === 'policy' ? (

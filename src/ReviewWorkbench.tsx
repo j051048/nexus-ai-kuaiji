@@ -32,6 +32,20 @@ import type { Draft, Session } from './types';
 import './review.css';
 import './workbench-focus.css';
 
+function reviewQuery(
+  company: string,
+  bookFilter: string | undefined,
+  period: string,
+  offset: number,
+  template: string,
+  risk: string,
+) {
+  const query = new URLSearchParams({ limit: '20', offset: String(offset), template, risk });
+  if (company) query.set('company_id', company);
+  if (bookFilter) query.set('book_id', bookFilter);
+  if (period) query.set('period', period);
+  return query.toString();
+}
 export function ReviewWorkbench({
   session,
   onBusyChange,
@@ -150,10 +164,7 @@ export function ReviewWorkbench({
     async (signal?: AbortSignal) => {
       const started = ++epoch.current;
       setLoading(true);
-      const query = new URLSearchParams({ limit: '20', offset: String(offset), template, risk });
-      if (company) query.set('company_id', company);
-      if (bookFilter) query.set('book_id', bookFilter);
-      if (period) query.set('period', period);
+      const query = reviewQuery(company, bookFilter, period, offset, template, risk);
       try {
         const result = await api<ReviewList>(`/review/drafts?${query}`, session, { signal });
         if (!active.current || started !== epoch.current || signal?.aborted) return;
@@ -387,7 +398,13 @@ export function ReviewWorkbench({
   }
   const frozen = !!busy || !!preview || inlineBusy || restoring;
   function openInline(target: InlineReviewTarget) {
-    inlineQueue.current = [...(preview?.items ?? list?.items ?? [])];
+    const query = reviewQuery(company, bookFilter, period, offset, template, risk);
+    inlineQueue.current = (preview?.items ?? list?.items ?? []).map((item) => ({
+      book_id: item.book_id,
+      draft_id: item.draft_id,
+      expected_version: item.expected_version,
+      query,
+    }));
     if (onOpenInline) {
       setInlineBusy(true);
       onOpenInline(target, inlineQueue.current, draftChanged, () => setInlineBusy(false));
@@ -739,72 +756,79 @@ export function ReviewWorkbench({
                 </span>
                 <p>同一账套任何一张未通过，该账套整批不提交；其他账套分别返回结果。</p>
               </div>
-              {preview.items.map((item) => (
-                <article
-                  className={`batch-preview-draft ${item.ready ? '' : 'has-issues'}`}
-                  key={item.draft_id}
-                >
-                  <div>
-                    <span className={`badge ${item.ready ? 'approved' : 'draft'}`}>
-                      {item.ready ? '预览时检查通过' : '需人工处理'}
-                    </span>
-                    <strong>
-                      {item.company_name} · {item.period}
-                    </strong>
-                  </div>
-                  <h3>{item.description}</h3>
-                  <FormalEntries value={item.posting_preview} />
-                  <ReviewResponsibility
-                    value={item.review_responsibility}
-                    version={item.expected_version}
-                    userId={session.user_id}
-                  />
-                  <p>
-                    {item.book_name} · ¥{item.source_amount} · 草稿版本 {item.expected_version}
-                    {item.fact_version !== null && ` · 事实版本 ${item.fact_version}`}
-                  </p>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>科目</th>
-                        <th>借方</th>
-                        <th>贷方</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {item.lines.map((line, i) => (
-                        <tr key={i}>
-                          <td>
-                            {line.account_code}
-                            {Object.entries(line.auxiliary_values ?? {}).map(([key, value]) => (
-                              <small key={key}>{value}</small>
-                            ))}
-                          </td>
-                          <td>{line.debit}</td>
-                          <td>{line.credit}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <p className="batch-evidence-ref">证据：{item.evidence_ref || '尚未补充'}</p>
-                  {item.issues.length > 0 && (
-                    <ul className="batch-preview-issues">
-                      {item.issues.map((issue) => (
-                        <li key={issue}>{issue}</li>
-                      ))}
-                    </ul>
-                  )}
-                  <button
-                    type="button"
-                    className="text-button"
-                    disabled={!!busy}
-                    onClick={() => openInline(item)}
+              <div
+                className="review-check-list"
+                role="region"
+                aria-label="本批凭证明细"
+                tabIndex={0}
+              >
+                {preview.items.map((item) => (
+                  <article
+                    className={`batch-preview-draft ${item.ready ? '' : 'has-issues'}`}
+                    key={item.draft_id}
                   >
-                    打开原件与凭证
-                    <ArrowRight size={13} />
-                  </button>
-                </article>
-              ))}
+                    <div>
+                      <span className={`badge ${item.ready ? 'approved' : 'draft'}`}>
+                        {item.ready ? '预览时检查通过' : '需人工处理'}
+                      </span>
+                      <strong>
+                        {item.company_name} · {item.period}
+                      </strong>
+                    </div>
+                    <h3>{item.description}</h3>
+                    <FormalEntries value={item.posting_preview} />
+                    <ReviewResponsibility
+                      value={item.review_responsibility}
+                      version={item.expected_version}
+                      userId={session.user_id}
+                    />
+                    <p>
+                      {item.book_name} · ¥{item.source_amount} · 草稿版本 {item.expected_version}
+                      {item.fact_version !== null && ` · 事实版本 ${item.fact_version}`}
+                    </p>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>科目</th>
+                          <th>借方</th>
+                          <th>贷方</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {item.lines.map((line, i) => (
+                          <tr key={i}>
+                            <td>
+                              {line.account_code}
+                              {Object.entries(line.auxiliary_values ?? {}).map(([key, value]) => (
+                                <small key={key}>{value}</small>
+                              ))}
+                            </td>
+                            <td>{line.debit}</td>
+                            <td>{line.credit}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <p className="batch-evidence-ref">证据：{item.evidence_ref || '尚未补充'}</p>
+                    {item.issues.length > 0 && (
+                      <ul className="batch-preview-issues">
+                        {item.issues.map((issue) => (
+                          <li key={issue}>{issue}</li>
+                        ))}
+                      </ul>
+                    )}
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={!!busy}
+                      onClick={() => openInline(item)}
+                    >
+                      打开原件与凭证
+                      <ArrowRight size={13} />
+                    </button>
+                  </article>
+                ))}
+              </div>
               {receipt ? (
                 <section className="batch-review-receipt" aria-label="批量复核回执" role="status">
                   <h3>

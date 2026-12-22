@@ -32,10 +32,13 @@ for (const width of [1366, 390]) {
     const panel = page.getByRole('region', { name: '资料导入中心' });
     await panel.getByLabel('办理账套').selectOption(id);
     const nav = panel.getByRole('navigation', { name: '选择资料类型' });
-    await expect(nav.getByRole('button')).toHaveCount(6);
+    await expect(nav.getByRole('button')).toHaveCount(5);
     await nav.getByText('计提摊销底稿', { exact: true }).click();
     await expect(panel.getByText('月末底稿核对', { exact: true })).toBeVisible();
-    await nav.getByText('资产与仓储记录', { exact: true }).click();
+    await panel
+      .getByRole('navigation', { name: '后续办理' })
+      .getByText('资产与仓储记录', { exact: true })
+      .click();
     await expect(
       panel.getByText('在衡账登记资产卡片。库存请从仓库系统导出后按模板导入。'),
     ).toBeVisible();
@@ -44,6 +47,8 @@ for (const width of [1366, 390]) {
     await nav.getByText('泛微 OA', { exact: true }).click();
     await expect(panel.getByText(/待提供样表，审批单不能作为实付依据/)).toBeVisible();
     await nav.getByText('出管系统', { exact: true }).click();
+    await expect(panel.getByLabel('资料类别')).toHaveValue('');
+    await panel.getByLabel('资料类别').selectOption('chuguan_contract');
     const csv =
       '合同编号,客户名称,合同名称,签订日期,开始日期,结束日期,合同金额,合同状态\nHT-' +
       width +

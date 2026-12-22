@@ -480,6 +480,11 @@ export function CasePanel({
             )}
             {(task.permissions.manage || task.permissions.respond) && (
               <div className="case-command">
+                {task.permissions.manage && (
+                  <p>
+                    原始数据有误，请经办人回原系统更正后重新导入。缺附件或说明时退回补件，写明缺少的材料。例外事项须在原单另行申请审批。
+                  </p>
+                )}
                 <label>
                   处理操作
                   <select

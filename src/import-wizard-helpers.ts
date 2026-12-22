@@ -75,6 +75,11 @@ export function mappingError(mapping: ImportMapping, headers: string[]): string 
   return null;
 }
 
+export function uniqueProfile(profiles: ImportProfile[], headers: string[]) {
+  const options = profiles.filter((row) => compatibleProfile(row, headers));
+  return options.length === 1 ? options[0] : undefined;
+}
+
 export function compatibleProfile(profile: ImportProfile, headers: string[]): boolean {
   return (
     profile.headers.length === headers.length &&

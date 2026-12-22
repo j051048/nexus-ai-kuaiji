@@ -359,7 +359,9 @@ class WorkspaceService:
         events, ep = event_scope(actor)
         edits, bp = book_edit_scope(actor)
         firm_role, gates, _ = role_gates or self._task_gates(conn, actor)
-        reviews, rp, _ = self.review._review_scope(conn, actor, role=firm_role)
+        reviews, rp, _ = self.review._review_scope(
+            conn, actor, role=firm_role, ids=None if gates["review"] else []
+        )
         params = [*ep, *rp, *bp]
         ctes = f"""WITH visible_events AS (SELECT e.* FROM business_events e WHERE {events}),
           review_books AS ({reviews}),
@@ -896,7 +898,9 @@ class WorkspaceService:
         events, ep = event_scope(actor)
         edits, bp = book_edit_scope(actor)
         firm_role, gates, _ = role_gates or self._task_gates(conn, actor)
-        reviews, rp, _ = self.review._review_scope(conn, actor, role=firm_role)
+        reviews, rp, _ = self.review._review_scope(
+            conn, actor, role=firm_role, ids=None if gates["review"] else []
+        )
         case_scope, cp = self.cases._scope_sql(actor)
         params = [*ep, *rp, *bp, actor.firm_id, *cp]
         ctes = f"""WITH visible_events AS (SELECT e.* FROM business_events e WHERE {events}),
@@ -1403,6 +1407,12 @@ class WorkspaceService:
             from .desks import live_inspections
 
             extra, bindings = live_inspections(actor, perspective)
+            if perspective == "reviewer" and role_gates[0] == "reviewer":
+                from .desks import receipt_tasks
+
+                sql, ids = receipt_tasks(conn, self.access, actor, company_id, period, book_id)
+                extra += sql
+                bindings = [*bindings, *ids]
             query += ", desk_source AS (SELECT * FROM tasks UNION ALL " + extra + ")"
             params.extend(bindings)
             query += ", desk_tasks AS (SELECT * FROM desk_source WHERE " + scope + ") "

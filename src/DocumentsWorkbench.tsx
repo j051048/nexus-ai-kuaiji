@@ -3366,7 +3366,13 @@ export function DocumentsWorkbench({
           onBookChange={changeBook}
         />
       ) : section === 'tax' ? (
-        <TaxWorkbench session={session} books={books} bookId={bookId} onBookChange={changeBook} />
+        <TaxWorkbench
+          initialReceipt={entry?.bookId === bookId ? entry.taxReceipt : undefined}
+          session={session}
+          books={books}
+          bookId={bookId}
+          onBookChange={changeBook}
+        />
       ) : section === 'analytics' ? (
         <AnalyticsWorkbench
           session={session}

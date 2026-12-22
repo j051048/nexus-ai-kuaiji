@@ -41,6 +41,7 @@ def verify_settings(db, owner, cid, bid):
         assert "银行网银" in admin_settings.intake_advice(conn, owner, cid, "internal")
         assert "未连接" in admin_settings.intake_advice(conn, owner, cid, "file")
     options = connector.import_options(owner, bid)
+    assert options["can_check_income"] is True
     bank = next(t for t in options["templates"] if t["channel"] == "bank_statement")
     assert bank["operator"] == "D" and bank["version"] == 1 and "银行表头" in bank["headers"]
 
@@ -230,6 +231,7 @@ def verify_cashier(db, owner, cashier, cid, bid):
         owner, bid, cashier.user_id, role="funds_operator", reason="试导入银行来源"
     )
     opts = connector.import_options(cashier, bid)
+    assert opts["can_check_income"] is False
     assert {t["channel"] for t in opts["templates"]} == {
         "bank_receipt",
         "bank_statement",

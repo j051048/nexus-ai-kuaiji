@@ -14,18 +14,19 @@ for (const width of [1366, 390]) {
     await expect(scope.locator('option:checked')).toHaveText(target);
     await p.getByRole('button', { name: /出管与已付清单/ }).click();
     const choices = p.getByLabel('资料类别').locator('option');
-    await expect(choices).toHaveText(['出管实收', '出管付款']);
+    await expect(choices).toHaveText(['请选择资料类别', '出管实收', '出管付款']);
     await expect(p.getByRole('button', { name: '到核算岗核对收入确认单' })).toHaveCount(0, {
       timeout: 1500,
     });
     await p.getByRole('button', { name: /泛微 OA/ }).click();
-    await expect(choices).toHaveText(['已付清单', '审批结果']);
+    await expect(choices).toHaveText(['请选择资料类别', '已付清单', '审批结果']);
     await expect(p.getByText(/待提供样表，审批单不能作为实付依据/)).toBeVisible();
     await p.getByRole('button', { name: /银行网银/ }).click();
     await expect(p.getByLabel('选择银行文件')).toHaveCount(1);
     await p.getByRole('button', { name: '按单位模板导入' }).click();
     await expect(p.getByLabel('选择银行文件')).toHaveCount(0);
-    await expect(choices).toHaveText(['银行流水', '银行回单']);
+    await expect(choices).toHaveText(['请选择资料类别', '银行流水', '银行回单']);
+    await p.getByLabel('资料类别').selectOption('bank_statement');
     await p
       .getByLabel('粘贴 CSV 数据')
       .fill(

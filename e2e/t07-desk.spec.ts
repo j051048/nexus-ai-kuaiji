@@ -53,7 +53,10 @@ for (const width of [1366, 390]) {
     await selectedBook.selectOption(id);
     await expect(selectedBook).toHaveValue(id);
     const nav = panel.getByRole('navigation', { name: '选择资料类型' });
-    await nav.getByText('资产与仓储记录', { exact: true }).click();
+    await panel
+      .getByRole('navigation', { name: '后续办理' })
+      .getByText('资产与仓储记录', { exact: true })
+      .click();
     await panel.getByText('配件收发存核对', { exact: true }).click();
     const download = page.waitForEvent('download');
     await panel.getByText('下载收发存模板', { exact: true }).click();

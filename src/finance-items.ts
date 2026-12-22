@@ -18,6 +18,7 @@ export type FinanceItem = {
   aliases?: string;
   book: boolean;
   slot?: string;
+  legacySlot?: string;
 };
 type Row = [string, WorkspaceView, string?, string?, string?];
 const groups: Row[][] = [
@@ -107,9 +108,69 @@ const common: Row[] = [
   ['发票与税务', 'documents', 'tax'],
   ['电子档案', 'archive'],
 ];
+// Permanent identifiers and the original numeric links, independent of menu order.
+const targets: Record<string, [string, string]> = {
+  我的工作: ['home', '0-0'],
+  数据看板: ['board', '0-1'],
+  资料导入: ['collect', '0-2'],
+  本月进度: ['months', '0-3'],
+  'T+ 交接': ['tplus', '0-4'],
+  发票与税务: ['tax', '0-5'],
+  电子档案: ['archive', '0-6'],
+  会计科目: ['accounts', '1-0'],
+  辅助核算档案: ['auxiliaries', '1-1'],
+  凭证字: ['words', '1-2'],
+  科目映射: ['mappings', '1-3'],
+  存货档案: ['materials', '1-4'],
+  仓库档案: ['warehouses', '1-5'],
+  填制凭证: ['entry', '2-0'],
+  凭证管理: ['vouchers', '2-1'],
+  凭证审核: ['review', '2-2'],
+  常用凭证: ['recurring', '2-3'],
+  现金流量分配: ['cash', '2-4'],
+  期初余额: ['opening', '2-5'],
+  科目余额表: ['trial', '2-6'],
+  明细账: ['detail', '2-7'],
+  辅助余额表: ['aux', '2-8'],
+  期间损益结转: ['closing-transfer', '2-9'],
+  期末结账: ['close', '2-10'],
+  单据生凭证: ['generate', '2-11'],
+  凭证模板: ['templates', '2-12'],
+  收款单: ['receipts', '3-0'],
+  付款单: ['payments', '3-1'],
+  银行对账: ['reconcile', '3-2'],
+  收付款核销: ['settle', '3-3'],
+  资产类别: ['asset-types', '4-0'],
+  卡片管理: ['asset-cards', '4-1'],
+  资产变动: ['asset-change', '4-2'],
+  资产处置: ['asset-retire', '4-3'],
+  资产盘点: ['asset-inventory', '4-4'],
+  工作量录入: ['asset-usage', '4-5'],
+  计提折旧与摊销: ['asset-depreciation', '4-6'],
+  折旧统计表: ['asset-stats', '4-7'],
+  与总账对账: ['asset-reconcile', '4-8'],
+  存货期初: ['stock-opening', '5-0'],
+  其他入库单: ['stock-in', '5-1'],
+  其他出库单: ['stock-out', '5-2'],
+  调拨单: ['stock-transfer', '5-3'],
+  盘点单: ['stock-inventory', '5-4'],
+  出库成本核算: ['stock-cost', '5-5'],
+  存货期末处理: ['stock-close', '5-6'],
+  收发存汇总表: ['stock-summary', '5-7'],
+  存货与总账对账: ['stock-reconcile', '5-8'],
+  资产负债表: ['balance', '6-0'],
+  利润表: ['profit', '6-1'],
+  现金流量表: ['cashflow', '6-2'],
+  经营报表: ['analysis', '6-3'],
+  报表复核: ['report-review', '6-4'],
+  选项: ['preferences', '7-0'],
+  用户与权限: ['users', '7-1'],
+  自动处理记录: ['runs', '7-2'],
+  消息通知: ['messages', '7-3'],
+};
 export function financeItems(caps: Caps): FinanceItem[] {
   return [common, ...groups].flatMap((rows, i) =>
-    rows.flatMap(([name, view, panel, note, aliases], index) => {
+    rows.flatMap(([name, view, panel, note, aliases]) => {
       if (
         panel === 'access'
           ? !caps.access
@@ -122,7 +183,8 @@ export function financeItems(caps: Caps): FinanceItem[] {
         {
           name,
           unavailable: name === '工作量录入',
-          slot: i + '-' + index,
+          slot: targets[name][0],
+          legacySlot: targets[name][1],
           module: i === 0 ? '常用' : modules[i - 1].label,
           view,
           panel,

@@ -1,3 +1,4 @@
+import { returnKey } from './desk-continuity';
 import { useEffect, useState, useRef } from 'react';
 import { api, errorMessage } from './api';
 import type { Session } from './types';
@@ -8,7 +9,16 @@ import type { DocumentTodoListResponse } from './documents-types';
 export type DeskTask = WorkspaceTask | (Omit<WorkspaceTask, 'kind'> & { kind: 'inspection' });
 type DeskTasks = Omit<WorkspaceTasks, 'tasks'> & { tasks: DeskTask[]; review_count?: number };
 type Queue = WorkspaceBucket | 'documents';
-type Position = { queue: Queue; offset: number; query: string; key: string; y: number };
+type Position = {
+  category?: string;
+  queue: Queue;
+  offset: number;
+  query: string;
+  key: string;
+  following?: string[];
+  index?: number;
+  y: number;
+};
 const pageSize = 8;
 const empty: Position = { queue: 'action', offset: 0, query: '', key: '', y: 0 };
 const positions = new Map<string, Position>();
@@ -41,12 +51,23 @@ export function useDeskQueue(
     setSnapshot(undefined);
     setLoading(true);
     setError('');
-    setPosition((p) => ({ ...p, key: '', offset: 0, ...next }));
+    setPosition((p) => ({ ...p, category: '', key: '', offset: 0, ...next }));
     refresh();
   }
   function remember(key: string) {
     positions.clear();
-    positions.set(scope, { ...position, key, y: window.scrollY });
+    const keys = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('.role-workbench [data-desk-key]:enabled'),
+      (b) => b.dataset.deskKey!,
+    );
+    const index = Math.max(keys.indexOf(key), 0);
+    positions.set(scope, {
+      ...position,
+      key,
+      following: keys.slice(index + 1),
+      index,
+      y: window.scrollY,
+    });
   }
   useEffect(() => {
     if (!ready) return;
@@ -90,6 +111,8 @@ export function useDeskQueue(
       })
       .catch((cause) => {
         if (!controller.signal.aborted) {
+          restore.current = null;
+          positions.delete(scope);
           setError(errorMessage(cause));
           setLoading(false);
         }
@@ -108,6 +131,7 @@ export function useDeskQueue(
     queue,
     docTab,
     docsEnabled,
+    scope,
     tick,
   ]);
   useEffect(() => {
@@ -115,20 +139,29 @@ export function useDeskQueue(
     const pending = restore.current;
     const frame = requestAnimationFrame(() => {
       const actions = Array.from(
-        document.querySelectorAll<HTMLButtonElement>('.role-workbench [data-desk-key]'),
+        document.querySelectorAll<HTMLButtonElement>('.role-workbench [data-desk-key]:enabled'),
+      );
+      const next = returnKey(
+        actions.map((b) => b.dataset.deskKey!),
+        pending.key,
+        pending.following ?? [],
+        pending.index ?? 0,
       );
       const target =
         pending.key === 'exception-pool'
           ? document.querySelector<HTMLButtonElement>(
               '.role-workbench [data-pool-link="exception-pool"]',
             )
-          : actions.find((b) => b.dataset.deskKey === pending.key);
+          : actions.find((b) => b.dataset.deskKey === next);
       (
         target ??
         actions[0] ??
         document.querySelector<HTMLButtonElement>('.role-workbench .desk-primary')
-      )?.focus({ preventScroll: !!target });
-      if (target) window.scrollTo(0, pending.y);
+      )?.focus({ preventScroll: !!target && pending.key === next });
+      if (target && next === pending.key) {
+        window.scrollTo(0, pending.y);
+        target.scrollIntoView({ block: 'nearest' });
+      }
       restore.current = null;
       positions.delete(scope);
     });
@@ -136,6 +169,8 @@ export function useDeskQueue(
   }, [snapshot, scope]);
   const total = docTab ? snapshot?.docs?.total : snapshot?.tasks.pagination.total;
   return {
+    category: position.category ?? '',
+    filterCategory: (category: string) => setPosition((p) => ({ ...p, category })),
     queue,
     offset,
     total,

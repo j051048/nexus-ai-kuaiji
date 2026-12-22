@@ -25,6 +25,7 @@ import {
   IMPORT_TEMPLATE,
   changeAmountMode,
   compatibleProfile,
+  uniqueProfile,
   confirmedStatementReceipt,
   mappingError,
   mappingFields,
@@ -52,6 +53,7 @@ export default function ChineseImportWizard({
   const [profiles, setProfiles] = useState<ImportProfile[]>([]);
   const [namespace, setNamespace] = useState('bank-statement');
   const [bank, setBank] = useState('');
+  const [automatic, setAutomatic] = useState('');
   const [mapping, setMapping] = useState<ImportMapping>({
     columns: {},
     date_format: 'ymd',
@@ -127,6 +129,19 @@ export default function ChineseImportWizard({
     setFile(value);
     setPreview(null);
     setConfirmed(false);
+    const match = uniqueProfile(profiles, value.headers);
+    if (automatic) {
+      setAutomatic('');
+      setBank('');
+      setNamespace('bank-statement');
+    }
+    if (match && (automatic || (!bank.trim() && namespace === 'bank-statement'))) {
+      setAutomatic(match.id);
+      setMapping(match.mapping);
+      setNamespace(match.namespace);
+      setBank(match.bank_account);
+      return;
+    }
     const mode =
       value.suggested_columns.income !== undefined && value.suggested_columns.expense !== undefined
         ? 'split'
@@ -172,6 +187,7 @@ export default function ChineseImportWizard({
   function chooseProfile(id: string) {
     const profile = profiles.find((value) => value.id === id);
     if (!profile) return;
+    setAutomatic('');
     setNamespace(profile.namespace);
     setBank(profile.bank_account);
     setPreview(null);
@@ -379,6 +395,9 @@ export default function ChineseImportWizard({
               <div className="import-wizard-scope">
                 <h3>固定来源与银行账号</h3>
                 <p>同一个银行账号每次使用相同标识，交易号才能持续防重。</p>
+                {automatic && (
+                  <p role="status">已按唯一相同表头预填银行格式，请确认本方账号和金额方向。</p>
+                )}
                 {profiles.length > 0 && (
                   <label>
                     使用保存的格式
@@ -406,6 +425,7 @@ export default function ChineseImportWizard({
                       maxLength={100}
                       disabled={busy}
                       onChange={(event) => {
+                        setAutomatic('');
                         setNamespace(event.target.value);
                         setPreview(null);
                       }}
@@ -420,6 +440,7 @@ export default function ChineseImportWizard({
                       maxLength={100}
                       disabled={busy}
                       onChange={(event) => {
+                        setAutomatic('');
                         setBank(event.target.value);
                         setPreview(null);
                       }}

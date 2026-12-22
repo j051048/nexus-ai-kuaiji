@@ -24,6 +24,7 @@ for (const width of [1366, 390]) {
     const started = await first;
     expect(started.status()).toBe(200);
     expect(started.request().postDataJSON()).toMatchObject({ book_id: book, sequence: 0 });
+    await area.getByLabel('资料类别').selectOption('bank_statement');
     const secret = '不应进入工时内容';
     const flush = capture('bank');
     await area.getByLabel('粘贴 CSV 数据').fill(secret);

@@ -106,6 +106,11 @@ const run = async (fn) => {
             p.testHeaders = { Authorization: h.authorization, 'X-Firm-Id': h['x-firm-id'] };
         });
       }
+      const start = Date.now();
+      p.on('requestfailed', (r) => {
+        if (new URL(r.url()).pathname.endsWith('/review-progress'))
+          console.log('progress read interrupted', k, w, Date.now() - start);
+      });
       await p.goto(path);
       await p.getByLabel('工作邮箱', { exact: true }).fill(accounts[k].email);
       await p.getByLabel('密码', { exact: true }).fill(accounts[k].password);
@@ -116,7 +121,7 @@ const run = async (fn) => {
       const desk = p.getByLabel('工作岗位', { exact: true });
       await expect(desk.locator('option:checked')).toHaveText(duty);
       await expect(p.getByLabel('切换验证身份')).toHaveCount(0);
-      console.log('signed in', k, w, duty);
+      console.log('signed in', k, w, duty, Date.now() - start, 'ms');
       return p;
     }
     await fn({ open, url, books, live, expect, info, out });
@@ -405,8 +410,10 @@ run(async ({ open, url, books, live, expect, info, out }) => {
   };
   const board = async (w) => {
     const p = await open('E', w, url('insights', live[1]));
+    const started = Date.now();
     const scope = p.getByLabel('筛选单位');
     await expect(scope).toHaveValue(live[1].company_id, { timeout: 12000 });
+    console.log('board ready after sign-in', w, Date.now() - started, 'ms');
     await expect(p.locator('.finance-board')).toContainText('50');
     const month = p.locator('main input[type=month]').last();
     for (const period of ['2026-12', '2026-11']) {

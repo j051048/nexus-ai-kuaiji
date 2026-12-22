@@ -39,6 +39,7 @@ export interface TaxFactStage {
 }
 
 export interface TaxFactReceipt {
+  can_verify?: boolean;
   id: string;
   created_by: string;
   registered_by?: string | null;
@@ -169,7 +170,10 @@ export function TaxStageAction({
           return <span className="tw-action-note">请先登记{payment ? '缴款' : '申报'}回执</span>;
         if (
           rows.every(
-            (row) => row.created_by === session.user_id || row.registered_by === session.user_id,
+            (row) =>
+              row.can_verify === false ||
+              row.created_by === session.user_id ||
+              row.registered_by === session.user_id,
           )
         )
           return <span className="tw-action-note">请交另一位复核人核验</span>;

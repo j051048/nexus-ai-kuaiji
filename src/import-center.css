@@ -119,7 +119,7 @@
   opacity: 0;
   cursor: pointer;
 }
-.fic-grid :is(p, small, .fic-actions span, .fic-drop span, details) {
+.fic-grid :is(p, small, .fic-actions > span, .fic-drop span, details) {
   color: #506980;
   font-size: 13px;
 }
@@ -265,4 +265,13 @@
   .fic-sources button {
     min-height: 38px;
   }
+}
+
+.fic .fic-actions .rw-action span {
+  color: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.fic .fic-actions .rw-action {
+  min-height: 44px;
 }

@@ -136,6 +136,48 @@ def task_scope(conn, actor, role, desk, company_id, period, book_id=None):
     return " AND ".join(clauses) or "1=1", params
 
 
+def receipt_tasks(conn, access, actor, company, period, book):
+    """Only feed receipts the actor may independently verify into this desk."""
+    from ..accounting.staffing_actions import pending_tax_receipts
+    from ..tax_workbench.facts import roster_verifier
+
+    filters = ["r.firm_id=?"]
+    args = [actor.firm_id]
+    for key, value in (("company_id", company), ("period", period), ("book_id", book)):
+        if value:
+            filters.append("r." + key + "=?")
+            args.append(value)
+    ids = [
+        x["book_id"]
+        for x in conn.execute(
+            "SELECT DISTINCT r.book_id FROM tax_filing_receipts r JOIN effective_book_access a ON a.book_id=r.book_id "
+            "AND a.firm_id=r.firm_id AND a.user_id=? AND a.role='reviewer' WHERE "
+            + " AND ".join(filters),
+            [actor.user_id, *args],
+        ).fetchall()
+    ]
+    refs = []
+    for current in access.review_books(conn, actor, ids, allow_delegation=False).values():
+        if current["period_status"] != "open" or not roster_verifier(conn, current, actor):
+            continue
+        refs.extend(
+            row["id"]
+            for row, excluded, stale in pending_tax_receipts(conn, current)
+            if not stale and actor.user_id not in excluded
+        )
+    if not refs:
+        return "", []
+    return (
+        """ UNION ALL SELECT 'inspection',r.id,r.company_id,r.book_id,NULL,NULL,NULL,
+        CASE WHEN r.receipt_type='filing' THEN '申报回执核验' ELSE '缴款回执核验' END,
+        'tax_receipt',2,NULL,CAST(r.created_at AS TEXT),'action','核验回执','财务主管',NULL
+        FROM tax_filing_receipts r WHERE r.firm_id=? AND r.id IN ("""
+        + ",".join("?" for _ in refs)
+        + ")",
+        [actor.firm_id, *refs],
+    )
+
+
 def live_inspections(actor, desk):
     """Include live findings before counts and pagination in both query paths.
 

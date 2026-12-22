@@ -34,10 +34,13 @@ class AgentWorkspaceService:
         # History needs an explicit project grant intersected with current book
         # authority; owning a firm alone does not authorize historical archives.
         book_sql, book_params = self.accounting._summary_scope(actor)
-        # The review projection already resolves the active user and current
-        # firm membership. Share that request-local result instead of asking
-        # for the same grants again before constructing the other branches.
-        reviews, review_params, role = self.workspace.review._review_scope(conn, actor)
+        # Only the SQLite manager branch consults review_books. Other actors
+        # and PostgreSQL (migration_allowed) need no book-by-book grant lookup.
+        role = self.access.firm_role(conn, actor)
+        check_reviews = not self.db.is_postgres and role in {"owner", "admin"}
+        reviews, review_params, _ = self.workspace.review._review_scope(
+            conn, actor, role=role, ids=None if check_reviews else []
+        )
         if role not in {"owner", "admin"}:
             book_sql += (
                 " AND a.role IS NOT NULL AND (?=1 OR cm.role IN ('owner','admin','finance'))"

@@ -82,7 +82,7 @@ def test_tax_registration_and_receipt_both_excluded_postgres(business_case):
     decision = dict(
         book_id=c.book, receipt_id=rid, decision="verified", confirmed=True, note="独立核验"
     )
-    for actor in (reserve, c.reviewer, tax):
+    for actor in (reserve, c.reviewer, tax, c.owner):
         with pytest.raises(AccountingError) as denied:
             wb.verify_receipt(actor, decision)
         assert denied.value.status == 403
@@ -90,5 +90,23 @@ def test_tax_registration_and_receipt_both_excluded_postgres(business_case):
     eligible = _actions(c.db, c.owner, c.book)[rid]["candidates"]
     assert [u["user_id"] for u in eligible] == [other.user_id]
     assert not _actions(c.db, c.owner, c.book, other.user_id)[rid]["candidates"]
+    from app.accounting.service import AccountingService
+    from app.business.service import BusinessService
+    from test_stage12_workspace import workspace
+    from types import SimpleNamespace
+
+    desk = workspace(
+        SimpleNamespace(db=c.db, ledger=AccountingService(c.db), service=BusinessService(c.db))
+    )
+
+    def pending(actor):
+        return [
+            r["ref"]
+            for r in desk.list(actor, book_id=c.book, perspective="reviewer", q="回执核验")["tasks"]
+        ]
+
+    assert pending(c.reviewer) == []
+    assert pending(other) == [rid]
     wb.verify_receipt(other, decision)
+    assert pending(other) == []
     assert rid not in _actions(c.db, c.owner, c.book)

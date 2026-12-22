@@ -444,3 +444,13 @@
   font-size: var(--font-size-xs);
   color: var(--text-muted);
 }
+
+.batch-review-preview .review-check-list {
+  max-height: min(48vh, 560px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.batch-review-preview .batch-review-confirm {
+  padding: 12px 18px;
+  background: var(--surface);
+}

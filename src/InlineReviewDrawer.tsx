@@ -13,6 +13,8 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
+import { acceptedApproval, canUseKey, nextAvailable } from './desk-continuity';
+import type { ReviewList } from './review-types';
 import { api, apiBlob, ApiError, errorMessage } from './api';
 import { formatMoney, moneyToCents } from './csv';
 import { MoneyCell } from './MoneyCell';
@@ -51,6 +53,8 @@ import './review-focus.css';
 export interface InlineReviewTarget {
   book_id: string;
   draft_id: string;
+  expected_version?: number;
+  query?: string;
 }
 interface BankOriginal {
   file_id: string;
@@ -144,6 +148,8 @@ export function InlineReviewDrawer({
     : null;
   const canRecheckEntry =
     !!draft &&
+    !busy &&
+    !error &&
     !draft.source_inactive &&
     !!detail?.book.permissions.review &&
     detail.book.period_status === 'open' &&
@@ -510,6 +516,8 @@ export function InlineReviewDrawer({
         },
       );
       if (!active.current || target !== scopeRef.current || generation !== epoch.current) return;
+      if (action === 'approve' && !acceptedApproval(draft, value))
+        throw new Error('审核回执与当前凭证或版本不一致。');
       setDraft(value);
       setDescription(value.description);
       setLines(structuredClone(value.lines));
@@ -525,11 +533,46 @@ export function InlineReviewDrawer({
       );
       onChanged?.(bookId, value);
       if (continueTo === 'close') onClose();
-      else if (continueTo) onNavigate?.(continueTo.book_id, continueTo.draft_id);
+      else if (continueTo && action === 'approve' && position >= 0) {
+        const query =
+          queue[position].query ?? new URLSearchParams({ limit: '20', book_id: bookId }).toString();
+        try {
+          const updated = await api<ReviewList>('/review/drafts?' + query, session, {
+            force: true,
+          });
+          if (!active.current || target !== scopeRef.current || generation !== epoch.current)
+            return;
+          const next = nextAvailable(queue.slice(position + 1), updated.items);
+          if (next) onNavigate?.(next.book_id, next.draft_id);
+          else setNotice('本张已审核，原队列中没有可继续的同版本待办。请返回列表刷新。');
+        } catch (failure) {
+          if (!active.current || target !== scopeRef.current || generation !== epoch.current)
+            return;
+          if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) {
+            clearReviewSession();
+            onClose();
+            return;
+          }
+          setNotice('本张已审核，下一笔待办读取失败，请返回列表刷新。');
+        }
+      } else if (continueTo) onNavigate?.(continueTo.book_id, continueTo.draft_id);
     } catch (failure) {
       if (active.current && target === scopeRef.current && generation === epoch.current) {
+        if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) {
+          clearReviewSession();
+          setDetail(null);
+          setDraft(null);
+          setAttachments([]);
+          setBankOriginals([]);
+          setEvidenceFocus(undefined);
+        }
         setError(
-          `${errorMessage(failure)}${failure instanceof ApiError && failure.status === 409 ? ' 请重新读取当前版本，再核对后提交。' : ''}`,
+          errorMessage(failure) +
+            (failure instanceof ApiError && failure.status === 409
+              ? ' 请重新读取当前版本，再核对后提交。'
+              : action === 'approve'
+                ? ' 审核结果未确认，请重新读取核对，勿重复提交。'
+                : ''),
         );
         setAcknowledged(false);
       }
@@ -542,6 +585,7 @@ export function InlineReviewDrawer({
   }
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
+      if (!canUseKey(event)) return;
       if (document.querySelector('dialog[open]')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
@@ -606,7 +650,8 @@ export function InlineReviewDrawer({
       if (
         event.key.toLowerCase() === 'c' &&
         !event.shiftKey &&
-        !readonly &&
+        detail?.book.permissions.review &&
+        draft?.status === 'draft' &&
         !dirty &&
         !evidenceError &&
         !error

@@ -163,7 +163,14 @@ describe('E1/E4 税务工作台挂载与渲染', () => {
     const source = readFileSync(new URL('./DocumentsWorkbench.tsx', import.meta.url), 'utf8');
     expect(source).toContain("import { TaxWorkbench } from './TaxWorkbench'");
     expect(source).toContain("section === 'tax'");
-    expect(source).toContain('<TaxWorkbench session={session} books={books} bookId={bookId}');
+    const mounted = source.match(/<TaxWorkbench\s+([\s\S]*?)\/>/)?.[1] ?? '';
+    for (const prop of [
+      'session={session}',
+      'books={books}',
+      'bookId={bookId}',
+      'initialReceipt={entry?.bookId === bookId ? entry.taxReceipt : undefined}',
+    ])
+      expect(mounted).toContain(prop);
   });
 
   it('静态渲染包含分区入口、边界声明与只读提示，不出现 undefined', () => {

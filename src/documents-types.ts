@@ -28,6 +28,7 @@ export type DocumentChainType = DocumentType | 'arrears_settlement' | 'payment_l
 
 /** A navigation request from a monthly workflow entry (e.g. the close cockpit). */
 export type DocumentsJumpTarget = {
+  taxReceipt?: string;
   section?: string;
   documentId?: string;
   version?: string;

@@ -211,7 +211,7 @@ export function workspaceRouteUrl(
         query.set('action', 'closing');
     }
     const item = previous.get('item');
-    if (item && /^[0-7]-[0-9]{1,2}$/.test(item)) query.set('item', item);
+    if (item && /^(?:[0-7]-[0-9]{1,2}|[a-z][a-z-]{0,32})$/.test(item)) query.set('item', item);
   }
   // A pending-source link is exact, not permission. Keep even invalid explicit
   // values for the source panel to reject; never silently open a newer item.

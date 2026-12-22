@@ -255,8 +255,8 @@ export default function PeriodRegister(props: Props) {
     typeof window === 'undefined' ? null : new URLSearchParams(location.search).get('item');
   const direct =
     props.mode === 'stock'
-      ? item?.startsWith('5-') === true
-      : item?.startsWith('4-') === true && item !== '4-6';
+      ? !!item && /^(5-|stock-)/.test(item)
+      : !!item && /^(4-|asset-)/.test(item) && !['4-6', 'asset-depreciation'].includes(item);
   const [open, set] = useState(direct);
   useEffect(() => {
     if (direct) set(true);

@@ -45,7 +45,9 @@ export function FinanceRail({
       (o) =>
         o.view === view &&
         (o.panel ?? '') === (params.get('desk') ?? '') &&
-        (!params.get('item') || params.get('item') === o.slot),
+        (!params.get('item') ||
+          params.get('item') === o.slot ||
+          params.get('item') === o.legacySlot),
     ) ?? options.find((o) => o.view === view && ['accounting', 'review', 'catalog'].includes(view));
   const mount = document.getElementById('finance-open-pages');
   const [section, choose] = useState(active && active.module !== '常用' ? active.module : '总账');
@@ -89,7 +91,7 @@ export function FinanceRail({
   const tabs =
     recent.scope === scope
       ? recent.slots
-          .map((id) => options.find((o) => o.slot === id))
+          .map((id) => options.find((o) => o.slot === id || o.legacySlot === id))
           .filter((x): x is FinanceItem => !!x)
       : [];
   useEffect(() => {
@@ -131,7 +133,9 @@ export function FinanceRail({
   }
   useEffect(() => {
     if (state.request && !locked) {
-      const target = options.find((i) => i.slot === state.request?.slot);
+      const target = options.find(
+        (i) => i.slot === state.request?.slot || i.legacySlot === state.request?.slot,
+      );
       state.clear();
       if (target) enter(target);
       return;

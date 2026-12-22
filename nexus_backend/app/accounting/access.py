@@ -83,8 +83,31 @@ class AccessControl:
         return {key: row[key] for key in row.keys() if not key.startswith("_access_")}
 
     def book(self, conn, actor: Actor, book_id, capability="read", *, allow_delegation=True):
+        book = self._access_rows(conn, actor, [book_id]).fetchone()
+        return self._evaluate_book(book, capability, allow_delegation)
+
+    def review_books(self, conn, actor, ids=None, *, allow_delegation=True):
+        """Evaluate live grants together before pagination without per-row round trips."""
+        if ids is not None and not ids:
+            return {}
+        result = {}
+        for row in self._access_rows(conn, actor, ids).fetchall():
+            if not row["id"]:
+                continue
+            try:
+                item = self._evaluate_book(row, "read", allow_delegation, tag=False)
+            except AccountingError as denied:
+                if denied.status != 404:
+                    raise
+                continue
+            if item["permissions"]["review"]:
+                result[item["id"]] = item
+        return result
+
+    def _access_rows(self, conn, actor, ids):
         now = _now()
-        book = conn.execute(
+        predicate = "b.id IN (" + ",".join("?" for _ in ids) + ") AND " if ids else ""
+        return conn.execute(
             "SELECT b.*,m.role AS _access_firm_role,a.role AS _access_book_role,"
             "cm.role AS _access_company_role,"
             "frc.management_review_separation AS _access_separation,"
@@ -135,15 +158,17 @@ class AccessControl:
             "LEFT JOIN (SELECT b.*,c.name AS company_name,p.status AS period_status FROM books b "
             "JOIN companies c ON c.id=b.company_id JOIN firm_clients fc ON fc.company_id=b.company_id AND fc.firm_id=b.firm_id "
             "JOIN periods p ON p.book_id=b.id AND p.period=b.period "
-            "WHERE b.id=? AND b.firm_id=? AND fc.status='active' AND c.status='active') b ON 1=1 "
+            f"WHERE {predicate}b.firm_id=? AND fc.status='active' AND c.status='active') b ON 1=1 "
             "LEFT JOIN effective_book_access a ON a.book_id=b.id AND a.firm_id=b.firm_id AND a.user_id=u.id "
             "LEFT JOIN company_memberships cm ON cm.company_id=b.company_id AND cm.user_id=u.id "
             "LEFT JOIN book_review_delegations rd ON rd.firm_id=b.firm_id AND rd.book_id=b.id "
             "AND rd.to_user_id=u.id AND rd.status='active' AND rd.starts_at<=? AND rd.ends_at>? "
             "AND COALESCE(frc.management_review_separation,FALSE)=FALSE "
             "WHERE u.id=? AND u.active=1",
-            (actor.firm_id, actor.firm_id, book_id, actor.firm_id, now, now, actor.user_id),
-        ).fetchone()
+            (actor.firm_id, actor.firm_id, *(ids or []), actor.firm_id, now, now, actor.user_id),
+        )
+
+    def _evaluate_book(self, book, capability, allow_delegation, *, tag=True):
         if not book:
             raise AccountingError("账号未激活或已停用", 403)
         if not book["id"]:
@@ -246,7 +271,8 @@ class AccessControl:
                     "当前账号没有该账套的付款审批权限，请先取得资金岗位或显式资金授权", 403
                 )
             raise AccountingError("当前账号没有该账套的编辑、复核或管理权限", 403)
-        tag_authorized_company(book["company_id"])
+        if tag:
+            tag_authorized_company(book["company_id"])
         return {
             **{key: book[key] for key in book.keys() if not key.startswith("_access_")},
             "permissions": {k: v for k, v in permissions.items() if k != "read"},

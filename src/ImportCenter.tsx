@@ -1,3 +1,5 @@
+import { pendingFile } from './bank-batch';
+import type { WriteoffOverview } from './writeoff-types';
 import { bankFile } from './bank-file';
 import { ImportReview } from './ImportReview';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
@@ -116,11 +118,23 @@ export default function ImportCenter(props: Props) {
   const [error, setError] = useState('');
   const { stockBook, initialBook } = props;
   const requested = stockBook || initialBook;
-  const [tab, setTab] = useState(stockBook ? 8 : props.receipts ? 4 : 0);
+  const [batch, setBatch] = useState<{ id: string; scope: string; offset: number; kind: string }>();
+  const scope = JSON.stringify([session.scope_key, active]);
+  const currentBatch = batch?.scope === scope ? batch : undefined;
+  const openFile = (id: string, kind: string, offset = 0) => {
+    setBatch({ id, kind, scope, offset });
+    selectTab(4);
+  };
+  function setTab(i: number) {
+    setBatch(undefined);
+    selectTab(i);
+  }
+  const [tab, selectTab] = useState(stockBook ? 8 : props.receipts ? 4 : 0);
   const [loaded, setLoaded] = useState(false);
   const book = books.find((b) => b.id === active);
   useEffect(() => {
     const controller = new AbortController();
+    setBatch(undefined);
     setBooks([]);
     setActive('');
     setLoaded(false);
@@ -182,20 +196,22 @@ export default function ImportCenter(props: Props) {
       {book && (
         <>
           <nav aria-label="选择资料类型">
-            {sourceMenu.map(({ title: v, tab: i, hint }) => (
-              <button
-                key={v}
-                aria-label={v + ' · ' + hint}
-                disabled={busy}
-                aria-pressed={i === tab}
-                onClick={() => setTab(i)}
-              >
-                <span>{v}</span>
-              </button>
-            ))}
+            {sourceMenu
+              .filter((s) => s.id !== 'register')
+              .map(({ title: v, tab: i, hint }) => (
+                <button
+                  key={v}
+                  aria-label={v + ' · ' + hint}
+                  disabled={busy}
+                  aria-pressed={i === tab}
+                  onClick={() => setTab(i)}
+                >
+                  <span>{v}</span>
+                </button>
+              ))}
           </nav>
           <nav aria-label="后续办理">
-            {[9, 4, 2, 10, 5]
+            {[9, 4, 2, 10, 5, 8]
               .map((i) => tabs[i])
               .map((v) => ({ v, i: tabs.indexOf(v) }))
               .map(({ v, i }) => (
@@ -221,7 +237,14 @@ export default function ImportCenter(props: Props) {
             >
               {tab === 10 && <SheetCheck session={session} book={book} onBusy={block} />}
               {tab === 9 && (
-                <History book={book} session={session} onOpen={onDeskOpen} onSource={setTab} />
+                <History
+                  onFile={openFile}
+                  resume={currentBatch}
+                  book={book}
+                  session={session}
+                  onOpen={onDeskOpen}
+                  onSource={setTab}
+                />
               )}
               {(tab === 7 || tab === 8) && (
                 <section className="fic-form">
@@ -268,6 +291,7 @@ export default function ImportCenter(props: Props) {
                   busy={busy}
                   bank={tab === 0}
                   bankTask={tab === 0 && book.id === initialBook ? props.bankTask : undefined}
+                  onFile={openFile}
                   onNext={() => setTab(4)}
                 />
               )}
@@ -307,7 +331,8 @@ export default function ImportCenter(props: Props) {
                   session={session}
                   bookId={active}
                   onBusyChange={block}
-                  onBack={() => setTab(0)}
+                  batch={currentBatch}
+                  onBack={() => (currentBatch ? selectTab(9) : setTab(0))}
                 />
               )}
             </div>
@@ -360,7 +385,9 @@ type FileTemplate = {
   version: number;
   headers: string[];
 };
+type OpenFile = (id: string, kind: string, offset?: number) => void;
 type ChannelProps = {
+  onFile?: OpenFile;
   bankTask?: string;
   session: Session;
   book: Book;
@@ -417,6 +444,7 @@ function FileChannels({
       company_id: string;
       book_id: string;
       period: string;
+      can_check_income?: boolean;
       templates: FileTemplate[];
     }>('/connectors/import-options?book_id=' + encodeURIComponent(book.id), session, {
       force: true,
@@ -434,7 +462,10 @@ function FileChannels({
       bank: 'bank_',
       invoice: 'tax_invoice_',
     }[source];
-    return result.templates.filter((t) => t.channel.startsWith(prefix));
+    return {
+      templates: result.templates.filter((t) => t.channel.startsWith(prefix)),
+      canCheckIncome: result.can_check_income === true,
+    };
   }, [session.scope_key, book.id, source].join(':'));
   if (query.loading) return <p role="status">正在核对文件经办权限…</p>;
   if (query.error)
@@ -446,7 +477,7 @@ function FileChannels({
         </button>
       </p>
     );
-  if (!query.data?.length)
+  if (!query.data?.templates.length)
     return (
       <p role="status">
         当前账号没有此类文件的导入权限，请交由
@@ -471,22 +502,23 @@ function FileChannels({
         <p>通用 CSV 使用单位配置的表头。银行原件交接请选择银行专用格式，同一笔业务请勿重复导入。</p>
       )}
       {source === 'invoice' && <p>通用 CSV 仅登记来源。进销项核对请选择发票专用格式。</p>}
-      <BusinessImport {...props} templates={query.data} />
+      <BusinessImport {...props} {...query.data} />
     </>
   );
 }
 
 function BusinessImport({
   templates,
+  canCheckIncome,
   onOpen,
   session,
   book,
   onBusy,
-}: ChannelProps & { templates: FileTemplate[] }) {
-  const [channel, choose] = useState(templates[0].channel);
-  const current = templates.find((t) => t.channel === channel)!;
+}: ChannelProps & { templates: FileTemplate[]; canCheckIncome: boolean }) {
+  const [channel, choose] = useState(templates.length === 1 ? templates[0].channel : '');
+  const current = templates.find((t) => t.channel === channel);
   const oa = channel.startsWith('weaver_oa_');
-  const handler = { B: '核算会计', C: '税务会计', D: '出纳' }[current.operator];
+  const handler = current ? { B: '核算会计', C: '税务会计', D: '出纳' }[current.operator] : '';
   const [dates, setDates] = useState(() => monthBounds(book.period));
   const [content, change] = useState('');
   const [filename, setName] = useState('');
@@ -569,7 +601,7 @@ function BusinessImport({
             preview_fingerprint: preview.fingerprint,
           },
         });
-        if (channel === 'chuguan_receivable') {
+        if (channel === 'chuguan_receivable' && canCheckIncome) {
           try {
             rows(
               await api<IncomeSource[]>(
@@ -595,7 +627,10 @@ function BusinessImport({
             saved.duplicate_rows +
             ' 行，待核对异常 ' +
             saved.rows.filter((r) => r.code === 'exception').length +
-            ' 行。请在本月进度核对，尚未记账。',
+            ' 行。请在本月进度核对，尚未记账。' +
+            (channel === 'chuguan_receivable' && saved.accepted_rows > 0 && !canCheckIncome
+              ? '应收已登记，请交核算会计核对收入。'
+              : ''),
         );
         show(undefined);
         change('');
@@ -650,6 +685,7 @@ function BusinessImport({
               setName('');
             }}
           >
+            {templates.length > 1 && <option value="">请选择资料类别</option>}
             {channels
               .filter(([k]) => templates.some((t) => t.channel === k))
               .map(([code, label]) => (
@@ -659,60 +695,65 @@ function BusinessImport({
               ))}
           </select>
         </label>
-        <details>
-          <summary>
-            {handler}办理 · {current.version ? '单位模板 v' + current.version : '标准表头'} · 查看
-            CSV 列名
-          </summary>
-          <p>{current.headers.join('、')}</p>
-        </details>
-        {current.preview_only && !preview && <p>{current.preview_only}</p>}
-        <label>
-          选择业务文件
-          <input
-            type="file"
-            accept=".csv"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) void run(false, file);
-              e.target.value = '';
-            }}
-          />
-        </label>
-        {channel === 'chuguan_contract' && (
-          <details>
-            <summary>续签、换车、换司机和终止</summary>
-            <p>
-              保留原合同编号，按生效日期依次登记整份新合同。在文件中补充“变更类型”“变更生效日期”“车牌号”“驾驶员”列。合同金额填变更后的累计合同总额，终止时合同状态填写“终止”。
-            </p>
-          </details>
+        {current && (
+          <>
+            {' '}
+            <details>
+              <summary>
+                {handler}办理 · {current.version ? '单位模板 v' + current.version : '标准表头'} ·
+                查看 CSV 列名
+              </summary>
+              <p>{current.headers.join('、')}</p>
+            </details>
+            {current.preview_only && !preview && <p>{current.preview_only}</p>}
+            <label>
+              选择业务文件
+              <input
+                type="file"
+                accept=".csv"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void run(false, file);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            {channel === 'chuguan_contract' && (
+              <details>
+                <summary>续签、换车、换司机和终止</summary>
+                <p>
+                  保留原合同编号，按生效日期依次登记整份新合同。在文件中补充“变更类型”“变更生效日期”“车牌号”“驾驶员”列。合同金额填变更后的累计合同总额，终止时合同状态填写“终止”。
+                </p>
+              </details>
+            )}
+            <label>
+              {filename || '粘贴 CSV 数据'}
+              <textarea
+                rows={4}
+                value={content}
+                onChange={(e) => {
+                  change(e.target.value);
+                  setName('');
+                  show(undefined);
+                  report('');
+                }}
+              />
+            </label>
+            <div>
+              <button
+                className="rw-action"
+                disabled={!content}
+                onClick={() => void run()}
+                title={oa ? '合并并检查重复' : '核对并预览单据'}
+              >
+                <span>一键检查</span>
+              </button>
+            </div>
+          </>
         )}
-        <label>
-          {filename || '粘贴 CSV 数据'}
-          <textarea
-            rows={4}
-            value={content}
-            onChange={(e) => {
-              change(e.target.value);
-              setName('');
-              show(undefined);
-              report('');
-            }}
-          />
-        </label>
-        <div>
-          <button
-            className="rw-action"
-            disabled={!content}
-            onClick={() => void run()}
-            title={oa ? '合并并检查重复' : '核对并预览单据'}
-          >
-            <span>一键检查</span>
-          </button>
-        </div>
       </fieldset>
       {busy && <Elapsed stage="正在核对业务资料" />}
-      {channel === 'chuguan_receivable' && !preview && !content && (
+      {channel === 'chuguan_receivable' && canCheckIncome && !preview && !content && (
         <>
           <p>
             应收金额含税。填写“其中税额”且账套已授权时，系统核对后可生成草稿。未填税额请交核算会计核实。
@@ -793,7 +834,7 @@ function BusinessImport({
           confirm={() => void run(true)}
         />
       )}
-      {onOpen && templates.some((t) => t.channel === 'chuguan_receivable') && (
+      {canCheckIncome && onOpen && templates.some((t) => t.channel === 'chuguan_receivable') && (
         <button
           className="rw-btn"
           disabled={busy || unknown}
@@ -829,6 +870,7 @@ function Elapsed({ stage }: { stage: string }) {
 }
 
 function BankPanel({
+  onFile,
   bankTask,
   book,
   session,
@@ -839,6 +881,7 @@ function BankPanel({
   session: Session;
   onBusy: (b: boolean) => void;
   onNext: () => void;
+  onFile?: OpenFile;
   bankTask?: string;
 }) {
   const [queue, setQueue] = useState<Queue>();
@@ -1027,6 +1070,12 @@ function BankPanel({
                   <p className="fic-ok" role="status">
                     {note}
                   </p>
+                  <button className="rw-btn" disabled={busy} onClick={reset}>
+                    继续上传
+                  </button>
+                  {registered && onFile && (
+                    <BatchAction session={session} book={book} id={registered} open={onFile} />
+                  )}
                   {registered && (
                     <ImportReview
                       bookId={book.id}
@@ -1035,9 +1084,6 @@ function BankPanel({
                       group="bank"
                     />
                   )}
-                  <button className="rw-btn" disabled={busy} onClick={reset}>
-                    继续上传
-                  </button>
                 </div>
               ) : task ? (
                 <p>
@@ -1435,7 +1481,66 @@ type Batch = {
     message?: string;
   }[];
 };
+function BatchAction({
+  session,
+  book,
+  id,
+  open,
+  counts,
+}: {
+  session: Session;
+  book: Book;
+  id: string;
+  open: OpenFile;
+  counts?: Batch;
+}) {
+  const { data, error, reload } = useScopedQuery(
+    async (signal) => {
+      const result = await api<WriteoffOverview>(
+        '/writeoff/overview?book_id=' + encodeURIComponent(book.id),
+        session,
+        { force: true, signal },
+      );
+      if (result.book_id !== book.id || result.period !== book.period)
+        throw new Error('账套或期间已变更，请重读本批资料');
+      return result;
+    },
+    JSON.stringify([session.scope_key, book.id, id]),
+  );
+  if (error)
+    return (
+      <p role="alert">
+        {error} <button onClick={reload}>重试</button>
+      </p>
+    );
+  if (!data) return <p role="status">正在核对本批资料…</p>;
+  const file = data.files.find((f) => f.id === id);
+  const batch = pendingFile(data, book.id, id);
+  if (!file && !counts) return <p>请在本月进度按文件核对登记结果</p>;
+  return (
+    <div className="fic-actions">
+      <span>
+        已登记 {file?.imported_rows ?? counts?.accepted_rows} · 重复{' '}
+        {file?.duplicate_rows ?? counts?.duplicate_rows} · 异常{' '}
+        {file?.exception_count ?? counts?.exception_rows} · 待人工核对 {batch.count}
+      </span>
+      {batch.count > 0 ? (
+        <button
+          className="rw-action"
+          onClick={() => open(id, batch.lines.length ? 'bank_statement' : 'bank_receipt')}
+        >
+          处理本批 {batch.count} 笔待核对
+        </button>
+      ) : (
+        <span>本批暂无待核对记录</span>
+      )}
+      <small>仅统计本文件，配对不代表整月齐全或已记账。</small>
+    </div>
+  );
+}
 function History({
+  onFile,
+  resume,
   book,
   session,
   onOpen,
@@ -1444,9 +1549,13 @@ function History({
   book: Book;
   session: Session;
   onOpen?: Props['onDeskOpen'];
+  onFile: OpenFile;
+  resume?: { id: string; offset: number };
   onSource: (tab: number) => void;
 }) {
-  const [offset, setOffset] = useState(0);
+  const [offset, setOffset] = useState(resume?.offset ?? 0);
+  const [expanded, expand] = useState(resume?.id);
+  const focusFile = useRef(resume?.id);
   const { data, error, reload } = useScopedQuery(
     async (signal) => {
       const r = await api<{
@@ -1600,7 +1709,20 @@ function History({
               )
             : [];
         return (
-          <details key={b.id}>
+          <details
+            key={b.id}
+            open={b.id === expanded}
+            ref={(el) => {
+              if (el && focusFile.current === b.id) {
+                focusFile.current = undefined;
+                el.querySelector('summary')?.focus();
+              }
+            }}
+            onToggle={(e) => {
+              const show = e.currentTarget.open;
+              expand((id) => (show ? b.id : id === b.id ? undefined : id));
+            }}
+          >
             <summary>
               {name} · {b.filename} ·{' '}
               {b.origin === 'handoff' ? (
@@ -1615,6 +1737,16 @@ function History({
                 </>
               )}
             </summary>
+            {b.origin === 'file' && b.id === expanded && (
+              <BatchAction
+                key={b.id}
+                id={b.id}
+                counts={b}
+                session={session}
+                book={book}
+                open={(id, kind) => onFile(id, kind, offset)}
+              />
+            )}
             <p>
               {sourceMenu.find((s) => s.id === b.source)?.title} · 经办{' '}
               {b.created_by_name || '暂无姓名'} ·{' '}

@@ -342,6 +342,11 @@ export function FleetSettlement({
                 <input name="receipt" required minLength={3} />
               </label>
             )}
+            {s.actions.includes('review') && (
+              <p className="fleet-wide">
+                金额或合同有误，请退回原系统更正。材料不齐请退回补件。涉及减免或延期时，复核通过后仍需独立审批。
+              </p>
+            )}
             <label className="fleet-wide">
               办理说明
               <input
