@@ -222,6 +222,19 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await expect(p.getByText(ref + '.csv', { exact: false }).first()).toBeVisible();
     await p.getByRole('button', { name: '确认登记', exact: true }).click();
     await expect(p.getByText(/已登记，尚未核销/).first()).toBeVisible({ timeout: 15000 });
+    if (w <= 740) {
+      const next = p.getByRole('button', { name: /处理本批.*待核对/ });
+      await next.click({ trial: true });
+      const banner = p.locator('.toast');
+      if (await banner.isVisible()) {
+        const message = await banner.boundingBox();
+        const action = await next.boundingBox();
+        if (message && action)
+          expect(
+            message.y + message.height <= action.y || action.y + action.height <= message.y,
+          ).toBe(true);
+      }
+    }
     await p.trialMark?.('bankRegister');
     await info(p, 'registered' + w);
     await p.context().close();
@@ -234,7 +247,7 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await p.getByLabel('创建任务依据').fill('请核对原票依据并补充维修费用说明' + suffix);
     await p.getByLabel('创建任务期限').fill('2026-12-27');
     await p.getByRole('button', { name: '创建处理任务' }).click();
-    await p.getByLabel('异常处理操作').selectOption('assign');
+    await expect(p.getByLabel('异常处理操作')).toHaveValue('assign');
     return p;
   };
   const assign = async (p) => {
@@ -243,8 +256,10 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await s.selectOption({
       label: await s.locator('option').filter({ hasText: /-b-/ }).innerText(),
     });
-    await p.getByLabel('异常处理依据').fill('请补充驾驶员代付依据');
-    await p.getByRole('button', { name: '保存处理记录' }).click();
+    await expect(p.getByLabel('异常处理依据')).toHaveValue('');
+    await p.getByRole('button', { name: '请补充驾驶员代付依据', exact: true }).click();
+    await expect(p.getByLabel('异常处理依据')).toHaveValue('请补充驾驶员代付依据');
+    await p.getByRole('button', { name: '确认指派', exact: true }).click();
     await expect(p.getByText(/版本 2/).first()).toBeVisible();
     if (trial)
       expect(
@@ -263,6 +278,7 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await expect(
       p.getByText('请核对原票依据并补充维修费用说明' + suffix, { exact: true }),
     ).toHaveCount(0);
+    await expect(p.locator('.case-request')).toHaveText('请补充驾驶员代付依据');
     if (go) {
       await p.getByRole('button', { name: '查看原凭证草稿' }).click();
       await expect(p.locator('.review-panel')).toContainText('T74-1-11-' + suffix);
@@ -284,13 +300,15 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await p.locator('.rw-task').getByRole('button', { name: '打开处理任务' }).click();
     await expect(p.getByText('代付核对' + suffix, { exact: true }).first()).toBeVisible();
     const op = p.getByLabel('异常处理操作');
-    await op.selectOption('accept');
+    await expect(op).toHaveValue('verify');
+    await expect(p.getByRole('button', { name: '接受补件并更新证据版本' })).toBeDisabled();
     await p.getByLabel('异常处理依据').fill('模拟依据已核对，单独核验凭证');
     await p.getByRole('button', { name: '接受补件并更新证据版本' }).click();
     await expect(p.getByText(/版本 4/).first()).toBeVisible();
-    await op.selectOption('close');
+    await expect(op).toHaveValue('close');
+    await expect(p.getByLabel('异常处理依据')).toHaveValue('');
     await p.getByLabel('异常处理依据').fill('关闭补件任务，草稿仍须借贷平衡且独立审核');
-    await p.getByRole('button', { name: '保存处理记录' }).click();
+    await p.getByRole('button', { name: '确认关闭任务' }).click();
     await expect(p.getByText(/版本 5/).first()).toBeVisible();
     await p.trialMark?.('acceptSupplement');
     await info(p, 'closed' + w);

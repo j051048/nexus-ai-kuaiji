@@ -87,6 +87,10 @@ class AccessControl:
         return self._evaluate_book(book, capability, allow_delegation)
 
     def review_books(self, conn, actor, ids=None, *, allow_delegation=True):
+        books = self.readable_books(conn, actor, ids, allow_delegation=allow_delegation, tag=False)
+        return {key: item for key, item in books.items() if item["permissions"]["review"]}
+
+    def readable_books(self, conn, actor, ids, *, allow_delegation=True, tag=True):
         """Evaluate live grants together before pagination without per-row round trips."""
         if ids is not None and not ids:
             return {}
@@ -95,13 +99,12 @@ class AccessControl:
             if not row["id"]:
                 continue
             try:
-                item = self._evaluate_book(row, "read", allow_delegation, tag=False)
+                item = self._evaluate_book(row, "read", allow_delegation, tag=tag)
             except AccountingError as denied:
                 if denied.status != 404:
                     raise
                 continue
-            if item["permissions"]["review"]:
-                result[item["id"]] = item
+            result[item["id"]] = item
         return result
 
     def _access_rows(self, conn, actor, ids):

@@ -45,7 +45,7 @@ import {
   type ConnectorTemplateDraft,
 } from './connectors-types';
 import { newIdempotencyKey, poolTimeText } from './pool-types';
-import type { Book, Session } from './types';
+import type { BookChoice, Session } from './types';
 import './documents-workbench.css';
 import './ledgers-workbench.css';
 import './exception-pool.css';
@@ -58,7 +58,7 @@ function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
 }
 
-function bookTitle(book: Book): string {
+function bookTitle(book: BookChoice): string {
   return `${book.company_name ? `${book.company_name} · ` : ''}${book.name} · ${book.period}`;
 }
 
@@ -101,7 +101,7 @@ export function ConnectorsWorkbench({
   onBookChange,
 }: {
   session: Session;
-  books: Book[];
+  books: BookChoice[];
   bookId: string;
   onBookChange: (bookId: string) => void;
 }) {
@@ -153,7 +153,7 @@ export function ConnectorPanel({
 }: {
   session: Session;
   book: PoolBook;
-  books?: Book[];
+  books?: BookChoice[];
   focusError?: PoolTrace;
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -697,7 +697,7 @@ function ConnectorImportsPanel({
   session: Session;
   companyId: string;
   adapters: ConnectorAdapter[];
-  books: Book[];
+  books: BookChoice[];
   currentBookId: string;
   refreshKey: number;
   onRefresh: () => void;
@@ -1321,7 +1321,7 @@ function ConnectorRecordsPanel({
 }: {
   session: Session;
   companyId: string;
-  books: Book[];
+  books: BookChoice[];
   currentBookId: string;
   refreshKey: number;
 }) {
@@ -1711,7 +1711,7 @@ function ConnectorErrorsPanel({
   onRefresh,
 }: {
   session: Session;
-  books?: Book[];
+  books?: BookChoice[];
   focusError?: PoolTrace;
   onBusyChange?: (busy: boolean) => void;
   companyId: string;

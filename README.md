@@ -1,8 +1,8 @@
 <!-- doc-status: current -->
 # 衡账 · Nexus AI 会计工作台
 
-> 文档状态：现行 · 2026-12-20 更新 · T72 候选 D：基线 `7a5b25a8` 加工作区改动，源码指纹 `578ed036`
-> 当前结论：本地工程测试通过；**发布门禁仍为 `pending_postgres_apply`，未完成同候选生产验证，不得当作已上线系统**。先读 [当前状态索引](docs/CURRENT_STATUS.md)。
+> 文档状态：现行 · 2026-12-22 · 共享中心五岗本地演练，未放行发布
+> 当前进度见[当前状态索引](docs/CURRENT_STATUS.md)，审批以[迁移复核记录](deploy/release/migration-review.json)为准。尚未放行发布。
 
 面向会计师事务所共享财务中心的多客户会计工作台。它把“共享中心管理后台”和“五岗财务工作空间”放在同一个产品里：前者管理事务所、企业档案、成员/账套授权、开通进度与审计；后者让出纳、核算会计、税务会计、财务主管/复核、档案员在同一套账簿、证据、复核和交付链路上办理客户业务。
 
@@ -19,7 +19,7 @@
 | 有哪些能力、入口和不能做什么 | [FSC 能力地图](docs/FSC_CAPABILITY_MAP.md) |
 | 全部文档的状态与索引 | [文档总索引](docs/DOCUMENTATION_INDEX.md) · [文档维护规则](docs/DOCUMENTATION_STANDARDS.md) |
 | 2026-12-19 管理后台 P0–P2 已落地能力与操作 | [共享中心使用说明书](docs/SHARED_CENTER_USER_MANUAL.md)第 2 章 · [当前验收索引](docs/CURRENT_ACCEPTANCE.md)第 3 节 |
-| 近期与当前专项证据（仅对应各自范围） | [T72 综合验收（当前候选 D）](docs/T72_ACCEPTANCE_20261220.md) · [T66–T71 五岗日常办理](docs/T66_T71_ACCEPTANCE_20261220.md) · [T19–T23 跟进](docs/T19_T23_FOLLOWUP_20261219.md) · [T24 前端跟进](docs/T24_FRONTEND_FOLLOWUP_20261219.md) · [T24 复验 F](docs/T24_RECHECK_F_20261219.md) |
+| 历史专项证据（仅对应各自范围） | [T72 综合验收（候选 D）](docs/T72_ACCEPTANCE_20261220.md) · [T66–T71 五岗日常办理](docs/T66_T71_ACCEPTANCE_20261220.md) · [T19–T23 跟进](docs/T19_T23_FOLLOWUP_20261219.md) · [T24 前端跟进](docs/T24_FRONTEND_FOLLOWUP_20261219.md) · [T24 复验 F](docs/T24_RECHECK_F_20261219.md) |
 
 > 说明：`docs/` 下除上述现行文档与明确列出的“现行专项材料”外，其余 2026-10 至 2026-12 的阶段报告、计划、返工记录、验收快照均已加“**历史快照（非现行口径）**”顶部提示。它们只保留沿革与原始证据，不能据其旧数字、旧角色名、旧账期文案或“可发布”字样判断当前状态。`docs/DOCUMENTATION_INDEX.md` 列出每篇状态。仓库中的 `AGENTS.md`、`.agents/`、`.codex/`、历史快照和第三方许可证不属于产品文档范围。
 
@@ -60,7 +60,7 @@ npx playwright test e2e/admin-shell-p0.spec.ts e2e/admin-detail-p1.spec.ts e2e/o
 ```
 
 - 后端锁环境说明见 [LOCAL_TEST_NOTES.md](docs/LOCAL_TEST_NOTES.md)（技术/运维参考，旧“红名单”数字不代表当前基线）。
-- [当前验收索引](docs/CURRENT_ACCEPTANCE.md) 记录 T72 候选 D：PostgreSQL 16.15/17.11 各 55 项、SQLite 升级至版本 293（292 条迁移台账）、P01 联合恢复 194 项等本地合成范围。完整后端全量、远端 CI 与全量账务对等仍需发布候选重跑；迁移复核为 `pending_postgres_apply`。
+- [当前验收索引](docs/CURRENT_ACCEPTANCE.md) 区分本地演练和正式放行。发布前需独立迁移复核、同一候选的远端验证和现场恢复演练。
 - 默认 `npm run test:e2e` 只覆盖部分 spec；发布候选必须按发布套件覆盖管理后台、五岗工作空间、预算与门禁，不能以本 README 的专项命令代替。
 
 ## 当前实现一页速览

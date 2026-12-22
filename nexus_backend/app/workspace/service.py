@@ -26,7 +26,7 @@ from .queue_lanes import (
 
 from ..cases.service import collector_role_sql
 from .bank_tasks import include_bank_handoffs
-from .desks import DESK_BOOKS_SQL, desk_names, task_scope
+from .desks import DESK_BOOKS_SQL, DESKS, desk_names, task_scope
 
 logger = logging.getLogger(__name__)
 
@@ -350,7 +350,7 @@ class WorkspaceService:
             remaining = len(pending_companies(conn, actor.firm_id, 1000))
         return {"rebuilt": rebuilt, "failed": failed, "remaining": remaining}
 
-    def _projected_query(self, conn, actor, role_gates=None):
+    def _projected_query(self, conn, actor, role_gates=None, kinds=KINDS):
         """Same task projection as _query, served from the materialized rows.
 
         条件分两类：与操作者无关的结构条件已在刷新时冻结；此处只保留实时授权
@@ -388,7 +388,7 @@ class WorkspaceService:
         manager_flag = 1 if firm_role in FIRM_MANAGERS or gates.get("alert") else 0
 
         def branch(kind, select_list, where, args=()):
-            if not gates.get(kind, True):
+            if kind not in kinds or not gates.get(kind, True):
                 return
             parts.append(
                 "SELECT "
@@ -873,7 +873,7 @@ class WorkspaceService:
         )
         from app.legacy_migration.workspace import workspace_branch
 
-        if gates.get("migration", True):
+        if "migration" in kinds and gates.get("migration", True):
             migration_sql, migration_params = workspace_branch(self.db, actor)
             parts.append(
                 "SELECT migration_task.*,NULL AS amount_cents FROM ("
@@ -887,11 +887,11 @@ class WorkspaceService:
                 + ",".join("NULL AS " + column for column in columns)
                 + " FROM (SELECT 1) AS empty_projection WHERE 1=0"
             )
-        if gates.get("writeoff"):
+        if "bank_intake" in kinds and gates.get("writeoff"):
             include_bank_handoffs(actor, parts, params)
         return ctes + ", tasks AS (" + " UNION ALL ".join(parts) + ") ", params
 
-    def _query(self, conn, actor, role_gates=None):
+    def _query(self, conn, actor, role_gates=None, kinds=KINDS):
         # Authorization is part of every branch, before count, sort and limit.
         # PostgreSQL additionally retains FORCE RLS. No cached role/assignment
         # and no client supplied list of companies is treated as authority.
@@ -909,6 +909,15 @@ class WorkspaceService:
           visible_cases AS (SELECT t.* FROM {self.cases._task_table()} t
             JOIN firm_clients fc ON fc.firm_id=t.firm_id AND fc.company_id=t.company_id AND fc.status='active'
             WHERE t.firm_id=? AND {case_scope})"""
+        # Under FORCE RLS a correlated anti-join can rescan proposal_jobs
+        # for every draft. Read the visible active IDs once in this statement.
+        if "review" in kinds and gates["review"]:
+            materialize = "MATERIALIZED " if self.db.dialect == "postgres" else ""
+            ctes += (
+                f", active_proposals AS {materialize}(SELECT draft_id FROM proposal_jobs "
+                "WHERE firm_id=? AND status IN ('waiting','queued','running','retry_wait'))"
+            )
+            params.append(actor.firm_id)
         columns = [
             "kind",
             "ref",
@@ -930,7 +939,7 @@ class WorkspaceService:
         parts = []
 
         def branch(kind, table, where, values=None, args=()):
-            if not gates.get(kind, True):
+            if kind not in kinds or not gates.get(kind, True):
                 return
             fields = {
                 "kind": f"'{kind}'",
@@ -968,16 +977,6 @@ class WorkspaceService:
                 + where
             )
             params.extend(args)
-
-        # A fully pruned actor (for example a revoked employee) still needs one
-        # valid empty projection so counts, pagination and the single-statement
-        # contract keep working without resurrecting any branch.
-        if not any(gates.values()):
-            parts.append(
-                "SELECT "
-                + ",".join("NULL AS " + column for column in columns)
-                + " FROM (SELECT 1) AS empty_projection WHERE 1=0"
-            )
 
         def business_title(column, fallback):
             # Only used within already authorized event/intake branches.
@@ -1178,7 +1177,7 @@ class WorkspaceService:
         branch(
             "review",
             "drafts e JOIN review_books b ON b.id=e.book_id JOIN sources s ON s.id=e.source_id AND s.book_id=e.book_id LEFT JOIN business_mappings bm ON bm.draft_id=e.id LEFT JOIN visible_events be ON be.id=bm.event_id",
-            f"e.status='draft' AND b.period_status='open' AND NOT {inactive} AND (be.applicant_id IS NULL OR be.applicant_id<>?) AND NOT EXISTS(SELECT 1 FROM ai_bank_links l WHERE l.bank_source_id=e.source_id AND l.book_id=e.book_id) AND NOT EXISTS(SELECT 1 FROM proposal_jobs j WHERE j.draft_id=e.id AND j.status IN ('waiting','queued','running','retry_wait')) AND NOT EXISTS(SELECT 1 FROM visible_cases ct WHERE COALESCE(ct.draft_id,(SELECT mapped.draft_id FROM business_mappings mapped WHERE mapped.event_id=ct.event_id))=e.id AND ct.state IN ('open','awaiting_info','response_submitted','in_review'))",
+            f"e.status='draft' AND b.period_status='open' AND NOT {inactive} AND (be.applicant_id IS NULL OR be.applicant_id<>?) AND NOT EXISTS(SELECT 1 FROM ai_bank_links l WHERE l.bank_source_id=e.source_id AND l.book_id=e.book_id) AND NOT EXISTS(SELECT 1 FROM active_proposals j WHERE j.draft_id=e.id) AND NOT EXISTS(SELECT 1 FROM visible_cases ct WHERE COALESCE(ct.draft_id,(SELECT mapped.draft_id FROM business_mappings mapped WHERE mapped.event_id=ct.event_id))=e.id AND ct.state IN ('open','awaiting_info','response_submitted','in_review'))",
             {
                 "company_id": "b.company_id",
                 "book_id": "e.book_id",
@@ -1274,7 +1273,7 @@ class WorkspaceService:
         )
         from app.legacy_migration.workspace import workspace_branch
 
-        if gates.get("migration", True):
+        if "migration" in kinds and gates.get("migration", True):
             migration_sql, migration_params = workspace_branch(self.db, actor)
             parts.append(
                 "SELECT migration_task.*,NULL AS amount_cents FROM ("
@@ -1313,8 +1312,18 @@ class WorkspaceService:
             # SELECT placeholders precede the WHERE clause placeholders.
             (actor.user_id, actor.firm_id, actor.user_id, actor.user_id, actor.user_id),
         )
-        if gates.get("writeoff"):
+        if "bank_intake" in kinds and gates.get("writeoff"):
             include_bank_handoffs(actor, parts, params)
+        # A fully pruned actor (for example a revoked employee) still needs one
+        # valid empty projection so counts, pagination and the single-statement
+        # contract keep working without resurrecting any branch.
+        if not parts:
+            parts.append(
+                "SELECT "
+                + ",".join("NULL AS " + column for column in columns)
+                + " FROM (SELECT 1) AS empty_projection WHERE 1=0"
+            )
+
         return ctes + ", tasks AS (" + " UNION ALL ".join(parts) + ") ", params
 
     def authorized_task_query(self, conn, actor):
@@ -1398,14 +1407,14 @@ class WorkspaceService:
         if use_projection and not projected and self.refresher is not None:
             # 读请求只唤醒后台刷新，绝不在请求内写库。
             self.refresher.wake(actor.firm_id)
-        query, params = (
-            self._projected_query(conn, actor, role_gates)
-            if projected
-            else self._query(conn, actor, role_gates)
-        )
         scope, desk_params = task_scope(
             conn, actor, role_gates[0], perspective, company_id, period, book_id
         )
+        # Avoid planning unrelated joins under RLS. Keep live grant gates intact:
+        # other branches (e.g. bank intake) also use review_books.
+        kinds = DESKS[perspective] if perspective else KINDS
+        build = self._projected_query if projected else self._query
+        query, params = build(conn, actor, role_gates, kinds)
         if perspective:
             from .desks import live_inspections
 

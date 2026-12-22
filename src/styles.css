@@ -2374,9 +2374,16 @@ dd,
     padding-top: 18px;
   }
   .toast {
-    left: 50%;
-    bottom: 18px;
-    font-size: var(--font-size-xs);
+    position: static;
+    transform: none;
+    min-width: 0;
+    max-width: 100%;
+    margin: 8px 10px;
+    padding: 7px 10px;
+    overflow-wrap: anywhere;
+  }
+  .toast .icon-button {
+    margin-left: auto;
   }
   .connection-error {
     flex-wrap: wrap;

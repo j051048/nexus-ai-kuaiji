@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from './api';
-import type { Book, Session } from './types';
+import type { BookChoice, Session } from './types';
 import './tplus-sheet-check.css';
 
 const Legacy = lazy(() => import('./LegacyMigrationWorkspace'));
@@ -44,7 +44,7 @@ interface Preview {
   check: SheetCheck;
   targets: Target[];
 }
-type Props = { book: Book; session: Session; onBusy: (b: boolean) => void };
+type Props = { book: BookChoice; session: Session; onBusy: (b: boolean) => void };
 
 export function missingCsv(check: SheetCheck) {
   const field = (s: string) =>

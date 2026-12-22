@@ -14,6 +14,9 @@ import type { Session } from './types';
 import { directUploadLimitLabel, directUploadSizeError } from './transport-limits';
 import {
   caseQuery,
+  caseNextOperation,
+  caseAssignee,
+  type CaseOperation,
   caseCanClose,
   caseMissingFields,
   caseReasonError,
@@ -24,7 +27,8 @@ import { PoolSourceLink } from './PoolItemLink';
 import { QuickPhraseChips } from './QuickPhraseChips';
 import './cases.css';
 
-const CASE_QUICK_PHRASES: Partial<Record<'respond' | 'accept' | 'close', readonly string[]>> = {
+const CASE_QUICK_PHRASES: Partial<Record<CaseOperation, readonly string[]>> = {
+  assign: ['请补充驾驶员代付依据', '请补充清晰原件及费用用途', '请核对流水与单据金额差异'],
   respond: ['已补充清晰票据原件及业务说明，请核验', '已按要求补齐缺失字段与佐证材料'],
   accept: ['已核对补充原件与字段，接受本次补件', '补件资料齐全清晰，进入后续账务核对'],
   close: ['异常已核实处理完毕，具备继续复核条件', '已核对补件与账务调整结果，关闭本任务'],
@@ -73,9 +77,7 @@ export function CasePanel({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [reason, setReason] = useState('');
-  const [operation, setOperation] = useState<
-    'comment' | 'assign' | 'respond' | 'accept' | 'return' | 'close'
-  >('comment');
+  const [operation, setOperation] = useState<CaseOperation>('comment');
   const [audience, setAudience] = useState<'internal' | 'requester'>('internal');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [assignees, setAssignees] = useState<{ user_id: string; name: string }[]>([]);
@@ -122,14 +124,21 @@ export function CasePanel({
         setError('');
         setDue(value.due_on ?? '');
         setPriority(value.priority);
-        setAssignee(value.assignee_id ?? '');
+        setOperation(caseNextOperation(value));
+        setAssignee('');
+        setAudience('internal');
+        setReason('');
+        setSupersedes([]);
         if (value.permissions.manage) {
           const choices = await api<{ assignees: { user_id: string; name: string }[] }>(
             `/cases/${encodeURIComponent(caseId)}/assignees${suffix}`,
             session,
             { signal },
           );
-          if (!signal?.aborted && request === epoch.current) setAssignees(choices.assignees);
+          if (!signal?.aborted && request === epoch.current) {
+            setAssignees(choices.assignees);
+            setAssignee(caseAssignee(value.assignee_id, choices.assignees));
+          }
         }
       } catch (failure) {
         if (!signal?.aborted && request === epoch.current) {
@@ -171,8 +180,8 @@ export function CasePanel({
     }
     return key;
   }
-  async function execute() {
-    if (!task || lock.current) return;
+  async function execute(operation: CaseOperation) {
+    if (!task || lock.current || operation === 'verify') return;
     const problem = caseReasonError(reason);
     if (problem) {
       setError(problem);
@@ -235,13 +244,17 @@ export function CasePanel({
       setFields({});
       setFile(null);
       setSupersedes([]);
-      setOperation('comment');
+      setOperation(caseNextOperation(result));
+      setAudience('internal');
+      setAssignee(caseAssignee(result.assignee_id, assignees));
       setNotice(
         operation === 'accept'
           ? '补件已接受，原始审批记录保持不变。请重新识别追加票据并核对异常，处理完毕后关闭任务。'
           : operation === 'close'
             ? '任务已关闭，凭证仍需通过财务校验和会计复核。'
-            : '处理记录已保存。',
+            : operation === 'assign'
+              ? '已指派，等待责任人处理。'
+              : '处理记录已保存。',
       );
       onChanged?.();
     } catch (failure) {
@@ -497,11 +510,15 @@ export function CasePanel({
                   处理操作
                   <select
                     aria-label="异常处理操作"
-                    value={
-                      task.permissions.respond && !task.permissions.manage ? 'respond' : operation
-                    }
+                    value={operation}
                     disabled={busy}
-                    onChange={(event) => setOperation(event.target.value as typeof operation)}
+                    onChange={(event) => {
+                      setOperation(event.target.value as CaseOperation);
+                      // 内部备注、对外说明和复核意见的可见范围不同。
+                      setReason('');
+                      setSupersedes([]);
+                      setAudience('internal');
+                    }}
                   >
                     {task.permissions.manage && (
                       <>
@@ -509,12 +526,15 @@ export function CasePanel({
                         {task.state !== 'closed' && (
                           <option value="assign">指派责任人及期限</option>
                         )}
-                        {task.state === 'response_submitted' && (
-                          <>
-                            <option value="accept">接受补件 · 继续核对</option>
-                            <option value="return">退回补件</option>
-                          </>
-                        )}
+                        {task.state === 'response_submitted' &&
+                          (caseNextOperation(task) === 'verify' ? (
+                            <option value="verify">核验本次补件</option>
+                          ) : (
+                            <>
+                              <option value="accept">接受补件 · 继续核对</option>
+                              <option value="return">退回补件</option>
+                            </>
+                          ))}
                         {caseCanClose(task) && <option value="close">关闭已处理任务</option>}
                       </>
                     )}
@@ -586,7 +606,10 @@ export function CasePanel({
                       aria-label="处理记录可见范围"
                       value={audience}
                       disabled={busy}
-                      onChange={(event) => setAudience(event.target.value as typeof audience)}
+                      onChange={(event) => {
+                        setAudience(event.target.value as typeof audience);
+                        setReason('');
+                      }}
                     >
                       <option value="internal">仅财务与授权会计</option>
                       {(task.kind === 'supplement' || !task.event_id) && (
@@ -621,46 +644,51 @@ export function CasePanel({
                   </div>
                 )}
                 <label>
-                  {task.permissions.respond && !task.permissions.manage ? '补件说明' : '处理依据'}
+                  {operation === 'respond'
+                    ? '补件说明'
+                    : operation === 'assign' && !task.event_id
+                      ? '补件要求（责任人可见，请勿填写内部意见）'
+                      : operation === 'verify'
+                        ? '核验意见（退回时写明需补内容，责任人可见）'
+                        : operation === 'close'
+                          ? '关闭依据（关闭任务后仍须独立复核凭证）'
+                          : '处理依据'}
                   <textarea
                     aria-label="异常处理依据"
                     value={reason}
                     rows={3}
                     maxLength={2000}
                     disabled={busy}
-                    onChange={(event) => {
-                      setReason(event.target.value);
-                      if (task.permissions.respond && !task.permissions.manage)
-                        setOperation('respond');
-                    }}
+                    onChange={(event) => setReason(event.target.value)}
                     placeholder="记录已核对的事实、补件说明或处理结果"
                   />
                 </label>
-                {(() => {
-                  const activeOp =
-                    task.permissions.respond && !task.permissions.manage ? 'respond' : operation;
-                  const phrases =
-                    activeOp === 'respond' || activeOp === 'accept' || activeOp === 'close'
-                      ? CASE_QUICK_PHRASES[activeOp]
-                      : undefined;
-                  return phrases ? (
-                    <QuickPhraseChips
-                      label="常用处理说明"
-                      phrases={phrases}
-                      value={reason}
-                      disabled={busy}
-                      onSelect={(phrase) => {
-                        setReason(phrase);
-                        if (task.permissions.respond && !task.permissions.manage)
-                          setOperation('respond');
-                      }}
-                    />
-                  ) : null;
-                })()}
+                {CASE_QUICK_PHRASES[operation] && (
+                  <QuickPhraseChips
+                    label="常用处理说明"
+                    phrases={CASE_QUICK_PHRASES[operation]}
+                    value={reason}
+                    disabled={busy}
+                    onSelect={setReason}
+                  />
+                )}
+                {operation === 'verify' && (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={busy || !!caseReasonError(reason)}
+                    onClick={() => void execute('return')}
+                  >
+                    退回补件
+                  </button>
+                )}
                 <button
+                  type="button"
                   className="button secondary"
-                  disabled={busy || !!caseReasonError(reason)}
-                  onClick={() => void execute()}
+                  disabled={
+                    busy || !!caseReasonError(reason) || (operation === 'assign' && !assignee)
+                  }
+                  onClick={() => void execute(operation === 'verify' ? 'accept' : operation)}
                 >
                   {busy ? (
                     <LoaderCircle size={14} className="spinner" />
@@ -669,12 +697,17 @@ export function CasePanel({
                   ) : (
                     <Send size={14} />
                   )}
-                  {operation === 'accept'
-                    ? '接受补件并更新证据版本'
-                    : operation === 'respond' ||
-                        (task.permissions.respond && !task.permissions.manage)
-                      ? '提交补件核验'
-                      : '保存处理记录'}
+                  {
+                    {
+                      verify: '接受补件并更新证据版本',
+                      accept: '接受补件并更新证据版本',
+                      respond: '提交补件核验',
+                      assign: '确认指派',
+                      close: '确认关闭任务',
+                      return: '退回补件',
+                      comment: '保存处理记录',
+                    }[operation]
+                  }
                 </button>
               </div>
             )}

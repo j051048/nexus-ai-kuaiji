@@ -639,16 +639,19 @@ export function WorkspaceRouteContent({
           }}
           initialBook={workBook}
           bankTask={intakeTarget}
-          onCloseImport={() => {
-            if (intakeTarget) navigate('workbench');
-            if (params.get('desk') === 'import' || params.get('desk') === 'stock') {
-              const next = new URLSearchParams(params);
-              next.delete('desk');
-              next.delete('item');
-              next.delete('intake');
-              setParams(next, { replace: true });
-            }
-          }}
+          onCloseImport={
+            params.get('desk') === 'import' || params.get('desk') === 'stock'
+              ? () => {
+                  const next = new URLSearchParams(params);
+                  next.delete('desk');
+                  next.delete('item');
+                  next.delete('intake');
+                  setParams(next, { replace: true });
+                }
+              : intakeTarget
+                ? () => navigate('workbench')
+                : undefined
+          }
           onTeam={onManageTeam}
           currentBook={detail?.book.id === workBook ? detail.book : undefined}
           onDeskOpen={onDeskOpen}

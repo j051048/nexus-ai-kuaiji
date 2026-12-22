@@ -2,14 +2,14 @@ import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { NavigationCapabilities } from './workspace-navigation';
-import type { Session, Book } from './types';
+import type { Session, BookChoice } from './types';
 import { financeItems, financeUrl, type FinanceItem, type FinanceBridge } from './finance-items';
 import { modules } from './desk-collection';
-import { bookOptionLabel, deskBooks } from './desk-books';
-import { useScopedQuery } from './useScopedQuery';
+import { bookOptionLabel } from './desk-books';
+import { useBookChoices } from './useBookChoices';
 import './finance-rail.css';
 
-function canOpenBook(item: FinanceItem, book: Book) {
+function canOpenBook(item: FinanceItem, book: BookChoice) {
   return (item.panel !== 'import' && item.panel !== 'stock') || book.permissions.edit;
 }
 
@@ -58,16 +58,12 @@ export function FinanceRail({
     pending?.origin === origin ? options.find((i) => i.slot === pending.slot) : undefined;
   const [booksRequested, setBooksRequested] = useState(false);
   const prompt = useRef<HTMLDivElement>(null);
-  // Home stays a single bootstrap read: only load optional book choices when
-  // the user opens the picker, reaches for a book-required action, or is on a
-  // finance page that already needs the current book.
-  const loadBooks = view !== 'home' || booksRequested || waiting !== undefined;
-  const books = useScopedQuery(
-    (signal) => (loadBooks ? deskBooks(session, '', '', signal) : Promise.resolve([])),
-    loadBooks ? session.scope_key : '',
-  );
+  // The unscoped task list does not need statistics for every accessible book.
+  const deferred = view === 'home' || (view === 'workbench' && !state.book);
+  const loadBooks = !deferred || booksRequested || waiting !== undefined;
+  const books = useBookChoices(session, loadBooks);
   const available = books.data ?? [];
-  const matchesScope = (b: Book) =>
+  const matchesScope = (b: BookChoice) =>
     (!state.company || state.company === b.company_id) &&
     (!state.period || state.period === b.period);
   const current = available.find((b) => b.id === state.book && matchesScope(b));
@@ -127,9 +123,10 @@ export function FinanceRail({
     // user came from, so returning to a book page does not become a dead end.
     // Company and period stay cleared there to keep their existing aggregate
     // scope semantics.
-    void go(
-      financeUrl(item, item.book || item === home ? book : current, !item.book && item !== home),
-    );
+    // While permissions reload, keep only the route hint on aggregate pages.
+    // A book action always needs a fresh match in the authorized choices.
+    const remember = current?.id ?? (books.loading ? state.book || params.get('book') || '' : '');
+    void go(financeUrl(item, item.book || item === home ? book : remember));
   }
   useEffect(() => {
     if (state.request && !locked) {
@@ -211,6 +208,7 @@ export function FinanceRail({
           value={current?.id ?? ''}
           aria-label="选择单位、账套和月份"
           disabled={locked || books.loading}
+          onPointerEnter={() => setBooksRequested(true)}
           onFocus={() => setBooksRequested(true)}
           onPointerDown={() => setBooksRequested(true)}
           onChange={(e) => selectBook(e.target.value)}

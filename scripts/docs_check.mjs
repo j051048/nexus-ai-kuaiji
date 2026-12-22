@@ -17,6 +17,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkMigrationDocs } from './docs_migrations.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DOCS_INDEX = 'docs/DOCUMENTATION_INDEX.md';
@@ -425,10 +426,13 @@ function runChecks({ quiet = false } = {}) {
       if (!m.includes(phrase)) errors.push(`${manualPath}: 缺少核心章节/术语“${phrase}”`);
     }
   }
+  // 带日期的专项证据保留当时的审批结论。
+  const guides = currentDocs.filter((path) => !CURRENT_NOTICES[path]);
+  errors.push(...checkMigrationDocs(ROOT, guides));
   const statusPath = 'docs/CURRENT_STATUS.md';
   if (existsSync(abs(statusPath))) {
     const s = readDoc(statusPath);
-    for (const phrase of ['pending_postgres_apply', 'T24_RECHECK_F_20261219.md', '月度开期']) {
+    for (const phrase of ['T24_RECHECK_F_20261219.md', '月度开期']) {
       if (!s.includes(phrase)) errors.push(`${statusPath}: 缺少当前状态关键事实“${phrase}”`);
     }
   }
@@ -487,7 +491,7 @@ function main() {
     if (result.errors.length > 80) console.error(`……其余 ${result.errors.length - 80} 项省略`);
     process.exit(1);
   }
-  console.log('文档检查通过：状态标记、索引覆盖、现行链接与术语口径一致。');
+  console.log('文档检查通过：状态标记、索引覆盖、现行链接、术语与迁移清单一致。');
 }
 
 main();

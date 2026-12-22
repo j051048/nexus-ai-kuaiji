@@ -34,6 +34,7 @@ def test_local_ci_fast_tier_lists_required_checks() -> None:
         "bandit:high",
         "migration:idempotency",
     ]
+    assert "docs:check" in names
     assert "affected:backend-tests" in names
     assert "build" not in names
     assert "full:backend-tests" not in names

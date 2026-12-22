@@ -199,7 +199,25 @@ module.exports = ({ host, accounts, fixture, expect, baseURL, books, live }) => 
           }[k]
             .first()
             .waitFor();
-          save({ stage, k, w, event: 'ready', ms: clock() - start });
+          const ms = clock() - start;
+          if (k === 'D') {
+            const reads = await p.evaluate(() => {
+              const paths = performance.getEntriesByType('resource').map((r) => new URL(r.name));
+              return {
+                lists: paths.filter((u) => u.pathname === '/api/workbench').length,
+                choices: paths.filter(
+                  (u) =>
+                    u.pathname === '/api/workbench' &&
+                    u.searchParams.get('choices_only') === 'true',
+                ).length,
+                hidden: paths.filter((u) =>
+                  ['/api/workspace/tasks', '/api/documents/todos'].includes(u.pathname),
+                ).length,
+              };
+            });
+            expect(reads).toEqual({ lists: 1, choices: 1, hidden: 0 });
+          }
+          save({ stage, k, w, event: 'ready', ms });
           await p.context().close();
         }),
       );

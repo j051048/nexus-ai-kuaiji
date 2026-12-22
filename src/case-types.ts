@@ -87,6 +87,25 @@ export const caseStateLabels: Record<CaseState, string> = {
   in_review: '核验后处理中',
   closed: '已关闭',
 };
+export type CaseOperation =
+  'comment' | 'assign' | 'respond' | 'verify' | 'accept' | 'return' | 'close';
+
+export function caseNextOperation(task: CaseTask): CaseOperation {
+  if (task.state === 'closed') return 'comment';
+  if (!task.permissions.manage) return task.permissions.respond ? 'respond' : 'comment';
+  if (task.kind === 'exception' && !task.event_id) {
+    if (task.state === 'open' && !task.assignee_id) return 'assign';
+    if (task.state === 'response_submitted' && !task.replacement_choices?.length) return 'verify';
+    if (task.state === 'in_review' && caseCanClose(task)) return 'close';
+  }
+  return 'comment';
+}
+
+export function caseAssignee(current: string | null | undefined, choices: { user_id: string }[]) {
+  if (current) return choices.some((u) => u.user_id === current) ? current : '';
+  return choices.length === 1 ? choices[0].user_id : '';
+}
+
 export function caseCanClose(task: CaseTask): boolean {
   return task.permissions.manage && ['open', 'in_review'].includes(task.state);
 }

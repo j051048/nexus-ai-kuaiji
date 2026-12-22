@@ -1,5 +1,5 @@
 import { api } from './api';
-import type { Session, Book, Workbench } from './types';
+import type { Session, Book, BookChoice, Pagination } from './types';
 
 /** Keep the period and rehearsal warning visible even when a long name is clipped. */
 export function bookOptionLabel(book: Pick<Book, 'company_name' | 'name' | 'period' | 'purpose'>) {
@@ -15,29 +15,37 @@ export function bookOptionLabel(book: Pick<Book, 'company_name' | 'name' | 'peri
   return book.period + (book.purpose === 'rehearsal' ? '（演练）' : '') + ' · ' + unit;
 }
 
+async function pages<T extends BookChoice>(
+  session: Session,
+  signal: AbortSignal,
+  choices: boolean,
+) {
+  const options: T[] = [];
+  for (let offset = 0; ;) {
+    const path = '/workbench?limit=100&offset=' + offset + (choices ? '&choices_only=true' : '');
+    const result = await api<{ books: T[]; pagination?: Pagination }>(path, session, {
+      force: true,
+      signal,
+    });
+    options.push(...result.books);
+    if (!result.pagination?.has_more || !result.books.length) break;
+    offset += result.books.length;
+  }
+  return options;
+}
+
+export function bookChoices(session: Session, signal: AbortSignal) {
+  return pages<BookChoice>(session, signal, true);
+}
+
 export async function deskBooks(
   session: Session,
   company: string,
   period: string,
   signal: AbortSignal,
-  editable = false,
 ) {
-  const options: Book[] = [];
-  for (let offset = 0; ;) {
-    const result = await api<Workbench>('/workbench?limit=100&offset=' + offset, session, {
-      force: true,
-      signal,
-    });
-    options.push(
-      ...result.books.filter(
-        (b) =>
-          (!editable || b.permissions.edit) &&
-          (!company || company === b.company_id) &&
-          (!period || period === b.period),
-      ),
-    );
-    if (!result.pagination?.has_more || !result.books.length) break;
-    offset += result.books.length;
-  }
-  return options;
+  const books = await pages<Book>(session, signal, false);
+  return books.filter(
+    (b) => (!company || company === b.company_id) && (!period || period === b.period),
+  );
 }

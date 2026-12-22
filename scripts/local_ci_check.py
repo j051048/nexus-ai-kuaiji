@@ -2,7 +2,7 @@
 
 Tiers:
   fast  Python 3.11 compatibility, formatting, lint, typecheck, ruff,
-        bandit high severity, migration idempotency, targeted tests.
+        bandit high severity, migration idempotency, documentation, targeted tests.
   main  fast plus production build, frontend budget, Vercel upload contract,
         e2e harness contract tests, vitest, PostgreSQL SQL hygiene.
   full  main plus the full backend pytest suite used by the CI verify job.
@@ -233,6 +233,7 @@ def build_steps(
         "migration:idempotency",
         [project_python, "scripts/check_migration_idempotency.py"],
     )
+    add("fast", "docs:check", [npm, "run", "docs:check"])
     add(
         "fast",
         "affected:backend-tests",

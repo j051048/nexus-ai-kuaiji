@@ -67,7 +67,7 @@ import {
   type TplusReceipt,
   type TplusReceiptItem,
 } from './tplus-types';
-import type { Book, Session } from './types';
+import type { BookChoice, Session } from './types';
 import './documents-workbench.css';
 import './ledgers-workbench.css';
 import './exception-pool.css';
@@ -107,7 +107,7 @@ function isAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
 }
 
-function bookTitle(book: Book): string {
+function bookTitle(book: BookChoice): string {
   return `${book.company_name ? `${book.company_name} · ` : ''}${book.name} · ${book.period}`;
 }
 
@@ -133,7 +133,7 @@ export function TplusWorkbench({
   onBookChange,
 }: {
   session: Session;
-  books: Book[];
+  books: BookChoice[];
   bookId: string;
   onBookChange: (bookId: string) => void;
   initialTab?: TplusTab;
@@ -182,7 +182,7 @@ function TplusPanel({
   initialTab,
 }: {
   session: Session;
-  book: Book;
+  book: BookChoice;
   initialTab: TplusTab;
 }) {
   const companyId = book.company_id ?? '';
@@ -683,7 +683,7 @@ function BatchesPanel({
   onRefresh,
 }: {
   session: Session;
-  book: Book;
+  book: BookChoice;
   overview: TplusOverview | null;
   canExport: boolean;
   exportBlockedReason?: string | null;
@@ -1595,7 +1595,7 @@ function ReceiptsPanel({
   onRefresh,
 }: {
   session: Session;
-  book: Book;
+  book: BookChoice;
   archive: boolean;
   target: TplusTarget | null;
   canExport: boolean;
@@ -2169,7 +2169,7 @@ function ReconPanel({
   onRefresh,
 }: {
   session: Session;
-  book: Book;
+  book: BookChoice;
   canReview: boolean;
   target: TplusTarget | null;
   refreshKey: number;

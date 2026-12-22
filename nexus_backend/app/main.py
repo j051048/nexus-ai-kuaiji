@@ -1186,10 +1186,13 @@ def create_app(
         filter: str = Query("all", pattern="^(all|pending|exception|approved)$"),
         search: str = Query("", max_length=120),
         focus_book_id: str | None = Query(None, max_length=100),
+        choices_only: bool = False,
         current=Depends(actor),
         svc=Depends(service),
     ):
-        return svc.workbench(current, limit, offset, filter, search, focus_book_id)
+        return svc.workbench(
+            current, limit, offset, filter, search, focus_book_id, choices_only=choices_only
+        )
 
     @app.get("/api/companies/{company_id}/books")
     def book_choices(

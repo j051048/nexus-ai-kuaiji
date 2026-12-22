@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { ImportBooks, useBookChoices } from './useBookChoices';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   assistantCompanyTarget,
@@ -134,6 +135,12 @@ type Filter = BookFilter;
 type ModalName = 'book' | 'import' | 'help' | 'access' | null;
 type Notice = BookNotice;
 
+// Let the router restore a task link before starting any book-specific reads.
+function initialWorkspaceView(path: { pathname: string; search: string }): WorkspaceView {
+  const { view } = readWorkspaceRoute(path.pathname, path.search);
+  return ['home', 'workbench', 'review', 'cases'].includes(view) ? view : 'accounting';
+}
+
 export default function App() {
   const location = useLocation();
   const assistantNavigationLocation = useRef(location.key);
@@ -144,9 +151,7 @@ export default function App() {
   const activationMode = location.pathname === '/account-activation';
   const recoveryMode = location.pathname === '/account-recovery';
   const [adminBusy, setAdminBusy] = useState(false);
-  const [routeView, setRouteView] = useState<WorkspaceView>(() =>
-    readWorkspaceRoute(location.pathname, location.search).view === 'home' ? 'home' : 'accounting',
-  );
+  const [routeView, setRouteView] = useState<WorkspaceView>(() => initialWorkspaceView(location));
   const [commandOpen, setCommandOpen] = useState(false);
   const [globalAssistant, setGlobalAssistant] = useState<AssistantInitialContext | null>(null);
   const [assistantMode, setAssistantMode] = useState<AssistantDrawerMode>('global');
@@ -217,11 +222,7 @@ export default function App() {
     inlineContext.current = null;
     clearReviewSession();
     setRouteView(
-      hadWorkspaceIdentity.current ||
-        readWorkspaceRoute(loginLocation.current.pathname, loginLocation.current.search).view ===
-          'home'
-        ? 'home'
-        : 'accounting',
+      hadWorkspaceIdentity.current ? 'home' : initialWorkspaceView(loginLocation.current),
     );
     setMigrationTarget('');
     setOperationsTarget('');
@@ -2118,7 +2119,14 @@ export default function App() {
   }
 
   return (
-    <div
+    <DeskShell
+      session={session}
+      shareBooks={
+        canSeeAccounting &&
+        routeView === 'workbench' &&
+        ['import', 'stock'].includes(new URLSearchParams(location.search).get('desk') ?? '')
+      }
+      visit={location.key}
       className={
         'app-shell agent-shell' +
         (['documents', 'workbench'].includes(routeView) ? ' desk-shell' : '') +
@@ -2439,6 +2447,23 @@ export default function App() {
             }}
           />
         </Suspense>
+        {notice && (
+          <div
+            className={`toast ${notice.kind}`}
+            role={notice.kind === 'error' ? 'alert' : 'status'}
+          >
+            {notice.kind === 'error' ? <TriangleAlert size={18} /> : <CheckCircle2 size={18} />}
+            <span>{notice.text}</span>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className="icon-button"
+              aria-label="关闭消息"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
         {routeContent}
       </div>
 
@@ -2477,20 +2502,6 @@ export default function App() {
             onClose={() => setCommandOpen(false)}
           />
         </Suspense>
-      )}
-      {notice && (
-        <div className={`toast ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
-          {notice.kind === 'error' ? <TriangleAlert size={18} /> : <CheckCircle2 size={18} />}
-          <span>{notice.text}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="icon-button"
-            aria-label="关闭消息"
-          >
-            <X size={16} />
-          </button>
-        </div>
       )}
       {modal === 'book' && (
         <Suspense
@@ -2606,6 +2617,27 @@ export default function App() {
           </Suspense>
         </Modal>
       )}
-    </div>
+    </DeskShell>
+  );
+}
+
+function DeskShell({
+  session,
+  shareBooks,
+  visit,
+  className,
+  children,
+}: {
+  session: Session;
+  shareBooks: boolean;
+  visit: string;
+  className: string;
+  children: React.ReactNode;
+}) {
+  const books = useBookChoices(session, shareBooks, visit);
+  return (
+    <ImportBooks.Provider value={shareBooks ? books : null}>
+      <div className={className}>{children}</div>
+    </ImportBooks.Provider>
   );
 }

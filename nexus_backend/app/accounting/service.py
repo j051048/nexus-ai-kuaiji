@@ -608,7 +608,15 @@ class AccountingService:
         }
 
     def workbench(
-        self, actor: Actor, limit=50, offset=0, filter="all", search="", focus_book_id=None
+        self,
+        actor: Actor,
+        limit=50,
+        offset=0,
+        filter="all",
+        search="",
+        focus_book_id=None,
+        *,
+        choices_only=False,
     ):
         page_bounds(limit, offset)
         condition, filters = book_filter(filter, search)
@@ -621,6 +629,12 @@ class AccountingService:
                     " AND a.role IS NOT NULL AND (?=1 OR cm.role IN ('owner','admin','finance'))"
                 )
                 values.append(1 if firm_role else 0)
+            if choices_only:
+                if filter != "all" or search or focus_book_id is not None:
+                    raise AccountingError("账套选项不支持凭证筛选或定位", 422)
+                return self._book_choice_page(
+                    conn, scope, values, firm_role, separation, limit, offset
+                )
             cte = health_cte(scope, self.db.dialect)
             if focus_book_id:
                 focused = self._book(conn, actor, focus_book_id)
@@ -720,58 +734,60 @@ class AccountingService:
                     " AND a.role IS NOT NULL AND (?=1 OR cm.role IN ('owner','admin','finance'))"
                 )
                 values.append(1 if role else 0)
-            total = conn.execute("SELECT COUNT(*) FROM (" + scope + ") choices", values).fetchone()[
-                0
-            ]
-            rows = conn.execute(
-                scope + " ORDER BY b.name,b.id LIMIT ? OFFSET ?", values + [limit, offset]
-            ).fetchall()
-            result = [
-                {
-                    key: row[key]
-                    for key in (
-                        "id",
-                        "name",
-                        "period",
-                        "purpose",
-                        "period_status",
-                        "company_id",
-                        "company_name",
-                    )
-                }
-                | {
-                    "permissions": {
-                        k: v
-                        for k, v in self.access.permissions(
-                            role,
-                            row["book_role"],
-                            row["company_role"],
-                            management_review_separation=separation,
-                            duty_roles=self._intake_duties(row),
-                            archive_managed=bool(row["archive_managed"]),
-                            voucher_roles=tuple(
-                                duty
-                                for duty, flag in (
-                                    ("voucher_maker", row["voucher_maker"]),
-                                    ("voucher_reviewer", row["voucher_reviewer"]),
-                                )
-                                if flag
-                            ),
-                        ).items()
-                        if k != "read"
-                    }
-                }
-                for row in rows
-            ]
-            return {
-                "books": result,
-                "pagination": {
-                    "limit": limit,
-                    "offset": offset,
-                    "total": total,
-                    "has_more": offset + len(rows) < total,
-                },
+            return self._book_choice_page(conn, scope, values, role, separation, limit, offset)
+
+    def _book_choice_page(self, conn, scope, values, role, separation, limit, offset):
+        """Use the authorized book scope without any ledger health aggregation."""
+        total = conn.execute("SELECT COUNT(*) FROM (" + scope + ") choices", values).fetchone()[0]
+        rows = conn.execute(
+            scope + " ORDER BY b.name,b.id LIMIT ? OFFSET ?", values + [limit, offset]
+        ).fetchall()
+        result = [
+            {
+                key: row[key]
+                for key in (
+                    "id",
+                    "name",
+                    "period",
+                    "purpose",
+                    "period_status",
+                    "company_id",
+                    "company_name",
+                )
             }
+            | {
+                "permissions": {
+                    k: v
+                    for k, v in self.access.permissions(
+                        role,
+                        row["book_role"],
+                        row["company_role"],
+                        management_review_separation=separation,
+                        duty_roles=self._intake_duties(row),
+                        archive_managed=bool(row["archive_managed"]),
+                        voucher_roles=tuple(
+                            duty
+                            for duty, flag in (
+                                ("voucher_maker", row["voucher_maker"]),
+                                ("voucher_reviewer", row["voucher_reviewer"]),
+                            )
+                            if flag
+                        ),
+                    ).items()
+                    if k != "read"
+                }
+            }
+            for row in rows
+        ]
+        return {
+            "books": result,
+            "pagination": {
+                "limit": limit,
+                "offset": offset,
+                "total": total,
+                "has_more": offset + len(rows) < total,
+            },
+        }
 
     def get_book(
         self,

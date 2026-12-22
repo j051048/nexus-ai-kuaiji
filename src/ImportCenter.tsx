@@ -7,8 +7,9 @@ import { useScopedQuery } from './useScopedQuery';
 import { RecordOffline } from './ObservedWork';
 import { ArrowLeft, UploadCloud } from 'lucide-react';
 import { api, ApiError, errorMessage } from './api';
-import type { Book, Session } from './types';
-import { bookOptionLabel, deskBooks } from './desk-books';
+import type { BookChoice, Session } from './types';
+import { bookOptionLabel } from './desk-books';
+import { useBookChoices } from './useBookChoices';
 import type { DocumentsJumpTarget } from './documents-types';
 import { groups, progress, yuan, historyPage } from './intake-progress';
 import { checkCounts, monthBounds, periodHoles, sourceMenu } from './desk-collection';
@@ -112,12 +113,23 @@ const workSources = [
 const route = '/writeoff/intake';
 export default function ImportCenter(props: Props) {
   const { session, company, period, onClose, onBusyChange, onDeskOpen } = props;
-  const [books, setBooks] = useState<Book[]>([]);
-  const [active, setActive] = useState('');
+  const query = useBookChoices(session);
+  const books = (query.data ?? []).filter(
+    (b) =>
+      b.permissions.edit &&
+      (!company || b.company_id === company) &&
+      (!period || b.period === period),
+  );
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const { stockBook, initialBook } = props;
   const requested = stockBook || initialBook;
+  const [selected, select] = useState<string>();
+  const loaded = query.data !== null;
+  const target = selected ?? (requested || (books.length === 1 ? books[0].id : ''));
+  const book = books.find((b) => b.id === target);
+  const active = book?.id ?? '';
+  const error =
+    query.error || (loaded && target && !book ? '该账套不在当前授权范围，请重新选择' : '');
   const [batch, setBatch] = useState<{ id: string; scope: string; offset: number; kind: string }>();
   const scope = JSON.stringify([session.scope_key, active]);
   const currentBatch = batch?.scope === scope ? batch : undefined;
@@ -130,30 +142,9 @@ export default function ImportCenter(props: Props) {
     selectTab(i);
   }
   const [tab, selectTab] = useState(stockBook ? 8 : props.receipts ? 4 : 0);
-  const [loaded, setLoaded] = useState(false);
-  const book = books.find((b) => b.id === active);
   useEffect(() => {
-    const controller = new AbortController();
     setBatch(undefined);
-    setBooks([]);
-    setActive('');
-    setLoaded(false);
-    setError('');
-    async function list() {
-      const options = await deskBooks(session, company, period, controller.signal, true);
-      if (!controller.signal.aborted) {
-        setBooks(options);
-        if (requested) {
-          if (options.some((o) => o.id === requested)) setActive(requested);
-          else setError('该账套不在当前授权范围，请重新选择');
-        } else if (options.length === 1) setActive(options[0].id);
-        setLoaded(true);
-      }
-    }
-    void list().catch((e) => {
-      if (!controller.signal.aborted) setError(errorMessage(e));
-    });
-    return () => controller.abort();
+    select(undefined);
   }, [company, period, session, requested]);
   const block = useCallback(
     (next: boolean) => {
@@ -174,7 +165,7 @@ export default function ImportCenter(props: Props) {
           aria-label="办理账套"
           disabled={busy || !loaded}
           value={active}
-          onChange={(e) => setActive(e.target.value)}
+          onChange={(e) => select(e.target.value)}
         >
           <option value="">
             {!loaded
@@ -192,7 +183,11 @@ export default function ImportCenter(props: Props) {
           ))}
         </select>
       </header>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert">
+          {error} {query.error && <button onClick={query.reload}>重新读取账套</button>}
+        </p>
+      )}
       {book && (
         <>
           <nav aria-label="选择资料类型">
@@ -311,7 +306,7 @@ export default function ImportCenter(props: Props) {
                       session={session}
                       bookId={active}
                       books={[book]}
-                      onBookChange={setActive}
+                      onBookChange={select}
                     />
                   </details>
                 </>
@@ -322,7 +317,7 @@ export default function ImportCenter(props: Props) {
                   session={session}
                   bookId={active}
                   books={[book]}
-                  onBookChange={setActive}
+                  onBookChange={select}
                 />
               )}
               {tab === 4 && (
@@ -390,7 +385,7 @@ type ChannelProps = {
   onFile?: OpenFile;
   bankTask?: string;
   session: Session;
-  book: Book;
+  book: BookChoice;
   onBusy: (busy: boolean) => void;
   onOpen?: Props['onDeskOpen'];
 };
@@ -877,7 +872,7 @@ function BankPanel({
   onBusy,
   onNext,
 }: {
-  book: Book;
+  book: BookChoice;
   session: Session;
   onBusy: (b: boolean) => void;
   onNext: () => void;
@@ -1489,7 +1484,7 @@ function BatchAction({
   counts,
 }: {
   session: Session;
-  book: Book;
+  book: BookChoice;
   id: string;
   open: OpenFile;
   counts?: Batch;
@@ -1546,7 +1541,7 @@ function History({
   onOpen,
   onSource,
 }: {
-  book: Book;
+  book: BookChoice;
   session: Session;
   onOpen?: Props['onDeskOpen'];
   onFile: OpenFile;

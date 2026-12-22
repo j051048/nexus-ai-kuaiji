@@ -981,84 +981,89 @@ class DocumentService:
             if period is not None:
                 clauses.append("b.period=?")
                 params.append(period)
-            books = conn.execute(
-                "SELECT b.id, b.name, b.company_id, b.period, c.name AS company_name, "
-                "p.status AS period_status FROM books b "
+            if perspective:
+                clauses.append("p.status='open'")
+            # Avoid rechecking closed or empty books individually. The prefilter
+            # only narrows the candidates; access and duty checks still apply.
+            clauses.append(
+                "EXISTS(SELECT 1 FROM accounting_documents d WHERE d.book_id=b.id "
+                "AND d.status IN ('draft','rejected','submitted'))"
+            )
+            candidates = conn.execute(
+                "SELECT b.id FROM books b "
                 "JOIN companies c ON c.id=b.company_id "
                 "JOIN firm_clients fc ON fc.company_id=b.company_id AND fc.firm_id=b.firm_id "
                 "JOIN periods p ON p.book_id=b.id AND p.period=b.period "
-                f"WHERE {' AND '.join(clauses)} ORDER BY b.period DESC, b.id",
+                f"WHERE {' AND '.join(clauses)} ORDER BY b.id",
                 params,
-            ).fetchall()
-            for book_row in books:
-                if scoped is not None and book_row["id"] not in scoped:
+            )
+            ids = [
+                row["id"] for row in candidates.fetchall() if scoped is None or row["id"] in scoped
+            ]
+            for start in range(0, len(ids), 200):
+                books = self.access.readable_books(conn, actor, ids[start : start + 200])
+                authors = {
+                    key
+                    for key, b in books.items()
+                    if perspective != "reviewer" and b["permissions"].get("edit")
+                }
+                reviewers = {
+                    key
+                    for key, b in books.items()
+                    if perspective in (None, "reviewer") and b["permissions"].get(REVIEW_PERMISSION)
+                }
+                conditions = []
+                values = [actor.firm_id]
+                if reviewers:
+                    slots = ",".join("?" for _ in reviewers)
+                    conditions.append(
+                        f"(d.book_id IN ({slots}) AND d.status='submitted' AND d.created_by<>? "
+                        "AND COALESCE(d.submitted_by,'')<>?)"
+                    )
+                    values.extend([*sorted(reviewers), actor.user_id, actor.user_id])
+                if authors:
+                    slots = ",".join("?" for _ in authors)
+                    conditions.append(
+                        f"(d.book_id IN ({slots}) AND d.status IN ('draft','rejected') AND d.created_by=?)"
+                    )
+                    values.extend([*sorted(authors), actor.user_id])
+                if not conditions:
                     continue
-                try:
-                    book = self.access.book(conn, actor, book_row["id"], "read")
-                except AccountingError:
-                    continue
-                permissions = book["permissions"]
-                author_ok = bool(permissions.get("edit")) and perspective != "reviewer"
-                review_ok = bool(permissions.get(REVIEW_PERMISSION)) and perspective in (
-                    None,
-                    "reviewer",
-                )
-                if perspective and book_row["period_status"] != "open":
-                    continue
-                select_sql = (
+                rows = conn.execute(
                     "SELECT d.*, (SELECT COUNT(*) FROM accounting_document_lines l "
                     "WHERE l.document_id=d.id) AS line_count "
-                    "FROM accounting_documents d WHERE d.book_id=? AND "
-                )
-                order_sql = " ORDER BY d.updated_at DESC, d.id DESC"
-                queries = []
-                if review_ok:
-                    queries.append(
-                        (
-                            "review",
-                            "d.status='submitted' AND d.created_by<>? "
-                            "AND COALESCE(d.submitted_by,'')<>?",
-                            (actor.user_id, actor.user_id),
+                    "FROM accounting_documents d WHERE d.firm_id=? AND ("
+                    + " OR ".join(conditions)
+                    + ")",
+                    values,
+                ).fetchall()
+                for row in rows:
+                    book_row = books[row["book_id"]]
+                    if perspective and book_row["period_status"] != "open":
+                        continue
+                    todo_kind = "review" if row["status"] == "submitted" else "author"
+                    if types is not None and row["document_type"] not in types:
+                        continue
+                    if needle and not any(
+                        needle in (s or "").casefold()
+                        for s in (
+                            row["summary"],
+                            row["counterparty"],
+                            row["document_no"],
+                            book_row["company_name"],
                         )
-                    )
-                if author_ok:
-                    queries.append(
-                        (
-                            "author",
-                            "d.status IN ('draft','rejected') AND d.created_by=?",
-                            (actor.user_id,),
-                        )
-                    )
-                for todo_kind, condition, extra_params in queries:
-                    rows = conn.execute(
-                        select_sql + condition + order_sql,
-                        [book_row["id"], *extra_params],
-                    ).fetchall()
-                    for row in rows:
-                        if types is not None and row["document_type"] not in types:
-                            continue
-                        if needle and not any(
-                            needle in (s or "").casefold()
-                            for s in (
-                                row["summary"],
-                                row["counterparty"],
-                                row["document_no"],
-                                book_row["company_name"],
-                            )
-                        ):
-                            continue
-                        item = self._serialize(row, row["line_count"])
-                        item["todo_kind"] = todo_kind
-                        item["todo_kind_label"] = (
-                            "待我复核" if todo_kind == "review" else "待我完善"
-                        )
-                        item["company_name"] = book_row["company_name"]
-                        item["book_name"] = book_row["name"]
-                        item["period_status"] = book_row["period_status"]
-                        item["can_review"] = review_ok and todo_kind == "review"
-                        item["can_edit"] = author_ok
-                        items.append(item)
-                        counts[todo_kind] += 1
+                    ):
+                        continue
+                    item = self._serialize(row, row["line_count"])
+                    item["todo_kind"] = todo_kind
+                    item["todo_kind_label"] = "待我复核" if todo_kind == "review" else "待我完善"
+                    item["company_name"] = book_row["company_name"]
+                    item["book_name"] = book_row["name"]
+                    item["period_status"] = book_row["period_status"]
+                    item["can_review"] = todo_kind == "review"
+                    item["can_edit"] = row["book_id"] in authors
+                    items.append(item)
+                    counts[todo_kind] += 1
         if kind is not None:
             items = [item for item in items if item["todo_kind"] == kind]
         if status is not None:

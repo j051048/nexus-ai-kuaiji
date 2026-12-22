@@ -195,13 +195,18 @@ export function RoleWorkbench({
   const [tab, setTab] = useState<WorkbenchTab>('queue');
   const role = presentationRole(profile);
   const roles = allowedPerspectives(role, profile?.work_perspectives);
+  const showImports =
+    profile?.can_accounting &&
+    !!perspective &&
+    ['cashier', 'accountant', 'reviewer', 'tax', 'archive'].includes(perspective);
+  const importVisible = !!importing && showImports;
   const desk = useDeskQueue(
     session,
     perspective,
     companyId,
     period,
     revision,
-    !!profile && !profileError,
+    !!profile && !profileError && !importVisible,
     initialBook,
   );
   const { tasks, counts, loading, error } = desk;
@@ -375,11 +380,7 @@ export function RoleWorkbench({
     );
   }
 
-  const showImports =
-    profile.can_accounting &&
-    !!perspective &&
-    ['cashier', 'accountant', 'reviewer', 'tax', 'archive'].includes(perspective);
-  if (importing && showImports)
+  if (importVisible && profile)
     return (
       <main className="role-workbench" aria-label="我的工作">
         <Suspense fallback={<p role="status">正在读取导入中心…</p>}>
@@ -394,9 +395,9 @@ export function RoleWorkbench({
             period={period}
             onPhoto={profile.can_submit ? onPhoto : undefined}
             onClose={() => {
-              setImporting(false);
-              onCloseImport?.();
-              desk.refresh();
+              // Route changes remount the desk. Only reopen the queue locally for inline imports.
+              if (onCloseImport) onCloseImport();
+              else setImporting(false);
             }}
             onBusyChange={onBusyChange}
             onDeskOpen={onDeskOpen}

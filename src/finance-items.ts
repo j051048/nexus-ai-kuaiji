@@ -6,7 +6,7 @@ import {
   type NavigationCapabilities as Caps,
 } from './workspace-navigation';
 import { workspaceUsesBook, type WorkspaceView } from './workspace-route';
-import type { Book } from './types';
+import type { BookChoice } from './types';
 
 export type FinanceItem = {
   name: string;
@@ -200,14 +200,14 @@ export function financeItems(caps: Caps): FinanceItem[] {
     }),
   );
 }
-export function financeUrl(entry: FinanceItem, b?: Book, bookOnly = false) {
+export function financeUrl(entry: FinanceItem, book?: BookChoice | string) {
   const q = new URLSearchParams();
-  if (b) {
-    q.set('book', b.id);
-    if (!bookOnly) {
-      if (b.company_id) q.set('company', b.company_id);
-      q.set('period', b.period);
-    }
+  if (typeof book === 'string') {
+    if (book) q.set('book', book);
+  } else if (book) {
+    q.set('book', book.id);
+    if (book.company_id) q.set('company', book.company_id);
+    q.set('period', book.period);
   }
   if (entry.panel) {
     if (entry.slot) q.set('item', entry.slot);
