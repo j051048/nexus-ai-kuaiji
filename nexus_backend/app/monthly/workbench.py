@@ -49,7 +49,8 @@ class MonthlyWorkbenchService:
             no_book = """SELECT NULL AS id,NULL AS name,? AS period,NULL AS purpose,c.id AS company_id,
                 c.name AS company_name,'no_book' AS period_status,NULL AS book_role,
                 cm.role AS company_role,FALSE AS voucher_maker,FALSE AS voucher_reviewer,
-                FALSE AS funds_duty,FALSE AS accounting_duty FROM companies c
+                FALSE AS funds_duty,FALSE AS accounting_duty,
+                FALSE AS archive_duty,FALSE AS archive_managed FROM companies c
                 JOIN firm_clients fc ON fc.company_id=c.id AND fc.firm_id=? AND fc.status='active'
                 LEFT JOIN company_memberships cm ON cm.company_id=c.id AND cm.user_id=?
                 WHERE ?=1 AND NOT EXISTS(SELECT 1 FROM books b
@@ -73,7 +74,8 @@ class MonthlyWorkbenchService:
             rows = [dict(row) for row in rows if row["company_id"] is not None]
             ids = [row["id"] for row in rows if row["id"]]
             facts = self._facts(conn, actor, ids, period) if ids else {}
-            public = [self._row(row, role, facts) for row in rows]
+            separation = self.access.separation_required(conn, actor.firm_id)
+            public = [self._row(row, role, facts, separation) for row in rows]
             for item in public:
                 item["work"] = self._work(item)
             return {
@@ -557,9 +559,16 @@ class MonthlyWorkbenchService:
             "material_requests": materials,
         }
 
-    def _row(self, row, role, facts):
+    def _row(self, row, role, facts, separation):
         book_id = row["id"]
-        permission = self.access.permissions(role, row["book_role"], row["company_role"])
+        permission = self.access.permissions(
+            role,
+            row["book_role"],
+            row["company_role"],
+            management_review_separation=separation,
+            archive_managed=bool(row["archive_managed"]),
+            duty_roles=("archive_manager",) if row["archive_duty"] else (),
+        )
         permission.pop("read")
 
         def group(kind):

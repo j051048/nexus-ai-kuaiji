@@ -146,12 +146,18 @@ def test_maker_and_reviewer_duties_are_granted_revoked_and_effective_immediately
         reason="重复授权应幂等",
     )
     assert replay["replayed"] is True
-    assert _duties(case).revoke(
-        case.manager, case.book["id"], launched := again["id"], reason="重复撤销应幂等"
-    )["replayed"] is False
-    assert _duties(case).revoke(
-        case.manager, case.book["id"], launched, reason="重复撤销应幂等"
-    )["replayed"] is True
+    assert (
+        _duties(case).revoke(
+            case.manager, case.book["id"], launched := again["id"], reason="重复撤销应幂等"
+        )["replayed"]
+        is False
+    )
+    assert (
+        _duties(case).revoke(case.manager, case.book["id"], launched, reason="重复撤销应幂等")[
+            "replayed"
+        ]
+        is True
+    )
 
 
 def test_duty_eligibility_and_conflicts_are_enforced(business):
@@ -322,7 +328,11 @@ def test_payment_and_voucher_roles_conflict_with_duties(business):
 
     # 凭证制单岗持有者不能授予复核职责岗位。
     DocumentVoucherRoleService(case.db).grant(
-        case.manager, case.book["id"], voucher_maker.user_id, role="voucher_maker", reason="凭证制单"
+        case.manager,
+        case.book["id"],
+        voucher_maker.user_id,
+        role="voucher_maker",
+        reason="凭证制单",
     )
     with pytest.raises(AccountingError) as refused:
         _duties(case).grant(
@@ -401,12 +411,56 @@ def test_archive_manager_duty_gates_export_and_stays_separate(business):
         )
     assert refused.value.status == 409
 
-    # 撤销档案管理岗后，原有导出规则恢复。
-    _duties(case).revoke(
-        case.manager, case.book["id"], granted["id"], reason="取消档案岗位"
+    # 缺岗不等于从未分岗，撤回最后一名档案员后仍须交由新档案员导出。
+    _duties(case).revoke(case.manager, case.book["id"], granted["id"], reason="取消档案岗位")
+    reviewer = case.actors["accountant"]
+    assert _access(case, reviewer, "review")["permissions"]["export"] is False
+    assert _access(case, archive)["permissions"]["export"] is False
+    assert _duties(case).permission_matrix(case.manager, case.book["id"])["archive"]["managed"]
+    replacement = _user(case, firm_role="reviewer", book_role="viewer", name="替补档案员")
+    _duties(case).grant(
+        case.manager,
+        case.book["id"],
+        replacement.user_id,
+        role="archive_manager",
+        reason="独立授权档案替补",
     )
-    restored = _access(case, case.actors["accountant"])
-    assert restored["permissions"]["export"] is True
+    assert _access(case, replacement, "export")["permissions"]["review"] is False
+    assert not _access(case, reviewer)["permissions"]["export"]
+
+
+def test_suspended_archive_is_vacant_and_does_not_give_export_to_reviewer(business):
+    case = business
+    bid = case.book["id"]
+    archive = _user(case, firm_role="reviewer", book_role="viewer")
+    _duties(case).grant(
+        case.manager, bid, archive.user_id, role="archive_manager", reason="独立档案员"
+    )
+    with case.db.transaction(actor=case.manager, write=True) as conn:
+        conn.execute("UPDATE users SET active=0 WHERE id=?", (archive.user_id,))
+    matrix = _duties(case).permission_matrix(case.manager, bid)
+    assert "待安排档案员" in matrix["archive"]["note"]
+    assert not _access(case, case.actors["accountant"], "review")["permissions"]["export"]
+
+
+def test_archive_permissions_in_list_choices_and_detail_agree(business):
+    case = business
+    archive = _user(case, firm_role="reviewer", book_role="viewer")
+    bid = case.book["id"]
+    duty = _duties(case).grant(
+        case.manager, bid, archive.user_id, role="archive_manager", reason="岗位一致性验证"
+    )
+    for vacant in (False, True):
+        if vacant:
+            _duties(case).revoke(case.manager, bid, duty["id"], reason="暂时无人接任")
+        for actor, expected in ((case.actors["accountant"], False), (archive, not vacant)):
+            assert _access(case, actor)["permissions"]["export"] is expected
+            for page in (
+                case.ledger.workbench(actor),
+                case.ledger.book_choices(actor, case.book["company_id"]),
+            ):
+                item = next(x for x in page["books"] if x["id"] == bid)
+                assert item["permissions"]["export"] is expected
 
 
 def test_permission_matrix_reports_roles_capabilities_and_conflicts(business):

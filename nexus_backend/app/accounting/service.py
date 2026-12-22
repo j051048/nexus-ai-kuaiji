@@ -556,6 +556,7 @@ class AccountingService:
             for duty, flag in (
                 ("funds_operator", row["funds_duty"]),
                 ("accounting_operator", row["accounting_duty"]),
+                ("archive_manager", row["archive_duty"]),
             )
             if flag
         )
@@ -579,14 +580,19 @@ class AccountingService:
                 AND d.role='funds_operator') AS funds_duty,
             EXISTS(SELECT 1 FROM book_duty_roles d WHERE d.book_id=b.id
                 AND d.firm_id=b.firm_id AND d.user_id=? AND d.state='active'
-                AND d.role='accounting_operator') AS accounting_duty
+                AND d.role='accounting_operator') AS accounting_duty,
+            EXISTS(SELECT 1 FROM book_duty_roles d WHERE d.book_id=b.id
+                AND d.firm_id=b.firm_id AND d.user_id=? AND d.state='active'
+                AND d.role='archive_manager') AS archive_duty,
+            EXISTS(SELECT 1 FROM book_duty_roles d WHERE d.book_id=b.id
+                AND d.firm_id=b.firm_id AND d.role='archive_manager') AS archive_managed
             FROM books b JOIN companies c ON c.id=b.company_id
             JOIN firm_clients fc ON fc.company_id=b.company_id AND fc.firm_id=b.firm_id AND fc.status='active'
             JOIN periods p ON p.book_id=b.id AND p.period=b.period
             LEFT JOIN effective_book_access a ON a.book_id=b.id AND a.firm_id=b.firm_id AND a.user_id=?
             LEFT JOIN company_memberships cm ON cm.company_id=b.company_id AND cm.user_id=?
             WHERE b.firm_id=?"""
-        values = [actor.user_id] * 6 + [actor.firm_id]
+        values = [actor.user_id] * 7 + [actor.firm_id]
         if book_id is not None:
             scope += " AND b.id=?"
             values.append(book_id)
@@ -663,6 +669,7 @@ class AccountingService:
                     management_review_separation=separation,
                     voucher_roles=voucher_roles,
                     duty_roles=self._intake_duties(row),
+                    archive_managed=bool(row["archive_managed"]),
                 )
                 result.append(
                     {
@@ -741,6 +748,7 @@ class AccountingService:
                             row["company_role"],
                             management_review_separation=separation,
                             duty_roles=self._intake_duties(row),
+                            archive_managed=bool(row["archive_managed"]),
                             voucher_roles=tuple(
                                 duty
                                 for duty, flag in (

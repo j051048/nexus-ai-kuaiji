@@ -336,6 +336,11 @@ class DutyRoleService:
                     "delegation_ends_at": info["ends_at"] if delegated else None,
                 }
             )
+        assigned = any(
+            user["capabilities"]["export"]
+            and any(role["role"] == "archive_manager" for role in user["duty_roles"])
+            for user in users
+        )
         return {
             "book_id": book_id,
             "firm_id": firm_id,
@@ -343,7 +348,11 @@ class DutyRoleService:
             "archive": {
                 "managed": archive_managed,
                 "note": (
-                    "本账套已设置档案管理岗：导出/出档仅由档案管理岗与管理者执行。"
+                    (
+                        "已分岗，凭证复核后交有授权的档案员导出。"
+                        if assigned
+                        else "待安排档案员。复核人不能代为导出，请负责人安排替补。"
+                    )
                     if archive_managed
                     else "本账套未设置档案管理岗：沿用既有规则，具备复核权限的账号可导出。"
                 ),

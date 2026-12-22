@@ -3,6 +3,7 @@
 import json
 from uuid import uuid4
 from pydantic import Field, StrictStr
+from ..writeoff.bank_overlap import other_statements
 from .access import AccessControl
 from .domain import AccountingError
 from .models import InputModel, cents_to_money, money_to_cents
@@ -40,11 +41,14 @@ class BankImportService:
         self.access = AccessControl()
 
     def import_in_transaction(self, conn, actor, book, request):
+        other = other_statements(conn, book, "wizard")
         imported = duplicates = 0
         for row in request.rows:
             if row.date[:7] != book["period"]:
                 raise AccountingError(f"流水 {row.external_id} 日期不属于当前会计期间")
             stable_id = row.stable_transaction_id or row.external_id
+            if f"{request.bank_account}|{stable_id}" in other:
+                raise AccountingError("其他入口已登记相同账号与流水号，请核对原件，整批未导入", 409)
             canonical = row.model_dump(exclude={"external_id", "stable_transaction_id"})
             digest = fingerprint(canonical)
             existing = conn.execute(

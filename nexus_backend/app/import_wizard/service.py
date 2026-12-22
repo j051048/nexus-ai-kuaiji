@@ -6,9 +6,11 @@ from pydantic import Field, StrictStr, ValidationError
 from ..accounting.access import AccessControl
 from ..accounting.bank_imports import BankImportService
 from ..accounting.domain import AccountingError
+from ..accounting.invariants import check_bank_columns
 from ..accounting.models import ImportRequest, SourceRow, money_to_cents
 from ..accounting.service import fingerprint, now
 from ..security.redaction import mask_bank_account
+from ..writeoff.bank_overlap import other_statements
 from .batch import classify, compare_rows
 from .models import PreviewRequest
 from .parser import MAX_ROWS, convert_row, parse_file, validate_import_original
@@ -199,10 +201,14 @@ class ImportWizardService:
         table = json.loads(item["table_json"])
         if any(column >= len(table["headers"]) for column in request.mapping.columns.values()):
             raise AccountingError("映射列超出文件实际列数", 422)
+        other = other_statements(conn, book, "wizard")
         output, seen, seen_facts = [], {}, set()
         for number, raw in enumerate(table["rows"], 2):
             errors, warnings, source, status = [], [], None, "new"
             try:
+                check_bank_columns(
+                    dict(zip(table["headers"], raw, strict=True)), request.bank_account
+                )
                 source_row, generated = convert_row(raw, request.mapping, item["sha256"], number)
                 source = source_row.model_dump()
                 if source_row.date[:7] != book["period"]:
@@ -211,6 +217,8 @@ class ImportWizardService:
                     source_row.model_dump(exclude={"external_id", "stable_transaction_id"})
                 )
                 stable = source_row.stable_transaction_id
+                if f"{request.bank_account}|{stable}" in other:
+                    errors.append("其他入口已登记相同账号与流水号，请核对原件，勿重复导入")
                 if generated:
                     warnings.append(
                         "缺银行交易号，仅同一文件同一行可幂等；换文件或排序后须人工辨别相似流水"

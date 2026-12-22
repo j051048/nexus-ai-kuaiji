@@ -64,7 +64,7 @@ def test_export_loss_hides_existing_receipt_detail_runs_even_at_rls(case):
         pass
     assert rt.get(c.reviewer, before)["state"] == "partial"
     archive = peer(c, firm_role="reviewer", book_role="viewer")
-    DutyRoleService(c.db).grant(
+    grant = DutyRoleService(c.db).grant(
         c.actor, c.book, archive.user_id, role="archive_manager", reason="改由专职档案岗授权出档"
     )
     with pytest.raises(AccountingError):
@@ -83,6 +83,20 @@ def test_export_loss_hides_existing_receipt_detail_runs_even_at_rls(case):
     with pytest.raises(AccountingError) as exc:
         receipt("before-archive")
     assert exc.value.status == 409
+    DutyRoleService(c.db).revoke(c.actor, c.book, grant["id"], reason="撤销最后一名档案员")
+    with c.db.transaction(actor=c.reviewer) as conn:
+        assert not conn.execute(
+            "SELECT accounting.kernel_receipt_content_allowed(?)", (c.book,)
+        ).fetchone()[0]
+        for table in ("kernel_runs", "kernel_steps", "kernel_events", "kernel_evidence_refs"):
+            key = "id" if table == "kernel_runs" else "run_id"
+            visible = conn.execute(
+                f"SELECT DISTINCT {key} FROM {table} WHERE {key} IN (?,?)", (before, after)
+            ).fetchall()
+            assert {row[0] for row in visible} == {after}
+    with pytest.raises(AccountingError):
+        rt.get(c.reviewer, before)
+    assert rt.get(c.reviewer, after)["state"] == "partial"
 
 
 def test_split_receipt_access_and_company_write_guard(case):

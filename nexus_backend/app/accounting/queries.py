@@ -143,7 +143,7 @@ def health_cte(scope_sql, dialect="sqlite", *, single_book=False):
         COALESCE(SUM(CASE WHEN h.status='draft' AND h.source_inactive=0 THEN h.basic_exception ELSE 0 END),0) AS exception_count
       FROM visible_books v LEFT JOIN health h ON h.book_id=v.id
       GROUP BY v.id,v.name,v.period,v.purpose,v.company_id,v.company_name,v.period_status,v.book_role,v.company_role,
-        v.voucher_maker,v.voucher_reviewer,v.funds_duty,v.accounting_duty
+        v.voucher_maker,v.voucher_reviewer,v.funds_duty,v.accounting_duty,v.archive_duty,v.archive_managed
     ) """
 
 

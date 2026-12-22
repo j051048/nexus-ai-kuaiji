@@ -96,10 +96,33 @@ def migration_review(commit_migration=MIGRATION, **changes):
         "apply_evidence": "accounting.yml verify applied every migration on fresh PG16",
         "compatibility_review_reference": "P01 joint recovery 16/17 reviewed for this candidate",
         "rollback": "forward_repair",
-        "reviewed_by": "release reviewer",
+        "reviewed_by": "release-reviewer",
+        "executed_by": "test-operator",
+        "approval_reference": "TEST-ONLY-123",
+        "reviewed_at": "2026-01-01T00:00:00+08:00",
+        "valid_until": "2999-01-01T00:00:00Z",
     }
     value.update(changes)
     return value
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("executed_by", None),
+        ("executed_by", " RELEASE-REVIEWER "),
+        ("executed_by", "ｒｅｌｅａｓｅ-reviewer"),
+        ("valid_until", None),
+        ("valid_until", "2026-01-02T00:00:00Z"),
+        ("approval_reference", " "),
+        ("reviewed_at", "2026-01-01T00:00:00"),
+        ("reviewed_at", "invalid"),
+        ("reviewed_at", "2999-01-01T00:00:00Z"),
+    ],
+)
+def test_migration_approval_requires_independent_named_evidence(field, value):
+    with pytest.raises(gate.GateError):
+        gate.verify_migration(migration_review(**{field: value}), {"migration_sha256": MIGRATION})
 
 
 def build_receipt(commit=COMMIT_A, source=SOURCE, **changes):
@@ -534,7 +557,9 @@ def test_historical_readiness_bodies_get_identity_from_the_split_build_endpoint(
         "https://api.example.test/api/health/build": runtime_payload("api"),
         "https://worker.example.test/healthz/build": runtime_payload("worker"),
         "https://assistant.example.test/healthz/build": runtime_payload("assistant"),
-        "https://migration.example.test/healthz": json.dumps({"status": "process_running"}).encode(),
+        "https://migration.example.test/healthz": json.dumps(
+            {"status": "process_running"}
+        ).encode(),
         "https://migration.example.test/healthz/build": runtime_payload("migration"),
     }
     result = runtime_verify(fetch=fetcher(readiness))
@@ -781,6 +806,7 @@ def test_verify_cli_imports_the_raw_report_rehash_without_the_repo_on_sys_path(t
     assert "ModuleNotFoundError" not in completed.stderr
     assert "Traceback" not in completed.stderr
 
+
 def test_migration_probe_must_match_before_and_after_split_health():
     url = services()[-1]["url"]
     for wrong in ({"role": "worker"}, {"commit": COMMIT_B}, {"version": "0.1.0"}, {"status": "ok"}):
@@ -790,19 +816,25 @@ def test_migration_probe_must_match_before_and_after_split_health():
         assert runtime_verify(fetch=fetcher(payloads))["status"] == "blocked"
         payloads[url] = json.dumps({**json.loads(runtime_payload("migration")), **wrong}).encode()
         assert runtime_verify(fetch=fetcher(payloads))["status"] == "blocked"
-    assert runtime_verify(services=services()[:-1], required_roles=("migration",))["status"] == "blocked"
+    assert (
+        runtime_verify(services=services()[:-1], required_roles=("migration",))["status"]
+        == "blocked"
+    )
 
 
-@pytest.mark.parametrize("target", [
-    "https://example.invalid:bad/healthz",
-    "https://example.invalid:0/healthz",
-    "https://example.invalid:99999/healthz",
-    "https://example.invalid/healthz/build",
-    "https://example.invalid/healthz?key=private",
-    "https://WORKER.example.invalid:443/healthz/",
-    "https://example.invalid/api/health",
-    "http://127.0.0.1/healthz",
-])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://example.invalid:bad/healthz",
+        "https://example.invalid:0/healthz",
+        "https://example.invalid:99999/healthz",
+        "https://example.invalid/healthz/build",
+        "https://example.invalid/healthz?key=private",
+        "https://WORKER.example.invalid:443/healthz/",
+        "https://example.invalid/api/health",
+        "http://127.0.0.1/healthz",
+    ],
+)
 def test_backend_runtime_target_must_fail_before_deploy(target):
     from scripts import verify_release_runtime as runtime
 
@@ -817,6 +849,7 @@ def test_backend_runtime_target_allows_separate_proxy_paths():
     from scripts import verify_release_runtime as runtime
 
     targets = ["api=https://demo.invalid/api/health"] + [
-        f"{role}=https://demo.invalid/{role}/healthz" for role in ("worker", "assistant", "migration")
+        f"{role}=https://demo.invalid/{role}/healthz"
+        for role in ("worker", "assistant", "migration")
     ]
     assert len(runtime.normalize_services(targets, backend=True)) == 4

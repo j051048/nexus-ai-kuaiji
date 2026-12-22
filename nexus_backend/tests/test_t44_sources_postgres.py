@@ -7,6 +7,7 @@ from test_t44_sources import (
     verify_settings,
     verify_cashier,
     verify_bank_boundary,
+    verify_bank_wizard_boundary,
     verify_independent_banks,
 )
 
@@ -29,6 +30,11 @@ def bank_case(postgres):
 
 def test_cross_format_registration_keeps_one_line(bank_case):
     verify_bank_boundary(bank_case, "race")
+
+
+@pytest.mark.parametrize("first", ["wizard", "specific"])
+def test_t101_cross_wizard(bank_case, tmp_path, first):
+    verify_bank_wizard_boundary(bank_case, tmp_path, first)
 
 
 def test_independent_banks(bank_case):

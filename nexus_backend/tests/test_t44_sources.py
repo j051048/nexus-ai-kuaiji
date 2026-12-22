@@ -180,6 +180,50 @@ def test_cross_format_dedup(writeoff_case, first):
     verify_bank_boundary(writeoff_case, first)
 
 
+def verify_bank_wizard_boundary(c, tmp_path, first):
+    from app.accounting.service import AccountingService
+    from app.business.storage import AttachmentStore
+    from app.import_wizard.service import ImportWizardService
+    from test_stage12_import_wizard import preview
+
+    wizard = ImportWizardService(
+        c.db, AttachmentStore(tmp_path / "bank-files"), AccountingService(c.db)
+    )
+    bid = c.book["id"]
+    account = "622200009999"
+    book = c.writeoff._read_book(c.manager, bid)
+    upload = Upload(**statement_data(c, book["company_name"]))
+    raw = (
+        "交易编号,交易日期,摘要,交易对方,金额,方向,凭据引用\n"
+        "LS-01,2026-10-15,规费,合成客户甲,720.00,收入,原件001\n"
+    )
+
+    def inspect(account_no):
+        return preview(wizard, c.manager, bid, raw, account=account_no)[0]
+
+    before = inspect(account)
+    assert before["error_count"] == 0
+    flow = Intake(c.writeoff)
+    if first == "wizard":
+        assert wizard.confirm(c.manager, bid, before["id"])["imported"] == 1
+        assert flow.preview(c.maker, upload)["rows"][0]["status"] == "error"
+        with pytest.raises(AccountingError) as exc:
+            _import_statement(c, "chengdu_bank", [upload.content.splitlines()[1]], key="t101-block")
+        assert exc.value.status == 409
+    else:
+        _import_statement(c, "chengdu_bank", [upload.content.splitlines()[1]], key="t101-first")
+        assert inspect(account)["error_count"] == 1
+        assert inspect("622200009998")["error_count"] == 0
+        with pytest.raises(AccountingError) as exc:
+            wizard.confirm(c.manager, bid, before["id"])
+        assert exc.value.status == 409
+
+
+@pytest.mark.parametrize("first", ["wizard", "specific"])
+def test_t101_cross_wizard(writeoff_case, tmp_path, first):
+    verify_bank_wizard_boundary(writeoff_case, tmp_path, first)
+
+
 def verify_cashier(db, owner, cashier, cid, bid):
     connector = ConnectorService(db)
     grant = DutyRoleService(db).grant(

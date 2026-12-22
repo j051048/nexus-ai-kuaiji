@@ -112,7 +112,11 @@ const run = async (fn) => {
       await p.getByRole('button', { name: '登录工作空间', exact: true }).click();
       await expect(p.getByLabel('工作邮箱', { exact: true })).toHaveCount(0, { timeout: 18000 });
       if (akr && !authenticated) throw Error('No verified C01 password grant');
-      console.log('signed in', k, w);
+      const duty = { A: '档案员', B: '核算会计', C: '税务会计', D: '出纳', E: '财务主管' }[k];
+      const desk = p.getByLabel('工作岗位', { exact: true });
+      await expect(desk.locator('option:checked')).toHaveText(duty);
+      await expect(p.getByLabel('切换验证身份')).toHaveCount(0);
+      console.log('signed in', k, w, duty);
       return p;
     }
     await fn({ open, url, books, live, expect, info, out });

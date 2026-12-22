@@ -19,6 +19,49 @@ def money_to_cents(value: str) -> int:
     return result
 
 
+def check_bank_columns(values, account=None):
+    """Only enforce explicit source columns. Never infer the payer's own account."""
+    for name, raw in values.items():
+        field = name.strip().lower()
+        value = (raw or "").strip()
+        if field in {"币种", "交易币种", "货币代码", "currency"} and value.upper() not in {
+            "CNY",
+            "RMB",
+            "人民币",
+            "人民币元",
+            "156",
+        }:
+            raise ValueError("币种须为人民币，请核对原始流水")
+        if (
+            account
+            and field in {"本方账号", "本方账户", "我方账号", "本方银行账号", "bank_account"}
+            and value != account
+        ):
+            raise ValueError("本方账号与本次导入账号不一致，请核对原件")
+
+
+def import_money_cents(value, allow_grouping=False, signed=False):
+    """Parse an imported decimal once. Never join digits across punctuation."""
+    value = re.sub(r"^(?:人民币|[￥¥])\s*", "", value.strip())
+    negative = signed and value.startswith("-")
+    if value.startswith(("+", "-")):
+        if not signed:
+            raise ValueError("此模式要求正数金额；请显式选择正负金额模式")
+        value = value[1:]
+    if "," in value:
+        if not allow_grouping or not re.fullmatch(
+            r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?", value
+        ):
+            raise ValueError("金额分隔符不明确；请确认千位逗号选项或整理金额")
+        value = value.replace(",", "")
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,2})?", value):
+        raise ValueError("金额须为最多两位小数，科学计数法和四舍五入不支持")
+    integer, dot, fraction = value.partition(".")
+    value = (integer.lstrip("0") or "0") + (dot + fraction if dot else "")
+    cents = money_to_cents(value)
+    return -cents if negative else cents
+
+
 def signed_money_to_cents(value: str) -> int:
     """Parse a signed balance while keeping transaction amounts non-negative."""
     if not isinstance(value, str) or not SIGNED_MONEY_PATTERN.fullmatch(value):

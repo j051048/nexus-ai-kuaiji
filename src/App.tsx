@@ -34,6 +34,7 @@ import { navigationCurrent } from './workspace-navigation';
 import { projectNavigationCapabilities } from './navigation-capabilities';
 import {
   activePerspectiveFor,
+  allowedPerspectives,
   defaultWorkPerspective,
   isWorkPerspectiveId,
   perspectiveById,
@@ -1391,6 +1392,7 @@ export default function App() {
   }
   function handleGlobalCompanyChange(nextCompanyId: string) {
     if (nextCompanyId !== workCompany) resetCaseSelection();
+    setWorkBook('');
     setWorkCompany(nextCompanyId);
     setOperationsTarget(routeView === 'operations' ? nextCompanyId : '');
     setWorkspaceRevision((n) => n + 1);
@@ -1860,6 +1862,7 @@ export default function App() {
   );
 
   const activeRole = presentationRole(profile);
+  const desks = allowedPerspectives(activeRole, profile?.work_perspectives);
   const activeCompanyName =
     profile?.companies.find((company) => company.id === workCompany)?.name ??
     (workCompany
@@ -2202,18 +2205,24 @@ export default function App() {
           }
           footer={
             <>
-              {session.mode === 'local' && !!auth.config?.personas?.length && (
-                <label className="persona-switch">
-                  <span>切换验证身份</span>
+              {activeWorkPerspective && (
+                <label className="persona-switch desk-switch">
+                  <span>工作岗位</span>
                   <select
-                    aria-label="切换验证身份"
-                    value={auth.persona}
-                    disabled={navigationLocked || auth.loading || commandOpen}
-                    onChange={(event) => void auth.choosePersona(event.target.value)}
+                    aria-label="工作岗位"
+                    title="切换工作台，不改变登录账号和权限"
+                    value={activeWorkPerspective}
+                    disabled={desks.length < 2 || navigationLocked || auth.loading || commandOpen}
+                    onChange={(event) => {
+                      const desk = desks.find((item) => item.id === event.target.value);
+                      if (!desk || navigationLocked) return;
+                      changeWorkPerspective(desk.id);
+                      navigate('workbench');
+                    }}
                   >
-                    {auth.config.personas.map((persona) => (
-                      <option key={persona.id} value={persona.id}>
-                        {persona.label}
+                    {desks.map((desk) => (
+                      <option key={desk.id} value={desk.id}>
+                        {desk.label}
                       </option>
                     ))}
                   </select>
@@ -2257,6 +2266,23 @@ export default function App() {
                   <ShieldCheck size={17} />
                 )}
               </div>
+              {session.mode === 'local' && !!auth.config?.personas?.length && (
+                <label className="persona-switch">
+                  <span>本地演示账号</span>
+                  <select
+                    aria-label="切换验证身份"
+                    value={auth.persona}
+                    disabled={navigationLocked || auth.loading || commandOpen}
+                    onChange={(event) => void auth.choosePersona(event.target.value)}
+                  >
+                    {auth.config.personas.map((persona) => (
+                      <option key={persona.id} value={persona.id}>
+                        {persona.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </>
           }
         />
@@ -2379,7 +2405,10 @@ export default function App() {
                 ]}
                 onCompanyChange={handleGlobalCompanyChange}
                 onPeriodChange={(next) => {
-                  if (workPeriod !== next) resetCaseSelection();
+                  if (workPeriod !== next) {
+                    resetCaseSelection();
+                    setWorkBook('');
+                  }
                   setWorkPeriod(next);
                 }}
                 onOpenBooks={() => navigate('accounting')}

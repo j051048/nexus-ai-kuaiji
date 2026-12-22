@@ -28,6 +28,8 @@ REQUIRED = {
     "nexus_backend/app/assistant/service.py",
     "nexus_backend/tests/test_akr_continuity.py",
     "nexus_backend/migrations/postgres/401_kernel_receipt_scope.sql",
+    "nexus_backend/migrations/postgres/402_archive_separation.sql",
+    "nexus_backend/tests/test_akr_access_postgres.py",
     "scripts/recovery_kernel_contract.py",
     "scripts/release_recovery_hold.py",
     REVIEW,
@@ -69,7 +71,7 @@ def require_pending(review, expected):
 
 
 def pending_scope(files, review):
-    # These are the last versions described by the existing unsigned review.
+    # Frozen T83 unsigned baseline. Keep its digest verifiable after renewal.
     limits = {"postgres": 392, "sqlite": 293}
     past = []
     additions = []
@@ -91,10 +93,17 @@ def pending_scope(files, review):
             past.append((path, digest(raw)))
         else:
             additions.append({"path": path, "sha256": digest(raw)})
-    require_pending(review, rc._digest(past))
+    previous = rc._digest(past)
+    whole = sorted(past + [(row["path"], row["sha256"]) for row in additions])
+    renewed = bool(additions) and review.get("candidate_migration_sha256") == rc._digest(whole)
+    require_pending(review, rc._digest(whole) if renewed else previous)
+    if renewed:
+        prior = review.get("previous_pending_review")
+        if not isinstance(prior, dict) or prior.get("candidate_migration_sha256") != previous:
+            raise ValueError("prior migration inventory must be preserved")
     return {
-        "review_matches": not additions,
-        "review_inventory": len(past),
+        "review_matches": renewed or not additions,
+        "review_inventory": len(whole) if renewed else len(past),
         "new_migrations": additions,
         "deploy_allowed": False,
         "signed": False,
@@ -168,12 +177,8 @@ def rehearse(root, out):
     actual, work = current(root, base)
     src = overlay(base, before, actual)
     require_delivery(src)
-    if any(
-        src[k] != v
-        for k, v in before.items()
-        if k == REVIEW or k.startswith("nexus_backend/migrations/")
-    ):
-        raise ValueError("historical SQL or review changed")
+    if any(src[k] != v for k, v in before.items() if k.startswith("nexus_backend/migrations/")):
+        raise ValueError("historical SQL changed")
     index_inv = sorted((k, digest(v)) for k, v in base.items())
     indexed = rc._fingerprint(index_inv, head)
     inventory = sorted((name, digest(value)) for name, value in src.items())
@@ -181,6 +186,15 @@ def rehearse(root, out):
     fp = rc._fingerprint(inventory, up)
     review = json.loads(src[REVIEW])
     scope = pending_scope(src, review)
+    if before[REVIEW] != src[REVIEW]:
+        prior = json.loads(before[REVIEW])
+        old = review.get("previous_pending_review", {})
+        require_pending(prior, old.get("candidate_migration_sha256"))
+        if not scope["review_matches"] or any(
+            prior.get(k) != review.get(k)
+            for k in ("baseline_digest", "baseline_reference", "rollback")
+        ):
+            raise ValueError("review renewal changed the baseline or omits migrations")
     try:
         release_gate.verify_migration(review, fp)
     except release_gate.GateError:

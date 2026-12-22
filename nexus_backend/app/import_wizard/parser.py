@@ -10,7 +10,8 @@ from pathlib import PurePosixPath
 from xml.etree import ElementTree as ET
 
 from ..accounting.domain import AccountingError
-from ..accounting.models import SourceRow, money_to_cents, cents_to_money
+from ..accounting.invariants import import_money_cents as convert_money
+from ..accounting.models import SourceRow, cents_to_money
 from .models import MappingSettings
 
 # 月度流水在部分银行导出中可达数 MB、数千行；与全局单文件上限（10 MB）对齐。
@@ -311,27 +312,6 @@ def convert_date(value, mode):
         return date(int(y), int(m), int(d)).isoformat()
     except ValueError:
         raise ValueError("日期不正确，请核对月份和日是否存在") from None
-
-
-def convert_money(value, allow_grouping=False, signed=False):
-    value = value.strip().replace("￥", "").replace("¥", "").replace("人民币", "").strip()
-    negative = signed and value.startswith("-")
-    if value.startswith(("+", "-")):
-        if not signed:
-            raise ValueError("此模式要求正数金额；请显式选择正负金额模式")
-        value = value[1:]
-    if "," in value:
-        if not allow_grouping or not re.fullmatch(
-            r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?", value
-        ):
-            raise ValueError("金额分隔符不明确；请确认千位逗号选项或整理金额")
-        value = value.replace(",", "")
-    if not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,2})?", value):
-        raise ValueError("金额须为最多两位小数，科学计数法和四舍五入不支持")
-    integer, dot, fraction = value.partition(".")
-    value = (integer.lstrip("0") or "0") + (dot + fraction if dot else "")
-    cents = money_to_cents(value)
-    return -cents if negative else cents
 
 
 def convert_row(raw, mapping: MappingSettings, file_sha, index):

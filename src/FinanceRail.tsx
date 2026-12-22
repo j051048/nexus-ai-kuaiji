@@ -44,7 +44,7 @@ export function FinanceRail({
     options.find(
       (o) =>
         o.view === view &&
-        (!o.panel || o.panel === params.get('desk')) &&
+        (o.panel ?? '') === (params.get('desk') ?? '') &&
         (!params.get('item') || params.get('item') === o.slot),
     ) ?? options.find((o) => o.view === view && ['accounting', 'review', 'catalog'].includes(view));
   const mount = document.getElementById('finance-open-pages');
@@ -150,7 +150,10 @@ export function FinanceRail({
   }, [pending, books.loading, books.error]);
   function selectBook(id: string) {
     const b = choices.find((x) => x.id === id);
-    if (b && home) enter(waiting ?? home, b);
+    // Rebuild from the menu entry. Never copy a record, preview or action
+    // from the previous company's URL to the new book.
+    const target = waiting ?? (active?.book && !active.unavailable ? active : home);
+    if (b && target) enter(target, b);
   }
   const button = (item: FinanceItem) => (
     <button
@@ -211,10 +214,10 @@ export function FinanceRail({
           <option value="" disabled>
             {books.loading
               ? '读取账套…'
-              : view === 'insights'
-                ? '各单位汇总'
-                : state.book && !current
-                  ? '请重新选择账套'
+              : state.book && !current
+                ? '请重新选择账套'
+                : !state.company && !active?.book && !waiting
+                  ? '全部授权单位'
                   : '选择单位和账套'}
           </option>
           {available.map((b) => (

@@ -1073,7 +1073,7 @@ def create_app(
         config["admin_mfa_enforcement"] = mfa_enforcement(os.environ)
         if settings.mode == "local":
             config["personas"] = [
-                {"id": row["id"], "label": row["label"]} for row in PERSONAS.values()
+                {"id": row["id"], "label": row["name"]} for row in PERSONAS.values()
             ]
         return config
 

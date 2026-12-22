@@ -347,12 +347,23 @@
   color: #28456a;
 }
 .agent-shell:has(.finance-rail) .persona-switch select {
+  width: 100%;
   background: white;
   color: #1a3658;
   border: 1px solid #d4e1ed;
 }
+.agent-shell .agent-nav-panel:has(.finance-rail) .persona-switch {
+  display: grid;
+  gap: 3px;
+  padding: 4px;
+}
 .agent-shell .agent-nav-panel:has(.finance-rail) .persona-switch > span {
   color: #4b5d75;
+  font-size: 12px;
+}
+.agent-shell:has(.finance-rail) .desk-switch select {
+  font-weight: 600;
+  opacity: 1;
 }
 .agent-shell:has(.finance-rail) .rw-kpi {
   min-height: 64px;

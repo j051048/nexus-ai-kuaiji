@@ -12,6 +12,8 @@ is running the candidate: that requires the separate runtime probe.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
+import unicodedata
 import json
 from pathlib import Path
 import re
@@ -196,12 +198,36 @@ def verify_technical(summary: dict | None, commit: str, local: dict) -> dict:
     return {"required_cases_sha256": summary["required_cases_sha256"]}
 
 
+def _approval_time(receipt, field):
+    value = receipt.get(field)
+    _require(isinstance(value, str), "missing migration " + field)
+    try:
+        instant = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise GateError("invalid migration " + field) from exc
+    _require(instant.tzinfo is not None, "migration " + field + " requires timezone")
+    return instant
+
+
+def _approval_id(receipt, field):
+    raw = receipt.get(field)
+    _require(isinstance(raw, str), "missing migration " + field)
+    value = unicodedata.normalize("NFKC", raw).strip().casefold()
+    _require(
+        value
+        and all(not c.isspace() and not unicodedata.category(c).startswith("C") for c in value),
+        "invalid migration " + field,
+    )
+    return value
+
+
 def verify_migration(receipt: dict | None, local: dict) -> dict:
     _require(isinstance(receipt, dict), "migration review is required")
     _require(receipt.get("schema") == "migration-release-review-v1", "migration review schema")
     _require(receipt.get("status") == "verified", "migration review has not passed")
     _require(
-        receipt.get("candidate_migration_sha256") == local.get("migration_sha256"),
+        _digest(local.get("migration_sha256"))
+        and receipt.get("candidate_migration_sha256") == local.get("migration_sha256"),
         "migration review belongs to a different candidate",
     )
     _require(_digest(receipt.get("baseline_digest")), "migration baseline digest")
@@ -223,8 +249,19 @@ def verify_migration(receipt: dict | None, local: dict) -> dict:
         receipt.get("rollback") in {"forward_repair", "restore_backup"}, "migration rollback plan"
     )
     _require(
-        isinstance(receipt.get("reviewed_by"), str) and receipt["reviewed_by"].strip(),
-        "migration reviewer",
+        _approval_id(receipt, "reviewed_by") != _approval_id(receipt, "executed_by"),
+        "migration reviewer must be independent of executor",
+    )
+    _require(
+        isinstance(receipt.get("approval_reference"), str)
+        and receipt["approval_reference"].strip(),
+        "migration approval reference",
+    )
+    _require(
+        _approval_time(receipt, "reviewed_at")
+        <= datetime.now(timezone.utc)
+        < _approval_time(receipt, "valid_until"),
+        "migration approval outside validity window",
     )
     return {"baseline_digest": receipt["baseline_digest"], "rollback": receipt["rollback"]}
 

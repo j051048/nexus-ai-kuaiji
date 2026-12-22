@@ -145,7 +145,7 @@ export function WorkspaceContextBar({
                 const next = event.target.value;
                 if (next === (companyId ?? '')) return;
                 const nextName =
-                  next === '' ? '全部子公司' : companies.find((item) => item.id === next)?.name;
+                  next === '' ? '全部授权单位' : companies.find((item) => item.id === next)?.name;
                 void (async () => {
                   const proceed = await confirmLeaveIfDirty({
                     title: '切换当前办理子公司？',
@@ -158,9 +158,7 @@ export function WorkspaceContextBar({
                 })();
               }}
             >
-              <option value="">
-                {companies.length > 1 ? `全部子公司（${companies.length}家）` : '未选择'}
-              </option>
+              <option value="">{`全部授权单位（${companies.length}家）`}</option>
               {companies.map((company) => (
                 <option key={company.id} value={company.id}>
                   {company.name}

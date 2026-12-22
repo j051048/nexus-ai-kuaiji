@@ -128,8 +128,7 @@ class AccessControl:
             "AND bdr.firm_id=b.firm_id AND bdr.user_id=u.id "
             "AND bdr.role='archive_manager' AND bdr.state='active') AS _access_duty_archive_manager,"
             "EXISTS(SELECT 1 FROM book_duty_roles bdr WHERE bdr.book_id=b.id "
-            "AND bdr.firm_id=b.firm_id AND bdr.role='archive_manager' "
-            "AND bdr.state='active') AS _access_archive_managed "
+            "AND bdr.firm_id=b.firm_id AND bdr.role='archive_manager') AS _access_archive_managed "
             "FROM users u "
             "LEFT JOIN memberships m ON m.user_id=u.id AND m.firm_id=? "
             "LEFT JOIN firm_review_controls frc ON frc.firm_id=? "
@@ -459,8 +458,7 @@ class AccessControl:
     @staticmethod
     def archive_managed(conn, book_id):
         row = conn.execute(
-            "SELECT 1 FROM book_duty_roles WHERE book_id=? "
-            "AND role='archive_manager' AND state='active' LIMIT 1",
+            "SELECT 1 FROM book_duty_roles WHERE book_id=? AND role='archive_manager' LIMIT 1",
             (book_id,),
         ).fetchone()
         return row is not None

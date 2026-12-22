@@ -84,6 +84,17 @@ def test_xlsx_external_link_and_zip_path_rejected():
             parse_file('流水.xlsx', xlsx(sheet, extra))
 
 
+@pytest.mark.parametrize('currency,own', [('USD','622200001111'),('人民币','622200002222')])
+def test_foreign_currency_or_mismatched_account_never_confirmed(wizard, service, book, currency, own):
+    fields, row, _ = CONTENT.splitlines()
+    content = f"{fields},交易币种,本方账号\n\n{row},{currency},{own}\n"
+    batch, _ = preview(wizard, LOCAL_ACTOR, book, content, account='622200001111')
+    assert batch["error_count"] == 1
+    with pytest.raises(AccountingError):
+        wizard.confirm(LOCAL_ACTOR, book, batch["id"])
+    assert not service.get_book(LOCAL_ACTOR, book)["sources"]
+
+
 def test_preview_confirm_exact_sums_original_lineage_and_repeat(wizard, service, book):
     result, item = preview(wizard, LOCAL_ACTOR, book)
     assert result['totals'] == {'income': '10.00', 'expense': '0.30'}

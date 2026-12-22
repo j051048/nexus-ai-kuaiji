@@ -368,7 +368,9 @@ def test_formal_export_permissions_revocation_and_old_versions(docs):
     new = service.get_batch_content(docs.reviewer, voucher_id)
     assert _version_text(docs, voucher_id, version=1) == voucher_text
     assert old["content"] is None
-    assert old["content_sha256"] == next(v["content_sha256"] for v in rebuilt["versions"] if v["version"] == 1)
+    assert old["content_sha256"] == next(
+        v["content_sha256"] for v in rebuilt["versions"] if v["version"] == 1
+    )
     assert not service.get_batch(docs.reviewer, voucher_id, version=1)["content_available"]
     assert old["batch_version"] == 1
     assert new["batch_version"] == 2
@@ -386,7 +388,7 @@ def test_formal_export_permissions_revocation_and_old_versions(docs):
 
     # 设置档案管理岗后，复核权不再隐含导出权：复核员不能下载或创建，只可读元数据。
     archivist = _member(docs, "fix03-archivist", "reviewer", "viewer")
-    DutyRoleService(docs.db).grant(
+    duty = DutyRoleService(docs.db).grant(
         docs.manager,
         docs.book["id"],
         archivist.user_id,
@@ -458,6 +460,14 @@ def test_formal_export_permissions_revocation_and_old_versions(docs):
     assert archivist_overview["can_export"] is False
     assert "复核" in archivist_overview["export_blocked_reason"]
     assert service.overview(docs.manager, docs.book["id"])["can_export"] is True
+
+    DutyRoleService(docs.db).revoke(docs.manager, docs.book["id"], duty["id"], reason="档案员离岗")
+    for actor in (docs.reviewer, archivist):
+        with pytest.raises(AccountingError) as denied:
+            service.get_batch_content(actor, voucher_id, version=2)
+        assert denied.value.status == 403
+    assert service.get_batch(docs.reviewer, voucher_id)["content_available"] is False
+    assert not service.overview(docs.reviewer, docs.book["id"])["can_export"]
 
 
 def test_mixed_payroll_lineage_blocks_tplus_outputs_without_rewriting_history(docs):

@@ -1,98 +1,64 @@
 {
   "schema": "migration-release-review-v1",
   "status": "pending_human_review",
-  "candidate_migration_sha256": "480014d413855f78ec0067588d93c57770c898873f14a425a2e80323328ca687",
+  "candidate_migration_sha256": "30efd151090e47d5bfbd6169ba6167221d3d6f414c008d9534650f6cb4ab1f0b",
   "baseline_reference": "A1 technical baseline PG 339 / SQLite 245, 570 files as stored by Git (LF), reconstructed from f96e47d8. Previous pending review PG 360 / SQLite 266, 612 files.",
   "baseline_digest": "5367a7d832329f318e0ef2e51ac4aceef58ec5d22b530dc02e854b9c32fe3989",
-  "apply_evidence": "T83 local Git index snapshot at 59c4b1ec, PG 392 / SQLite 293 ONLY. Fresh and staged PG 339 -> 360 -> 386 -> 392, repeated with no new migrations. Five restricted A1/T67 tests per major. SQLite 245 -> 266 -> 287 -> 293, pending upload preserved. Local proof under tmp_test/t86/index392/tmp_test (p73ledger{16,17}.json, p73{16,17}.xml, t73sqlite.json). Unstaged PG 393 requires separate candidate review before deployment.",
-  "compatibility_review_reference": "T73 local review only. PG 368 widens eight monetary columns to BIGINT; check dependent clients, locks and maintenance window before applying. PG 392 changes the security-invoker receivable view and reversal controls. SQLite 249 rebuild preserves a seeded pending upload and binding view. Preserve the SQLite 268 historical exception. Check target ledger, versions and backup/restore readiness before human approval.",
+  "apply_evidence": "T102 迁移预审副本。PG16/17 空库各 389 份至 402，受限身份各 13 项，台账逐份校验。SQLite 298 份至 299 沿用同字节的本机升级证据。未执行现场变更。",
+  "compatibility_review_reference": "待独立复核。相对上次待审范围增加 PG 393–402 和 SQLite 294–299。检查费用约束、档案分岗和回执可见性、SQLite 重建。不得按旧 15 份清单签批。",
   "rollback": "forward_repair",
   "reviewed_by": null,
   "reviewed_at": null,
-  "notes": "Pending independent approval. No target database access. Before any upgrade compare the target ledger against exact release files, especially the ten historical versions changed in c9f87ffc. Stop on mismatch. Never rewrite installed migration checksums. Verify backups, recovery, and the final candidate including any additional migrations.",
+  "notes": "本地未签，沿用原前向修复预案。正式试点只用新隔离 PG。须人工确认可恢复备份、处置方案、执行与复核身份、审批凭据和有效期。不得以本地预审代替正式授权。",
   "local_verification": {
-    "status": "verified",
-    "scope": "Local isolated databases only. No production access or deployment approval.",
-    "migration_sha256": "480014d413855f78ec0067588d93c57770c898873f14a425a2e80323328ca687",
-    "git_blob_counts_and_digests": {
-      "339": [
-        570,
-        "5367a7d832329f318e0ef2e51ac4aceef58ec5d22b530dc02e854b9c32fe3989"
-      ],
-      "360": [
-        612,
-        "080875735c13c1055f20ace3328a212fe0eed9f491c648e18903741cd06b4c32"
-      ],
-      "386": [
-        659,
-        "9625dcdd73c682bb0ac84e88e466e8177cbe8e8edebf0e8710d91d9ce9997086"
-      ],
-      "392": [
-        671,
-        "480014d413855f78ec0067588d93c57770c898873f14a425a2e80323328ca687"
-      ]
-    },
-    "sqlite": {
-      "stages": {
-        "245": 244,
-        "266": 21,
-        "287": 21,
-        "293": 6
-      },
-      "count": 292,
-      "objects": 2368,
-      "digest": "c7f6d5f307f9458faa799c644f2e97bee43889bf07716c3f9b54c3204441dedd",
-      "foreign_keys": true,
-      "integrity": true,
-      "upload_preserved": true
-    },
+    "status": "local_evidence_only",
+    "scope": "仅合成数据，非现场，未授权部署",
+    "source_sha256_before_review": "66b560a57f455fe064bd2bb3bdce302b2205452c402c48df83232f0dcb120d27",
+    "migration_sha256": "30efd151090e47d5bfbd6169ba6167221d3d6f414c008d9534650f6cb4ab1f0b",
+    "inventory_count": 687,
     "postgres": {
       "16": {
         "server_version_num": 160015,
-        "rls_tables": 485,
-        "ledger_versions": 379,
+        "rls_tables": 494,
+        "ledger_versions": 389,
         "rls_all_enabled_and_forced": true,
         "ledger_checksums_verified": true,
-        "restricted_tests": 5,
+        "restricted_tests": 13,
         "skipped": 0,
-        "ledger_report_sha256": "a373164f392d66e1948436de050d0028c4c2e29025b1a4bb3552d66f4b7c1c82",
-        "junit_sha256": "e90aa42e989c40e3dff40785653e1bb0e2f68478b60ac2c144b23eb946364039"
+        "ledger_report_sha256": "991c4b9c2afccc6507dfe08447bd4a1ccaa06f407141ed7e81b2c1d0987b0fb5",
+        "junit_sha256": "a30404327dc839b94b077e20b9115c35ca4cb1c72b47cb7735bd5dd745074607"
       },
       "17": {
         "server_version_num": 170011,
-        "rls_tables": 485,
-        "ledger_versions": 379,
+        "rls_tables": 494,
+        "ledger_versions": 389,
         "rls_all_enabled_and_forced": true,
         "ledger_checksums_verified": true,
-        "restricted_tests": 5,
+        "restricted_tests": 13,
         "skipped": 0,
-        "ledger_report_sha256": "1b85f8457a98df2907b6daf10ef53ce24b0a230864ea80457caec5b3bafbaa22",
-        "junit_sha256": "ef2a2b36555c3553a3d1af0cafd5d002827619797e575c0eba5abd32332c1ff2"
+        "ledger_report_sha256": "bd531623e17cb32c91f8050d89ed2cf37e948b6ed3c197d09dafaa783efb302b",
+        "junit_sha256": "060e4816a48ec908bf2334119ac0151ef3e12ecd3df73b8e9571a85123a545e0"
       }
     },
-    "matching_catalog_counts": {
-      "triggers": 2995,
-      "policies": 906,
-      "columns": 6392,
-      "views": 21,
-      "indexes": 1333
+    "sqlite": {
+      "count": 298,
+      "highest_version": 299,
+      "foreign_keys": true,
+      "integrity": true,
+      "upload_preserved": true,
+      "uncertain_costs": 2,
+      "rehearsal_sha256": "bdc542ddcf3868dc301b84f6d3447869621be7f17be177f9ce92af42e7923cda",
+      "scope": "Prior 293 to 299 rehearsal, unchanged SQLite inventory"
     }
   },
   "previous_pending_review": {
-    "commit": "f96e47d8",
-    "candidate_migration_sha256": "2bdd3cb7cdf1f68248b671c61b3a9b214e045e969a3af61ed5205cc90718af7e",
-    "status": "superseded_pending",
-    "changed_postgres_versions": [
-      377,
-      382,
-      384,
-      385,
-      386,
-      387,
-      388,
-      389,
-      390,
-      391
-    ]
-  }
+    "candidate_migration_sha256": "480014d413855f78ec0067588d93c57770c898873f14a425a2e80323328ca687",
+    "status": "pending_human_review",
+    "inventory_count": 671,
+    "file_sha256": "fea6ecb307f179a400fbcefbfe5fdb89f3fcf7c16eec72ad12a32d1f01406112",
+    "signed": false
+  },
+  "executed_by": null,
+  "valid_until": null,
+  "approval_reference": null
 }

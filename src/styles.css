@@ -2640,7 +2640,8 @@ dd,
   padding: 8px;
 }
 .persona-switch option {
-  background: var(--green-dark);
+  color: CanvasText;
+  background: Canvas;
 }
 .business-intro {
   display: flex;

@@ -36,6 +36,38 @@ def test_unsigned_scope_covers_new_files_without_changing_the_review():
         pc.pending_scope(files, review)
 
 
+def test_pending_renewal_covers_full_scope_and_preserves_prior_review():
+    files = {"nexus_backend/migrations/postgres/392_old.sql": b"old"}
+    previous = pc.rc._digest([(p, pc.digest(v)) for p, v in files.items()])
+    files["nexus_backend/migrations/postgres/402_new.sql"] = b"new"
+    current = pc.rc._digest(sorted((p, pc.digest(v)) for p, v in files.items()))
+    review = dict(
+        schema="migration-release-review-v1",
+        status="pending_human_review",
+        candidate_migration_sha256=current,
+        reviewed_by=None,
+        reviewed_at=None,
+        previous_pending_review={"candidate_migration_sha256": previous},
+    )
+    covered = pc.pending_scope(files, review)
+    assert covered["review_matches"] and covered["review_inventory"] == 2
+    assert len(covered["new_migrations"]) == 1 and not covered["deploy_allowed"]
+    for edited in (
+        {"reviewed_by": "self"},
+        {"previous_pending_review": {}},
+        {"status": "verified"},
+        {"reviewed_at": "2026-01-02"},
+    ):
+        with pytest.raises(ValueError):
+            pc.pending_scope(files, review | edited)
+    files["nexus_backend/migrations/postgres/392_old.sql"] = b"changed"
+    review["candidate_migration_sha256"] = pc.rc._digest(
+        sorted((p, pc.digest(v)) for p, v in files.items())
+    )
+    with pytest.raises(ValueError):
+        pc.pending_scope(files, review)
+
+
 def test_projected_sources_must_include_route_and_kernel_dependencies():
     for path in (
         "nexus_backend/app/assistant/routing.py",

@@ -12,10 +12,11 @@ import base64
 import binascii
 import csv
 import io
+import re
 from datetime import date
-from decimal import Decimal, InvalidOperation
 
 from ..accounting.domain import AccountingError
+from ..accounting.invariants import check_bank_columns, import_money_cents
 
 MAX_FILE_BYTES = 2_000_000
 CSV_HEADER = "data:text/csv;base64,"
@@ -215,6 +216,8 @@ def _clean(value) -> str:
 
 def _date(value: str, field: str) -> str:
     text = _clean(value).replace("/", "-").replace(".", "-")
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text):
+        raise AccountingError(f"{field}须为 YYYY-MM-DD 格式的有效日期", 422)
     try:
         return date.fromisoformat(text).isoformat()
     except ValueError as exc:
@@ -224,19 +227,12 @@ def _date(value: str, field: str) -> str:
 def _money_cents(
     value: str, field: str, *, allow_zero: bool = False, allow_negative: bool = False
 ) -> int:
-    text = _clean(value).replace(",", "").replace("￥", "").replace("¥", "").replace(" ", "")
-    if not text:
+    if not _clean(value):
         raise AccountingError(f"{field}不能为空", 422)
     try:
-        amount = Decimal(text)
-    except InvalidOperation as exc:
-        raise AccountingError(f"{field}不是有效金额", 422) from exc
-    if not amount.is_finite():
-        raise AccountingError(f"{field}不是有效金额", 422)
-    cents_value = amount * 100
-    if cents_value != cents_value.to_integral_value():
-        raise AccountingError(f"{field}最多保留两位小数", 422)
-    cents = int(cents_value)
+        cents = import_money_cents(value, allow_grouping=True, signed=True)
+    except ValueError as exc:
+        raise AccountingError(f"{field}格式有误，请核对原件：{exc}", 422) from exc
     if cents < 0 and not allow_negative:
         raise AccountingError(f"{field}不能为负数", 422)
     if cents == 0 and not allow_zero:
@@ -252,9 +248,9 @@ def _canonical_money(cents: int) -> str:
 
 def _direction(value: str, field: str) -> str:
     text = _clean(value)
-    if any(token in text for token in ("收款", "入账", "来账", "贷")):
+    if text in ("收款", "入账", "来账", "贷"):
         return "in"
-    if any(token in text for token in ("付款", "出账", "往账", "借")):
+    if text in ("付款", "出账", "往账", "借"):
         return "out"
     raise AccountingError(f"{field}无法识别为收款或付款", 422)
 
@@ -277,8 +273,8 @@ def _statement_side(value: str) -> str:
     raise AccountingError("借贷标志须为“借”或“贷”", 422)
 
 
-def _required(reader: csv.DictReader, headers, required, kind_label: str):
-    actual = {(name or "").strip() for name in (reader.fieldnames or [])}
+def _required(fields, headers, required, kind_label: str):
+    actual = set(fields)
     missing = [name for name in required if name not in actual]
     if missing:
         raise AccountingError(
@@ -307,19 +303,27 @@ def parse_bank_file(
     bank_name = meta["name"]
     kind_label = f"{bank_name}{fmt['label']}"
     text = _decode(content, filename)
-    reader = csv.DictReader(io.StringIO(text))
-    if reader.fieldnames:
-        reader.fieldnames = [_clean(name) for name in reader.fieldnames]
-    if reader.fieldnames and len(set(reader.fieldnames)) != len(reader.fieldnames):
+    reader = csv.reader(io.StringIO(text), strict=True)
+    try:
+        fields = [_clean(name) for name in next(reader, [])]
+    except csv.Error as exc:
+        raise AccountingError("CSV 表头引号或分隔符有误", 422) from exc
+    if len(set(fields)) != len(fields):
         raise AccountingError("CSV 表头存在重复列，请先核对", 422)
-    _required(reader, fmt["headers"], fmt["required"], kind_label)
+    _required(fields, fmt["headers"], fmt["required"], kind_label)
     rows: list[dict] = []
-    for index, raw in enumerate(reader, start=2):
-        if raw is not None and None in raw:
+    # DictReader skips empty records, losing their physical line numbers.
+    while True:
+        index = reader.line_num + 1
+        try:
+            cells = next(reader)
+        except StopIteration:
+            break
+        except csv.Error as exc:
+            raise AccountingError(f"第 {index} 行引号或分隔符有误", 422) from exc
+        if len(cells) > len(fields):
             raise AccountingError(f"第 {index} 行列数超过表头，请检查分隔符", 422)
-        if raw is None:
-            continue
-        values = {_clean(key): value for key, value in raw.items() if key is not None}
+        values = dict(zip(fields, cells))
         if not any(_clean(value) for value in values.values()):
             continue
         if len(rows) + len(issues or []) >= MAX_ROWS:
@@ -343,6 +347,10 @@ def _normalize_row(
     bank: str, bank_name: str, kind: str, fmt: dict, values: dict, index: int
 ) -> dict:
     raw = {key: _clean(value) for key, value in values.items()}
+    try:
+        check_bank_columns(raw)
+    except ValueError as exc:
+        raise AccountingError(str(exc), 422) from exc
     if kind == "bank_receipt":
         receipt_no = raw.get("回单编号", "")
         if not receipt_no:
