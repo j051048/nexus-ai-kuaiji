@@ -21,7 +21,14 @@ def main():
     parser.add_argument(
         "--t81", action="store_true", help="Five-role synthetic rehearsal with local PG17 identity"
     )
+    parser.add_argument(
+        "--trial",
+        action="store_true",
+        help="Local T108/T109 measurements on the disposable T81 fixture",
+    )
     args = parser.parse_args()
+    if args.trial and not args.t81:
+        parser.error("--trial requires --t81")
     output = Path(args.out).resolve()
     if not output.is_relative_to(ROOT / "tmp_test") or output.exists():
         raise ValueError("Require a fresh local tmp_test directory")
@@ -65,7 +72,7 @@ def main():
                 create_session(Path(args.config), output / "application", identity=identity)
             )
             sessions.append(session)
-            cases["t81"] = prepare(session, identity)
+            cases["t81"] = prepare(session, identity, trial=args.trial)
         for mode in () if args.t81 else ("desktop", "mobile"):
             session = stack.enter_context(
                 create_session(Path(args.config), output / "application", identity=identity)
@@ -116,8 +123,13 @@ def main():
             }
             cases[mode] = {**state, "accounts": accounts}
             print(f"P02 {mode} nonzero bank/subledger prepared", flush=True)
+        application = sessions[0].app
+        if args.trial:
+            from t108_trial_metrics import meter
+
+            application = meter(application, output / "routes.jsonl")
         config = uvicorn.Config(
-            sessions[0].app,
+            application,
             host="127.0.0.1",
             port=18100,
             lifespan="off",
@@ -149,11 +161,18 @@ def main():
         print("P02 browser API ready; create stop file for orderly shutdown", flush=True)
         try:
             processed = False
+            changed = False
             while thread.is_alive() and not (output / "stop").exists():
                 if args.t81 and not processed and (output / "run-bank-jobs").exists():
                     processed = True
                     process_bank_handoffs(session, cases["t81"])
                     (output / "bank-jobs-complete").touch(exist_ok=False)
+                if args.trial and not changed and (output / "run-absence").exists():
+                    from t81_browser_fixture import exercise_absence
+
+                    exercise_absence(session, cases["t81"])
+                    changed = True
+                    (output / "absence-complete").touch(exist_ok=False)
                 time.sleep(0.25)
         finally:
             server.should_exit = True

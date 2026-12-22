@@ -77,7 +77,13 @@ export function useAccountingAuth(clearWorkspace: () => void, bootstrapHome = tr
       let bootstrap: WorkspaceBootstrap | null = null;
       if (bootstrapHomeRef.current) {
         try {
-          bootstrap = await api<WorkspaceBootstrap>('/workspace/bootstrap', candidate, { signal });
+          const landing =
+            mode === 'supabase' && location.pathname === '/' && !location.search && !location.hash;
+          bootstrap = await api<WorkspaceBootstrap>(
+            landing ? '/workspace/bootstrap?desk_landing=true' : '/workspace/bootstrap',
+            candidate,
+            { signal },
+          );
         } catch (failure) {
           // During a rolling deployment the old API may not have this route.
           // Authentication, permission and provider failures must still fail closed.

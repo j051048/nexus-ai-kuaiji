@@ -19,6 +19,13 @@ def check_paths(paths):
             )
 
 
+def check_repository(root):
+    raw = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root
+    )
+    check_paths(raw.decode("utf-8").split("\0"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path)
@@ -31,8 +38,7 @@ def main():
                 if path.is_file()
             )
         else:
-            raw = subprocess.check_output(["git", "ls-files", "-z", "--cached"])
-            check_paths(raw.decode("utf-8").split("\0"))
+            check_repository(Path.cwd())
     except ValueError:
         print("Public artifact check failed: private paths present (details withheld)")
         return 1

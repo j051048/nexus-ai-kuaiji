@@ -1155,13 +1155,21 @@ def create_app(
     @app.get("/api/workspace/bootstrap")
     def workspace_bootstrap(
         request: Request,
+        desk_landing: bool = False,
         current=Depends(identity),
         firm_id: str | None = Header(default=None, alias="X-Firm-Id"),
         dirs=Depends(directory),
     ):
         from .workspace.bootstrap import home_bootstrap
 
-        return home_bootstrap(dirs, request.app.state.workspace, current, firm_id, settings.mode)
+        return home_bootstrap(
+            dirs,
+            request.app.state.workspace,
+            current,
+            firm_id,
+            settings.mode,
+            desk_landing=desk_landing,
+        )
 
     @app.post("/api/firms", status_code=201)
     def create_firm(payload: FirmCreate, current=Depends(identity), dirs=Depends(directory)):

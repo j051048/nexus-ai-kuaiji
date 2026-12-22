@@ -149,6 +149,10 @@ export function observeWork(session: Session, warn: () => void) {
         'data-work-complexity',
       ],
     });
+    // A route can disappear via browser history without another click.
+    // Watch only the ancestor chain, not all table mutations in the document.
+    for (let parent = el.parentElement; parent; parent = parent.parentElement)
+      watch.observe(parent, { childList: true });
     const timer = window.setInterval(() => {
       if (!stable() || !foreground() || performance.now() - lastInput >= 30_000) return finish();
       sample();
@@ -175,6 +179,20 @@ export function observeWork(session: Session, warn: () => void) {
     current = null;
   }
   function input(event: Event) {
+    // Checkbox/radio activation already emits a click, including via Space.
+    if (
+      event.type === 'change' &&
+      event.target instanceof HTMLInputElement &&
+      ['radio', 'checkbox'].includes(event.target.type)
+    )
+      return;
+    if (
+      event.type === 'click' &&
+      event.target instanceof Element &&
+      event.target.closest('label')?.control?.matches('input[type=checkbox],input[type=radio]') &&
+      !event.target.closest('input,select,textarea,button,a')
+    )
+      return;
     const el =
       event.target instanceof Element && !event.target.closest('[data-work-exclude]')
         ? event.target.closest<HTMLElement>('[data-work-book][data-work-source]')

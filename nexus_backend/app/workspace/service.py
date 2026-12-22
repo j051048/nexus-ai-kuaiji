@@ -1342,7 +1342,10 @@ class WorkspaceService:
         period=None,
         book_id=None,
     ):
-        with self.db.transaction(actor=actor) as conn:
+        # Like home_bootstrap, the multi-source queue spends more time on
+        # PostgreSQL JIT compilation than executing these small result pages.
+        # Keep this local to the read; never change a pooled session default.
+        with self.db.transaction(actor=actor, jit=False) as conn:
             return self.list_in_connection(
                 conn,
                 actor,

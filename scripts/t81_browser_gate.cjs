@@ -31,6 +31,10 @@ if (
   !['A', 'B', 'C', 'D', 'E'].every((k) => accounts[k].email.endsWith('@example.test'))
 )
   throw Error('Expected synthetic T81 fixture');
+const trial =
+  process.argv[3] === '--trial'
+    ? require('./t108_browser_trial.cjs')({ host, accounts, fixture, expect, baseURL, books, live })
+    : null;
 const directory = path.join(host, akr ? 'akr-browser' : 't81-browser');
 fs.mkdirSync(directory, { mode: 0o700 });
 const out = path.join(directory, 'check');
@@ -99,7 +103,7 @@ const run = async (fn) => {
       p.on('response', (r) => {
         if (r.status() >= 400) console.log(k, r.status(), new URL(r.url()).pathname.slice(0, 55));
       });
-      if (akr) {
+      if (akr || trial) {
         p.on('request', (r) => {
           const h = r.headers();
           if (r.url().startsWith(baseURL + '/api/') && h.authorization && h['x-firm-id'])
@@ -117,11 +121,19 @@ const run = async (fn) => {
       await p.getByRole('button', { name: '登录工作空间', exact: true }).click();
       await expect(p.getByLabel('工作邮箱', { exact: true })).toHaveCount(0, { timeout: 18000 });
       if (akr && !authenticated) throw Error('No verified C01 password grant');
-      const duty = { A: '档案员', B: '核算会计', C: '税务会计', D: '出纳', E: '财务主管' }[k];
+      const duty = {
+        A: '档案员',
+        B: '核算会计',
+        C: '税务会计',
+        D: '出纳',
+        E: '财务主管',
+        F: '财务主管',
+      }[k];
       const desk = p.getByLabel('工作岗位', { exact: true });
       await expect(desk.locator('option:checked')).toHaveText(duty);
       await expect(p.getByLabel('切换验证身份')).toHaveCount(0);
       console.log('signed in', k, w, duty, Date.now() - start, 'ms');
+      if (trial) await trial.signedIn(p, k, w, Date.now() - start);
       return p;
     }
     await fn({ open, url, books, live, expect, info, out });
@@ -188,23 +200,29 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await p.getByRole('button', { name: '一键检查' }).click();
   };
   const hand = async (w, ref, amount, day) => {
-    const p = await open('D', w, url('workbench', live[0], '&desk=import'));
+    const p = await open('D', w, trial ? '/' : url('workbench', live[0], '&desk=import'));
+    if (trial) {
+      await p.getByRole('button', { name: '导入资料', exact: true }).click();
+      await p.getByLabel('办理账套').selectOption(live[0].id);
+    }
     await p.getByLabel('本方账号').waitFor();
     await importFile(p, ref, amount, day);
     await expect(p.getByRole('button', { name: '确认并交接' })).toBeEnabled();
     await p.getByRole('button', { name: '确认并交接' }).click();
     await expect(p.getByText(/已交接，待核算岗/).first()).toBeVisible();
+    await p.trialMark?.('bankHandoff');
     await info(p, 'D' + w);
     await p.context().close();
   };
   const register = async (w, ref) => {
-    const p = await open('B', w, url('workbench', live[0]));
+    const p = await open('B', w, trial ? '/' : url('workbench', live[0]));
     const key = p.locator('.rw-task').getByRole('button', { name: /核对登记/ });
     await expect(key).toHaveCount(1, { timeout: 12000 });
     await key.click();
     await expect(p.getByText(ref + '.csv', { exact: false }).first()).toBeVisible();
     await p.getByRole('button', { name: '确认登记', exact: true }).click();
     await expect(p.getByText(/已登记，尚未核销/).first()).toBeVisible({ timeout: 15000 });
+    await p.trialMark?.('bankRegister');
     await info(p, 'registered' + w);
     await p.context().close();
   };
@@ -228,6 +246,13 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await p.getByLabel('异常处理依据').fill('请补充驾驶员代付依据');
     await p.getByRole('button', { name: '保存处理记录' }).click();
     await expect(p.getByText(/版本 2/).first()).toBeVisible();
+    if (trial)
+      expect(
+        await p
+          .getByLabel('异常处理依据')
+          .evaluate((el) => el.closest('[data-work-source]')?.dataset.workSource),
+      ).toBe('exception');
+    await p.trialMark?.('assign');
     await info(p, 'assigned' + p.viewportSize().width);
     await p.context().close();
   };
@@ -248,6 +273,7 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await p.getByLabel('异常处理依据').fill('模拟驾驶员代付说明，交核算人员复查');
     await p.getByRole('button', { name: '提交补件核验', exact: true }).click();
     await expect(p.getByText('已提交 · 待核验', { exact: true })).toBeVisible();
+    await p.trialMark?.('supplement');
     await info(p, 'sent' + w);
     await p.context().close();
   };
@@ -266,6 +292,7 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await p.getByLabel('异常处理依据').fill('关闭补件任务，草稿仍须借贷平衡且独立审核');
     await p.getByRole('button', { name: '保存处理记录' }).click();
     await expect(p.getByText(/版本 5/).first()).toBeVisible();
+    await p.trialMark?.('acceptSupplement');
     await info(p, 'closed' + w);
     await p.context().close();
   };
@@ -369,21 +396,27 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await expect(p.locator('.review-panel')).toContainText('已审核，尚未导出', { timeout: 15000 });
     await expect(p.locator('.review-panel')).toContainText('已独立复核');
     await expect(p.locator('.review-panel')).toContainText('版本 2 · 制单责任');
+    await p.trialMark?.('approved');
     await info(p, 'approval' + w);
     await p.context().close();
   };
+  let zipPath;
   const archives = async (w, slots) => {
     const p = await open('A', w, url('archive', books[slots[0]]));
     const names = new Set();
     for (const i of slots) {
       const b = books[i];
+      const changed = Date.now();
       if (i !== slots[0]) await p.locator('button.ar-book').filter({ hasText: b.name }).click();
       const row = p.locator('.ar-archive-row');
       await expect(p.locator('.ar-main')).toContainText(b.name, { timeout: 16000 });
       await expect(row).toHaveCount(1, { timeout: 15000 });
+      if (trial && i !== slots[0]) console.log('book-switch', w, Date.now() - changed);
+      const selected = Date.now();
       await row.click();
       const btn = p.getByRole('button', { name: /下载归档包/ });
       await btn.waitFor();
+      if (trial) console.log('download-ready', w, Date.now() - selected);
       await expect(p.getByText('已锁期', { exact: true }).first()).toBeVisible();
       if (w < 600) {
         for (const width of [360, 390, 430]) {
@@ -394,6 +427,7 @@ run(async ({ open, url, books, live, expect, info, out }) => {
         }
       }
       if (w < 600) await p.setViewportSize({ width: w, height: 844 });
+      const initiated = Date.now();
       const [dl] = await Promise.all([p.waitForEvent('download'), btn.click()]);
       const name = dl.suggestedFilename();
       expect(name).toContain(b.period);
@@ -402,6 +436,13 @@ run(async ({ open, url, books, live, expect, info, out }) => {
       expect(names.has(name)).toBe(false);
       names.add(name);
       await dl.saveAs(out + '-' + w + '-' + i + '.zip');
+      if (trial) {
+        console.log('zip-received', w, Date.now() - initiated);
+        if (i === 7) {
+          zipPath = p.zipPath;
+          await p.trialMark('archive');
+        }
+      }
       console.log('archive', w, i, b.period);
       if (i === slots[0]) await info(p, 'zip' + w);
       await row.click();
@@ -484,6 +525,7 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await expect.poll(() => new URL(p.url()).searchParams.get('book')).toBe(live[0].id);
     await expect(p.getByText(/T74-BANK-0[12]/)).toHaveCount(2, { timeout: 16000 });
     await expect(p.getByText(/核销单 0/).first()).toBeVisible();
+    await p.trialMark?.('unmatched');
     await info(p, 'bank' + w);
     await p.context().close();
   };
@@ -491,6 +533,7 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     const verifyKernel = require('./akr_browser_checks.cjs');
     return verifyKernel({ open, url, books, live, expect, info, out, approval, importFile });
   }
+  await trial?.before(open, url);
   const widths = [1400, 390];
   for (const w of widths) {
     await checkInputs(w);
@@ -511,5 +554,6 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await statements(w);
     await archives(w, [7, 5, 3, 1, 9, 0, 2, 4, 6, 8]);
   }
+  await trial?.absence(open, url, zipPath, selectDraft);
   console.log('T81 five-role desktop and mobile browser steps passed');
 });

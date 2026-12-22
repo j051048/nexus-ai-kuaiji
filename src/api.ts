@@ -166,6 +166,11 @@ async function request(
       ...(session?.firm_id ? { 'X-Firm-Id': session.firm_id } : {}),
     },
     ...(body !== undefined ? { body } : {}),
+    // Let small, already submitted timing samples finish during navigation.
+    // The scope signal still cancels them on sign-out or a tenant switch.
+    ...(path === '/efficiency/observations' && options.method === 'POST'
+      ? { keepalive: true }
+      : {}),
     signal,
   });
   if (signal?.aborted || (session && session.scope_key !== activeScope))

@@ -311,7 +311,15 @@ export function CasePanel({
     }
   }
   return (
-    <section className="panel case-detail" aria-label="异常与补件详情">
+    <section
+      className="panel case-detail"
+      aria-label="异常与补件详情"
+      data-work-book={task?.book_id || draftTarget?.book_id || undefined}
+      data-work-source="exception"
+      data-work-complexity="exception"
+      data-work-activity="supplement"
+      data-work-busy={busy || loading}
+    >
       <div className="panel-heading">
         <div>
           <p className="case-kicker">异常处理记录</p>

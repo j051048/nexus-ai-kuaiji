@@ -56,7 +56,7 @@ def process_bank_handoffs(session, fixture):
             worker.close()
 
 
-def prepare(session, identity):
+def prepare(session, identity, *, trial=False):
     # Each browser uses its own email and password. RealGoTrue authenticates the
     # local application; no synthetic JWT or demo role switch is exposed.
     env = SimpleNamespace(
@@ -115,20 +115,22 @@ def prepare(session, identity):
             dict(id=bid, company_id=item.company["id"], name=book["name"], period=book["period"])
         )
         if index < 2:
+            supported = {49, 50} if trial and index == 0 else {50}
+
             rows = [
                 dict(
                     external_id=f"T74-{index + 1}-11-{i:03d}",
                     date="2026-11-15",
                     description=(
                         ("公共区域水电费" if index else "驾驶员代付待查")
-                        if i != 50
+                        if i not in supported
                         else "停车场租金"
                     )
                     + f" · T74-{index + 1}-11-{i:03d}",
                     counterparty="模拟往来单位",
                     direction="expense",
-                    amount="260.40" if index else ("248.42" if i == 50 else "168.24"),
-                    evidence_ref="模拟索引" if i == 50 else "",
+                    amount="260.40" if index else ("248.42" if i in supported else "168.24"),
+                    evidence_ref="模拟索引" if i in supported else "",
                 )
                 for i in range(1, 51)
             ]
@@ -139,10 +141,42 @@ def prepare(session, identity):
                 ImportRequest(source_name="T74模拟流水", rows=rows),
             )
             service.suggestions(Actor(team["B"].id, env.firm_id), bid)
+    extras = {}
+    if trial:
+        from test_opt15_pilot_dual_period import _provision
+
+        reserve = _provision(
+            env,
+            env.firm_id,
+            f"reserve-{uuid4().hex[:8]}@example.test",
+            "Trial-only-" + uuid4().hex,
+            "合成独立替岗",
+            "reviewer",
+        )
+        env.directory.grant_book_member(
+            env.owner_actor, live[4]["id"], reserve.id, BookMemberGrant(role="reviewer")
+        )
+        extras["reserve"] = dict(email=reserve.email, password=reserve.password, user_id=reserve.id)
     return dict(
+        **extras,
         books=books,
         live=live,
         accounts={
             k: dict(email=v.email, password=v.password, user_id=v.id) for k, v in team.items()
         },
+    )
+
+
+def exercise_absence(session, fixture):
+    # The T81 host owns all users and books. Only act on its own fixture IDs.
+    owner = Actor(session.ids["users"]["owner"], session.ids["firm"])
+    directory = session.app.state.directory
+    book = fixture["live"][0]
+    assert book["name"].startswith("T74演练1")
+    directory.revoke_book_member(owner, book["id"], fixture["accounts"]["E"]["user_id"])
+    directory.grant_book_member(
+        owner, book["id"], fixture["reserve"]["user_id"], BookMemberGrant(role="reviewer")
+    )
+    directory.revoke_book_member(
+        owner, fixture["books"][7]["id"], fixture["accounts"]["A"]["user_id"]
     )

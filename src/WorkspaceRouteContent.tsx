@@ -409,7 +409,17 @@ export function WorkspaceRouteContent({
         </main>
       }
     >
-      {routeView === 'home' ? (
+      {routeView === 'home' &&
+      homeBootstrap?.profile &&
+      homeBootstrap.tasks === null &&
+      location.pathname === '/' &&
+      !location.search &&
+      !location.hash &&
+      ['accountant', 'reviewer', 'firm_owner'].includes(
+        homeBootstrap.profile.display_role ?? '',
+      ) ? (
+        <main className="loading-block">正在读取岗位待办…</main>
+      ) : routeView === 'home' ? (
         <WorkspaceHome
           key={session.scope_key}
           initialCompanyId={workCompany}

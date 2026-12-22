@@ -40,6 +40,28 @@ CI_VERIFY_IGNORES = (
 )
 
 
+def _snapshot():
+    # Keep developer worktree checks usable before staging. Once any files
+    # are staged the prospective commit must match the bytes we tested.
+    if __package__:
+        from . import check_public_artifacts, release_candidate
+    else:
+        import check_public_artifacts
+        import release_candidate
+
+    check_public_artifacts.check_repository(ROOT)
+    git = release_candidate._git
+    listing = git(ROOT, "ls-files", "--stage", "-z")
+    if git(ROOT, "diff", "--cached", "--name-only", "-z", "HEAD"):
+        comparison = release_candidate.index_comparison(ROOT)
+        if not comparison["exact"]:
+            raise ValueError("index differs from the tested candidate")
+    candidate = release_candidate.candidate_fingerprint(ROOT)
+    if listing != git(ROOT, "ls-files", "--stage", "-z"):
+        raise ValueError("index changed")
+    return candidate, listing
+
+
 def _npm_command() -> str:
     if os.name == "nt":
         return shutil.which("npm.cmd") or "npm.cmd"
@@ -324,6 +346,12 @@ def main(argv: list[str] | None = None) -> int:
         f"bandit={bandit_python} npm={npm}",
         flush=True,
     )
+    try:
+        before = _snapshot()
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError):
+        print("local-ci: private paths, unreadable Git state or index mismatch", file=sys.stderr)
+        return 1
+    print("local-ci worktree source:", before[0]["source_sha256"], flush=True)
     results: list[tuple[str, bool, float]] = []
     for _min_tier, name, command in steps:
         print(f"\n=== {name} ===\n$ {' '.join(command)}", flush=True)
@@ -339,6 +367,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"=== {name}: {'PASS' if passed else 'FAIL'} ({elapsed:.1f}s) ===", flush=True)
     if temp_dir.exists():
         shutil.rmtree(temp_dir, ignore_errors=True)
+    try:
+        unchanged = before == _snapshot()
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError):
+        unchanged = False
+    results.append(("candidate:unchanged", unchanged, 0.0))
     failed = [name for name, passed, _elapsed in results if not passed]
     print(
         f"\nlocal-ci summary (tier={args.tier}): {len(results) - len(failed)}/{len(results)} passed"

@@ -205,7 +205,13 @@ function OverviewPanel({ session, bookId, book, ...access }: PanelProps & { book
           {overview.error}
         </div>
       ) : null}
-      <section className="lw-section" aria-label="本期税务办理">
+      <section
+        className="lw-section"
+        aria-label="本期税务办理"
+        data-work-book={book.id}
+        data-work-source="tax"
+        data-work-busy={overview.loading || facts.loading}
+      >
         <div className="lw-section-head">
           <h3>本期税务办理 · {book.period}</h3>
           <button
@@ -2759,8 +2765,8 @@ export function TaxWorkbench({
     canReview: permissions?.review === true,
   };
   return (
-    <div className="tw-panel">
-      <div className="ep-head">
+    <div className="tw-panel" data-work-book={book?.id} data-work-source="tax">
+      <div className="ep-head" data-work-exclude="">
         <div>
           <h2>税务工作台与政策库</h2>
         </div>

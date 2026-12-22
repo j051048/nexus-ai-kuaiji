@@ -33,6 +33,18 @@ afterEach(() => {
 });
 
 describe('authenticated accounting requests', () => {
+  it('keeps only small activity reports alive on navigation without retrying writes', async () => {
+    setApiScope(credentials);
+    tokenGetter.mockResolvedValue('token');
+    const fetcher = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'));
+    vi.stubGlobal('fetch', fetcher);
+    await api('/efficiency/observations', credentials, { method: 'POST', body: { sequence: 1 } });
+    await api('/drafts/1/approve', credentials, { method: 'POST', body: {} });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[0][1].keepalive).toBe(true);
+    expect(fetcher.mock.calls[1][1].keepalive).toBeFalsy();
+  });
+
   it('separates an MFA challenge from denial and never replays the write', async () => {
     setApiScope(credentials);
     tokenGetter.mockResolvedValue('aal1-token');
