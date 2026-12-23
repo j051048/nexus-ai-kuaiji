@@ -125,10 +125,16 @@ class Runtime:
 
     def start(self, actor, body: Start, *, notice=None):
         self.check(body.book_id, body.goal)
-        with self.db.transaction(actor=actor, write=True) as conn:
+        with self.db.transaction(actor=actor) as conn:
+            company_id = AccessControl().book(conn, actor, body.book_id)["company_id"]
+        with self.db.transaction(
+            actor=actor, write=True, company_id=company_id, write_scope="company"
+        ) as conn:
             if permitted_epoch(self.db, conn) is None:
                 raise AccountingError("恢复隔离期间禁止发起调查", 409)
             scope = bind(conn, actor, body.book_id, body.period, body.goal)
+            if scope.company_id != company_id:
+                raise AccountingError("账套归属已变化，请刷新后重试", 409)
             cases.check_access(self.db, conn, actor, scope, body.goal)
             selection = body.selection or cases.Selection()
             if notice and (
@@ -549,10 +555,16 @@ class Runtime:
             op == "takeover" and len((body.reason or "").strip()) < 3
         ):
             raise AccountingError("请选择交付批次或填写接管理由", 422)
-        with self.db.transaction(actor=actor, write=True) as conn:
+        with self.db.transaction(actor=actor) as conn:
+            company_id = self.row(conn, actor, rid)["company_id"]
+        with self.db.transaction(
+            actor=actor, write=True, company_id=company_id, write_scope="company"
+        ) as conn:
             if permitted_epoch(self.db, conn) is None:
                 raise AccountingError("恢复隔离期间禁止修改调查", 409)
             row = self.row(conn, actor, rid)
+            if row["company_id"] != company_id:
+                raise AccountingError("调查归属已变化，请刷新后重试", 409)
             digest = fingerprint([op, body.model_dump()])
             prior = conn.execute(
                 "SELECT command_hash FROM kernel_events WHERE run_id=? AND command_key=?",

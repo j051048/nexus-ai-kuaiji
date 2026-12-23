@@ -263,23 +263,37 @@ export default function PeriodRegister(props: Props) {
       ? !!item && /^(5-|stock-)/.test(item)
       : !!item && /^(4-|asset-)/.test(item) && !['4-6', 'asset-depreciation'].includes(item);
   const [open, set] = useState(direct);
+  const [everOpened, setEverOpened] = useState(direct);
   useEffect(() => {
-    if (direct) set(true);
+    if (direct) {
+      set(true);
+      setEverOpened(true);
+    }
   }, [item, direct]);
   return (
-    <details open={open} className="period-register" onToggle={(e) => set(e.currentTarget.open)}>
+    <details
+      open={open}
+      className="period-register"
+      onToggle={(e) => {
+        const nextOpen = e.currentTarget.open;
+        set(nextOpen);
+        if (nextOpen) setEverOpened(true);
+      }}
+    >
       <summary>{props.mode === 'stock' ? '配件收发存核对' : '购置验收与资产变动'}</summary>
-      {open && (
-        <Editor
-          key={JSON.stringify([
-            props.bookId,
-            props.mode,
-            props.session.scope_key,
-            props.session.user_id,
-          ])}
-          {...props}
-          item={item}
-        />
+      {everOpened && (
+        <div hidden={!open}>
+          <Editor
+            key={JSON.stringify([
+              props.bookId,
+              props.mode,
+              props.session.scope_key,
+              props.session.user_id,
+            ])}
+            {...props}
+            item={item}
+          />
+        </div>
       )}
     </details>
   );
@@ -301,14 +315,26 @@ function Editor({ session, bookId, mode, onBusy, onSaved, item }: Props & { item
     [preview, display] = useState<Result | null>(null);
   const active = useRef(false);
   const [fields, set] = useState<Record<string, string>>({});
+  const dirty = busy || Boolean(csv.trim()) || Object.values(fields).some((val) => val.trim());
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const prevItemRef = useRef(item);
   useEffect(() => {
-    pick(initialAssetAction(item));
+    if (prevItemRef.current === item) return;
+    const nextAction = initialAssetAction(item);
+    if (dirtyRef.current && nextAction !== action) {
+      const ok =
+        typeof window === 'undefined' ||
+        window.confirm('当前资产登记存在未保存草稿，切换操作将清空未保存内容，确定继续吗？');
+      if (!ok) return;
+    }
+    prevItemRef.current = item;
+    pick(nextAction);
     set({});
     display(null);
     fail('');
     notify('');
-  }, [item]);
-  const dirty = busy || Boolean(csv.trim()) || Object.values(fields).some((val) => val.trim());
+  }, [item, action]);
   useEffect(() => {
     onBusy?.(dirty);
     return () => onBusy?.(false);
@@ -573,7 +599,17 @@ function Editor({ session, bookId, mode, onBusy, onSaved, item }: Props & { item
                   <select
                     value={action}
                     onChange={(e) => {
-                      pick(e.target.value as keyof typeof labels);
+                      const nextAction = e.target.value as keyof typeof labels;
+                      if (nextAction === action) return;
+                      if (dirty) {
+                        const ok =
+                          typeof window === 'undefined' ||
+                          window.confirm(
+                            '当前资产登记存在未保存草稿，切换操作将清空未保存内容，确定继续吗？',
+                          );
+                        if (!ok) return;
+                      }
+                      pick(nextAction);
                       set({});
                     }}
                   >

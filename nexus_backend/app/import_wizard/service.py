@@ -13,7 +13,7 @@ from ..security.redaction import mask_bank_account
 from ..writeoff.bank_overlap import other_statements
 from .batch import classify, compare_rows
 from .models import PreviewRequest
-from .parser import MAX_ROWS, convert_row, parse_file, validate_import_original
+from .parser import MAX_ROWS, convert_row, parse_file, parse_xlsx, validate_import_original
 from .storage import ImportOriginalStore
 
 
@@ -47,29 +47,38 @@ class ImportWizardService:
         with self.db.transaction(actor=actor) as conn:
             return self._book(conn, actor, book_id)["company_id"]
 
-    def upload(self, actor, book_id, filename, data):
+    def inspect_sheets(self, actor, book_id, filename, data):
+        with self.db.transaction(actor=actor) as conn:
+            self._book(conn, actor, book_id, True)
+        if not filename or not filename.lower().endswith(".xlsx"):
+            return {"filename": filename or "", "sheets": []}
+        if not data or data[:2] != b"PK":
+            raise AccountingError("仅支持CSV与.xlsx；旧版.xls请另存为.xlsx或CSV", 422)
+        return {"filename": filename, "sheets": parse_xlsx(data, list_sheets=True)}
+
+    def upload(self, actor, book_id, filename, data, sheet_name=None):
         with self.db.transaction(actor=actor) as conn:
             company_id = self._book(conn, actor, book_id, True)["company_id"]
-        metadata, table = self.storage.put(filename, data)
+        metadata, table = self.storage.put(filename, data, sheet_name=sheet_name)
         try:
             return self._record(actor, book_id, company_id, metadata, table)
         except Exception:
             self.storage.discard(metadata)
             raise
 
-    def upload_stored(self, actor, book_id, stored):
+    def upload_stored(self, actor, book_id, stored, sheet_name=None):
         """两段式直传：校验已存原始件后登记，不再复制对象。"""
         with self.db.transaction(actor=actor) as conn:
             company_id = self._book(conn, actor, book_id, True)["company_id"]
         data = self.storage.read(stored)
         filename, media_type = validate_import_original(
-            stored["filename"], stored["media_type"], data
+            stored["filename"], stored["media_type"], data, sheet_name=sheet_name
         )
         metadata = {**stored, "filename": filename, "media_type": media_type}
-        table = parse_file(filename, data)
+        table = parse_file(filename, data, sheet_name=sheet_name)
         return self._record(actor, book_id, company_id, metadata, table)
 
-    def upload_intent(self, actor, book_id, upload_id):
+    def upload_intent(self, actor, book_id, upload_id, sheet_name=None):
         if self.uploads is None:
             raise AccountingError("大文件直传尚未配置", 409)
         with self.db.transaction(actor=actor) as conn:
@@ -77,9 +86,9 @@ class ImportWizardService:
         stored = self.uploads.peek(actor, upload_id, "bank_import", allow_consumed=True)
         data = self.storage.read(stored)
         filename, media_type = validate_import_original(
-            stored["filename"], stored["media_type"], data
+            stored["filename"], stored["media_type"], data, sheet_name=sheet_name
         )
-        table = parse_file(filename, data)
+        table = parse_file(filename, data, sheet_name=sheet_name)
         return self.uploads.consume(
             actor,
             upload_id,
@@ -146,6 +155,7 @@ class ImportWizardService:
             "suggested_columns": table["suggested_columns"],
             "ambiguous_fields": table["ambiguous_fields"],
             "sheet_name": table.get("sheet_name"),
+            "available_sheets": table.get("available_sheets", []),
         }
 
     def _file(self, conn, book_id, file_id):
@@ -156,15 +166,48 @@ class ImportWizardService:
             raise AccountingError("导入原件不存在或无权访问", 404)
         return item
 
+    def _accessible_profiles(self, conn, actor, book, *, namespace=None, limit=200):
+        """Return saved import profiles visible to actor inside same firm, company, and book purpose.
+
+        Both SQLite and PostgreSQL enforce book-level authorization so a user granted
+        only a single month cannot read or infer profiles from unauthorized prior books,
+        and rehearsal books never share mappings with formal books.
+        """
+        purpose = book.get("purpose") or "formal"
+        if namespace is None:
+            records = conn.execute(
+                "SELECT p.* FROM bank_import_profiles p "
+                "JOIN books b ON b.id=p.book_id AND b.firm_id=p.firm_id AND b.company_id=p.company_id "
+                "WHERE p.firm_id=? AND p.company_id=? AND COALESCE(b.purpose,'formal')=? "
+                "ORDER BY CASE WHEN p.book_id=? THEN 0 ELSE 1 END, p.created_at DESC, p.version DESC, p.id DESC LIMIT ?",
+                (actor.firm_id, book["company_id"], purpose, book["id"], limit),
+            ).fetchall()
+        else:
+            records = conn.execute(
+                "SELECT p.* FROM bank_import_profiles p "
+                "JOIN books b ON b.id=p.book_id AND b.firm_id=p.firm_id AND b.company_id=p.company_id "
+                "WHERE p.firm_id=? AND p.company_id=? AND COALESCE(b.purpose,'formal')=? AND p.namespace=? "
+                "ORDER BY CASE WHEN p.book_id=? THEN 0 ELSE 1 END, p.created_at DESC, p.version DESC, p.id DESC LIMIT ?",
+                (actor.firm_id, book["company_id"], purpose, namespace, book["id"], limit),
+            ).fetchall()
+        allowed_cache = {book["id"]: True}
+        visible = []
+        for row in records:
+            bid = row["book_id"]
+            if bid not in allowed_cache:
+                try:
+                    self.access.book(conn, actor, bid, "read")
+                    allowed_cache[bid] = True
+                except AccountingError:
+                    allowed_cache[bid] = False
+            if allowed_cache[bid]:
+                visible.append(row)
+        return visible
+
     def profiles(self, actor, book_id):
         with self.db.transaction(actor=actor) as conn:
             book = self._book(conn, actor, book_id, True)
-            records = conn.execute(
-                "SELECT p.* FROM bank_import_profiles p "
-                "WHERE p.firm_id=? AND p.company_id=? "
-                "ORDER BY CASE WHEN p.book_id=? THEN 0 ELSE 1 END, p.created_at DESC, p.version DESC, p.id DESC LIMIT 200",
-                (actor.firm_id, book["company_id"], book_id),
-            ).fetchall()
+            records = self._accessible_profiles(conn, actor, book, limit=200)
             latest = []
             seen: set[tuple[str, str]] = set()
             for row in records:
@@ -192,31 +235,74 @@ class ImportWizardService:
                 ]
             }
 
-    @staticmethod
-    def _resolve_bank_account(
-        conn, firm_id: str, company_id: str, namespace: str, bank_account: str
-    ) -> str:
-        """Resolve a masked saved-profile label (e.g. '****1234') back to its unique
-        canonical bank_account key inside the same company & namespace, so reusing a
-        masked saved profile still deduplicates against prior imports without ever
-        exposing raw account numbers back to the browser. Ambiguous matches stay
-        unresolved rather than guessing."""
-        if not bank_account or "*" not in bank_account:
+    def _resolve_profile(
+        self, conn, actor, book, profile_id: str, namespace: str, claimed_account: str
+    ):
+        purpose = book.get("purpose") or "formal"
+        row = conn.execute(
+            "SELECT p.*, COALESCE(b.purpose,'formal') AS book_purpose "
+            "FROM bank_import_profiles p "
+            "JOIN books b ON b.id=p.book_id AND b.firm_id=p.firm_id AND b.company_id=p.company_id "
+            "WHERE p.id=? AND p.firm_id=? AND p.company_id=?",
+            (profile_id, actor.firm_id, book["company_id"]),
+        ).fetchone()
+        if not row or row["book_purpose"] != purpose:
+            raise AccountingError("所选保存格式不存在或无权访问", 403)
+        if row["book_id"] != book["id"]:
+            try:
+                self.access.book(conn, actor, row["book_id"], "read")
+            except AccountingError:
+                raise AccountingError(
+                    "所选保存格式所属账套权限已失效，请重新选择或输入完整账号", 403
+                ) from None
+        if row["namespace"] != namespace:
+            raise AccountingError("所选保存格式与当前来源标识不匹配，请重新选择", 409)
+        canonical = row["bank_account"]
+        if claimed_account and claimed_account not in {canonical, mask_bank_account(canonical)}:
+            raise AccountingError("所选保存格式与当前银行账号不匹配，请重新确认账户", 409)
+        return canonical
+
+    def _resolve_bank_account(self, conn, actor, book, request: PreviewRequest) -> str:
+        """Resolve an authorized profile_id or masked label to a canonical bank_account.
+
+        Ambiguous or unmatched masked labels are rejected so masked strings are never
+        written into deduplication keys.
+        """
+        if request.profile_id:
+            return self._resolve_profile(
+                conn, actor, book, request.profile_id, request.namespace, request.bank_account
+            )
+        bank_account = request.bank_account
+        if "*" not in bank_account:
             return bank_account
-        rows = conn.execute(
-            "SELECT DISTINCT bank_account FROM bank_import_profiles "
-            "WHERE firm_id=? AND company_id=? AND namespace=?",
-            (firm_id, company_id, namespace),
-        ).fetchall()
-        matched = [
-            row["bank_account"]
-            for row in rows
-            if mask_bank_account(row["bank_account"]) == bank_account
-        ]
-        return matched[0] if len(matched) == 1 else bank_account
+        visible = self._accessible_profiles(
+            conn, actor, book, namespace=request.namespace, limit=200
+        )
+        matched = sorted(
+            {
+                row["bank_account"]
+                for row in visible
+                if mask_bank_account(row["bank_account"]) == bank_account
+            }
+        )
+        if len(matched) == 1:
+            return matched[0]
+        if len(matched) > 1:
+            raise AccountingError(
+                "脱敏尾号对应多个已保存银行账户，请先明确选择对应格式或输入完整银行账号后重新预览",
+                409,
+            )
+        raise AccountingError(
+            "未找到与该脱敏账号对应的已授权银行账户，请输入完整银行账号后重新预览",
+            422,
+        )
 
     def _rows(self, conn, actor, book, item, request):
         table = json.loads(item["table_json"])
+        if request.sheet_name and table.get("sheet_name") != request.sheet_name:
+            raise AccountingError(
+                "预览指定的工作表与上传文件页签不一致，请重新选择工作表并预览", 409
+            )
         if any(column >= len(table["headers"]) for column in request.mapping.columns.values()):
             raise AccountingError("映射列超出文件实际列数", 422)
         other = other_statements(conn, book, "wizard")
@@ -387,9 +473,7 @@ class ImportWizardService:
             book = self._book(conn, actor, book_id, True)
             item = self._file(conn, book_id, request.file_id)
             self.storage.read(item)
-            canonical_account = self._resolve_bank_account(
-                conn, actor.firm_id, book["company_id"], request.namespace, request.bank_account
-            )
+            canonical_account = self._resolve_bank_account(conn, actor, book, request)
             effective_request = (
                 request.model_copy(update={"bank_account": canonical_account})
                 if canonical_account != request.bank_account
@@ -463,6 +547,17 @@ class ImportWizardService:
             self._require_latest(conn, book_id, preview_id)
             payload = json.loads(preview["payload_json"])
             request = PreviewRequest(**payload["request"])
+            if "*" in request.bank_account:
+                raise AccountingError(
+                    "该预览包含未解析的脱敏账号，无法确认导入，请明确选择银行账户后重新预览",
+                    409,
+                )
+            if request.profile_id:
+                canonical = self._resolve_profile(
+                    conn, actor, book, request.profile_id, request.namespace, request.bank_account
+                )
+                if canonical != request.bank_account:
+                    raise AccountingError("所选保存格式与预览账户不一致，请重新预览", 409)
             item = self._file(conn, book_id, request.file_id)
             self.storage.read(item)
             if any(row["errors"] for row in payload["rows"]):

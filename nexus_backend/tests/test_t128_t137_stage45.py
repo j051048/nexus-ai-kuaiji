@@ -56,11 +56,9 @@ def test_t136_hospital_patient_privacy_rejected_before_db_write(service):
     assert exc.value.status == 422
 
 
-def test_t130_t137_f4_pilot_gate_rejects_incomplete_or_unexplained_diff(tmp_path: Path):
-    """T130/T137: 缺真实客户授权、缺基线、缺独立复核或存在未解释差额时，F4 试点门禁必须拒绝切换/扩面。"""
-    out = tmp_path / "f4_report.json"
-    proc = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "f4_pilot_gate.py"), "--out", str(out)],
+def _run_f4_cli(args: list[str]):
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "f4_pilot_gate.py"), *args],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -68,11 +66,111 @@ def test_t130_t137_f4_pilot_gate_rejects_incomplete_or_unexplained_diff(tmp_path
         errors="replace",
         check=False,
     )
-    # 仓库默认无真实客户签认与真实双轨样本，门禁必须按设计阻断（非 0 或 blocked/not ready）
-    assert out.exists() or proc.returncode != 0
-    if out.exists():
-        data = json.loads(out.read_text(encoding="utf-8"))
-        assert data.get("status") != "passed" and data.get("switch_allowed") is not True
+
+
+def _write_f4_bundle(tmp_path: Path, script, data: dict) -> list[str]:
+    from test_f4_taxi_pilot_kit import _write_rows
+
+    mapping = [
+        ("register", script.REGISTER_COLUMNS),
+        ("thresholds", script.THRESHOLD_COLUMNS),
+        ("metrics", script.METRIC_COLUMNS),
+        ("signoffs", script.SIGNOFF_COLUMNS),
+        ("scope", script.SCOPE_COLUMNS),
+        ("samples", script.SAMPLE_COLUMNS),
+        ("worktime", script.WORKTIME_COLUMNS),
+        ("evidence", script.EVIDENCE_COLUMNS),
+    ]
+    cli_args: list[str] = []
+    for key, cols in mapping:
+        path = tmp_path / f"{key}.csv"
+        _write_rows(path, cols, data[key])
+        cli_args.extend([f"--{key}", str(path)])
+    return cli_args
+
+
+def test_t130_t137_f4_pilot_gate_real_contract_and_single_factor_mutations(tmp_path: Path):
+    """FIX08.1: 严禁把参数解析报错当业务拦截；按真实 CLI stdout JSON 校验正向对照与逐项单因素变异阻断。"""
+    from test_f4_taxi_pilot_kit import _fixture, _load_script
+
+    # 1) 错误参数（如 --out）退出码 2 且 stdout 非业务 JSON：不得被当作业务阻断通过
+    bad_cli = _run_f4_cli(["--out", str(tmp_path / "never.json")])
+    assert bad_cli.returncode == 2
+    assert bad_cli.stdout.strip() == ""
+
+    # 2) 默认空模板：退出码 2 且 stdout 为合法 schema v2 JSON，明确 status=blocked 与具体缺口
+    default_run = _run_f4_cli([])
+    assert default_run.returncode == 2
+    default_json = json.loads(default_run.stdout)
+    assert default_json["schema"] == "f4-taxi-pilot-gate-v2"
+    assert default_json["status"] == "blocked"
+    assert default_json["blocked_reasons"] or default_json["missing_inputs"]
+
+    # 3) 完整合成正向对照（两个连续试点月）：退出码 0，status=evaluated
+    script = _load_script()
+    good_data = _fixture(script, pilot_periods=("2026-11", "2026-12"))
+    good_dir = tmp_path / "good"
+    good_dir.mkdir()
+    good_run = _run_f4_cli(_write_f4_bundle(good_dir, script, good_data))
+    assert good_run.returncode == 0, good_run.stderr + good_run.stdout
+    good_json = json.loads(good_run.stdout)
+    assert good_json["schema"] == "f4-taxi-pilot-gate-v2"
+    assert good_json["status"] == "evaluated"
+
+    # 4) 单因素变异 A：仅注入 1 分未解释差额（data_diff_cents = 1）-> 仍评估但不得达标/切换
+    diff_data = _fixture(script, pilot_periods=("2026-11", "2026-12"), diff_cents=1.0)
+    diff_dir = tmp_path / "diff_one_cent"
+    diff_dir.mkdir()
+    diff_run = _run_f4_cli(_write_f4_bundle(diff_dir, script, diff_data))
+    assert diff_run.returncode == 0, diff_run.stderr + diff_run.stdout
+    diff_json = json.loads(diff_run.stdout)
+    assert diff_json["status"] == "evaluated"
+    assert diff_json["decision"] != "expand_l3"
+    assert "data_diff_cents" in json.dumps(diff_json, ensure_ascii=False)
+
+    # 5) 单因素变异 B：仅缺独立签认（F4S-03 改待签）-> blocked（退出码 2）
+    nosign_data = _fixture(script, pilot_periods=("2026-11", "2026-12"))
+    for row in nosign_data["signoffs"]:
+        if row["signoff_id"] == "F4S-03":
+            row["status"] = "待签署"
+            row["signed_by"] = ""
+    nosign_dir = tmp_path / "no_signoff"
+    nosign_dir.mkdir()
+    nosign_run = _run_f4_cli(_write_f4_bundle(nosign_dir, script, nosign_data))
+    assert nosign_run.returncode == 2
+    nosign_json = json.loads(nosign_run.stdout)
+    assert nosign_json["status"] == "blocked"
+    assert "F4S-03" in json.dumps(nosign_json["unsigned_signoffs"], ensure_ascii=False)
+
+    # 6) 单因素变异 C：仅剩单月（缺第 2 个试点月）-> 不得扩面切换
+    single_month_data = _fixture(script, pilot_periods=("2026-11",))
+    sm_dir = tmp_path / "single_month"
+    sm_dir.mkdir()
+    sm_run = _run_f4_cli(_write_f4_bundle(sm_dir, script, single_month_data))
+    assert sm_run.returncode == 0, sm_run.stderr + sm_run.stdout
+    sm_json = json.loads(sm_run.stdout)
+    assert sm_json["decision"] != "expand_l3"
+
+    # 7) 单因素变异 D：无配对基线（删除 baseline 样本与指标）-> 退出码 1/2 阻断
+    nobase_data = _fixture(script, pilot_periods=("2026-11", "2026-12"))
+    nobase_data["metrics"] = [r for r in nobase_data["metrics"] if r["phase"] != "baseline"]
+    nobase_data["samples"] = [r for r in nobase_data["samples"] if r["phase"] != "baseline"]
+    nobase_data["worktime"] = [r for r in nobase_data["worktime"] if r["phase"] != "baseline"]
+    nobase_data["scope"] = [r for r in nobase_data["scope"] if r["phase"] != "baseline"]
+    nb_dir = tmp_path / "no_baseline"
+    nb_dir.mkdir()
+    nb_run = _run_f4_cli(_write_f4_bundle(nb_dir, script, nobase_data))
+    assert nb_run.returncode in (1, 2)
+    nb_json = json.loads(nb_run.stdout)
+    assert nb_json["status"] != "evaluated" or nb_json.get("decision") != "expand_l3"
+
+    # 8) 单因素变异 E：伪造合成来源标识（provenance=synthetic）-> 明确退出码 1 拒绝
+    synth_data = _fixture(script, pilot_periods=("2026-11", "2026-12"))
+    synth_data["metrics"][0]["provenance"] = "synthetic"
+    synth_dir = tmp_path / "synthetic_prov"
+    synth_dir.mkdir()
+    synth_run = _run_f4_cli(_write_f4_bundle(synth_dir, script, synth_data))
+    assert synth_run.returncode == 1
 
 
 def test_t128_t133_file_then_api_idempotency_and_bad_period_rejection(service):

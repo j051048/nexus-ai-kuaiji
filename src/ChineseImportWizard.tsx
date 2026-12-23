@@ -49,10 +49,14 @@ export default function ChineseImportWizard({
 }) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [file, setFile] = useState<ImportFileInfo | null>(null);
+  const [rawExcelFile, setRawExcelFile] = useState<File | null>(null);
+  const [availableSheets, setAvailableSheets] = useState<string[]>([]);
+  const [selectedSheet, setSelectedSheet] = useState('');
   const [paste, setPaste] = useState('');
   const [profiles, setProfiles] = useState<ImportProfile[]>([]);
   const [namespace, setNamespace] = useState('bank-statement');
   const [bank, setBank] = useState('');
+  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const [automatic, setAutomatic] = useState('');
   const [mapping, setMapping] = useState<ImportMapping>({
     columns: {},
@@ -132,11 +136,13 @@ export default function ChineseImportWizard({
     const match = uniqueProfile(profiles, value.headers);
     if (automatic) {
       setAutomatic('');
+      setSelectedProfileId(null);
       setBank('');
       setNamespace('bank-statement');
     }
     if (match && (automatic || (!bank.trim() && namespace === 'bank-statement'))) {
       setAutomatic(match.id);
+      setSelectedProfileId(match.id);
       setMapping(match.mapping);
       setNamespace(match.namespace);
       setBank(match.bank_account);
@@ -159,24 +165,55 @@ export default function ChineseImportWizard({
     );
   }
 
-  async function upload(selected?: File, recheck = false) {
+  async function upload(selected?: File, recheck = false, explicitSheet?: string) {
     if (!selected) return;
     if (!recheck) {
       setFile(null);
       setPreview(null);
+      if (explicitSheet === undefined) {
+        setAvailableSheets([]);
+        setSelectedSheet('');
+      }
     }
     setConfirmed(false);
     setPaste('');
+    const isXlsx = selected.name.toLowerCase().endsWith('.xlsx');
+    if (isXlsx && !recheck) setRawExcelFile(selected);
+    else if (!isXlsx && !recheck) setRawExcelFile(null);
     await perform(async () => {
       const invalidSize = directUploadSizeError(selected.size, 10 * 1024 * 1024);
       if (invalidSize) throw new Error(invalidSize);
+      let targetSheet = explicitSheet;
+      if (isXlsx && !targetSheet && !recheck) {
+        const probeBody = new FormData();
+        probeBody.append('file', selected);
+        const probe = await api<{ sheets: string[] }>(`${endpoint}/sheets`, session, {
+          method: 'POST',
+          body: probeBody,
+        });
+        if (!mounted.current) return;
+        if (probe.sheets.length > 1) {
+          setAvailableSheets(probe.sheets);
+          setSelectedSheet('');
+          setError('该 Excel 包含多个工作表，请先选择目标流水工作表后再读取。');
+          return;
+        }
+        if (probe.sheets.length === 1) {
+          targetSheet = probe.sheets[0];
+          setAvailableSheets(probe.sheets);
+          setSelectedSheet(targetSheet);
+        }
+      }
       const direct = await prepareDirectUpload(session, selected, 'bank_import');
       const body = attachmentForm(selected, direct);
+      if (targetSheet) body.append('sheet_name', targetSheet);
       const value = await api<ImportFileInfo>(`${endpoint}/files`, session, {
         method: 'POST',
         body,
       });
       if (!mounted.current) return;
+      if (value.available_sheets?.length) setAvailableSheets(value.available_sheets);
+      if (value.sheet_name) setSelectedSheet(value.sheet_name);
       if (recheck && preview) await requestPreview(value, preview.id);
       else inspected(value);
     });
@@ -184,10 +221,22 @@ export default function ChineseImportWizard({
     if (correction.current) correction.current.value = '';
   }
 
+  function chooseSheet(sheetName: string) {
+    setSelectedSheet(sheetName);
+    setPreview(null);
+    setConfirmed(false);
+    if (!sheetName || !rawExcelFile) return;
+    void upload(rawExcelFile, false, sheetName);
+  }
+
   function chooseProfile(id: string) {
     const profile = profiles.find((value) => value.id === id);
-    if (!profile) return;
+    if (!profile) {
+      setSelectedProfileId(null);
+      return;
+    }
     setAutomatic('');
+    setSelectedProfileId(profile.id);
     setNamespace(profile.namespace);
     setBank(profile.bank_account);
     setPreview(null);
@@ -213,6 +262,8 @@ export default function ChineseImportWizard({
       body: {
         file_id: next.file_id,
         ...(previous && { previous_preview_id: previous, correction_reason: reason.trim() }),
+        ...(selectedProfileId && { profile_id: selectedProfileId }),
+        ...(next.sheet_name && { sheet_name: next.sheet_name }),
         namespace: namespace.trim(),
         bank_account: bank.trim(),
         mapping,
@@ -355,10 +406,28 @@ export default function ChineseImportWizard({
                 <strong>{file?.filename ?? '选择CSV或Excel文件'}</strong>
                 <span>
                   {file
-                    ? `${file.row_count}条流水 · ${file.encoding}`
+                    ? `${file.row_count}条流水 · ${file.encoding}${file.sheet_name ? ` · ${file.sheet_name}` : ''}`
                     : '直接使用中文表头，下一步确认字段对应'}
                 </span>
               </button>
+              {availableSheets.length > 1 && (
+                <label className="import-wizard-sheet-picker">
+                  选择 Excel 工作表（换表将重新解析并清除旧预览）
+                  <select
+                    aria-label="选择 Excel 工作表"
+                    value={selectedSheet}
+                    disabled={busy}
+                    onChange={(event) => chooseSheet(event.target.value)}
+                  >
+                    <option value="">请选择目标流水工作表</option>
+                    {availableSheets.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <details className="import-wizard-paste">
                 <summary>或直接粘贴中文 / 原英文CSV</summary>
                 <label htmlFor="csv-text">粘贴流水内容（含表头）</label>
@@ -426,6 +495,7 @@ export default function ChineseImportWizard({
                       disabled={busy}
                       onChange={(event) => {
                         setAutomatic('');
+                        setSelectedProfileId(null);
                         setNamespace(event.target.value);
                         setPreview(null);
                       }}
@@ -441,6 +511,7 @@ export default function ChineseImportWizard({
                       disabled={busy}
                       onChange={(event) => {
                         setAutomatic('');
+                        setSelectedProfileId(null);
                         setBank(event.target.value);
                         setPreview(null);
                       }}

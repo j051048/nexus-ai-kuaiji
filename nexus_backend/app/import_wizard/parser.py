@@ -52,15 +52,30 @@ ALIASES = {
 _ALL_ALIAS_TERMS = {term.lower() for terms in ALIASES.values() for term in terms}
 
 
+def _col_letters(index: int) -> str:
+    out = []
+    n = index
+    while n > 0:
+        n, rem = divmod(n - 1, 26)
+        out.append(chr(65 + rem))
+    return "".join(reversed(out))
+
+
 def _header_score(row: list[str]) -> int:
     cleaned = [cell.strip() for cell in row]
     if len(cleaned) < 2 or any(not cell for cell in cleaned) or len(cleaned) != len(set(cleaned)):
         return -1
-    return sum(1 for cell in cleaned if cell.lower() in _ALL_ALIAS_TERMS)
+    score = 0
+    for cell in cleaned:
+        low = cell.lower()
+        if low in _ALL_ALIAS_TERMS or low.split("-")[-1] in _ALL_ALIAS_TERMS:
+            score += 1
+    return score
 
 
 def _locate_header_index(rows: list[list[str]]) -> int:
-    """Skip up to 6 leading bank/export preamble lines when a real header row follows."""
+    """Skip up to 6 leading bank/export preamble lines (including equal-width metadata rows)
+    when a real bank-statement header row follows."""
     first = [x.strip() for x in rows[0]]
     first_valid = (
         bool(first)
@@ -68,7 +83,8 @@ def _locate_header_index(rows: list[list[str]]) -> int:
         and len(first) == len(set(first))
         and all(len(r) == len(first) for r in rows[1:])
     )
-    if first_valid:
+    first_score = _header_score(first) if first_valid else -1
+    if first_valid and first_score >= 2:
         return 0
     limit = min(7, len(rows) - 1)
     for idx in range(1, limit):
@@ -78,10 +94,10 @@ def _locate_header_index(rows: list[list[str]]) -> int:
     return 0
 
 
-def _table(rows, encoding, **extra):
+def _table(rows, encoding, *, header_locked=False, **extra):
     if not rows or len(rows) < 2:
         raise AccountingError("文件须包含一行表头和至少一条流水", 422)
-    header_index = _locate_header_index(rows)
+    header_index = 0 if header_locked else _locate_header_index(rows)
     if header_index > 0:
         rows = rows[header_index:]
         if "row_positions" in extra and extra["row_positions"] is not None:
@@ -109,13 +125,14 @@ def _table(rows, encoding, **extra):
             suggested[field] = matches[0]
         elif matches:
             ambiguous.append(field)
+    skipped = extra.pop("skipped_preamble_rows", header_index)
     return {
         "headers": headers,
         "rows": rows[1:],
         "encoding": encoding,
         "suggested_columns": suggested,
         "ambiguous_fields": ambiguous,
-        "skipped_preamble_rows": header_index,
+        "skipped_preamble_rows": skipped,
         **extra,
     }
 
@@ -285,38 +302,21 @@ def parse_xlsx(data, sheet_name=None, *, list_sheets=False):
                     positions.append(int(row_index))
                 if len(rows) > MAX_ROWS + 2:
                     raise AccountingError("每次最多5,000条流水，请拆分文件", 413)
+            header_locked = False
+            skipped_preamble = 0
+            sheet_title = chosen.get("name", "Sheet1")
             if rows:
                 width = max(len(r) for r in rows)
                 rows = [row + [""] * (width - len(row)) for row in rows]
-                # Flatten two-row merged column headers safely; reject merges inside data rows.
-                if merges and len(rows) >= 3:
-                    top_r, next_r = positions[0], positions[1]
-                    header_merges = [m for m in merges if m[0] == top_r and m[2] <= next_r]
-                    data_merges = [m for m in merges if m[2] > next_r]
-                    if data_merges:
-                        raise AccountingError("Excel数据区含合并单元格，请取消合并后上传", 422)
-                    if header_merges:
-                        top_vals = list(rows[0])
-                        sub_vals = list(rows[1])
-                        for r1, c1, r2, c2 in header_merges:
-                            if r1 == top_r and r2 == top_r:
-                                label = top_vals[c1 - 1].strip()
-                                for col in range(c1, min(c2, width) + 1):
-                                    top_vals[col - 1] = label
-                        merged_headers = []
-                        for col in range(width):
-                            t_val = top_vals[col].strip()
-                            s_val = sub_vals[col].strip()
-                            if t_val and s_val and t_val != s_val:
-                                merged_headers.append(f"{t_val}-{s_val}")
-                            else:
-                                merged_headers.append(s_val or t_val)
-                        rows = [merged_headers, *rows[2:]]
-                        positions = [top_r, *positions[2:]]
+                rows, positions, header_locked, skipped_preamble = _resolve_xlsx_headers_and_merges(
+                    rows, positions, merges, width, sheet_title
+                )
             return _table(
                 rows,
                 "Excel原始单元格值",
-                sheet_name=chosen.get("name", "Sheet1"),
+                header_locked=header_locked,
+                skipped_preamble_rows=skipped_preamble,
+                sheet_name=sheet_title,
                 available_sheets=sheet_names,
                 row_positions=positions[1:],
             )
@@ -334,6 +334,129 @@ def parse_xlsx(data, sheet_name=None, *, list_sheets=False):
         raise AccountingError("Excel文件无法安全解析，请检查或另存为CSV", 422) from None
 
 
+def _resolve_xlsx_headers_and_merges(
+    rows: list[list[str]],
+    positions: list[int],
+    merges: list[tuple[int, int, int, int]],
+    width: int,
+    sheet_name: str,
+) -> tuple[list[list[str]], list[int], bool, int]:
+    """Identify header boundaries (skipping up to 6 title/preamble rows and optionally
+    flattening a two-row grouped header) BEFORE rejecting ANY merged cell inside data rows."""
+    if len(rows) < 2:
+        if merges:
+            r1, c1, r2, c2 = merges[0]
+            raise AccountingError(
+                f"{sheet_name}!{_col_letters(c1)}{r1}:{_col_letters(c2)}{r2} 含无法解析的合并单元格，请取消合并后上传",
+                422,
+            )
+        return rows, positions, False, 0
+
+    def _is_banner_row(idx: int) -> bool:
+        pos = positions[idx]
+        non_empty = [c.strip() for c in rows[idx] if c.strip()]
+        if len(non_empty) <= 1:
+            return True
+        return any(m[0] == pos and m[2] == pos and m[1] == 1 and m[3] >= width for m in merges)
+
+    def _try_grouped_header(idx: int) -> list[str] | None:
+        if idx + 2 >= len(rows):
+            return None
+        pos_top, pos_sub = positions[idx], positions[idx + 1]
+        if _is_banner_row(idx):
+            return None
+        top_merges = [m for m in merges if m[0] == pos_top and m[2] <= pos_sub]
+        # A grouped header must have at least one horizontal group span (< full width)
+        # or vertical column span covering pos_top..pos_sub; never consume a normal data row!
+        has_group_merge = any(
+            (m[0] == pos_top and m[2] == pos_top and m[3] > m[1] and (m[3] - m[1] + 1) < width)
+            or (m[0] == pos_top and m[2] == pos_sub)
+            for m in top_merges
+        )
+        if not has_group_merge:
+            return None
+        # Reject merges on the sub-header row that extend horizontally or downward into data.
+        if any(m[0] == pos_sub and (m[2] > pos_sub or m[3] > m[1]) for m in merges):
+            return None
+        top_vals = list(rows[idx])
+        sub_vals = list(rows[idx + 1])
+        vertical_cols: set[int] = set()
+        for r1, c1, r2, c2 in top_merges:
+            if r1 == pos_top and r2 == pos_top:
+                label = top_vals[c1 - 1].strip()
+                for col in range(c1, min(c2, width) + 1):
+                    top_vals[col - 1] = label
+            elif r1 == pos_top and r2 == pos_sub:
+                for col in range(c1, min(c2, width) + 1):
+                    vertical_cols.add(col - 1)
+        merged_headers = []
+        for col in range(width):
+            t_val = top_vals[col].strip()
+            s_val = "" if col in vertical_cols else sub_vals[col].strip()
+            if t_val and s_val and t_val != s_val:
+                merged_headers.append(f"{t_val}-{s_val}")
+            else:
+                merged_headers.append(s_val or t_val)
+        if _header_score(merged_headers) >= 2:
+            return merged_headers
+        return None
+
+    def _validate_data_merges(header_end_pos: int) -> None:
+        for r1, c1, r2, c2 in merges:
+            if r1 > header_end_pos or r2 > header_end_pos:
+                raise AccountingError(
+                    f"{sheet_name}!{_col_letters(c1)}{r1}:{_col_letters(c2)}{r2} Excel数据区含合并单元格，收支方向或字段边界不明确，请取消合并后上传",
+                    422,
+                )
+
+    max_skip = min(7, len(rows) - 1)
+    # Pass 1: find the earliest explicit bank header (single-row or two-row grouped) within 0..6.
+    chosen_start = None
+    chosen_end = None
+    chosen_headers = None
+    for idx in range(max_skip):
+        grouped = _try_grouped_header(idx)
+        if grouped is not None:
+            chosen_start, chosen_end, chosen_headers = idx, idx + 1, grouped
+            break
+        if _is_banner_row(idx):
+            continue
+        pos = positions[idx]
+        cross_down = any(m[0] <= pos < m[2] for m in merges)
+        if not cross_down and _header_score(rows[idx]) >= 2:
+            chosen_start, chosen_end, chosen_headers = idx, idx, [c.strip() for c in rows[idx]]
+            break
+
+    # Pass 2: fallback for custom single-column/unaliased headers (e.g., single column "金额")
+    if chosen_headers is None:
+        for idx in range(max_skip):
+            if _is_banner_row(idx):
+                continue
+            cand = [c.strip() for c in rows[idx]]
+            if cand and all(cand) and len(cand) == len(set(cand)):
+                chosen_start, chosen_end, chosen_headers = idx, idx, cand
+                break
+        if chosen_headers is None:
+            chosen_start, chosen_end = 0, 0
+            chosen_headers = [c.strip() for c in rows[0]]
+
+    # Mandatory guard: ANY merged cell touching rows below the header end is rejected!
+    _validate_data_merges(positions[chosen_end])
+    # Also reject partial merges inside a single-row header unless handled by banner/group above.
+    if chosen_end == chosen_start:
+        hpos = positions[chosen_start]
+        for r1, c1, r2, c2 in merges:
+            if r1 == hpos or r2 == hpos:
+                raise AccountingError(
+                    f"{sheet_name}!{_col_letters(c1)}{r1}:{_col_letters(c2)}{r2} 表头存在无法自动识别的合并单元格，请取消合并后上传",
+                    422,
+                )
+
+    new_rows = [chosen_headers, *rows[chosen_end + 1 :]]
+    new_positions = [positions[chosen_start], *positions[chosen_end + 1 :]]
+    return new_rows, new_positions, True, chosen_start
+
+
 def parse_file(filename, data, sheet_name=None):
     if not data or len(data) > MAX_BYTES:
         raise AccountingError("文件不能为空，单个文件最多10MB", 413)
@@ -344,14 +467,14 @@ def parse_file(filename, data, sheet_name=None):
     raise AccountingError("仅支持CSV与.xlsx；旧版.xls请另存为.xlsx或CSV", 422)
 
 
-def validate_import_original(filename, claimed_type, data):
+def validate_import_original(filename, claimed_type, data, sheet_name=None):
     """两步式上传校验器：返回（归一化文件名, 探测到的媒体类型）。"""
     name = re.sub(
         r"[\x00-\x1f\x7f]", "", (filename or "").replace("\\", "/").split("/")[-1]
     ).strip()
     if not 1 <= len(name) <= 150:
         raise AccountingError("文件名称须为1–150字", 422)
-    parse_file(name, data)
+    parse_file(name, data, sheet_name=sheet_name)
     claimed = (claimed_type or "").split(";", 1)[0].strip().lower()
     if name.lower().endswith(".csv"):
         if claimed and claimed not in CSV_CLAIMS:

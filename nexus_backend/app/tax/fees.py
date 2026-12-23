@@ -411,7 +411,8 @@ class TaxFeeService:
         with self.db.transaction(actor=actor) as conn:
             self.ledgers.access.book(conn, actor, book_id, "read")
             rows = conn.execute(
-                "SELECT * FROM tax_fee_batches WHERE book_id=? ORDER BY created_at DESC", (book_id,)
+                "SELECT * FROM tax_fee_batches WHERE book_id=? ORDER BY created_at DESC, id DESC",
+                (book_id,),
             ).fetchall()
             return {"items": [self._view(conn, row) for row in rows]}
 
@@ -423,13 +424,14 @@ class TaxFeeService:
                 "SELECT r.id AS receivable_id,r.batch_id,b.period,r.batch_row_id,"
                 "r.driver_id,r.driver_name,r.vehicle_name,r.amount_cents,r.status "
                 "FROM fee_receivable_items r JOIN tax_fee_batches b ON b.id=r.batch_id "
+                "LEFT JOIN tax_fee_batch_rows br ON br.id=r.batch_row_id "
                 "WHERE r.book_id=? AND b.status='reviewed'"
             )
             params = [book_id]
             if period:
                 sql += " AND b.period=?"
                 params.append(period)
-            sql += " ORDER BY b.period DESC,r.created_at"
+            sql += " ORDER BY b.period DESC, COALESCE(br.source_file_id,''), COALESCE(br.source_row_number,0), r.created_at, r.id"
             rows = [dict(row) for row in conn.execute(sql, tuple(params)).fetchall()]
             items = [
                 {
@@ -639,7 +641,7 @@ class TaxFeeService:
             if period:
                 sql += " AND b.period=?"
                 params.append(period)
-            sql += " ORDER BY a.created_at DESC"
+            sql += " ORDER BY a.created_at DESC, a.id DESC"
             return {
                 "items": [
                     self._allocation_view(conn, row)
@@ -884,7 +886,7 @@ class TaxFeeService:
             if period:
                 sql += " AND b.period=?"
                 params.append(period)
-            sql += " ORDER BY f.created_at DESC"
+            sql += " ORDER BY f.created_at DESC, f.id DESC"
             return {
                 "items": [
                     self._refund_view(conn, row)

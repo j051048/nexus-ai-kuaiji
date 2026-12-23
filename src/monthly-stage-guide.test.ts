@@ -70,4 +70,87 @@ describe('monthlyStages', () => {
     expect(stages.find((stage) => stage.key === 'review')?.onOpen).toBeUndefined();
     expect(stages.find((stage) => stage.key === 'archive')?.onOpen).toBeUndefined();
   });
+
+  it('反例 E1：一份来源、缺失数 0 但 required_pending=1 或待验收时，资料收集不得报完成', () => {
+    const opened: string[] = [];
+    const stages = monthlyStages(
+      {
+        ...base,
+        work: undefined,
+        materials: { sources: 1, business_pending: 0, intake_pending: 0, missing: 0 },
+        material_requests: { total: 2, pending: 0, submitted: 1, accepted: 1, required_pending: 1 },
+      },
+      (destination) => opened.push(destination.view),
+    );
+    const intake = stages.find((stage) => stage.key === 'intake')!;
+    expect(intake.done).toBe(false);
+    expect(intake.attention).toBe(true);
+    expect(intake.onOpen).toBeTypeOf('function');
+    intake.onOpen?.();
+    expect(opened.length).toBe(1);
+  });
+
+  it('反例 E2：有来源但待移交/待审/已审/已导出均为 0（无制单依据）时，凭证准备不得报完成', () => {
+    const stages = monthlyStages(
+      {
+        ...base,
+        work: undefined,
+        materials: { sources: 1, business_pending: 0, intake_pending: 0, missing: 0 },
+        drafts: { pending: 0, approved: 0, exported: 0 },
+      },
+      () => {},
+    );
+    const prepare = stages.find((stage) => stage.key === 'prepare')!;
+    expect(prepare.done).toBe(false);
+    expect(prepare.attention).toBe(true);
+  });
+
+  it('反例 E3：期间已关但交付结果未知或缺核验归档依据时，确认归档不得报完成', () => {
+    const unknownDelivery = monthlyStages(
+      {
+        ...base,
+        work: undefined,
+        status: 'closed',
+        closing: { state: 'closed', blockers: 0, snapshot_id: 'snap-1' },
+        delivery: { unverified: 0, unknown: 1, differences: 0, verified: 0 },
+      },
+      () => {},
+    );
+    const archive1 = unknownDelivery.find((stage) => stage.key === 'archive')!;
+    expect(archive1.done).toBe(false);
+    expect(archive1.attention).toBe(true);
+
+    const noEvidence = monthlyStages(
+      {
+        ...base,
+        work: undefined,
+        status: 'closed',
+        closing: { state: 'closed', blockers: 0, snapshot_id: 'snap-1' },
+        delivery: { unverified: 0, unknown: 0, differences: 0, verified: 0 },
+      },
+      () => {},
+    );
+    const archive2 = noEvidence.find((stage) => stage.key === 'archive')!;
+    expect(archive2.done).toBe(false);
+  });
+
+  it('反例 E4：仅汇总权或未知分母时不得算 0 或完成，且不附送原件/操作入口权限', () => {
+    const stages = monthlyStages(
+      {
+        ...base,
+        work: undefined,
+        materials: { sources: null, business_pending: null, intake_pending: null, missing: null },
+        drafts: { pending: null, approved: null, exported: null },
+        exceptions: { open: null, awaiting_info: null, overdue: null },
+        delivery: { unverified: null, unknown: null, differences: null, verified: null },
+        closing: { state: 'restricted', blockers: null, snapshot_id: null },
+        permissions: { edit: false, review: false, export: false, manage: false },
+      },
+      () => {},
+    );
+    for (const stage of stages) {
+      expect(stage.done).toBe(false);
+      expect(stage.onOpen).toBeUndefined();
+    }
+  });
 });

@@ -181,6 +181,11 @@ export function WriteoffWorkbench({
 }) {
   const [overview, setOverview] = useState<WriteoffOverview | null>(null);
   const [accounts, setAccounts] = useState<WriteoffBankAccount[]>([]);
+  const [openItemSearch, setOpenItemSearch] = useState<{
+    items: WriteoffOpenItem[];
+    query: string;
+    searching: boolean;
+  }>({ items: EMPTY_OPEN_ITEMS, query: '', searching: false });
   const [banks, setBanks] = useState<WriteoffBankMeta[]>([]);
   const [proposals, setProposals] = useState<WriteoffProposal[]>([]);
   const [loading, setLoading] = useState(false);
@@ -233,6 +238,7 @@ export function WriteoffWorkbench({
   useEffect(() => {
     setOverview(null);
     setAccounts([]);
+    setOpenItemSearch({ items: EMPTY_OPEN_ITEMS, query: '', searching: false });
     setBanks([]);
     setProposals([]);
     setOrder(null);
@@ -381,13 +387,20 @@ export function WriteoffWorkbench({
   const importHint = !importKinds.length ? '回单由核算会计登记，流水需有复核权限' : undefined;
   const periodLocked = !!overview?.period_locked;
 
+  const mergedOpenItems = useMemo(() => {
+    const base = overview?.open_items ?? EMPTY_OPEN_ITEMS;
+    if (!openItemSearch.items.length) return base;
+    const seen = new Set(base.map((item) => item.id));
+    return [...base, ...openItemSearch.items.filter((item) => !seen.has(item.id))];
+  }, [overview?.open_items, openItemSearch.items]);
+
   const createContext: CreateContext = useMemo(
     () => ({
       bookId,
       period: overview?.period ?? '',
       receipts: overview?.receipts ?? [],
       statementLines: overview?.statement_lines ?? [],
-      openItems: overview?.open_items ?? EMPTY_OPEN_ITEMS,
+      openItems: mergedOpenItems,
       postedVouchers: overview?.posted_vouchers ?? [],
       accounts,
       proposals,
@@ -481,6 +494,32 @@ export function WriteoffWorkbench({
         row.focus();
       }
     }, 80);
+  }
+
+  async function searchOpenItems(query: string) {
+    const captured = scopeRef.current;
+    setOpenItemSearch((current) => ({ ...current, searching: true }));
+    try {
+      const params = new URLSearchParams({
+        book_id: bookId,
+        limit: '50',
+        offset: '0',
+      });
+      if (query.trim()) params.set('q', query.trim());
+      const result = await api<{ items: WriteoffOpenItem[] }>(
+        `/writeoff/open-items?${params.toString()}`,
+        session,
+        { force: true },
+      );
+      if (!active.current || captured !== scopeRef.current) return;
+      setOpenItemSearch((current) => ({ ...current, items: result.items }));
+    } catch (failure) {
+      if (active.current && captured === scopeRef.current) setCreateError(errorMessage(failure));
+    } finally {
+      if (active.current && captured === scopeRef.current) {
+        setOpenItemSearch((current) => ({ ...current, searching: false }));
+      }
+    }
   }
 
   function beginBlank() {
@@ -1805,7 +1844,38 @@ export function WriteoffWorkbench({
                   <h3>候选分摊（逐分）</h3>
                   <p className="writeoff-muted">
                     同一核销单只能核销同一交易对象、同一控制科目和同一类往来事项；分摊不得超过事项当前余额。
+                    {overview?.counts.open_items_truncated
+                      ? ` 当前账套共 ${overview.counts.open_items} 笔未结往来，可使用下方检索定位超过前 300 笔的事项。`
+                      : ''}
                   </p>
+                  <div className="writeoff-inline-search">
+                    <input
+                      type="search"
+                      aria-label="按交易对象或编号检索全部未结往来"
+                      placeholder="按交易对象或编号检索全部未结往来"
+                      value={openItemSearch.query}
+                      onChange={(event) =>
+                        setOpenItemSearch((current) => ({
+                          ...current,
+                          query: event.target.value,
+                        }))
+                      }
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          void searchOpenItems(openItemSearch.query);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      disabled={busy || openItemSearch.searching}
+                      onClick={() => void searchOpenItems(openItemSearch.query)}
+                    >
+                      {openItemSearch.searching ? '检索中…' : '服务端检索'}
+                    </button>
+                  </div>
                 </div>
                 <button
                   type="button"

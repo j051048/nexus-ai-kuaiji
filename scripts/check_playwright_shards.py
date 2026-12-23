@@ -102,6 +102,7 @@ def summarize(full: list[dict], shard_rows: list[dict], counts: list[int]) -> di
         }
         for index, count in enumerate(counts, start=1)
     ]
+    non_empty = len(full) > 0 and bool(counts) and all(c > 0 for c in counts)
     return {
         "full": {
             "specs": len(full),
@@ -112,10 +113,181 @@ def summarize(full: list[dict], shard_rows: list[dict], counts: list[int]) -> di
         "missing_ids": sorted(full_ids - shard_set),
         "extra_ids": sorted(shard_set - full_ids),
         "duplicate_ids": repeated,
-        "ok": not (full_ids - shard_set)
+        "ok": non_empty
+        and not (full_ids - shard_set)
         and not (shard_set - full_ids)
         and not repeated
         and len(full) == len(shard_rows),
+    }
+
+
+def _collect_executed(report: dict[str, Any]) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+
+    def visit(suite: dict[str, Any], parent_file: str | None = None) -> None:
+        file = suite.get("file") or parent_file
+        for spec in suite.get("specs") or []:
+            spec_file = spec.get("file") or file
+            spec_id = spec["id"]
+            spec_title = spec["title"]
+            tests = spec.get("tests") or []
+            if not tests:
+                records.append(
+                    {
+                        "id": spec_id,
+                        "file": spec_file,
+                        "title": spec_title,
+                        "project": "",
+                        "results": [],
+                    }
+                )
+            for test in tests:
+                records.append(
+                    {
+                        "id": spec_id,
+                        "file": spec_file,
+                        "title": spec_title,
+                        "project": test.get("projectName") or test.get("projectId") or "",
+                        "results": list(test.get("results") or []),
+                    }
+                )
+        for child in suite.get("suites") or []:
+            visit(child, file)
+
+    for suite in report.get("suites") or []:
+        visit(suite)
+    return records
+
+
+def verify_execution_reports(
+    expected_specs: list[dict[str, Any]],
+    shard_reports: list[tuple[int, Path, int]],
+    *,
+    expected_candidate: str | None = None,
+) -> dict[str, Any]:
+    """Verify real Playwright JSON execution reports against an expected spec set."""
+    expected_ids = {row["id"] for row in expected_specs}
+    seen_ids: list[str] = []
+    unexecuted: list[dict[str, Any]] = []
+    failed_cases: list[dict[str, Any]] = []
+    flaky_cases: list[dict[str, Any]] = []
+    report_errors: list[str] = []
+    candidate_mismatch: list[dict[str, Any]] = []
+    passed_count = 0
+    skipped_count = 0
+    executed_count = 0
+    shard_summaries: list[dict[str, Any]] = []
+
+    for shard_index, path, exit_code in shard_reports:
+        if exit_code != 0:
+            report_errors.append(f"shard {shard_index} exited with code {exit_code}")
+        try:
+            payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            report_errors.append(f"shard {shard_index} invalid JSON report ({path}): {exc}")
+            shard_summaries.append({"shard": shard_index, "exit_code": exit_code, "valid": False})
+            continue
+        if not isinstance(payload, dict) or "suites" not in payload:
+            report_errors.append(f"shard {shard_index} missing suites in report")
+            shard_summaries.append({"shard": shard_index, "exit_code": exit_code, "valid": False})
+            continue
+        if payload.get("errors"):
+            report_errors.append(f"shard {shard_index} reported global errors: {payload['errors']}")
+        if expected_candidate is not None:
+            actual_cand = payload.get("candidate")
+            if actual_cand != expected_candidate:
+                candidate_mismatch.append(
+                    {"shard": shard_index, "expected": expected_candidate, "actual": actual_cand}
+                )
+        items = _collect_executed(payload)
+        if not items:
+            report_errors.append(f"shard {shard_index} has zero test entries")
+        shard_passed = 0
+        for rec in items:
+            seen_ids.append(rec["id"])
+            results = rec["results"]
+            if not results:
+                unexecuted.append({"shard": shard_index, "id": rec["id"], "title": rec["title"]})
+                continue
+            executed_count += 1
+            statuses = [r.get("status") for r in results]
+            final_status = statuses[-1]
+            if final_status == "skipped" or all(s == "skipped" for s in statuses):
+                skipped_count += 1
+            elif final_status == "passed":
+                passed_count += 1
+                shard_passed += 1
+                if len(results) > 1 and any(s != "passed" for s in statuses[:-1]):
+                    first_fail = next((r for r in results[:-1] if r.get("status") != "passed"), {})
+                    err_obj = first_fail.get("error") or {}
+                    flaky_cases.append(
+                        {
+                            "shard": shard_index,
+                            "id": rec["id"],
+                            "file": rec["file"],
+                            "title": rec["title"],
+                            "attempts": len(results),
+                            "first_error": str(
+                                err_obj.get("message") or first_fail.get("status") or ""
+                            ),
+                        }
+                    )
+            else:
+                first_err = (results[0].get("error") or {}).get("message") or final_status
+                failed_cases.append(
+                    {
+                        "shard": shard_index,
+                        "id": rec["id"],
+                        "file": rec["file"],
+                        "title": rec["title"],
+                        "status": final_status,
+                        "first_error": str(first_err),
+                    }
+                )
+        shard_summaries.append(
+            {
+                "shard": shard_index,
+                "exit_code": exit_code,
+                "valid": True,
+                "specs": len(items),
+                "passed": shard_passed,
+            }
+        )
+
+    seen_set = set(seen_ids)
+    duplicates = sorted(k for k, c in collections.Counter(seen_ids).items() if c > 1)
+    missing = sorted(expected_ids - seen_set)
+    extra = sorted(seen_set - expected_ids)
+    ok = (
+        len(expected_ids) > 0
+        and bool(shard_reports)
+        and not report_errors
+        and not candidate_mismatch
+        and not missing
+        and not extra
+        and not duplicates
+        and not unexecuted
+        and not failed_cases
+        and skipped_count == 0
+        and executed_count == len(expected_ids)
+        and passed_count == len(expected_ids)
+    )
+    return {
+        "ok": ok,
+        "expected": len(expected_ids),
+        "executed": executed_count,
+        "passed": passed_count,
+        "failed": len(failed_cases),
+        "skipped": skipped_count,
+        "flaky": flaky_cases,
+        "unexecuted": unexecuted,
+        "failed_cases": failed_cases,
+        "missing_ids": missing,
+        "extra_ids": extra,
+        "duplicate_ids": duplicates,
+        "candidate_mismatch": candidate_mismatch,
+        "errors": report_errors,
+        "shards": shard_summaries,
     }
 
 
@@ -124,7 +296,39 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--shards", type=int, default=4)
     parser.add_argument("--timeout-seconds", type=int, default=120)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--verify-manifest", type=Path, help="已采集的全集 JSON 清单路径")
+    parser.add_argument(
+        "--report",
+        action="append",
+        default=[],
+        help="分片实跑报告规格：<shard_index>=<json_path>:<exit_code>",
+    )
+    parser.add_argument("--candidate", type=str, default=None, help="预期候选指纹")
     args = parser.parse_args(argv)
+    if args.verify_manifest or args.report:
+        if not args.verify_manifest or not args.report:
+            parser.error("--verify-manifest 与 --report 须同时提供")
+        manifest_data = json.loads(args.verify_manifest.read_text(encoding="utf-8"))
+        expected_specs = manifest_data.get("specs") or collect_specs(manifest_data)
+        parsed_reports: list[tuple[int, Path, int]] = []
+        for item in args.report:
+            idx_part, rest = item.split("=", 1)
+            path_part, code_part = rest.rsplit(":", 1)
+            parsed_reports.append((int(idx_part), Path(path_part), int(code_part)))
+        result = verify_execution_reports(
+            expected_specs, parsed_reports, expected_candidate=args.candidate
+        )
+        if args.out:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(
+                json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+        print(
+            f"playwright verify: expected={result['expected']}; executed={result['executed']}; "
+            f"passed={result['passed']}; failed={result['failed']}; skipped={result['skipped']}; "
+            f"flaky={len(result['flaky'])}; ok={result['ok']}"
+        )
+        return 0 if result["ok"] else 1
     if args.shards < 1:
         parser.error("--shards must be at least 1")
     try:
@@ -133,6 +337,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"playwright shard manifest check failed: {exc}", file=sys.stderr)
         return 1
     result = summarize(full, rows, counts)
+    result["specs"] = full
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(

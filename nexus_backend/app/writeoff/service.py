@@ -776,9 +776,91 @@ class WriteoffService:
             "JOIN c01_item_residuals r ON r.id=i.id AND r.book_id=i.book_id "
             "LEFT JOIN company_master_entities e ON e.id=i.counterparty_id AND e.kind='counterparty' "
             "WHERE i.book_id=? AND i.status IN('open','partial') AND r.cents>0 "
-            "ORDER BY i.original_date,i.id"
+            "ORDER BY i.original_date,i.created_at,i.id"
         )
         return conn.execute(query + (" LIMIT 300" if preview else ""), (book_id,)).fetchall()
+
+    @staticmethod
+    def _open_items_count(conn, book_id):
+        row = conn.execute(
+            "SELECT COUNT(*) FROM subledger_items i "
+            "JOIN c01_item_residuals r ON r.id=i.id AND r.book_id=i.book_id "
+            "WHERE i.book_id=? AND i.status IN('open','partial') AND r.cents>0",
+            (book_id,),
+        ).fetchone()
+        return int(row[0]) if row else 0
+
+    def list_open_items(
+        self,
+        actor,
+        book_id,
+        *,
+        q: str | None = None,
+        kind: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        ids: list[str] | None = None,
+    ):
+        if (
+            type(limit) is not int
+            or not 1 <= limit <= 100
+            or type(offset) is not int
+            or not 0 <= offset <= 1_000_000
+        ):
+            raise AccountingError("分页参数无效：单页须为 1–100 条且偏移不得为负", 422)
+        if kind is not None and kind not in {"receivable", "payable"}:
+            raise AccountingError("往来类型须为 receivable 或 payable", 422)
+        clean_ids: list[str] | None = None
+        if ids is not None:
+            clean_ids = [item.strip() for item in ids if isinstance(item, str) and item.strip()]
+            if len(clean_ids) > 100:
+                raise AccountingError("单次最多按 ID 取回 100 条往来事项", 422)
+        with self.db.transaction(actor=actor) as conn:
+            self.access.book(conn, actor, book_id, "read")
+            if clean_ids is not None and not clean_ids:
+                return {
+                    "items": [],
+                    "total": 0,
+                    "limit": limit,
+                    "offset": offset,
+                    "has_more": False,
+                }
+            where = ["i.book_id=?", "i.status IN('open','partial')", "r.cents>0"]
+            params: list = [book_id]
+            if kind:
+                where.append("i.kind=?")
+                params.append(kind)
+            if clean_ids is not None:
+                placeholders = ",".join("?" for _ in clean_ids)
+                where.append(f"i.id IN ({placeholders})")
+                params.extend(clean_ids)
+            if q and q.strip():
+                needle = f"%{q.strip().lower()}%"
+                where.append(
+                    "(LOWER(COALESCE(e.name,'')) LIKE ? OR LOWER(i.id) LIKE ? OR LOWER(COALESCE(i.source_id,'')) LIKE ?)"
+                )
+                params.extend([needle, needle, needle])
+            where_sql = " AND ".join(where)
+            base_from = (
+                "FROM subledger_items i "
+                "JOIN c01_item_residuals r ON r.id=i.id AND r.book_id=i.book_id "
+                "LEFT JOIN company_master_entities e ON e.id=i.counterparty_id AND e.kind='counterparty' "
+                f"WHERE {where_sql}"
+            )
+            total = int(conn.execute(f"SELECT COUNT(*) {base_from}", tuple(params)).fetchone()[0])
+            rows = conn.execute(
+                f"SELECT i.*, e.name AS counterparty_name, r.cents AS live_cents {base_from} "
+                "ORDER BY i.original_date, i.created_at, i.id LIMIT ? OFFSET ?",
+                (*params, limit, offset),
+            ).fetchall()
+            items = [self._item_view(conn, row) for row in rows]
+            return {
+                "items": items,
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+                "has_more": offset + len(items) < total,
+            }
 
     def _item_view(self, conn, item):
         if "live_cents" in item.keys():
@@ -921,6 +1003,7 @@ class WriteoffService:
                 self._statement_view(conn, line, self._line_meta(conn, line["id"]))
                 for line in lines
             ]
+            open_total = self._open_items_count(conn, book_id)
             item_rows = self._open_items(conn, book_id, preview=True)
             item_views = [self._item_view(conn, item) for item in item_rows]
             order_rows = conn.execute(
@@ -1021,7 +1104,8 @@ class WriteoffService:
                     "statements_matched": sum(
                         1 for s in statement_views if s["status"] == "matched"
                     ),
-                    "open_items": len(item_views),
+                    "open_items": open_total,
+                    "open_items_truncated": open_total > len(item_views),
                     "orders": len(order_rows),
                     "exceptions": len(exceptions),
                     "exceptions_open": sum(

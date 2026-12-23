@@ -109,8 +109,15 @@ def _view(conn, row, at):
 def propose(rt, actor, rid, body):
     from .store import observations, scope_of
 
-    with rt.db.transaction(actor=actor, write=True) as conn:
+    with rt.db.transaction(actor=actor) as conn:
+        probe = rt.row(conn, actor, rid)
+        company_id = probe["company_id"]
+    with rt.db.transaction(
+        actor=actor, write=True, company_id=company_id, write_scope="company"
+    ) as conn:
         run = rt.row(conn, actor, rid)
+        if run["company_id"] != company_id:
+            raise AccountingError("调查归属已变化，请刷新后重试", 409)
         b = run["book_id"]
         require_enabled(rt, b)
         if run["goal"] != "delivery_blocker" or rt._view(conn, actor, run)["state"] != "completed":
@@ -196,9 +203,15 @@ def catalog(rt, actor, b):
 
 def decide(rt, actor, b, tid, body):
     require_enabled(rt, b)
-    with rt.db.transaction(actor=actor, write=True) as conn:
+    with rt.db.transaction(actor=actor) as conn:
+        company_id = AccessControl().book(conn, actor, b, "review")["company_id"]
+    with rt.db.transaction(
+        actor=actor, write=True, company_id=company_id, write_scope="company"
+    ) as conn:
         acl = AccessControl()
         book = acl.book(conn, actor, b, "review")
+        if book["company_id"] != company_id:
+            raise AccountingError("账套归属已变化，请刷新后重试", 409)
         acl.company(conn, actor, book["company_id"], manage=True)
         acl.require_manager(conn, actor)
         row = _get(conn, b, tid)

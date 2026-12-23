@@ -109,15 +109,30 @@ def _ignored_by_git(root: Path, relative: str) -> bool:
 def _iter_files(root: Path):
     if (root / ".git").exists():
         try:
-            completed = subprocess.run(
-                ["git", "ls-files", "-co", "--exclude-standard", "-z"],
+            tracked = subprocess.run(
+                ["git", "ls-files", "-c", "-z"],
                 cwd=root,
                 capture_output=True,
                 check=False,
             )
-            if completed.returncode == 0:
-                paths: list[Path] = []
-                for entry in completed.stdout.split(b"\0"):
+            untracked = subprocess.run(
+                ["git", "ls-files", "-o", "--exclude-standard", "-z"],
+                cwd=root,
+                capture_output=True,
+                check=False,
+            )
+            if tracked.returncode == 0 and untracked.returncode == 0:
+                paths: set[Path] = set()
+                # Tracked files are always scanned (even under .tmp) unless binary suffix.
+                for entry in tracked.stdout.split(b"\0"):
+                    if not entry:
+                        continue
+                    rel = entry.decode("utf-8", errors="surrogateescape")
+                    path = root / rel
+                    if not path.is_file() or path.suffix.lower() in SKIP_SUFFIXES:
+                        continue
+                    paths.add(path)
+                for entry in untracked.stdout.split(b"\0"):
                     if not entry:
                         continue
                     rel = entry.decode("utf-8", errors="surrogateescape")
@@ -128,7 +143,7 @@ def _iter_files(root: Path):
                         continue
                     if path.suffix.lower() in SKIP_SUFFIXES:
                         continue
-                    paths.append(path)
+                    paths.add(path)
                 for path in sorted(paths):
                     yield path
                 return

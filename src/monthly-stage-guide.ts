@@ -42,14 +42,39 @@ export function monthlyStages(
   const approved = row.drafts.approved;
   const exported = row.drafts.exported;
   const delivery = row.delivery;
+  const reqPending = row.material_requests?.required_pending;
+  const reqSubmitted = row.material_requests?.submitted;
+  const intakePending = row.materials.intake_pending;
+  const hasVoucherEvidence = positive(approved) || positive(exported);
+  const noVoucherEvidenceYet =
+    positive(sources) &&
+    zero(row.materials.business_pending) &&
+    zero(pending) &&
+    zero(approved) &&
+    zero(exported);
+  const deliveryVerifiedClean =
+    zero(delivery.unverified) &&
+    zero(delivery.unknown) &&
+    zero(delivery.differences) &&
+    positive(delivery.verified);
+  const closedWithoutArchiveEvidence = row.closing.state === 'closed' && !deliveryVerifiedClean;
   const stages: Omit<MonthlyStage, 'current' | 'onOpen'>[] = [
     {
       key: 'intake',
       label: '资料收集',
       primary: `${monthlyCount(sources)} 份来源`,
-      secondary: `待补资料 ${monthlyCount(row.materials.missing)} · 待验收 ${monthlyCount(row.material_requests?.submitted)}`,
-      attention: positive(row.materials.missing),
-      done: positive(sources) && zero(row.materials.missing),
+      secondary: `待补资料 ${monthlyCount(row.materials.missing)} · 必交未齐 ${monthlyCount(reqPending)} · 待验收 ${monthlyCount(reqSubmitted)}`,
+      attention:
+        positive(row.materials.missing) ||
+        positive(reqPending) ||
+        positive(reqSubmitted) ||
+        positive(intakePending),
+      done:
+        positive(sources) &&
+        zero(row.materials.missing) &&
+        zero(intakePending) &&
+        !positive(reqPending) &&
+        !positive(reqSubmitted),
     },
     {
       key: 'reconcile',
@@ -62,10 +87,18 @@ export function monthlyStages(
     {
       key: 'prepare',
       label: '凭证准备',
-      primary: `${monthlyCount(row.materials.business_pending)} 待移交`,
-      secondary: `待审凭证 ${monthlyCount(pending)}`,
-      attention: positive(row.materials.business_pending),
-      done: positive(sources) && zero(row.materials.business_pending) && zero(pending),
+      primary: noVoucherEvidenceYet
+        ? '尚无制单依据'
+        : `${monthlyCount(row.materials.business_pending)} 待移交`,
+      secondary: noVoucherEvidenceYet
+        ? '已收来源但尚未生成凭证草稿或已审凭证'
+        : `待审凭证 ${monthlyCount(pending)}`,
+      attention: positive(row.materials.business_pending) || noVoucherEvidenceYet,
+      done:
+        positive(sources) &&
+        zero(row.materials.business_pending) &&
+        zero(pending) &&
+        hasVoucherEvidence,
     },
     {
       key: 'review',
@@ -73,7 +106,7 @@ export function monthlyStages(
       primary: `${monthlyCount(pending)} 待审`,
       secondary: `已审待导出 ${monthlyCount(approved)} · 已导出 ${monthlyCount(exported)}`,
       attention: positive(pending),
-      done: zero(pending) && (positive(approved) || positive(exported)),
+      done: zero(pending) && hasVoucherEvidence,
     },
     {
       key: 'delivery',
@@ -84,19 +117,22 @@ export function monthlyStages(
         positive(delivery.unverified) ||
         positive(delivery.unknown) ||
         positive(delivery.differences),
-      done:
-        zero(delivery.unverified) &&
-        zero(delivery.unknown) &&
-        zero(delivery.differences) &&
-        positive(delivery.verified),
+      done: deliveryVerifiedClean,
     },
     {
       key: 'archive',
       label: '确认归档',
-      primary: monthlyClosingLabel(row.closing.state),
-      secondary: `未结阻断 ${monthlyCount(row.closing.blockers)}`,
-      attention: row.closing.state === 'recheck' || row.closing.state === 'restricted',
-      done: row.closing.state === 'closed',
+      primary: closedWithoutArchiveEvidence
+        ? `${monthlyClosingLabel(row.closing.state)}（待补归档依据）`
+        : monthlyClosingLabel(row.closing.state),
+      secondary: closedWithoutArchiveEvidence
+        ? `已关账，但交付核验未齐（未知 ${monthlyCount(delivery.unknown)} · 待核验 ${monthlyCount(delivery.unverified)}）`
+        : `未结阻断 ${monthlyCount(row.closing.blockers)}`,
+      attention:
+        row.closing.state === 'recheck' ||
+        row.closing.state === 'restricted' ||
+        closedWithoutArchiveEvidence,
+      done: row.closing.state === 'closed' && zero(row.closing.blockers) && deliveryVerifiedClean,
     },
   ];
   const preferred =

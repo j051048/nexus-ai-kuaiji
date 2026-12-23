@@ -31,3 +31,13 @@ def test_check_secrets_catches_untracked_file_and_skips_ignored_tmp(tmp_path: Pa
     assert all(not path.startswith(".tmp/") for path, _, _ in hits), hits
     assert ".tmp" in check_secrets.SKIP_DIRS
     assert elapsed < 3.0
+
+    # FIX08.2: 即使位于 .tmp 下，只要被 git add 强制纳入跟踪，仍必须被检出，不得漏扫
+    tracked_tmp = tmp_path / ".tmp" / "tracked_leak.py"
+    tracked_tmp.write_text(
+        'ACCESS_TOKEN = "YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY"\n',
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "-f", ".tmp/tracked_leak.py"], cwd=tmp_path, check=True)
+    hits_after = check_secrets.scan(tmp_path)
+    assert any(path == ".tmp/tracked_leak.py" for path, _, _ in hits_after), hits_after

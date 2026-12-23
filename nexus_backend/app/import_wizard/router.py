@@ -12,17 +12,37 @@ def build_import_wizard_router(actor_dependency):
     def service(request: Request):
         return request.app.state.import_wizard
 
+    @router.post("/sheets")
+    async def inspect_sheets(
+        book_id: str,
+        file: UploadFile | None = File(default=None),
+        actor=Depends(actor_dependency),
+        wizard=Depends(service),
+    ):
+        with wizard.db.transaction(actor=actor) as conn:
+            wizard._book(conn, actor, book_id, True)
+        if file is None:
+            from ..accounting.domain import AccountingError
+
+            raise AccountingError("请选择需要查看工作表的 Excel 文件", 422)
+        try:
+            data = await file.read(MAX_BYTES + 1)
+            return wizard.inspect_sheets(actor, book_id, file.filename, data)
+        finally:
+            await file.close()
+
     @router.post("/files", status_code=201)
     async def upload(
         book_id: str,
         request: Request,
         file: UploadFile | None = File(default=None),
         upload_id: str | None = Form(default=None),
+        sheet_name: str | None = Form(default=None),
         actor=Depends(actor_dependency),
         wizard=Depends(service),
     ):
         if upload_id:
-            return wizard.upload_intent(actor, book_id, upload_id)
+            return wizard.upload_intent(actor, book_id, upload_id, sheet_name=sheet_name)
         with wizard.db.transaction(actor=actor) as conn:
             wizard._book(conn, actor, book_id, True)
         if file is None:
@@ -31,7 +51,7 @@ def build_import_wizard_router(actor_dependency):
             raise AccountingError("请选择文件，或先完成大文件上传校验", 422)
         try:
             data = await file.read(MAX_BYTES + 1)
-            return wizard.upload(actor, book_id, file.filename, data)
+            return wizard.upload(actor, book_id, file.filename, data, sheet_name=sheet_name)
         finally:
             await file.close()
 
@@ -100,7 +120,8 @@ class ImportWizardBodyLimitMiddleware:
             scope["type"] != "http"
             or scope.get("method") != "POST"
             or not re.fullmatch(
-                r"/api/books/[^/]+/import-wizard/(files|paste|previews)", scope.get("path", "")
+                r"/api/books/[^/]+/import-wizard/(files|sheets|paste|previews)",
+                scope.get("path", ""),
             )
         ):
             return await self.app(scope, receive, send)

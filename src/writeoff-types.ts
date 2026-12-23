@@ -387,6 +387,7 @@ export type WriteoffOverview = {
     statements_unmatched: number;
     statements_matched: number;
     open_items: number;
+    open_items_truncated?: boolean;
     orders: number;
     exceptions: number;
     exceptions_open: number;

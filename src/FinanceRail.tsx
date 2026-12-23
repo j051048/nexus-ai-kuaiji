@@ -26,6 +26,14 @@ type Props = {
   /** Labels already owned by the primary workspace navigation. */
   hideNames?: ReadonlySet<string>;
 };
+export function resolveFinanceRequest(
+  caps: NavigationCapabilities,
+  slot?: string | null,
+): FinanceItem | undefined {
+  if (!slot) return undefined;
+  return financeItems(caps).find((i) => i.slot === slot || i.legacySlot === slot);
+}
+
 export function FinanceRail({
   session,
   caps,
@@ -41,27 +49,29 @@ export function FinanceRail({
   const location = useLocation(),
     go = useNavigate(),
     params = new URLSearchParams(location.search);
-  // A reviewer sees "凭证审核" in the role-specific primary navigation. Keep
-  // that one familiar entry and do not render a second button with the same
-  // name in the finance rail; the shared menu definition remains canonical.
-  const options = financeItems(caps).filter((item) => !hideNames?.has(item.name));
+  // 展示去重（hideNames）与命令执行（allOptions）严格分离：
+  // 财务主管主导航已有“凭证审核”时，侧栏不重复渲染同名按钮，但 Ctrl+K 命令路由
+  // 和待选账状态仍从完整有权清单 allOptions 解析，绝不静默丢弃跳转命令。
+  const allOptions = financeItems(caps);
+  const options = allOptions.filter((item) => !hideNames?.has(item.name));
   const view = location.pathname.split('/').at(-1);
   const active =
-    options.find(
+    allOptions.find(
       (o) =>
         o.view === view &&
         (o.panel ?? '') === (params.get('desk') ?? '') &&
         (!params.get('item') ||
           params.get('item') === o.slot ||
           params.get('item') === o.legacySlot),
-    ) ?? options.find((o) => o.view === view && ['accounting', 'review', 'catalog'].includes(view));
+    ) ??
+    allOptions.find((o) => o.view === view && ['accounting', 'review', 'catalog'].includes(view));
   const mount = document.getElementById('finance-open-pages');
   const [section, choose] = useState(active && active.module !== '常用' ? active.module : '总账');
   const scope = [session.scope_key, state.book, state.period, state.company].join('/');
   const origin = scope + '/' + location.key;
   const [pending, waitFor] = useState<{ slot: string; origin: string }>();
   const waiting =
-    pending?.origin === origin ? options.find((i) => i.slot === pending.slot) : undefined;
+    pending?.origin === origin ? resolveFinanceRequest(caps, pending.slot) : undefined;
   const [booksRequested, setBooksRequested] = useState(false);
   const prompt = useRef<HTMLDivElement>(null);
   // The unscoped task list does not need statistics for every accessible book.
@@ -93,7 +103,7 @@ export function FinanceRail({
   const tabs =
     recent.scope === scope
       ? recent.slots
-          .map((id) => options.find((o) => o.slot === id || o.legacySlot === id))
+          .map((id) => resolveFinanceRequest(caps, id))
           .filter((x): x is FinanceItem => !!x)
       : [];
   useEffect(() => {
@@ -136,9 +146,7 @@ export function FinanceRail({
   }
   useEffect(() => {
     if (state.request && !locked) {
-      const target = options.find(
-        (i) => i.slot === state.request?.slot || i.legacySlot === state.request?.slot,
-      );
+      const target = resolveFinanceRequest(caps, state.request?.slot);
       state.clear();
       if (target) enter(target);
       return;

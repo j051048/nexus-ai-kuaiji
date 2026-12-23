@@ -28,6 +28,7 @@ export interface ImportFileInfo {
   suggested_columns: Partial<Record<ImportField, number>>;
   ambiguous_fields: ImportField[];
   sheet_name?: string;
+  available_sheets?: string[];
 }
 export interface ImportProfile {
   id: string;

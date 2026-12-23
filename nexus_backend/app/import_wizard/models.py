@@ -64,6 +64,8 @@ class PreviewRequest(InputModel):
     namespace: StrictStr = Field(min_length=1, max_length=100)
     bank_account: StrictStr = Field(min_length=1, max_length=100)
     mapping: MappingSettings
+    profile_id: StrictStr | None = Field(default=None, min_length=1, max_length=100)
+    sheet_name: StrictStr | None = Field(default=None, min_length=1, max_length=120)
     previous_preview_id: StrictStr | None = Field(default=None, min_length=1, max_length=100)
     correction_reason: StrictStr | None = Field(default=None, min_length=3, max_length=500)
 

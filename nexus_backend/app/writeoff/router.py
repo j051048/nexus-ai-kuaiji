@@ -50,6 +50,28 @@ def build_writeoff_router(actor_dependency):
     ):
         return writeoff.overview(current, book_id)
 
+    @router.get("/open-items")
+    def open_items(
+        book_id: str,
+        q: str | None = None,
+        kind: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        ids: str | None = None,
+        current=Depends(actor_dependency),
+        writeoff=Depends(service),
+    ):
+        id_list = [item.strip() for item in ids.split(",") if item.strip()] if ids else None
+        return writeoff.list_open_items(
+            current,
+            book_id,
+            q=q,
+            kind=kind,
+            limit=limit,
+            offset=offset,
+            ids=id_list,
+        )
+
     @router.post("/intake/preview")
     def preview(payload: Upload, current=Depends(actor_dependency), writeoff=Depends(service)):
         return Intake(writeoff).preview(current, payload)
