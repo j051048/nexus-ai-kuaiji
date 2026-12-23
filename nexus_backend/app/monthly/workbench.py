@@ -544,6 +544,33 @@ class MonthlyWorkbenchService:
                 WHERE p.book_id IN ({marks}) AND p.version=(SELECT MAX(q.version) FROM monthly_delivery_packages q WHERE q.book_id=p.book_id)""",
             ids,
         )
+        active_flag = "a.active IS TRUE" if self.db.is_postgres else "a.active = 1"
+        stage_metrics = self._groups(
+            conn,
+            f"""SELECT b.id AS book_id,
+                (SELECT COUNT(DISTINCT a.id) FROM bank_accounts a
+                    WHERE a.book_id=b.id AND {active_flag}) AS active_accounts,
+                (SELECT COUNT(DISTINCT a.id) FROM bank_accounts a
+                    JOIN bank_statement_coverages c ON c.account_id=a.id AND c.book_id=a.book_id
+                        AND c.version=(SELECT MAX(q.version) FROM bank_statement_coverages q
+                            WHERE q.account_id=a.id AND q.book_id=a.book_id)
+                    WHERE a.book_id=b.id AND {active_flag} AND c.state='verified') AS verified_accounts,
+                (SELECT COUNT(*) FROM bank_statement_lines l WHERE l.book_id=b.id) AS bank_lines_total,
+                (SELECT COUNT(*) FROM bank_statement_lines l WHERE l.book_id=b.id AND l.status='unmatched') AS bank_lines_unmatched,
+                (SELECT COUNT(*) FROM writeoff_receipts r WHERE r.book_id=b.id) AS receipts_total,
+                (SELECT COUNT(*) FROM writeoff_receipts r WHERE r.book_id=b.id AND r.state NOT IN ('matched','void','ignored','cancelled')) AS receipts_unmatched,
+                (SELECT w.status FROM tax_workpapers w WHERE w.book_id=b.id AND w.period=? ORDER BY w.version DESC LIMIT 1) AS tax_workpaper_status,
+                (SELECT COUNT(*) FROM tax_filings f WHERE f.book_id=b.id AND f.period=?
+                    AND NOT EXISTS(SELECT 1 FROM tax_filings newer WHERE newer.supersedes_id=f.id)) AS tax_filings_total,
+                (SELECT COUNT(*) FROM tax_filings f WHERE f.book_id=b.id AND f.period=?
+                    AND f.kind='vat' AND f.status IN ('filed','paid')
+                    AND NOT EXISTS(SELECT 1 FROM tax_filings newer WHERE newer.supersedes_id=f.id)) AS tax_vat_filed,
+                (SELECT COUNT(*) FROM tax_filings f WHERE f.book_id=b.id AND f.period=?
+                    AND f.kind='surtax' AND f.status IN ('filed','paid')
+                    AND NOT EXISTS(SELECT 1 FROM tax_filings newer WHERE newer.supersedes_id=f.id)) AS tax_surtax_filed
+                FROM books b WHERE b.id IN ({marks})""",
+            [period, period, period, period, *ids],
+        )
         return {
             "packages": packages,
             "health": health,
@@ -557,6 +584,7 @@ class MonthlyWorkbenchService:
             "audits": audits,
             "service_plans": service_plans,
             "material_requests": materials,
+            "stage_metrics": stage_metrics,
         }
 
     def _row(self, row, role, facts, separation):
@@ -587,6 +615,16 @@ class MonthlyWorkbenchService:
         state = "no_book" if not book_id else "closed" if closed else "open"
         last = json.loads(snapshot["report_json"]) if snapshot else None
         business_count = facts.get("business", {}).get(row["company_id"])
+        stage_summary = self._stage_summary(
+            book_id=book_id,
+            permission=permission,
+            review=review,
+            closed=closed,
+            snapshot=snapshot,
+            health=health,
+            count=count,
+            group=group,
+        )
         # A zero visible business count cannot establish company completeness.
         # Staff intake is private and is deliberately not aggregated here.
         return {
@@ -666,5 +704,248 @@ class MonthlyWorkbenchService:
                 "delivery": "export_batches",
                 "efficiency": "explicit_book_sessions",
             },
+            "stage_summary": stage_summary,
             "warnings": ["未提交资料由资料负责人核对；没有可见待办不表示本月资料齐全。"],
+        }
+
+    @staticmethod
+    def _stage_summary(*, book_id, permission, review, closed, snapshot, health, count, group):
+        if not book_id:
+            return {
+                key: {
+                    "status": "not_started",
+                    "label": "未建账",
+                    "detail": "尚未开通本月账套",
+                    "target": None,
+                }
+                for key in ("materials", "reconcile", "review", "tax", "delivery", "archive")
+            }
+
+        def restricted(target, section=None):
+            item = {
+                "status": "restricted",
+                "label": "未授权",
+                "detail": "当前账号无此环节查看或复核权限",
+                "target": None,
+            }
+            if section:
+                item["section"] = section
+            return item
+
+        can_materials = bool(permission.get("edit") or review)
+        if not can_materials:
+            materials_col = restricted("business")
+        else:
+            src_count = count("sources", "sources")
+            missing = count("sources", "missing")
+            req_total = count("material_requests", "total")
+            req_pending = count("material_requests", "required_pending")
+            req_submitted = count("material_requests", "submitted")
+            req_accepted = count("material_requests", "accepted")
+            active_banks = count("stage_metrics", "active_accounts")
+            verified_banks = count("stage_metrics", "verified_accounts")
+            unverified_banks = max(0, active_banks - verified_banks)
+            if unverified_banks > 0:
+                materials_col = {
+                    "status": "attention",
+                    "label": f"缺{unverified_banks}户银行覆盖",
+                    "detail": f"活跃银行 {active_banks} 户，已核验覆盖 {verified_banks} 户",
+                    "target": "business",
+                }
+            elif req_pending > 0 or missing > 0:
+                gap = req_pending + missing
+                materials_col = {
+                    "status": "attention",
+                    "label": f"缺{gap}份",
+                    "detail": f"原件缺失 {missing} · 必交未齐 {req_pending} · 待验收 {req_submitted}",
+                    "target": "business",
+                }
+            elif req_submitted > 0:
+                materials_col = {
+                    "status": "attention",
+                    "label": f"待验收 {req_submitted}",
+                    "detail": f"已有 {req_submitted} 份资料待验收",
+                    "target": "business",
+                }
+            elif (req_total > 0 and req_accepted > 0) or (req_total == 0 and src_count > 0):
+                materials_col = {
+                    "status": "done",
+                    "label": "已完成",
+                    "detail": f"{src_count} 份来源 · 无缺件",
+                    "target": "business",
+                }
+            else:
+                materials_col = {
+                    "status": "not_started",
+                    "label": "未开始",
+                    "detail": "尚未导入来源或登记资料",
+                    "target": "business",
+                }
+
+        if not review:
+            reconcile_col = restricted("cases")
+            review_col = restricted("review")
+            tax_col = restricted("delivery", section="tax")
+            delivery_col = restricted("delivery")
+            archive_col = restricted("closing")
+        else:
+            open_cases = count("cases", "open")
+            diff_delivery = count("delivery", "differences")
+            unmatched_lines = count("stage_metrics", "bank_lines_unmatched")
+            unmatched_receipts = count("stage_metrics", "receipts_unmatched")
+            reconcile_total = (
+                count("stage_metrics", "bank_lines_total")
+                + count("stage_metrics", "receipts_total")
+                + count("sources", "sources")
+            )
+            reconcile_gaps = open_cases + diff_delivery + unmatched_lines + unmatched_receipts
+            if reconcile_gaps > 0:
+                reconcile_col = {
+                    "status": "attention",
+                    "label": "待核对",
+                    "detail": f"未结异常 {open_cases} · 流水未匹配 {unmatched_lines} · 回单未核销 {unmatched_receipts}",
+                    "target": "cases",
+                }
+            elif reconcile_total > 0:
+                reconcile_col = {
+                    "status": "done",
+                    "label": "已完成",
+                    "detail": "银行核销与异常已清零",
+                    "target": "cases",
+                }
+            else:
+                reconcile_col = {
+                    "status": "not_started",
+                    "label": "未开始",
+                    "detail": "尚无对账或核销记录",
+                    "target": "cases",
+                }
+
+            pending = health["pending"]
+            approved = health["approved"]
+            exported = health["exported"]
+            src_count = count("sources", "sources")
+            if pending > 0:
+                review_col = {
+                    "status": "attention",
+                    "label": f"待复核 {pending}",
+                    "detail": f"待审 {pending} · 已审 {approved} · 已导出 {exported}",
+                    "target": "review",
+                }
+            elif approved > 0 or exported > 0:
+                review_col = {
+                    "status": "done",
+                    "label": "已完成",
+                    "detail": f"已审 {approved} · 已导出 {exported}",
+                    "target": "review",
+                }
+            elif src_count > 0:
+                review_col = {
+                    "status": "attention",
+                    "label": "待制单",
+                    "detail": f"已收 {src_count} 份来源，尚未生成凭证",
+                    "target": "review",
+                }
+            else:
+                review_col = {
+                    "status": "not_started",
+                    "label": "未开始",
+                    "detail": "尚无凭证记录",
+                    "target": "review",
+                }
+
+            wp_status = group("stage_metrics").get("tax_workpaper_status")
+            vat_filed = count("stage_metrics", "tax_vat_filed")
+            surtax_filed = count("stage_metrics", "tax_surtax_filed")
+            filings_total = count("stage_metrics", "tax_filings_total")
+            if wp_status == "reviewed" and vat_filed > 0 and surtax_filed > 0:
+                tax_col = {
+                    "status": "done",
+                    "label": "已完成",
+                    "detail": "税务底稿已复核且增值税/附加税已登记申报",
+                    "target": "delivery",
+                    "section": "tax",
+                }
+            elif wp_status or filings_total > 0:
+                tax_col = {
+                    "status": "attention",
+                    "label": "待核对",
+                    "detail": f"底稿状态 {wp_status or '未建立'} · 申报记录 {filings_total} 条",
+                    "target": "delivery",
+                    "section": "tax",
+                }
+            else:
+                tax_col = {
+                    "status": "not_started",
+                    "label": "未开始",
+                    "detail": "尚未生成本月税务底稿或申报记录",
+                    "target": "delivery",
+                    "section": "tax",
+                }
+
+            unverified = count("delivery", "unverified")
+            unknown = count("delivery", "unknown")
+            differences = count("delivery", "differences")
+            verified = count("delivery", "verified")
+            if unverified > 0 or unknown > 0 or differences > 0:
+                delivery_col = {
+                    "status": "attention",
+                    "label": "待回执",
+                    "detail": f"待核验 {unverified} · 未知 {unknown} · 差异 {differences}",
+                    "target": "delivery",
+                }
+            elif verified > 0:
+                delivery_col = {
+                    "status": "done",
+                    "label": "已完成",
+                    "detail": f"已核验 {verified} 批导出回执",
+                    "target": "delivery",
+                }
+            else:
+                delivery_col = {
+                    "status": "not_started",
+                    "label": "未开始",
+                    "detail": "尚无 T+ 导出批次",
+                    "target": "delivery",
+                }
+
+            pkg = group("packages")
+            delivery_clean = unverified == 0 and unknown == 0 and differences == 0
+            has_archive_evidence = bool(pkg) or verified > 0
+            if closed and delivery_clean and has_archive_evidence:
+                archive_col = {
+                    "status": "done",
+                    "label": "已完成",
+                    "detail": "已锁期并具备交付核验/归档包依据",
+                    "target": "closing",
+                }
+            elif closed:
+                archive_col = {
+                    "status": "attention",
+                    "label": "待补归档依据",
+                    "detail": "已锁期，但缺少核验一致的交付回执或归档包",
+                    "target": "closing",
+                }
+            elif snapshot:
+                archive_col = {
+                    "status": "attention",
+                    "label": "待锁期",
+                    "detail": "已有预检记录，需重新预检并人工锁期",
+                    "target": "closing",
+                }
+            else:
+                archive_col = {
+                    "status": "not_started",
+                    "label": "未开始",
+                    "detail": "尚未执行关账预检与归档",
+                    "target": "closing",
+                }
+
+        return {
+            "materials": materials_col,
+            "reconcile": reconcile_col,
+            "review": review_col,
+            "tax": tax_col,
+            "delivery": delivery_col,
+            "archive": archive_col,
         }

@@ -125,7 +125,8 @@ def test_t130_t137_f4_pilot_gate_real_contract_and_single_factor_mutations(tmp_p
     assert diff_run.returncode == 0, diff_run.stderr + diff_run.stdout
     diff_json = json.loads(diff_run.stdout)
     assert diff_json["status"] == "evaluated"
-    assert diff_json["decision"] != "expand_l3"
+    assert diff_json["decision"] == "rollback_recommended"
+    assert diff_json["decision"] != "expand_l3_recommended"
     assert "data_diff_cents" in json.dumps(diff_json, ensure_ascii=False)
 
     # 5) 单因素变异 B：仅缺独立签认（F4S-03 改待签）-> blocked（退出码 2）
@@ -149,7 +150,8 @@ def test_t130_t137_f4_pilot_gate_real_contract_and_single_factor_mutations(tmp_p
     sm_run = _run_f4_cli(_write_f4_bundle(sm_dir, script, single_month_data))
     assert sm_run.returncode == 0, sm_run.stderr + sm_run.stdout
     sm_json = json.loads(sm_run.stdout)
-    assert sm_json["decision"] != "expand_l3"
+    assert sm_json["decision"] == "single_month_observation_only"
+    assert sm_json["decision"] != "expand_l3_recommended"
 
     # 7) 单因素变异 D：无配对基线（删除 baseline 样本与指标）-> 退出码 1/2 阻断
     nobase_data = _fixture(script, pilot_periods=("2026-11", "2026-12"))
@@ -162,7 +164,8 @@ def test_t130_t137_f4_pilot_gate_real_contract_and_single_factor_mutations(tmp_p
     nb_run = _run_f4_cli(_write_f4_bundle(nb_dir, script, nobase_data))
     assert nb_run.returncode in (1, 2)
     nb_json = json.loads(nb_run.stdout)
-    assert nb_json["status"] != "evaluated" or nb_json.get("decision") != "expand_l3"
+    assert nb_json["status"] in ("blocked", "rejected")
+    assert nb_json.get("decision") != "expand_l3_recommended"
 
     # 8) 单因素变异 E：伪造合成来源标识（provenance=synthetic）-> 明确退出码 1 拒绝
     synth_data = _fixture(script, pilot_periods=("2026-11", "2026-12"))

@@ -479,7 +479,8 @@ export default function ChineseImportWizard({
                       <option value="">选择当前账套保存的格式</option>
                       {profiles.map((profile) => (
                         <option key={profile.id} value={profile.id}>
-                          {profile.bank_account} · {profile.namespace} · v{profile.version}
+                          {profile.account_label || profile.bank_account} · {profile.namespace} · v
+                          {profile.version}
                         </option>
                       ))}
                     </select>

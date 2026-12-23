@@ -183,9 +183,22 @@ export function WriteoffWorkbench({
   const [accounts, setAccounts] = useState<WriteoffBankAccount[]>([]);
   const [openItemSearch, setOpenItemSearch] = useState<{
     items: WriteoffOpenItem[];
+    pinned: WriteoffOpenItem[];
     query: string;
     searching: boolean;
-  }>({ items: EMPTY_OPEN_ITEMS, query: '', searching: false });
+    offset: number;
+    total: number | null;
+    hasMore: boolean;
+  }>({
+    items: EMPTY_OPEN_ITEMS,
+    pinned: EMPTY_OPEN_ITEMS,
+    query: '',
+    searching: false,
+    offset: 0,
+    total: null,
+    hasMore: false,
+  });
+  const searchSeqRef = useRef(0);
   const [banks, setBanks] = useState<WriteoffBankMeta[]>([]);
   const [proposals, setProposals] = useState<WriteoffProposal[]>([]);
   const [loading, setLoading] = useState(false);
@@ -238,7 +251,16 @@ export function WriteoffWorkbench({
   useEffect(() => {
     setOverview(null);
     setAccounts([]);
-    setOpenItemSearch({ items: EMPTY_OPEN_ITEMS, query: '', searching: false });
+    searchSeqRef.current += 1;
+    setOpenItemSearch({
+      items: EMPTY_OPEN_ITEMS,
+      pinned: EMPTY_OPEN_ITEMS,
+      query: '',
+      searching: false,
+      offset: 0,
+      total: null,
+      hasMore: false,
+    });
     setBanks([]);
     setProposals([]);
     setOrder(null);
@@ -389,10 +411,18 @@ export function WriteoffWorkbench({
 
   const mergedOpenItems = useMemo(() => {
     const base = overview?.open_items ?? EMPTY_OPEN_ITEMS;
-    if (!openItemSearch.items.length) return base;
-    const seen = new Set(base.map((item) => item.id));
-    return [...base, ...openItemSearch.items.filter((item) => !seen.has(item.id))];
-  }, [overview?.open_items, openItemSearch.items]);
+    if (!openItemSearch.pinned.length && !openItemSearch.items.length) return base;
+    const seen = new Set<string>();
+    const combined: WriteoffOpenItem[] = [];
+    for (const list of [base, openItemSearch.pinned, openItemSearch.items]) {
+      for (const item of list) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        combined.push(item);
+      }
+    }
+    return combined;
+  }, [overview?.open_items, openItemSearch.pinned, openItemSearch.items]);
 
   const createContext: CreateContext = useMemo(
     () => ({
@@ -405,7 +435,7 @@ export function WriteoffWorkbench({
       accounts,
       proposals,
     }),
-    [accounts, bookId, overview, proposals],
+    [accounts, bookId, mergedOpenItems, overview, proposals],
   );
 
   async function loadSuggestions() {
@@ -496,29 +526,52 @@ export function WriteoffWorkbench({
     }, 80);
   }
 
-  async function searchOpenItems(query: string) {
+  async function searchOpenItems(query: string, nextOffset = 0, append = false) {
     const captured = scopeRef.current;
+    const seq = ++searchSeqRef.current;
+    setCreateError('');
     setOpenItemSearch((current) => ({ ...current, searching: true }));
     try {
       const params = new URLSearchParams({
         book_id: bookId,
         limit: '50',
-        offset: '0',
+        offset: String(nextOffset),
       });
       if (query.trim()) params.set('q', query.trim());
-      const result = await api<{ items: WriteoffOpenItem[] }>(
-        `/writeoff/open-items?${params.toString()}`,
-        session,
-        { force: true },
-      );
-      if (!active.current || captured !== scopeRef.current) return;
-      setOpenItemSearch((current) => ({ ...current, items: result.items }));
+      const result = await api<{
+        items: WriteoffOpenItem[];
+        total?: number;
+        offset?: number;
+        has_more?: boolean;
+      }>(`/writeoff/open-items?${params.toString()}`, session, { force: true });
+      if (!active.current || captured !== scopeRef.current || seq !== searchSeqRef.current) return;
+      setOpenItemSearch((current) => {
+        const merged = append
+          ? [
+              ...current.items,
+              ...result.items.filter((x) => !current.items.some((e) => e.id === x.id)),
+            ]
+          : result.items;
+        return {
+          ...current,
+          items: merged,
+          offset: result.offset ?? nextOffset,
+          total: typeof result.total === 'number' ? result.total : merged.length,
+          hasMore: Boolean(result.has_more),
+          searching: false,
+        };
+      });
     } catch (failure) {
-      if (active.current && captured === scopeRef.current) setCreateError(errorMessage(failure));
-    } finally {
-      if (active.current && captured === scopeRef.current) {
-        setOpenItemSearch((current) => ({ ...current, searching: false }));
-      }
+      if (!active.current || captured !== scopeRef.current || seq !== searchSeqRef.current) return;
+      setOpenItemSearch((current) => ({
+        ...current,
+        items: EMPTY_OPEN_ITEMS,
+        offset: 0,
+        total: null,
+        hasMore: false,
+        searching: false,
+      }));
+      setCreateError(errorMessage(failure));
     }
   }
 
@@ -532,6 +585,16 @@ export function WriteoffWorkbench({
   }
 
   function patchAllocation(index: number, patch: Partial<AllocationDraft>) {
+    if (patch.itemId) {
+      const picked = mergedOpenItems.find((candidate) => candidate.id === patch.itemId);
+      if (picked) {
+        setOpenItemSearch((current) =>
+          current.pinned.some((existing) => existing.id === picked.id)
+            ? current
+            : { ...current, pinned: [...current.pinned, picked] },
+        );
+      }
+    }
     setCreateForm((form) =>
       form
         ? {
@@ -1871,10 +1934,31 @@ export function WriteoffWorkbench({
                       type="button"
                       className="button secondary small"
                       disabled={busy || openItemSearch.searching}
-                      onClick={() => void searchOpenItems(openItemSearch.query)}
+                      onClick={() => void searchOpenItems(openItemSearch.query, 0, false)}
                     >
                       {openItemSearch.searching ? '检索中…' : '服务端检索'}
                     </button>
+                    {openItemSearch.total !== null && (
+                      <span className="writeoff-muted">
+                        已加载 {openItemSearch.items.length} / {openItemSearch.total} 笔
+                      </span>
+                    )}
+                    {openItemSearch.hasMore && (
+                      <button
+                        type="button"
+                        className="button secondary small"
+                        disabled={busy || openItemSearch.searching}
+                        onClick={() =>
+                          void searchOpenItems(
+                            openItemSearch.query,
+                            openItemSearch.items.length,
+                            true,
+                          )
+                        }
+                      >
+                        加载更多
+                      </button>
+                    )}
                   </div>
                 </div>
                 <button

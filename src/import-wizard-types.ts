@@ -34,6 +34,7 @@ export interface ImportProfile {
   id: string;
   namespace: string;
   bank_account: string;
+  account_label?: string;
   headers: string[];
   mapping: ImportMapping;
   version: number;

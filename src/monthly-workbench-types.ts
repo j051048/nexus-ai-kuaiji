@@ -37,6 +37,19 @@ export type MonthlyDestination = {
   documentType?: DocumentChainType;
   section?: 'tax';
 };
+export type MonthlyStageSummaryKey =
+  'materials' | 'reconcile' | 'review' | 'tax' | 'delivery' | 'archive';
+
+export type MonthlyStageSummaryStatus = 'done' | 'attention' | 'not_started' | 'restricted';
+
+export interface MonthlyStageSummaryItem {
+  status: MonthlyStageSummaryStatus;
+  label: string;
+  detail: string;
+  target: MonthlyDestination['view'] | null;
+  section?: MonthlyDestination['section'];
+}
+
 export interface MonthlyClientRow {
   row_key: string;
   company_id: string;
@@ -90,6 +103,7 @@ export interface MonthlyClientRow {
     required_pending: number | null;
   } | null;
   warnings: string[];
+  stage_summary?: Partial<Record<MonthlyStageSummaryKey, MonthlyStageSummaryItem>>;
   work?: {
     owner: string;
     due_on: string | null;
@@ -165,6 +179,7 @@ export function monthlyRowDestination(
   row: MonthlyClientRow,
   view: MonthlyDestination['view'],
   filter?: MonthlyDestination['filter'],
+  section?: MonthlyDestination['section'],
 ): MonthlyDestination | null {
   if (view === 'business' && row.materials.business_pending == null) return null;
   if (view !== 'business' && !row.book_id) return null;
@@ -178,5 +193,6 @@ export function monthlyRowDestination(
     period: row.period,
     ...(row.book_id ? { bookId: row.book_id } : {}),
     ...(filter ? { filter } : {}),
+    ...(section ? { section } : {}),
   };
 }

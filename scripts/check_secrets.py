@@ -132,6 +132,7 @@ def _iter_files(root: Path):
                     if not path.is_file() or path.suffix.lower() in SKIP_SUFFIXES:
                         continue
                     paths.add(path)
+                untracked_skip = SKIP_DIRS - {".tmp"}
                 for entry in untracked.stdout.split(b"\0"):
                     if not entry:
                         continue
@@ -139,7 +140,7 @@ def _iter_files(root: Path):
                     path = root / rel
                     if not path.is_file():
                         continue
-                    if set(path.relative_to(root).parts) & SKIP_DIRS:
+                    if set(path.relative_to(root).parts) & untracked_skip:
                         continue
                     if path.suffix.lower() in SKIP_SUFFIXES:
                         continue

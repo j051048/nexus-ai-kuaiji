@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { isStandalonePwa, openPwaInstallGuide } from './pwa-install-trigger';
 import type { Session } from './types';
+import { confirmLeaveIfDirty, hasUnsavedEdits } from './unsaved-guard';
 import {
   workspaceNavigation,
   type NavigationCapabilities,
@@ -131,10 +132,26 @@ export function AgentNavigation({
       else opener.current?.focus();
     };
   }, [mobileOpen]);
-  function go(view: AgentNavigationView) {
+  function runWithUnsavedGuard(action: () => void, destinationLabel: string) {
+    if (!hasUnsavedEdits()) {
+      action();
+      return;
+    }
+    void confirmLeaveIfDirty({
+      title: `离开当前表单并前往「${destinationLabel}」？`,
+      description: '当前页面存在未保存的表单草稿，切换功能页后未保存内容将会丢失。',
+      confirmLabel: '放弃草稿并离开',
+      cancelLabel: '留在当前页面',
+    }).then((ok) => {
+      if (ok) action();
+    });
+  }
+  function go(view: AgentNavigationView, label = '目标页面') {
     if (locked) return;
-    onNavigate(view);
-    setMobileOpen(false);
+    runWithUnsavedGuard(() => {
+      onNavigate(view);
+      setMobileOpen(false);
+    }, label);
   }
   const {
     primary: mainItems,
@@ -161,12 +178,16 @@ export function AgentNavigation({
         onClick={() => {
           if (locked) return;
           if (item.id === 'admin') {
-            onAdmin?.();
-            setMobileOpen(false);
+            runWithUnsavedGuard(() => {
+              onAdmin?.();
+              setMobileOpen(false);
+            }, item.label);
           } else if (item.id === 'access') {
-            onAccess?.();
-            setMobileOpen(false);
-          } else go(item.id as AgentNavigationView);
+            runWithUnsavedGuard(() => {
+              onAccess?.();
+              setMobileOpen(false);
+            }, item.label);
+          } else go(item.id as AgentNavigationView, item.label);
         }}
       >
         <Icon size={primary ? 19 : 16} />
@@ -179,8 +200,13 @@ export function AgentNavigation({
   }
   function filter(value: 'pending' | 'approved') {
     if (locked) return;
-    onAccountingFilter(value);
-    setMobileOpen(false);
+    runWithUnsavedGuard(
+      () => {
+        onAccountingFilter(value);
+        setMobileOpen(false);
+      },
+      value === 'pending' ? '待审核凭证' : '审核与导出',
+    );
   }
   return (
     <aside className={'sidebar agent-sidebar' + (mobileOpen ? ' mobile-open' : '')}>

@@ -34,12 +34,17 @@ def collect_specs(report: dict[str, Any]) -> list[dict[str, Any]]:
     def visit(suite: dict[str, Any], parent_file: str | None = None) -> None:
         file = suite.get("file") or parent_file
         for spec in suite.get("specs") or []:
+            tests = spec.get("tests") or []
+            project = ""
+            if tests and isinstance(tests[0], dict):
+                project = str(tests[0].get("projectName") or tests[0].get("projectId") or "")
             specs.append(
                 {
                     "id": spec["id"],
                     "file": spec.get("file") or file,
                     "title": spec["title"],
                     "line": spec.get("line"),
+                    "project": project,
                 }
             )
         for child in suite.get("suites") or []:
@@ -164,9 +169,20 @@ def verify_execution_reports(
     shard_reports: list[tuple[int, Path, int]],
     *,
     expected_candidate: str | None = None,
+    expected_shards: int | None = None,
 ) -> dict[str, Any]:
     """Verify real Playwright JSON execution reports against an expected spec set."""
     expected_ids = {row["id"] for row in expected_specs}
+    expected_by_shard: dict[int, set[str]] = {}
+    expected_project_by_id: dict[str, str] = {}
+    for row in expected_specs:
+        if "shard" in row and row["shard"] is not None:
+            expected_by_shard.setdefault(int(row["shard"]), set()).add(row["id"])
+        if "project" in row:
+            expected_project_by_id[row["id"]] = str(row["project"] or "")
+    total_shards = expected_shards
+    if total_shards is None and expected_by_shard:
+        total_shards = max(expected_by_shard.keys())
     seen_ids: list[str] = []
     unexecuted: list[dict[str, Any]] = []
     failed_cases: list[dict[str, Any]] = []
@@ -177,8 +193,14 @@ def verify_execution_reports(
     skipped_count = 0
     executed_count = 0
     shard_summaries: list[dict[str, Any]] = []
+    seen_shard_indices: list[int] = []
 
     for shard_index, path, exit_code in shard_reports:
+        seen_shard_indices.append(shard_index)
+        if shard_index < 1:
+            report_errors.append(f"invalid shard index {shard_index}")
+        if total_shards is not None and shard_index > total_shards:
+            report_errors.append(f"shard {shard_index} exceeds expected shard count {total_shards}")
         if exit_code != 0:
             report_errors.append(f"shard {shard_index} exited with code {exit_code}")
         try:
@@ -193,6 +215,18 @@ def verify_execution_reports(
             continue
         if payload.get("errors"):
             report_errors.append(f"shard {shard_index} reported global errors: {payload['errors']}")
+        cfg_shard = (payload.get("config") or {}).get("shard")
+        if isinstance(cfg_shard, dict):
+            actual_cur = cfg_shard.get("current")
+            actual_tot = cfg_shard.get("total")
+            if actual_cur != shard_index:
+                report_errors.append(
+                    f"shard {shard_index} metadata mismatch: config.shard.current={actual_cur}"
+                )
+            if total_shards is not None and actual_tot != total_shards:
+                report_errors.append(
+                    f"shard {shard_index} metadata mismatch: config.shard.total={actual_tot}, expected={total_shards}"
+                )
         if expected_candidate is not None:
             actual_cand = payload.get("candidate")
             if actual_cand != expected_candidate:
@@ -202,9 +236,18 @@ def verify_execution_reports(
         items = _collect_executed(payload)
         if not items:
             report_errors.append(f"shard {shard_index} has zero test entries")
+        shard_seen_ids: set[str] = set()
         shard_passed = 0
         for rec in items:
             seen_ids.append(rec["id"])
+            shard_seen_ids.add(rec["id"])
+            if rec["id"] in expected_project_by_id:
+                exp_proj = expected_project_by_id[rec["id"]]
+                act_proj = str(rec.get("project") or "")
+                if act_proj != exp_proj:
+                    report_errors.append(
+                        f"shard {shard_index} spec {rec['id']} project mismatch: expected={exp_proj!r}, actual={act_proj!r}"
+                    )
             results = rec["results"]
             if not results:
                 unexecuted.append({"shard": shard_index, "id": rec["id"], "title": rec["title"]})
@@ -244,6 +287,14 @@ def verify_execution_reports(
                         "first_error": str(first_err),
                     }
                 )
+        if expected_by_shard:
+            expected_shard_ids = expected_by_shard.get(shard_index, set())
+            if shard_seen_ids != expected_shard_ids:
+                report_errors.append(
+                    f"shard {shard_index} spec ownership mismatch: "
+                    f"missing={len(expected_shard_ids - shard_seen_ids)}, "
+                    f"unexpected={len(shard_seen_ids - expected_shard_ids)}"
+                )
         shard_summaries.append(
             {
                 "shard": shard_index,
@@ -253,6 +304,16 @@ def verify_execution_reports(
                 "passed": shard_passed,
             }
         )
+
+    dup_shards = sorted(k for k, c in collections.Counter(seen_shard_indices).items() if c > 1)
+    if dup_shards:
+        report_errors.append(f"duplicate shard indices supplied: {dup_shards}")
+    if total_shards is not None:
+        expected_shard_set = set(range(1, total_shards + 1))
+        if set(seen_shard_indices) != expected_shard_set:
+            report_errors.append(
+                f"shard set mismatch: expected={sorted(expected_shard_set)}, actual={sorted(set(seen_shard_indices))}"
+            )
 
     seen_set = set(seen_ids)
     duplicates = sorted(k for k, c in collections.Counter(seen_ids).items() if c > 1)
@@ -310,13 +371,20 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--verify-manifest 与 --report 须同时提供")
         manifest_data = json.loads(args.verify_manifest.read_text(encoding="utf-8"))
         expected_specs = manifest_data.get("specs") or collect_specs(manifest_data)
+        manifest_shards = manifest_data.get("shards")
+        expected_shards = (
+            len(manifest_shards) if isinstance(manifest_shards, list) and manifest_shards else None
+        )
         parsed_reports: list[tuple[int, Path, int]] = []
         for item in args.report:
             idx_part, rest = item.split("=", 1)
             path_part, code_part = rest.rsplit(":", 1)
             parsed_reports.append((int(idx_part), Path(path_part), int(code_part)))
         result = verify_execution_reports(
-            expected_specs, parsed_reports, expected_candidate=args.candidate
+            expected_specs,
+            parsed_reports,
+            expected_candidate=args.candidate,
+            expected_shards=expected_shards,
         )
         if args.out:
             args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -337,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"playwright shard manifest check failed: {exc}", file=sys.stderr)
         return 1
     result = summarize(full, rows, counts)
-    result["specs"] = full
+    result["specs"] = rows if len(rows) == len(full) else full
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(

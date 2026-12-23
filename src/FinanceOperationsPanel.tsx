@@ -4,6 +4,7 @@ import { ClosingAuthorityPanel } from './ClosingAuthorityPanel';
 import { resolveCloseAction } from './close-action-target';
 import { closingRequestBody } from './closing-command';
 import type { Session } from './types';
+import { confirmLeaveIfDirty, hasUnsavedEdits } from './unsaved-guard';
 import { useScopedQuery } from './useScopedQuery';
 import {
   agingBuckets,
@@ -56,6 +57,21 @@ function Content(props: Props) {
       window.removeEventListener('accounting:unauthorized', deny);
     };
   }, [props.session.scope_key]);
+  function switchTab(next: 'aging' | 'periodic', label: string) {
+    if (next === tab) return;
+    if (!hasUnsavedEdits()) {
+      setTab(next);
+      return;
+    }
+    void confirmLeaveIfDirty({
+      title: `离开当前表单并切换到「${label}」？`,
+      description: '当前页面存在未保存的表单草稿，切换页签后未保存内容将会丢失。',
+      confirmLabel: '放弃草稿并离开',
+      cancelLabel: '留在当前页面',
+    }).then((ok) => {
+      if (ok) setTab(next);
+    });
+  }
   if (revoked) return <p role="alert">授权已变更，已清空数据。请确认权限后重新打开本账套。</p>;
   return (
     <section aria-label="往来与期末办理" className="finance-operations">
@@ -64,7 +80,7 @@ function Content(props: Props) {
           type="button"
           className="button secondary"
           aria-pressed={tab === 'aging'}
-          onClick={() => setTab('aging')}
+          onClick={() => switchTab('aging', '往来账龄')}
         >
           往来账龄
         </button>
@@ -72,7 +88,9 @@ function Content(props: Props) {
           type="button"
           className="button secondary"
           aria-pressed={tab === 'periodic'}
-          onClick={() => setTab('periodic')}
+          onClick={() =>
+            switchTab('periodic', props.closingOnly ? '期间损益结转' : '资产与期末草稿')
+          }
         >
           {props.closingOnly ? '期间损益结转' : '资产与期末草稿'}
         </button>

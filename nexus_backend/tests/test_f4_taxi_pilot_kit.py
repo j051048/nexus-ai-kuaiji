@@ -68,7 +68,7 @@ def _ready_inputs(script):
     signoffs = _read_rows(SIGNOFFS)
     for row in signoffs:
         if row["signoff_id"] in script.REQUIRED_SIGNOFF_IDS:
-            row["signed_by"] = "TEST-FIXTURE-SIGNER"
+            row["signed_by"] = f"TEST-FIXTURE-SIGNER-{row['signoff_id']}"
             row["signed_at"] = "2026-12-16"
             row["evidence_ref"] = "TEST-FIXTURE-SIGNOFF"
             row["status"] = "已签署"

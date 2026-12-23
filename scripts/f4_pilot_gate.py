@@ -357,8 +357,11 @@ def _parse_as_of(text: str | date | None) -> date:
 
 
 def _parse_date(text: str) -> date | None:
+    raw = str(text or "").strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:[T ].*)?", raw):
+        return None
     try:
-        return date.fromisoformat(str(text).strip()[:10])
+        return date.fromisoformat(raw[:10])
     except (TypeError, ValueError):
         return None
 
@@ -423,10 +426,14 @@ def _validate_register(rows: list[dict[str, str]]) -> list[str]:
     return missing
 
 
-def _validate_signoffs(rows: list[dict[str, str]]) -> tuple[list[str], dict[str, Any]]:
+def _validate_signoffs(
+    rows: list[dict[str, str]],
+    as_of: date | None = None,
+) -> tuple[list[str], dict[str, Any]]:
     by_id = {row.get("signoff_id", "").strip(): row for row in rows if row.get("signoff_id")}
     unsigned: list[str] = []
     records: dict[str, Any] = {}
+    errors: list[str] = []
     for signoff_id in REQUIRED_SIGNOFF_IDS:
         row = by_id.get(signoff_id)
         if row is None:
@@ -438,17 +445,30 @@ def _validate_signoffs(rows: list[dict[str, str]]) -> tuple[list[str], dict[str,
         if row.get("status", "") != SIGNED_STATUS or missing_fields:
             unsigned.append(signoff_id)
             continue
+        signed_date = _parse_date(row["signed_at"])
+        if signed_date is None:
+            errors.append(f"签认 {signoff_id} 的 signed_at 非有效 ISO 日期：{row['signed_at']!r}")
+            continue
+        if as_of is not None and signed_date > as_of:
+            errors.append(f"签认 {signoff_id} 的 signed_at 晚于评估基准日 {as_of}：{signed_date}")
+            continue
         records[signoff_id] = {
             "signed_by": row["signed_by"],
             "signed_at": row["signed_at"],
             "evidence_ref": row["evidence_ref"],
         }
+    if len(records) == len(REQUIRED_SIGNOFF_IDS):
+        signers = {rec["signed_by"].strip() for rec in records.values() if rec["signed_by"].strip()}
+        if len(signers) < 2:
+            errors.append(
+                f"必签项 {', '.join(REQUIRED_SIGNOFF_IDS)} 不得全部由同一人（{next(iter(signers), '')}）包办签署，须保持独立多岗签认"
+            )
     optional = {
         row.get("signoff_id", ""): row.get("status", "")
         for row in rows
         if row.get("signoff_id") and row.get("gate_required", "") != "是"
     }
-    return unsigned, {"gate_signoffs": records, "optional_signoffs": optional}
+    return unsigned, {"gate_signoffs": records, "optional_signoffs": optional, "errors": errors}
 
 
 def _parse_thresholds(
@@ -1448,7 +1468,7 @@ def evaluate_pilot(
     """基于给定 CSV 行计算 F4 判定；不写文件、不写库、不调用模型。"""
     as_of_date = _parse_as_of(as_of)
     missing_inputs = _validate_register(register_rows)
-    unsigned_signoffs, signoff_info = _validate_signoffs(signoff_rows)
+    unsigned_signoffs, signoff_info = _validate_signoffs(signoff_rows, as_of=as_of_date)
     thresholds, unsigned_thresholds, threshold_errors = _parse_thresholds(threshold_rows)
     f4_01_ref = next(
         (
@@ -1474,6 +1494,7 @@ def evaluate_pilot(
     )
 
     all_errors = [
+        *signoff_info.get("errors", []),
         *threshold_errors,
         *evidence_errors,
         *scope_errors,

@@ -91,9 +91,9 @@ class UploadIntentService:
 
             return validate_invoice_export
         if purpose == "bank_import":
-            from .import_wizard.parser import validate_import_original
+            from .import_wizard.parser import validate_import_upload_original
 
-            return validate_import_original
+            return validate_import_upload_original
         return validate_attachment
 
     def create(self, actor, request: UploadCreate):

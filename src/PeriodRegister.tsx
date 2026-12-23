@@ -4,6 +4,7 @@ import { useLocation } from 'react-router-dom';
 import { financeSlotAlias } from './finance-items';
 import { api, errorMessage } from './api';
 import type { Session } from './types';
+import { registerUnsavedGuard } from './unsaved-guard';
 import { useScopedQuery } from './useScopedQuery';
 import { money } from './writeoff-helpers';
 import './period-register.css';
@@ -292,13 +293,22 @@ export default function PeriodRegister(props: Props) {
             ])}
             {...props}
             item={item}
+            open={open}
           />
         </div>
       )}
     </details>
   );
 }
-function Editor({ session, bookId, mode, onBusy, onSaved, item }: Props & { item: string | null }) {
+function Editor({
+  session,
+  bookId,
+  mode,
+  onBusy,
+  onSaved,
+  item,
+  open,
+}: Props & { item: string | null; open: boolean }) {
   const base = '/periodic/register/' + encodeURIComponent(bookId);
   const q = useScopedQuery(
     (signal) => api<RegisterView>(base, session, { signal }),
@@ -315,9 +325,34 @@ function Editor({ session, bookId, mode, onBusy, onSaved, item }: Props & { item
     [preview, display] = useState<Result | null>(null);
   const active = useRef(false);
   const [fields, set] = useState<Record<string, string>>({});
-  const dirty = busy || Boolean(csv.trim()) || Object.values(fields).some((val) => val.trim());
+  const dirty =
+    busy ||
+    Boolean(number.trim()) ||
+    Boolean(csv.trim()) ||
+    Object.values(fields).some((val) => val.trim());
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  const wasOpenRef = useRef(open);
+  useEffect(() => {
+    if (!wasOpenRef.current && open) q.reload();
+    wasOpenRef.current = open;
+  }, [open, q]);
+  useEffect(() => {
+    if (!dirty) return;
+    const unregister = registerUnsavedGuard(
+      `period-register:${mode}:${bookId}`,
+      mode === 'stock' ? '配件收发存草稿' : '资产登记草稿',
+    );
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      unregister();
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [dirty, mode, bookId]);
   const prevItemRef = useRef(item);
   useEffect(() => {
     if (prevItemRef.current === item) return;

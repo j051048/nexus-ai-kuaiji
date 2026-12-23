@@ -343,7 +343,12 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await expect(company).toHaveAttribute('readonly', '');
     await info(p, 'original-company' + w);
     // T113: 财务导航是唯一可编辑的“单位、账套、月份”入口，常驻条只读展示单位事实。
+    // 手机宽屏（<=740）下导航抽屉默认折叠，须先展开抽屉再操作账套选择器。
     const scopeSwitcher = p.getByLabel('选择单位、账套和月份', { exact: true });
+    if (w <= 740 && !(await scopeSwitcher.isVisible())) {
+      await p.getByRole('button', { name: '打开工作空间导航', exact: true }).click();
+    }
+    await expect(scopeSwitcher).toBeVisible();
     await expect(scopeSwitcher).toBeEnabled();
     await scopeSwitcher.selectOption(live[1].id);
     await expect.poll(() => new URL(p.url()).searchParams.get('company')).toBe(live[1].company_id);
@@ -355,7 +360,11 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await info(p, 'changed-company' + w);
     await p.context().close();
     const fresh = await open('B', w, changed.pathname + changed.search);
-    await expect(fresh.getByLabel('选择单位、账套和月份', { exact: true })).toHaveValue(live[1].id);
+    const freshSwitcher = fresh.getByLabel('选择单位、账套和月份', { exact: true });
+    if (w <= 740 && !(await freshSwitcher.isVisible())) {
+      await fresh.getByRole('button', { name: '打开工作空间导航', exact: true }).click();
+    }
+    await expect(freshSwitcher).toHaveValue(live[1].id);
     await expect(fresh.getByLabel('当前办理子公司', { exact: true })).toHaveCount(0);
     await expect(fresh.getByRole('button', { name: '提交补件核验', exact: true })).toHaveCount(0);
     await expect(fresh.getByText(new RegExp('T74-1-11-' + suffix))).toHaveCount(0);

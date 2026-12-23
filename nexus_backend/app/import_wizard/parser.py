@@ -467,6 +467,31 @@ def parse_file(filename, data, sheet_name=None):
     raise AccountingError("仅支持CSV与.xlsx；旧版.xls请另存为.xlsx或CSV", 422)
 
 
+def validate_import_upload_original(filename, claimed_type, data):
+    """两段式直传预落盘校验：允许合法多工作表 .xlsx 先保存原件，选定工作表后再严格解析表体。"""
+    name = re.sub(
+        r"[\x00-\x1f\x7f]", "", (filename or "").replace("\\", "/").split("/")[-1]
+    ).strip()
+    if not 1 <= len(name) <= 150:
+        raise AccountingError("文件名称须为1–150字", 422)
+    if not data or len(data) > MAX_BYTES:
+        raise AccountingError("文件不能为空，单个文件最多10MB", 413)
+    claimed = (claimed_type or "").split(";", 1)[0].strip().lower()
+    if name.lower().endswith(".csv"):
+        parse_csv(data)
+        if claimed and claimed not in CSV_CLAIMS:
+            raise AccountingError("CSV 声明格式与实际内容不符", 422)
+        return name, "text/csv"
+    if name.lower().endswith(".xlsx") and data[:2] == b"PK":
+        sheets = parse_xlsx(data, list_sheets=True)
+        if not sheets:
+            raise AccountingError("Excel 缺少可读工作表", 422)
+        if claimed and claimed not in {XLSX, "application/octet-stream"}:
+            raise AccountingError("XLSX 声明格式与实际内容不符", 422)
+        return name, XLSX
+    raise AccountingError("仅支持CSV与.xlsx；旧版.xls请另存为.xlsx或CSV", 422)
+
+
 def validate_import_original(filename, claimed_type, data, sheet_name=None):
     """两步式上传校验器：返回（归一化文件名, 探测到的媒体类型）。"""
     name = re.sub(
@@ -518,7 +543,7 @@ def convert_date(value, mode):
         raise ValueError("日期不正确，请核对月份和日是否存在") from None
 
 
-def convert_row(raw, mapping: MappingSettings, file_sha, index):
+def convert_row(raw, mapping: MappingSettings, file_sha, index, sheet_name=None):
     def take(field):
         return raw[mapping.columns[field]].strip() if field in mapping.columns else ""
 
@@ -555,7 +580,10 @@ def convert_row(raw, mapping: MappingSettings, file_sha, index):
         cents = abs(cents)
     stable = take("stable_transaction_id") or take("external_id")
     generated = not bool(stable)
-    external = take("external_id") or stable or f"file:{file_sha}:{index}"
+    fallback_id = (
+        f"file:{file_sha}:{sheet_name}:{index}" if sheet_name else f"file:{file_sha}:{index}"
+    )
+    external = take("external_id") or stable or fallback_id
     source = SourceRow(
         external_id=external,
         stable_transaction_id=stable or external,

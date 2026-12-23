@@ -60,8 +60,8 @@ test.describe('Batch 02 工作台上下文', () => {
 
     const table = page.getByRole('table').first();
     await expect(table).toBeVisible();
-    for (const column of ['资料收集', '差异核对', '凭证准备', '复核', '交付', '归档']) {
-      await expect(table.getByRole('columnheader', { name: new RegExp(column) })).toBeVisible();
+    for (const column of ['资料收集', '银行核销', '凭证复核', '税务核对', 'T+交接', '归档']) {
+      await expect(table.getByRole('columnheader', { name: column, exact: true })).toBeVisible();
     }
     await page.screenshot({ path: 'artifacts/b02-matrix.png', fullPage: false });
   });

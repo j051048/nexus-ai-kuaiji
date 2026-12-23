@@ -4,13 +4,27 @@ import {
   monthlyRowDestination,
   type MonthlyClientRow,
   type MonthlyDestination,
+  type MonthlyStageSummaryKey,
 } from './monthly-workbench-types';
 
 export type MonthlyStageKey =
   'intake' | 'reconcile' | 'prepare' | 'review' | 'delivery' | 'archive';
 
+export type MonthlyMatrixStageKey = MonthlyStageSummaryKey;
+
 export interface MonthlyStage {
   key: MonthlyStageKey;
+  label: string;
+  primary: string;
+  secondary: string;
+  attention: boolean;
+  done: boolean;
+  current: boolean;
+  onOpen?: () => void;
+}
+
+export interface MonthlyMatrixStage {
+  key: MonthlyMatrixStageKey;
   label: string;
   primary: string;
   secondary: string;
@@ -45,6 +59,7 @@ export function monthlyStages(
   const reqPending = row.material_requests?.required_pending;
   const reqSubmitted = row.material_requests?.submitted;
   const intakePending = row.materials.intake_pending;
+  const summary = row.stage_summary;
   const hasVoucherEvidence = positive(approved) || positive(exported);
   const noVoucherEvidenceYet =
     positive(sources) &&
@@ -57,24 +72,40 @@ export function monthlyStages(
     zero(delivery.unknown) &&
     zero(delivery.differences) &&
     positive(delivery.verified);
-  const closedWithoutArchiveEvidence = row.closing.state === 'closed' && !deliveryVerifiedClean;
+  const closedWithoutArchiveEvidence = summary?.archive
+    ? summary.archive.status === 'attention' && row.closing.state === 'closed'
+    : row.closing.state === 'closed' && !deliveryVerifiedClean;
+  const intakeDone = summary?.materials
+    ? summary.materials.status === 'done'
+    : positive(sources) &&
+      zero(row.materials.missing) &&
+      zero(intakePending) &&
+      !positive(reqPending) &&
+      !positive(reqSubmitted);
+  const intakeAttention = summary?.materials
+    ? summary.materials.status === 'attention'
+    : positive(row.materials.missing) ||
+      positive(reqPending) ||
+      positive(reqSubmitted) ||
+      positive(intakePending);
+  const archiveDone = summary?.archive
+    ? summary.archive.status === 'done'
+    : row.closing.state === 'closed' && zero(row.closing.blockers) && deliveryVerifiedClean;
+  const archiveAttention = summary?.archive
+    ? summary.archive.status === 'attention' || summary.archive.status === 'restricted'
+    : row.closing.state === 'recheck' ||
+      row.closing.state === 'restricted' ||
+      closedWithoutArchiveEvidence;
   const stages: Omit<MonthlyStage, 'current' | 'onOpen'>[] = [
     {
       key: 'intake',
       label: '资料收集',
       primary: `${monthlyCount(sources)} 份来源`,
-      secondary: `待补资料 ${monthlyCount(row.materials.missing)} · 必交未齐 ${monthlyCount(reqPending)} · 待验收 ${monthlyCount(reqSubmitted)}`,
-      attention:
-        positive(row.materials.missing) ||
-        positive(reqPending) ||
-        positive(reqSubmitted) ||
-        positive(intakePending),
-      done:
-        positive(sources) &&
-        zero(row.materials.missing) &&
-        zero(intakePending) &&
-        !positive(reqPending) &&
-        !positive(reqSubmitted),
+      secondary: summary?.materials?.detail
+        ? summary.materials.detail
+        : `待补资料 ${monthlyCount(row.materials.missing)} · 必交未齐 ${monthlyCount(reqPending)} · 待验收 ${monthlyCount(reqSubmitted)}`,
+      attention: intakeAttention,
+      done: intakeDone,
     },
     {
       key: 'reconcile',
@@ -125,14 +156,13 @@ export function monthlyStages(
       primary: closedWithoutArchiveEvidence
         ? `${monthlyClosingLabel(row.closing.state)}（待补归档依据）`
         : monthlyClosingLabel(row.closing.state),
-      secondary: closedWithoutArchiveEvidence
-        ? `已关账，但交付核验未齐（未知 ${monthlyCount(delivery.unknown)} · 待核验 ${monthlyCount(delivery.unverified)}）`
-        : `未结阻断 ${monthlyCount(row.closing.blockers)}`,
-      attention:
-        row.closing.state === 'recheck' ||
-        row.closing.state === 'restricted' ||
-        closedWithoutArchiveEvidence,
-      done: row.closing.state === 'closed' && zero(row.closing.blockers) && deliveryVerifiedClean,
+      secondary: summary?.archive?.detail
+        ? summary.archive.detail
+        : closedWithoutArchiveEvidence
+          ? `已关账，但交付核验未齐（未知 ${monthlyCount(delivery.unknown)} · 待核验 ${monthlyCount(delivery.unverified)}）`
+          : `未结阻断 ${monthlyCount(row.closing.blockers)}`,
+      attention: archiveAttention,
+      done: archiveDone,
     },
   ];
   const preferred =
@@ -168,4 +198,73 @@ export function monthlyStages(
       ...(destination ? { onOpen: () => open(destination) } : {}),
     };
   });
+}
+
+const MATRIX_COLUMN_META: ReadonlyArray<{
+  key: MonthlyMatrixStageKey;
+  label: string;
+  view: MonthlyDestination['view'];
+  filter?: MonthlyDestination['filter'];
+  section?: MonthlyDestination['section'];
+}> = [
+  { key: 'materials', label: '资料收集', view: 'business' },
+  { key: 'reconcile', label: '银行核销', view: 'cases' },
+  { key: 'review', label: '凭证复核', view: 'review', filter: 'pending' },
+  { key: 'tax', label: '税务核对', view: 'delivery', section: 'tax' },
+  { key: 'delivery', label: 'T+交接', view: 'delivery' },
+  { key: 'archive', label: '归档', view: 'closing' },
+];
+
+export function monthlyMatrixStages(
+  row: MonthlyClientRow,
+  open: (destination: MonthlyDestination) => void,
+): MonthlyMatrixStage[] {
+  const fallback = new Map(monthlyStages(row, open).map((stage) => [stage.key, stage]));
+  const items = MATRIX_COLUMN_META.map((meta) => {
+    const srv = row.stage_summary?.[meta.key];
+    const view = srv?.target ?? meta.view;
+    const section = srv?.section ?? meta.section;
+    let destination: MonthlyDestination | null = null;
+    if (srv?.status !== 'restricted' && srv?.target !== null) {
+      destination = monthlyRowDestination(row, view, meta.filter, section);
+      if (
+        !destination &&
+        meta.key === 'materials' &&
+        row.book_id &&
+        (row.permissions.edit || row.permissions.review || row.permissions.manage)
+      ) {
+        destination = monthlyRowDestination(row, 'accounting');
+      }
+    }
+    if (srv) {
+      return {
+        key: meta.key,
+        label: meta.label,
+        primary: srv.label,
+        secondary: srv.detail,
+        attention: srv.status === 'attention',
+        done: srv.status === 'done',
+        ...(destination ? { onOpen: () => open(destination!) } : {}),
+      };
+    }
+    const fbKey: MonthlyStageKey =
+      meta.key === 'materials'
+        ? 'intake'
+        : meta.key === 'tax'
+          ? 'delivery'
+          : (meta.key as MonthlyStageKey);
+    const fb = fallback.get(fbKey);
+    return {
+      key: meta.key,
+      label: meta.label,
+      primary: meta.key === 'tax' ? '待核对' : (fb?.primary ?? '状态待核实'),
+      secondary: fb?.secondary ?? '',
+      attention: fb?.attention ?? false,
+      done: meta.key === 'tax' ? false : (fb?.done ?? false),
+      ...(destination ? { onOpen: () => open(destination) } : {}),
+    };
+  });
+  const currentKey =
+    items.find((item) => item.attention)?.key ?? items.find((item) => !item.done)?.key ?? 'archive';
+  return items.map((item) => ({ ...item, current: item.key === currentKey }));
 }

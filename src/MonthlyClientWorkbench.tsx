@@ -25,7 +25,7 @@ import type {
   MonthlyClientRow,
   MonthlyDestination,
 } from './monthly-workbench-types';
-import { monthlyStages } from './monthly-stage-guide';
+import { monthlyMatrixStages, monthlyStages } from './monthly-stage-guide';
 import { MonthlyBatchDialog } from './MonthlyBatchDialog';
 import { AnnualMatrixPanel } from './AnnualMatrixPanel';
 import { CloseCockpit } from './CloseCockpit';
@@ -161,7 +161,7 @@ export function MonthlyClientWorkbench({
     });
     return () => cancelAnimationFrame(frame);
   }, [data, loading, revoked]);
-  const matrixColumns = ['资料收集', '差异核对', '凭证准备', '复核', '交付', '归档'];
+  const matrixColumns = ['资料收集', '银行核销', '凭证复核', '税务核对', 'T+交接', '归档'];
   function open(
     row: MonthlyClientRow,
     view: MonthlyDestination['view'],
@@ -300,7 +300,7 @@ export function MonthlyClientWorkbench({
             ))}
           </div>
           {(data?.rows ?? []).map((row) => {
-            const stages = monthlyStages(row, (destination) => {
+            const stages = monthlyMatrixStages(row, (destination) => {
               if (!revoked) onOpen(destination);
             });
             const status =
@@ -316,6 +316,7 @@ export function MonthlyClientWorkbench({
                 <div role="cell" className="monthly-matrix-unit">
                   <strong>{row.company_name}</strong>
                   <small>
+                    {row.book_name ? `${row.book_name} · ` : ''}
                     {row.period} · {status}
                   </small>
                   {row.work?.target && (

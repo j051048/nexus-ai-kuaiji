@@ -6,6 +6,7 @@ import type { Session, BookChoice } from './types';
 import { financeItems, financeUrl, type FinanceItem, type FinanceBridge } from './finance-items';
 import { modules } from './desk-collection';
 import { bookOptionLabel } from './desk-books';
+import { confirmLeaveIfDirty, hasUnsavedEdits } from './unsaved-guard';
 import { useBookChoices } from './useBookChoices';
 import './finance-rail.css';
 
@@ -120,29 +121,42 @@ export function FinanceRail({
   }, [active?.module, active?.slot, active?.book, scope, location.key]);
   function enter(item: FinanceItem, book = item.book ? destination : current) {
     if (locked || item.unavailable) return;
-    if (item.panel === 'access') {
+    const proceed = () => {
+      if (item.panel === 'access') {
+        waitFor(undefined);
+        close();
+        onAccess?.();
+        return;
+      }
+      if (item.book && (!book || !canOpenBook(item, book))) {
+        setBooksRequested(true);
+        if (item.slot) waitFor({ slot: item.slot, origin });
+        if (window.innerWidth <= 740) expand();
+        return;
+      }
       waitFor(undefined);
       close();
-      onAccess?.();
-      return;
-    }
-    if (item.book && (!book || !canOpenBook(item, book))) {
-      setBooksRequested(true);
-      if (item.slot) waitFor({ slot: item.slot, origin });
-      if (window.innerWidth <= 740) expand();
-      return;
-    }
-    waitFor(undefined);
-    close();
-    // Book-required pages need the full accounting context. Company-level
-    // pages (insights, archive, monthly, ...) only remember which book the
-    // user came from, so returning to a book page does not become a dead end.
-    // Company and period stay cleared there to keep their existing aggregate
-    // scope semantics.
-    // While permissions reload, keep only the route hint on aggregate pages.
-    // A book action always needs a fresh match in the authorized choices.
+      const remember = current?.id ?? (books.loading ? state.book || params.get('book') || '' : '');
+      void go(financeUrl(item, item.book || item === home ? book : remember));
+    };
     const remember = current?.id ?? (books.loading ? state.book || params.get('book') || '' : '');
-    void go(financeUrl(item, item.book || item === home ? book : remember));
+    const targetUrl =
+      item.panel === 'access'
+        ? null
+        : financeUrl(item, item.book || item === home ? book : remember);
+    const currentUrl = location.pathname + location.search;
+    if (hasUnsavedEdits() && (!targetUrl || targetUrl !== currentUrl)) {
+      void confirmLeaveIfDirty({
+        title: `离开当前表单并前往「${item.name}」？`,
+        description: '当前页面存在未保存的表单草稿，切换功能页后未保存内容将会丢失。',
+        confirmLabel: '放弃草稿并离开',
+        cancelLabel: '留在当前页面',
+      }).then((ok) => {
+        if (ok) proceed();
+      });
+      return;
+    }
+    proceed();
   }
   useEffect(() => {
     if (state.request && !locked) {

@@ -1,6 +1,7 @@
 """Stable statement identities and explicit review of similar bank records."""
 
 import json
+import re
 from uuid import uuid4
 from pydantic import Field, StrictStr
 from ..writeoff.bank_overlap import other_statements
@@ -8,6 +9,19 @@ from .access import AccessControl
 from .domain import AccountingError
 from .models import InputModel, cents_to_money, money_to_cents
 from .service import fingerprint, now
+
+_SEPARATORS = re.compile(r"[\s\-_]+")
+
+
+def canonicalize_bank_account(value: str) -> str:
+    """规范化银行账号标识并拒绝脱敏掩码写入防重键。"""
+    cleaned = (value or "").strip()
+    if "*" in cleaned:
+        raise AccountingError("银行账号不能使用脱敏掩码，请输入完整账号或通过已授权映射确认", 422)
+    compact = _SEPARATORS.sub("", cleaned)
+    if len(compact) >= 6 and compact.isdigit():
+        return compact
+    return cleaned
 
 
 class DuplicateDistinction(InputModel):
@@ -41,19 +55,20 @@ class BankImportService:
         self.access = AccessControl()
 
     def import_in_transaction(self, conn, actor, book, request):
+        canonical_account = canonicalize_bank_account(request.bank_account)
         other = other_statements(conn, book, "wizard")
         imported = duplicates = 0
         for row in request.rows:
             if row.date[:7] != book["period"]:
                 raise AccountingError(f"流水 {row.external_id} 日期不属于当前会计期间")
             stable_id = row.stable_transaction_id or row.external_id
-            if f"{request.bank_account}|{stable_id}" in other:
+            if f"{canonical_account}|{stable_id}" in other:
                 raise AccountingError("其他入口已登记相同账号与流水号，请核对原件，整批未导入", 409)
             canonical = row.model_dump(exclude={"external_id", "stable_transaction_id"})
             digest = fingerprint(canonical)
             existing = conn.execute(
                 "SELECT content_fingerprint FROM bank_import_keys WHERE book_id=? AND namespace=? AND bank_account=? AND stable_transaction_id=?",
-                (book["id"], request.namespace, request.bank_account, stable_id),
+                (book["id"], request.namespace, canonical_account, stable_id),
             ).fetchone()
             if existing:
                 if existing["content_fingerprint"] != digest:
@@ -65,7 +80,7 @@ class BankImportService:
             if self.db.is_postgres:
                 elsewhere = conn.execute(
                     "SELECT accounting.bank_identity_elsewhere(?,?,?,?)",
-                    (book["id"], request.namespace, request.bank_account, stable_id),
+                    (book["id"], request.namespace, canonical_account, stable_id),
                 ).fetchone()[0]
             else:
                 elsewhere = (
@@ -76,7 +91,7 @@ class BankImportService:
                             book["company_id"],
                             book["id"],
                             request.namespace,
-                            request.bank_account,
+                            canonical_account,
                             stable_id,
                         ),
                     ).fetchone()
@@ -112,7 +127,7 @@ class BankImportService:
                     actor.firm_id,
                     book["company_id"],
                     request.namespace,
-                    request.bank_account,
+                    canonical_account,
                     stable_id,
                     row.external_id,
                     digest,

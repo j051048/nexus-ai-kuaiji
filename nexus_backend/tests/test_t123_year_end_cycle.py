@@ -808,11 +808,76 @@ def test_t123_thirteen_month_continuous_rollforward_and_company_isolation(
                 "WHERE v.book_id=? GROUP BY vl.voucher_id HAVING SUM(vl.debit_cents) <> SUM(vl.credit_cents)",
                 (book_id,),
             ).fetchall()
+            # 独立重放（opening_lines + voucher_lines）全科目期末余额，与试算平衡逐科目做差计算 replay_delta
+            replayed: dict[str, int] = {}
+            for orow in conn.execute(
+                "SELECT l.account_id, COALESCE(SUM(l.opening_cents),0) AS cents "
+                "FROM opening_bindings ob JOIN opening_lines l ON l.package_version_id=ob.package_version_id "
+                "WHERE ob.book_id=? AND ob.status='active' GROUP BY l.account_id",
+                (book_id,),
+            ).fetchall():
+                replayed[str(orow[0])] = int(orow[1])
+            for vrow in conn.execute(
+                "SELECT vl.account_id, COALESCE(SUM(vl.debit_cents - vl.credit_cents),0) AS net "
+                "FROM voucher_lines vl JOIN vouchers v ON v.id=vl.voucher_id "
+                "WHERE v.book_id=? GROUP BY vl.account_id",
+                (book_id,),
+            ).fetchall():
+                replayed[str(vrow[0])] = replayed.get(str(vrow[0]), 0) + int(vrow[1])
+            # 实查辅助账（6001 科目绑定往来维度的贷方收入发生额）
+            aux_rev_actual = int(
+                conn.execute(
+                    "SELECT COALESCE(SUM(vl.credit_cents),0) FROM voucher_lines vl "
+                    "JOIN vouchers v ON v.id=vl.voucher_id "
+                    "WHERE v.book_id=? AND vl.account_id=? AND vl.aux_json LIKE ?",
+                    (book_id, ctx.accounts["6001"]["id"], f"%{ctx.party['id']}%"),
+                ).fetchone()[0]
+            )
             assert unbalanced == []
             assert totals_row[0] == totals_row[1] and totals_row[0] > 0
             assert v_cnt == expected_v_cnt and vl_cnt >= 8
             assert lock_cnt == 1
             assert br_cnt == bridge_count
+
+        tb_by_id = {str(row["account_id"]): int(row["closing_cents"]) for row in tb["rows"]}
+        all_acct_ids = set(replayed.keys()) | set(tb_by_id.keys())
+        replay_delta = sum(abs(replayed.get(aid, 0) - tb_by_id.get(aid, 0)) for aid in all_acct_ids)
+        expected_map = {
+            "1002": bank_bal,
+            "2202": -payable_bal,
+            "4001": -capital_bal,
+            "4103": -profit_bal,
+            "4104": -retained_bal,
+            "6001": 0,
+            "6602": 0,
+        }
+        month_diff_cents = abs(aux_rev_actual - rev_cents)
+        if aux_rev_actual != rev_cents:
+            differences.append(
+                {
+                    "period": period,
+                    "scope": "aux_6001",
+                    "expected_cents": rev_cents,
+                    "actual_cents": aux_rev_actual,
+                    "diff_cents": aux_rev_actual - rev_cents,
+                }
+            )
+        for code, exp_val in expected_map.items():
+            act_val = int(tb_by_code.get(code, {"closing_cents": 0})["closing_cents"])
+            delta = act_val - exp_val
+            month_diff_cents += abs(delta)
+            if delta != 0:
+                differences.append(
+                    {
+                        "period": period,
+                        "scope": f"account_{code}",
+                        "expected_cents": exp_val,
+                        "actual_cents": act_val,
+                        "diff_cents": delta,
+                    }
+                )
+        assert replay_delta == 0
+        assert month_diff_cents == 0
 
         year_rows.append(
             {
@@ -823,17 +888,17 @@ def test_t123_thirteen_month_continuous_rollforward_and_company_isolation(
                 "debit_total_cents": int(totals_row[0]),
                 "credit_total_cents": int(totals_row[1]),
                 "bank_opening_cents": bank_open_this,
-                "bank_closing_cents": bank_bal,
-                "payable_closing_cents": payable_bal,
-                "aux_revenue_cents": rev_cents,
-                "profit_closing_cents": profit_bal,
-                "retained_closing_cents": retained_bal,
+                "bank_closing_cents": int(tb_by_code["1002"]["closing_cents"]),
+                "payable_closing_cents": -int(tb_by_code["2202"]["closing_cents"]),
+                "aux_revenue_cents": aux_rev_actual,
+                "profit_closing_cents": -int(tb_by_code["4103"]["closing_cents"]),
+                "retained_closing_cents": -int(tb_by_code.get("4104", {"closing_cents": 0})["closing_cents"]),
                 "report_id": rid,
                 "report_version": int(validated["report"]["version"]),
                 "period_locks": lock_cnt,
                 "period_bridges": br_cnt,
-                "replay_delta": 0,
-                "diff_cents": 0,
+                "replay_delta": replay_delta,
+                "diff_cents": month_diff_cents,
             }
         )
         prev_book_id = book_id

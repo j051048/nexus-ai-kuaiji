@@ -1,10 +1,11 @@
+import hashlib
 import json
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from pydantic import Field, StrictStr, ValidationError
 
 from ..accounting.access import AccessControl
-from ..accounting.bank_imports import BankImportService
+from ..accounting.bank_imports import BankImportService, canonicalize_bank_account
 from ..accounting.domain import AccountingError
 from ..accounting.invariants import check_bank_columns
 from ..accounting.models import ImportRequest, SourceRow, money_to_cents
@@ -15,6 +16,60 @@ from .batch import classify, compare_rows
 from .models import PreviewRequest
 from .parser import MAX_ROWS, convert_row, parse_file, parse_xlsx, validate_import_original
 from .storage import ImportOriginalStore
+
+
+_INCOME_HEADER_TOKENS = ("收入", "收款", "贷方", "转入", "进账", "入账", "income", "credit")
+_EXPENSE_HEADER_TOKENS = ("支出", "付款", "借方", "转出", "扣款", "出账", "expense", "debit")
+
+
+def _header_polarity(label: str) -> str | None:
+    text = (label or "").strip().lower()
+    if not text:
+        return None
+    has_in = any(tok in text for tok in _INCOME_HEADER_TOKENS)
+    has_out = any(tok in text for tok in _EXPENSE_HEADER_TOKENS)
+    if has_in and not has_out:
+        return "income"
+    if has_out and not has_in:
+        return "expense"
+    return None
+
+
+def _validate_mapping_headers(
+    table_headers: list[str],
+    request: PreviewRequest,
+    saved_profile: dict | None = None,
+) -> None:
+    """服务端防错校验：拦截收支列语义颠倒及复用旧映射时的表头列调换。"""
+    cols = request.mapping.columns
+    if request.mapping.amount_mode == "split":
+        inc_idx = cols.get("income")
+        exp_idx = cols.get("expense")
+        if inc_idx is not None and 0 <= inc_idx < len(table_headers):
+            if _header_polarity(table_headers[inc_idx]) == "expense":
+                raise AccountingError(
+                    f"列“{table_headers[inc_idx]}”语义为支出，不得映射为收入，请重新核对列映射",
+                    422,
+                )
+        if exp_idx is not None and 0 <= exp_idx < len(table_headers):
+            if _header_polarity(table_headers[exp_idx]) == "income":
+                raise AccountingError(
+                    f"列“{table_headers[exp_idx]}”语义为收入，不得映射为支出，请重新核对列映射",
+                    422,
+                )
+    if saved_profile is not None:
+        saved_headers = json.loads(saved_profile["headers_json"])
+        for field, col_idx in cols.items():
+            if col_idx >= len(table_headers):
+                continue
+            saved_name = saved_headers[col_idx] if col_idx < len(saved_headers) else None
+            current_name = table_headers[col_idx]
+            if saved_name is not None and saved_name.strip() != current_name.strip():
+                raise AccountingError(
+                    f"当前文件第 {col_idx + 1} 列表头“{current_name}”与保存格式“{saved_name}”不一致，"
+                    "可能存在列顺序调整，请重新核对列映射后预览",
+                    409,
+                )
 
 
 def dumped(value):
@@ -176,7 +231,7 @@ class ImportWizardService:
         purpose = book.get("purpose") or "formal"
         if namespace is None:
             records = conn.execute(
-                "SELECT p.* FROM bank_import_profiles p "
+                "SELECT p.*, b.period AS book_period FROM bank_import_profiles p "
                 "JOIN books b ON b.id=p.book_id AND b.firm_id=p.firm_id AND b.company_id=p.company_id "
                 "WHERE p.firm_id=? AND p.company_id=? AND COALESCE(b.purpose,'formal')=? "
                 "ORDER BY CASE WHEN p.book_id=? THEN 0 ELSE 1 END, p.created_at DESC, p.version DESC, p.id DESC LIMIT ?",
@@ -184,7 +239,7 @@ class ImportWizardService:
             ).fetchall()
         else:
             records = conn.execute(
-                "SELECT p.* FROM bank_import_profiles p "
+                "SELECT p.*, b.period AS book_period FROM bank_import_profiles p "
                 "JOIN books b ON b.id=p.book_id AND b.firm_id=p.firm_id AND b.company_id=p.company_id "
                 "WHERE p.firm_id=? AND p.company_id=? AND COALESCE(b.purpose,'formal')=? AND p.namespace=? "
                 "ORDER BY CASE WHEN p.book_id=? THEN 0 ELSE 1 END, p.created_at DESC, p.version DESC, p.id DESC LIMIT ?",
@@ -218,12 +273,39 @@ class ImportWizardService:
                 latest.append(row)
                 if len(latest) >= 50:
                     break
+            mask_counts: dict[tuple[str, str], int] = {}
+            for row in latest:
+                mk = (row["namespace"], mask_bank_account(row["bank_account"]))
+                mask_counts[mk] = mask_counts.get(mk, 0) + 1
+            bank_names = {
+                r["id"]: r["name"]
+                for r in conn.execute(
+                    "SELECT id, name FROM bank_accounts WHERE book_id=? AND active IS TRUE",
+                    (book_id,),
+                ).fetchall()
+            }
+
+            def _label(row) -> str:
+                canonical = row["bank_account"]
+                masked = mask_bank_account(canonical)
+                period = row["book_period"] if "book_period" in row.keys() else ""
+                alias = bank_names.get(canonical)
+                if alias:
+                    return f"{alias}（{masked}）"
+                if mask_counts.get((row["namespace"], masked), 0) > 1:
+                    prefix = canonical[:4] if len(canonical) >= 8 and canonical.isdigit() else ""
+                    tag = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:4]
+                    base_label = f"{prefix}****{canonical[-4:]}" if prefix else masked
+                    return f"{base_label}（{period or '账户'} · #{tag}）"
+                return f"{masked}（{period}）" if period else masked
+
             return {
                 "profiles": [
                     {
                         "id": row["id"],
                         "namespace": row["namespace"],
                         "bank_account": mask_bank_account(row["bank_account"]),
+                        "account_label": _label(row),
                         "headers": json.loads(row["headers_json"]),
                         "mapping": json.loads(row["mapping_json"]),
                         "version": row["version"],
@@ -262,31 +344,49 @@ class ImportWizardService:
             raise AccountingError("所选保存格式与当前银行账号不匹配，请重新确认账户", 409)
         return canonical
 
-    def _resolve_bank_account(self, conn, actor, book, request: PreviewRequest) -> str:
+    def _resolve_bank_account(
+        self, conn, actor, book, request: PreviewRequest
+    ) -> tuple[str, dict | None]:
         """Resolve an authorized profile_id or masked label to a canonical bank_account.
 
         Ambiguous or unmatched masked labels are rejected so masked strings are never
-        written into deduplication keys.
+        written into deduplication keys. Also returns resolution metadata so confirm()
+        can re-verify implicit masked authorization and detect newly introduced ambiguity.
         """
         if request.profile_id:
-            return self._resolve_profile(
+            canonical = self._resolve_profile(
                 conn, actor, book, request.profile_id, request.namespace, request.bank_account
             )
+            profile_row = conn.execute(
+                "SELECT id, book_id, version, headers_json, mapping_json FROM bank_import_profiles WHERE id=?",
+                (request.profile_id,),
+            ).fetchone()
+            return canonical, {
+                "mode": "profile_id",
+                "profile_id": request.profile_id,
+                "source_book_id": profile_row["book_id"] if profile_row else None,
+                "profile_version": int(profile_row["version"]) if profile_row else None,
+                "masked_input": request.bank_account,
+                "profile_row": dict(profile_row) if profile_row else None,
+            }
         bank_account = request.bank_account
         if "*" not in bank_account:
-            return bank_account
+            return canonicalize_bank_account(bank_account), None
         visible = self._accessible_profiles(
             conn, actor, book, namespace=request.namespace, limit=200
         )
-        matched = sorted(
-            {
-                row["bank_account"]
-                for row in visible
-                if mask_bank_account(row["bank_account"]) == bank_account
-            }
-        )
+        matched_rows = [
+            row for row in visible if mask_bank_account(row["bank_account"]) == bank_account
+        ]
+        matched = sorted({row["bank_account"] for row in matched_rows})
         if len(matched) == 1:
-            return matched[0]
+            chosen = matched_rows[0]
+            return matched[0], {
+                "mode": "masked",
+                "profile_id": chosen["id"],
+                "source_book_id": chosen["book_id"],
+                "masked_input": bank_account,
+            }
         if len(matched) > 1:
             raise AccountingError(
                 "脱敏尾号对应多个已保存银行账户，请先明确选择对应格式或输入完整银行账号后重新预览",
@@ -305,6 +405,15 @@ class ImportWizardService:
             )
         if any(column >= len(table["headers"]) for column in request.mapping.columns.values()):
             raise AccountingError("映射列超出文件实际列数", 422)
+        saved_profile = None
+        if request.profile_id:
+            prow = conn.execute(
+                "SELECT headers_json, mapping_json FROM bank_import_profiles WHERE id=?",
+                (request.profile_id,),
+            ).fetchone()
+            saved_profile = dict(prow) if prow else None
+        _validate_mapping_headers(table["headers"], request, saved_profile=saved_profile)
+        sheet_name = table.get("sheet_name")
         other = other_statements(conn, book, "wizard")
         output, seen, seen_facts = [], {}, set()
         for number, raw in enumerate(table["rows"], 2):
@@ -313,7 +422,9 @@ class ImportWizardService:
                 check_bank_columns(
                     dict(zip(table["headers"], raw, strict=True)), request.bank_account
                 )
-                source_row, generated = convert_row(raw, request.mapping, item["sha256"], number)
+                source_row, generated = convert_row(
+                    raw, request.mapping, item["sha256"], number, sheet_name=sheet_name
+                )
                 source = source_row.model_dump()
                 if source_row.date[:7] != book["period"]:
                     errors.append("交易日期不属于当前会计期间")
@@ -473,7 +584,9 @@ class ImportWizardService:
             book = self._book(conn, actor, book_id, True)
             item = self._file(conn, book_id, request.file_id)
             self.storage.read(item)
-            canonical_account = self._resolve_bank_account(conn, actor, book, request)
+            canonical_account, resolution_meta = self._resolve_bank_account(
+                conn, actor, book, request
+            )
             effective_request = (
                 request.model_copy(update={"bank_account": canonical_account})
                 if canonical_account != request.bank_account
@@ -486,15 +599,24 @@ class ImportWizardService:
                 changes = self._compare(conn, actor, book_id, item, effective_request, rows)
             totals = amounts["new"]
             identifier = uuid4().hex
+            table_meta = json.loads(item["table_json"])
+            resolution_clean = (
+                {k: v for k, v in resolution_meta.items() if k != "profile_row"}
+                if resolution_meta
+                else None
+            )
             payload = {
                 "request": effective_request.model_dump(),
                 "rows": rows,
                 "totals": totals,
                 "parser_version": 2,
                 "sha256": item["sha256"],
+                "sheet_name": table_meta.get("sheet_name"),
+                "header_fingerprint": fingerprint(table_meta["headers"]),
                 "period": book["period"],
                 "amounts": amounts,
                 "changes": changes,
+                **({"account_resolution": resolution_clean} if resolution_clean else {}),
             }
             conn.execute(
                 "INSERT INTO bank_import_previews(id,book_id,firm_id,company_id,file_id,payload_json,fingerprint,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -558,8 +680,58 @@ class ImportWizardService:
                 )
                 if canonical != request.bank_account:
                     raise AccountingError("所选保存格式与预览账户不一致，请重新预览", 409)
+                res = (
+                    payload.get("account_resolution")
+                    if isinstance(payload.get("account_resolution"), dict)
+                    else {}
+                )
+                bound_ver = res.get("profile_version")
+                if bound_ver is not None:
+                    latest_ver = conn.execute(
+                        "SELECT MAX(version) FROM bank_import_profiles WHERE firm_id=? AND company_id=? AND namespace=? AND bank_account=?",
+                        (actor.firm_id, book["company_id"], request.namespace, canonical),
+                    ).fetchone()[0]
+                    if latest_ver is not None and int(latest_ver) > int(bound_ver):
+                        raise AccountingError("所选银行映射格式已升级，请使用最新格式重新预览", 409)
+            elif isinstance(payload.get("account_resolution"), dict):
+                res = payload["account_resolution"]
+                if res.get("mode") == "masked":
+                    source_book_id = res.get("source_book_id")
+                    if source_book_id and source_book_id != book["id"]:
+                        try:
+                            self.access.book(conn, actor, source_book_id, "read")
+                        except AccountingError:
+                            raise AccountingError(
+                                "预览所依赖的历史银行映射账套权限已失效，请重新选择账户或输入完整账号",
+                                403,
+                            ) from None
+                    masked_req = request.model_copy(
+                        update={"bank_account": res.get("masked_input", ""), "profile_id": None}
+                    )
+                    recheck_canonical, _ = self._resolve_bank_account(conn, actor, book, masked_req)
+                    if recheck_canonical != request.bank_account:
+                        raise AccountingError(
+                            "预览后脱敏尾号对应银行账户已发生变化，请明确选择账户后重新预览", 409
+                        )
             item = self._file(conn, book_id, request.file_id)
             self.storage.read(item)
+            # 若同账套同原件在本次预览之后已被同一操作人切换工作表并生成新预览，使原旧预览失效
+            newer_same_file = conn.execute(
+                "SELECT p.id, p.file_id, p.payload_json FROM bank_import_previews p "
+                "JOIN bank_import_files f ON f.id=p.file_id AND f.book_id=p.book_id "
+                "WHERE p.book_id=? AND f.sha256=? AND p.created_by=? AND p.id<>? AND p.created_at>=? "
+                "ORDER BY p.created_at DESC, p.id DESC LIMIT 20",
+                (book_id, item["sha256"], preview["created_by"], preview_id, preview["created_at"]),
+            ).fetchall()
+            for cand in newer_same_file:
+                if cand["file_id"] == preview["file_id"]:
+                    continue
+                cand_payload = json.loads(cand["payload_json"])
+                if cand_payload.get("sheet_name") != payload.get("sheet_name"):
+                    raise AccountingError(
+                        "该工作簿已重新选择工作表并生成新预览，原工作表旧预览已失效，请确认最新预览",
+                        409,
+                    )
             if any(row["errors"] for row in payload["rows"]):
                 raise AccountingError("预览存在错误，请修正后重新预览，不能跳过错误行", 409)
             if (
@@ -695,6 +867,7 @@ class ImportWizardService:
                         "file_id": r["id"],
                         "filename": r["filename"],
                         "sha256": r["sha256"],
+                        "sheet_name": json.loads(r["table_json"]).get("sheet_name"),
                         "row_number": r["row_number"],
                         "original_position": next(
                             (
