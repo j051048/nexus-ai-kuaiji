@@ -3,9 +3,10 @@ import { seedBookId } from './seed-book';
 import { openNavigation } from './ui-navigation';
 
 // A page can finish rendering before the secondary book list returns.
-// Drain intercepted local reads before tearing down the browser context.
+// Let in-flight reads settle during teardown and ignore late interception
+// errors, which cannot affect assertions that already passed.
 test.afterEach(async ({ page }) => {
-  await page.unrouteAll({ behavior: 'wait' });
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 // Use the real local book and API, limiting just the list to the single-book
@@ -100,6 +101,34 @@ test('多账套明确选择，换菜单后只打开最后一次请求', async ({
   await expect(page).toHaveURL(/workspace\/review/);
   await picker(page).selectOption(id);
   await expect(page.getByLabel('办理账套')).toHaveValue(id);
+});
+
+test('账套读取失败时说明缺项和下一步，重试后继续原菜单', async ({ page }) => {
+  let calls = 0;
+  await page.route('**/api/workbench?**', async (route) => {
+    calls += 1;
+    if (calls === 1) {
+      await route.fulfill({ status: 503, json: { detail: '合成账套读取故障' } });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.goto('/workspace/review');
+  await menu(page, '常用凭证');
+  const failure = page.getByRole('alert');
+  await expect(failure).toContainText('账套读取失败');
+  await expect(failure).toContainText('常用凭证');
+  await expect(failure).toContainText('缺项');
+  await expect(failure).toContainText('责任岗');
+  await expect(failure).toContainText('下一步');
+  await failure.getByRole('button', { name: '重新读取账套', exact: true }).click();
+  const prompt = page.getByRole('group', { name: '选择账套', exact: true });
+  await expect(prompt).toContainText('请先选择账套，再打开常用凭证');
+  await prompt
+    .getByRole('button', { name: /2026-10/ })
+    .first()
+    .click();
+  await expect(page.locator('h1', { hasText: '常用凭证' })).toBeVisible();
 });
 
 test('单账套只有只读权时不自动打开资料导入', async ({ page, request }) => {

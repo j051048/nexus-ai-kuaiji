@@ -147,6 +147,12 @@ export async function openAccountCatalog(page: Page, name: string) {
   await expect(page.getByRole('main', { name: '我的工作' })).toBeVisible();
   await openNavigation(page);
   const picker = page.getByLabel('选择单位、账套和月份');
+  // The unscoped workbench deliberately keeps book choices lazy. Trigger the
+  // same focus path a keyboard or touch user uses, then wait for the real
+  // authorized options; do not replace this with a first-paint prefetch.
+  await expect(picker).toBeEnabled();
+  await picker.focus();
+  await expect(picker.locator('option:not([value=""])').first()).toBeAttached();
   const option = picker.locator('option').filter({ hasText: name });
   await expect(option).toHaveCount(1);
   const id = await option.getAttribute('value');

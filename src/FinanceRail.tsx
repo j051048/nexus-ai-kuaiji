@@ -23,6 +23,8 @@ type Props = {
   mobileOpen: boolean;
   onHome: () => void;
   onAccess?: () => void;
+  /** Labels already owned by the primary workspace navigation. */
+  hideNames?: ReadonlySet<string>;
 };
 export function FinanceRail({
   session,
@@ -34,11 +36,15 @@ export function FinanceRail({
   mobileOpen,
   onHome,
   onAccess,
+  hideNames,
 }: Props) {
   const location = useLocation(),
     go = useNavigate(),
     params = new URLSearchParams(location.search);
-  const options = financeItems(caps);
+  // A reviewer sees "凭证审核" in the role-specific primary navigation. Keep
+  // that one familiar entry and do not render a second button with the same
+  // name in the finance rail; the shared menu definition remains canonical.
+  const options = financeItems(caps).filter((item) => !hideNames?.has(item.name));
   const view = location.pathname.split('/').at(-1);
   const active =
     options.find(
@@ -230,7 +236,20 @@ export function FinanceRail({
         </select>
       </div>
       {books.error ? (
-        <button onClick={books.reload}>重新读取账套</button>
+        <div
+          ref={prompt}
+          tabIndex={-1}
+          className="finance-book-prompt finance-book-error"
+          role="alert"
+        >
+          <p>
+            账套读取失败{waiting ? `，无法打开${waiting.name}` : ''}
+            。缺项：已授权账套；责任岗：具备该账套办理权限的财务岗位；下一步：重新读取账套后再选择。
+          </p>
+          <button type="button" onClick={books.reload}>
+            重新读取账套
+          </button>
+        </div>
       ) : (
         waiting && (
           <div

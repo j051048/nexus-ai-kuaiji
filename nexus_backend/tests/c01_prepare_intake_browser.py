@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import sqlite3
 import sys
+import time
 from uuid import UUID, uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -36,7 +37,14 @@ def prepare(values):
     directory = root / ".codex" / "e2e"
     expected = "C01浏览器恢复-" + values["kind"] + "-" + values["nonce"]
     matches = []
+    # Repeated local runs leave hundreds of isolated databases; scanning every
+    # one exceeded the 20s helper budget during a full shard. The draft was
+    # just written through the API, so only the active recent DB can own it.
+    # Keep the directory/symlink identity checks and exact-one-match guard.
+    newest = time.time() - 30 * 60
     for path in directory.glob(f"accounting-{values['mode']}-*.db"):
+        if path.stat().st_mtime < newest:
+            continue
         if path.is_symlink() or path.resolve().parent != directory.resolve():
             continue
         with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as conn:

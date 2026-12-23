@@ -31,6 +31,7 @@ SKIP_DIRS = {
     ".mypy_cache",
     "artifacts",
     ".codex",
+    ".tmp",
 }
 
 SKIP_SUFFIXES = {
@@ -106,6 +107,33 @@ def _ignored_by_git(root: Path, relative: str) -> bool:
 
 
 def _iter_files(root: Path):
+    if (root / ".git").exists():
+        try:
+            completed = subprocess.run(
+                ["git", "ls-files", "-co", "--exclude-standard", "-z"],
+                cwd=root,
+                capture_output=True,
+                check=False,
+            )
+            if completed.returncode == 0:
+                paths: list[Path] = []
+                for entry in completed.stdout.split(b"\0"):
+                    if not entry:
+                        continue
+                    rel = entry.decode("utf-8", errors="surrogateescape")
+                    path = root / rel
+                    if not path.is_file():
+                        continue
+                    if set(path.relative_to(root).parts) & SKIP_DIRS:
+                        continue
+                    if path.suffix.lower() in SKIP_SUFFIXES:
+                        continue
+                    paths.append(path)
+                for path in sorted(paths):
+                    yield path
+                return
+        except OSError:
+            pass
     for path in sorted(root.rglob("*")):
         if not path.is_file():
             continue

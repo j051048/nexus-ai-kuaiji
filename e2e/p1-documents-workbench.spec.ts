@@ -129,7 +129,10 @@ test('P0 岗位视角：切换后导航与职责同步，默认可保留原工�
     timeout: 30_000,
   });
   await openNavigation(page);
-  await page.locator('.workbench-entry').click();
+  await page
+    .getByRole('navigation', { name: '常用功能', exact: true })
+    .getByRole('button', { name: '我的工作', exact: true })
+    .click();
   await expect(
     page.getByRole('heading', { name: '财务主管工作台', exact: true, level: 1 }),
   ).toBeVisible();

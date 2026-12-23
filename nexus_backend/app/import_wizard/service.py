@@ -158,11 +158,23 @@ class ImportWizardService:
 
     def profiles(self, actor, book_id):
         with self.db.transaction(actor=actor) as conn:
-            self._book(conn, actor, book_id, True)
+            book = self._book(conn, actor, book_id, True)
             records = conn.execute(
-                "SELECT p.* FROM bank_import_profiles p WHERE p.book_id=? AND NOT EXISTS(SELECT 1 FROM bank_import_profiles n WHERE n.book_id=p.book_id AND n.namespace=p.namespace AND n.bank_account=p.bank_account AND n.version>p.version) ORDER BY p.created_at DESC,p.id LIMIT 50",
-                (book_id,),
+                "SELECT p.* FROM bank_import_profiles p "
+                "WHERE p.firm_id=? AND p.company_id=? "
+                "ORDER BY CASE WHEN p.book_id=? THEN 0 ELSE 1 END, p.created_at DESC, p.version DESC, p.id DESC LIMIT 200",
+                (actor.firm_id, book["company_id"], book_id),
             ).fetchall()
+            latest = []
+            seen: set[tuple[str, str]] = set()
+            for row in records:
+                key = (row["namespace"], row["bank_account"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                latest.append(row)
+                if len(latest) >= 50:
+                    break
             return {
                 "profiles": [
                     {
@@ -172,23 +184,29 @@ class ImportWizardService:
                         "headers": json.loads(row["headers_json"]),
                         "mapping": json.loads(row["mapping_json"]),
                         "version": row["version"],
+                        "reused_from_book_id": None
+                        if row["book_id"] == book_id
+                        else row["book_id"],
                     }
-                    for row in records
+                    for row in latest
                 ]
             }
 
     @staticmethod
-    def _resolve_bank_account(conn, book_id: str, namespace: str, bank_account: str) -> str:
+    def _resolve_bank_account(
+        conn, firm_id: str, company_id: str, namespace: str, bank_account: str
+    ) -> str:
         """Resolve a masked saved-profile label (e.g. '****1234') back to its unique
-        canonical bank_account key inside the same book & namespace, so reusing a
+        canonical bank_account key inside the same company & namespace, so reusing a
         masked saved profile still deduplicates against prior imports without ever
         exposing raw account numbers back to the browser. Ambiguous matches stay
         unresolved rather than guessing."""
         if not bank_account or "*" not in bank_account:
             return bank_account
         rows = conn.execute(
-            "SELECT DISTINCT bank_account FROM bank_import_profiles WHERE book_id=? AND namespace=?",
-            (book_id, namespace),
+            "SELECT DISTINCT bank_account FROM bank_import_profiles "
+            "WHERE firm_id=? AND company_id=? AND namespace=?",
+            (firm_id, company_id, namespace),
         ).fetchall()
         matched = [
             row["bank_account"]
@@ -370,7 +388,7 @@ class ImportWizardService:
             item = self._file(conn, book_id, request.file_id)
             self.storage.read(item)
             canonical_account = self._resolve_bank_account(
-                conn, book_id, request.namespace, request.bank_account
+                conn, actor.firm_id, book["company_id"], request.namespace, request.bank_account
             )
             effective_request = (
                 request.model_copy(update={"bank_account": canonical_account})

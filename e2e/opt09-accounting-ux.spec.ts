@@ -42,6 +42,7 @@ async function openAccounting(page: Page, persona: string) {
   } catch {
     // 复核主管登录后落在复核工作台，需要从主导航进入业务单据。
     if ((page.viewportSize()?.width ?? 1366) > 740) {
+      await openNavigation(page);
       await page
         .getByRole('navigation', { name: '主导航', exact: true })
         .getByRole('button', { name: '业务单据', exact: true })
@@ -119,7 +120,10 @@ test('桌面：共享中心负责人按五类入口进入台账办理并返回�
   await openTab(page, '业务单据');
 
   // 从台账返回我的工作，再经浏览器后退回到原台账。
-  await page.locator('.workbench-entry').click();
+  await page
+    .getByRole('navigation', { name: '常用功能', exact: true })
+    .getByRole('button', { name: '我的工作', exact: true })
+    .click();
   await expect(
     page.getByRole('heading', { name: '核算会计工作台', exact: true, level: 1 }),
   ).toBeVisible({ timeout: 30_000 });
@@ -147,6 +151,7 @@ test('桌面：具备运营权限的负责人切到出纳视角仍可进入集�
   await page.setViewportSize({ width: 1366, height: 900 });
   await openAccounting(page, 'accountant');
   await openPerspective(page, '出纳');
+  await openNavigation(page);
   await expect(
     page.getByRole('heading', { name: '出纳工作台', exact: true, level: 1 }),
   ).toBeVisible({ timeout: 30_000 });
@@ -349,6 +354,7 @@ test('桌面：五个岗位视角的分区权限与截图', async ({ page }) => 
   };
   for (const [label, want] of Object.entries(expected)) {
     await openPerspective(page, label);
+    await openNavigation(page);
     await page
       .getByRole('navigation', { name: '主导航', exact: true })
       .getByRole('button', { name: '业务单据', exact: true })
@@ -365,6 +371,7 @@ test('桌面：刷新保持岗位视角，键盘可切换分区且焦点可见',
   await page.setViewportSize({ width: 1366, height: 900 });
   await openAccounting(page, 'accountant');
   await openPerspective(page, '税务会计');
+  await openNavigation(page);
   await page
     .getByRole('navigation', { name: '主导航', exact: true })
     .getByRole('button', { name: '业务单据', exact: true })
@@ -394,6 +401,7 @@ test('桌面：等效 200% 缩放下台账页无横向溢出', async ({ page }) 
   await page.setViewportSize({ width: 1366, height: 900 });
   await openAccounting(page, 'accountant');
   await openPerspective(page, '核算会计');
+  await openNavigation(page);
   await page
     .getByRole('navigation', { name: '主导航', exact: true })
     .getByRole('button', { name: '业务单据', exact: true })

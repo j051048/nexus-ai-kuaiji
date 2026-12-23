@@ -215,6 +215,20 @@ export default function ManagementBoard({
       ? { ...emptyBoard, company: initialCompanyId }
       : (restored?.selection ?? emptyBoard),
   );
+  // 单位选择由数据看板自己发起时，父级只同步工作上下文。保持本组件（及
+  // 展开的工作量下钻）挂载，避免把用户的展开意图随整棵子树卸载掉。
+  // 外部上下文真正变化时才重新同步单位，并清除旧查询的行/账套选择。
+  useEffect(() => {
+    if (initialCompanyId === undefined || initialCompanyId === selection.company) return;
+    setBookId('');
+    setDrilldown(null);
+    setSelection((current) => ({
+      ...current,
+      company: initialCompanyId,
+      row: '',
+      filter: 'all',
+    }));
+  }, [initialCompanyId]);
   const [money, setMoney] = useState(restored?.money ?? false);
   function change(next: BoardSelection, finance = money) {
     if (next.company !== selection.company) {
@@ -303,9 +317,13 @@ export default function ManagementBoard({
   }, [initialPeriod]);
 
   useEffect(() => {
+    if (period) {
+      setReady(true);
+      return;
+    }
     const controller = new AbortController();
     void api<{ books: { id: string; period: string; company_name?: string }[] }>(
-      '/workbench',
+      '/workbench?limit=100&offset=0&choices_only=true',
       session,
       { signal: controller.signal },
     )
@@ -328,7 +346,7 @@ export default function ManagementBoard({
     return () => {
       controller.abort();
     };
-  }, [session]);
+  }, [session, period]);
 
   useEffect(() => {
     if (!period) return undefined;

@@ -45,6 +45,7 @@ export function WorkspaceContextBar({
   fixedBook = false,
   combined = false,
   perspectiveLabel,
+  scopeManaged = false,
 }: {
   session: Session;
   companyName?: string;
@@ -65,6 +66,8 @@ export function WorkspaceContextBar({
   fixedBook?: boolean;
   combined?: boolean;
   perspectiveLabel?: string;
+  /** 财务导航已经提供唯一“单位、账套、月份”选择器；这里只读展示单位事实。 */
+  scopeManaged?: boolean;
 }) {
   const [close, setClose] = useState<CloseRow | null>(null);
   const [error, setError] = useState('');
@@ -120,7 +123,16 @@ export function WorkspaceContextBar({
         ? '已锁期'
         : '未锁期';
 
-  const hasMultiCompanies = !fixedBook && !!companies && companies.length > 0 && !!onCompanyChange;
+  const hasMultiCompanies =
+    !scopeManaged && !fixedBook && !!companies && companies.length > 0 && !!onCompanyChange;
+  const readOnlyCompany =
+    scopeManaged && !fixedBook && !!companies && companies.length > 0 && !!onCompanyChange;
+  const displayedCompany = companyId
+    ? (companyName ?? '未选择')
+    : companies?.length
+      ? `全部授权单位（${companies.length}家）`
+      : (companyName ?? '未选择');
+  const periodIsIndependentFilter = scopeManaged && !fixedBook;
 
   return (
     <section
@@ -165,6 +177,16 @@ export function WorkspaceContextBar({
                 </option>
               ))}
             </select>
+          ) : readOnlyCompany ? (
+            <input
+              className="workspace-context-readonly"
+              aria-label="当前办理子公司"
+              aria-readonly="true"
+              readOnly
+              tabIndex={-1}
+              value={displayedCompany}
+              title="单位由财务导航的“选择单位、账套和月份”统一选择"
+            />
           ) : (
             <strong>{companyName ?? '未选择'}</strong>
           )}
@@ -195,13 +217,20 @@ export function WorkspaceContextBar({
           </div>
         )}
         <label className="workspace-context-item workspace-context-period">
-          <span className="workspace-context-label">期间</span>
+          <span className="workspace-context-label">
+            {periodIsIndependentFilter ? '筛选期间' : '期间'}
+          </span>
           <input
             type="month"
             aria-label="当前会计期间"
             min="2000-01"
             max="2099-12"
             readOnly={fixedBook}
+            title={
+              periodIsIndependentFilter
+                ? '独立业务筛选：只筛选本页期间，不替您选择账套；办理账套与月份由财务导航统一选择'
+                : undefined
+            }
             value={period}
             onChange={(event) => {
               const next = event.target.value;

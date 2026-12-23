@@ -725,7 +725,7 @@ export function WorkspaceRouteContent({
         />
       ) : routeView === 'insights' ? (
         <FirmInsights
-          key={session.scope_key + String(canFirmOperations) + workCompany}
+          key={session.scope_key + String(canFirmOperations)}
           initialCompanyId={workCompany}
           onCompanyChange={(id) => {
             setWorkCompany(id);

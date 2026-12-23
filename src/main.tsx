@@ -5,6 +5,7 @@ import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { AppErrorBoundary, AppRouteError } from './AppErrorBoundary';
 import { cleanupRecoveryParam, installPreloadRecovery } from './preload-recovery';
 import { registerPwaRuntime } from './pwa-install-trigger';
+import { installLayoutZoomViewport } from './layout-zoom';
 const ConfirmHost = lazy(() =>
   import('./confirm-dialog').then((module) => ({ default: module.ConfirmHost })),
 );
@@ -18,6 +19,7 @@ import './product-shell.css';
 
 installPreloadRecovery();
 registerPwaRuntime();
+installLayoutZoomViewport();
 
 const router = createBrowserRouter([
   { path: '*', element: <App />, errorElement: <AppRouteError /> },

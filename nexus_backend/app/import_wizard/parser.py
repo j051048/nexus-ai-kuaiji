@@ -49,8 +49,45 @@ ALIASES = {
 }
 
 
+_ALL_ALIAS_TERMS = {term.lower() for terms in ALIASES.values() for term in terms}
+
+
+def _header_score(row: list[str]) -> int:
+    cleaned = [cell.strip() for cell in row]
+    if len(cleaned) < 2 or any(not cell for cell in cleaned) or len(cleaned) != len(set(cleaned)):
+        return -1
+    return sum(1 for cell in cleaned if cell.lower() in _ALL_ALIAS_TERMS)
+
+
+def _locate_header_index(rows: list[list[str]]) -> int:
+    """Skip up to 6 leading bank/export preamble lines when a real header row follows."""
+    first = [x.strip() for x in rows[0]]
+    first_valid = (
+        bool(first)
+        and all(first)
+        and len(first) == len(set(first))
+        and all(len(r) == len(first) for r in rows[1:])
+    )
+    if first_valid:
+        return 0
+    limit = min(7, len(rows) - 1)
+    for idx in range(1, limit):
+        candidate = [x.strip() for x in rows[idx]]
+        if _header_score(candidate) >= 2 and all(len(r) == len(candidate) for r in rows[idx + 1 :]):
+            return idx
+    return 0
+
+
 def _table(rows, encoding, **extra):
     if not rows or len(rows) < 2:
+        raise AccountingError("文件须包含一行表头和至少一条流水", 422)
+    header_index = _locate_header_index(rows)
+    if header_index > 0:
+        rows = rows[header_index:]
+        if "row_positions" in extra and extra["row_positions"] is not None:
+            # extra["row_positions"] originally corresponds to rows[1:] before skipping preamble
+            extra["row_positions"] = extra["row_positions"][header_index:]
+    if len(rows) < 2:
         raise AccountingError("文件须包含一行表头和至少一条流水", 422)
     if len(rows) > MAX_ROWS + 1 or any(len(row) > MAX_COLUMNS for row in rows):
         raise AccountingError("每次最多5,000条流水、64列，请拆分文件", 413)
@@ -63,7 +100,11 @@ def _table(rows, encoding, **extra):
         raise AccountingError("部分行的列数与表头不同，请检查引号及分隔符", 422)
     suggested, ambiguous = {}, []
     for field, aliases in ALIASES.items():
-        matches = [i for i, value in enumerate(headers) if value.strip().lower() in aliases]
+        matches = [
+            i
+            for i, value in enumerate(headers)
+            if value.strip().lower() in aliases or value.strip().lower().split("-")[-1] in aliases
+        ]
         if len(matches) == 1:
             suggested[field] = matches[0]
         elif matches:
@@ -74,6 +115,7 @@ def _table(rows, encoding, **extra):
         "encoding": encoding,
         "suggested_columns": suggested,
         "ambiguous_fields": ambiguous,
+        "skipped_preamble_rows": header_index,
         **extra,
     }
 
@@ -192,9 +234,23 @@ def parse_xlsx(data, sheet_name=None, *, list_sheets=False):
                     if len(value) > MAX_CELL or len(strings) > 64064:
                         raise AccountingError("Excel文本内容超过限制", 413)
                     strings.append(value)
+            sheet_xml = _xml(archive, sheet_path)
+            merges = []
+            for mc in sheet_xml.findall("s:mergeCells/s:mergeCell", NS):
+                mref = re.fullmatch(
+                    r"([A-Z]{1,3})([1-9][0-9]*):([A-Z]{1,3})([1-9][0-9]*)", mc.get("ref", "")
+                )
+                if not mref:
+                    continue
+                c1 = c2 = 0
+                for ch in mref[1]:
+                    c1 = c1 * 26 + ord(ch) - 64
+                for ch in mref[3]:
+                    c2 = c2 * 26 + ord(ch) - 64
+                merges.append((int(mref[2]), c1, int(mref[4]), c2))
             rows, positions = [], []
             count = 0
-            for element in _xml(archive, sheet_path).findall("s:sheetData/s:row", NS):
+            for element in sheet_xml.findall("s:sheetData/s:row", NS):
                 cells = {}
                 for cell in element.findall("s:c", NS):
                     count += 1
@@ -227,11 +283,36 @@ def parse_xlsx(data, sheet_name=None, *, list_sheets=False):
                     if not re.fullmatch(r"[1-9][0-9]{0,6}", row_index):
                         raise AccountingError("Excel行号无效", 422)
                     positions.append(int(row_index))
-                if len(rows) > MAX_ROWS + 1:
+                if len(rows) > MAX_ROWS + 2:
                     raise AccountingError("每次最多5,000条流水，请拆分文件", 413)
             if rows:
-                width = len(rows[0])
+                width = max(len(r) for r in rows)
                 rows = [row + [""] * (width - len(row)) for row in rows]
+                # Flatten two-row merged column headers safely; reject merges inside data rows.
+                if merges and len(rows) >= 3:
+                    top_r, next_r = positions[0], positions[1]
+                    header_merges = [m for m in merges if m[0] == top_r and m[2] <= next_r]
+                    data_merges = [m for m in merges if m[2] > next_r]
+                    if data_merges:
+                        raise AccountingError("Excel数据区含合并单元格，请取消合并后上传", 422)
+                    if header_merges:
+                        top_vals = list(rows[0])
+                        sub_vals = list(rows[1])
+                        for r1, c1, r2, c2 in header_merges:
+                            if r1 == top_r and r2 == top_r:
+                                label = top_vals[c1 - 1].strip()
+                                for col in range(c1, min(c2, width) + 1):
+                                    top_vals[col - 1] = label
+                        merged_headers = []
+                        for col in range(width):
+                            t_val = top_vals[col].strip()
+                            s_val = sub_vals[col].strip()
+                            if t_val and s_val and t_val != s_val:
+                                merged_headers.append(f"{t_val}-{s_val}")
+                            else:
+                                merged_headers.append(s_val or t_val)
+                        rows = [merged_headers, *rows[2:]]
+                        positions = [top_r, *positions[2:]]
             return _table(
                 rows,
                 "Excel原始单元格值",

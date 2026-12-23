@@ -1,5 +1,7 @@
 import { AssetCount, DepreciationTable, StockTotals, type CountRow } from './InventoryChecks';
 import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { financeSlotAlias } from './finance-items';
 import { api, errorMessage } from './api';
 import type { Session } from './types';
 import { useScopedQuery } from './useScopedQuery';
@@ -250,9 +252,12 @@ function Replay({ result: r }: { result: Result }) {
     </>
   );
 }
+export function initialAssetAction(target: string | null): keyof typeof labels {
+  return target === 'asset-change' ? 'move' : target === 'asset-retire' ? 'dispose' : 'new';
+}
 export default function PeriodRegister(props: Props) {
-  const item =
-    typeof window === 'undefined' ? null : new URLSearchParams(location.search).get('item');
+  const location = useLocation();
+  const item = financeSlotAlias(new URLSearchParams(location.search).get('item'));
   const direct =
     props.mode === 'stock'
       ? !!item && /^(5-|stock-)/.test(item)
@@ -289,15 +294,25 @@ function Editor({ session, bookId, mode, onBusy, onSaved, item }: Props & { item
   const [busy, setBusy] = useState(false),
     [message, notify] = useState(''),
     [error, fail] = useState('');
-  const [action, pick] = useState<keyof typeof labels>(
-      item === '4-2' ? 'move' : item === '4-3' ? 'dispose' : 'new',
-    ),
+  const [action, pick] = useState<keyof typeof labels>(() => initialAssetAction(item)),
     [number, select] = useState('');
   const [csv, file] = useState(''),
     [invalid, bad] = useState(''),
     [preview, display] = useState<Result | null>(null);
   const active = useRef(false);
   const [fields, set] = useState<Record<string, string>>({});
+  useEffect(() => {
+    pick(initialAssetAction(item));
+    set({});
+    display(null);
+    fail('');
+    notify('');
+  }, [item]);
+  const dirty = busy || Boolean(csv.trim()) || Object.values(fields).some((val) => val.trim());
+  useEffect(() => {
+    onBusy?.(dirty);
+    return () => onBusy?.(false);
+  }, [dirty, onBusy]);
   if (!v) return <p role={q.error ? 'alert' : 'status'}>{q.error || '正在读取账套…'}</p>;
   const a = v.accounts;
   const card = v.cards.find((c) => c.latest.data.number === number.trim().toUpperCase());
@@ -539,11 +554,18 @@ function Editor({ session, bookId, mode, onBusy, onSaved, item }: Props & { item
         </>
       ) : (
         <>
-          {item === '4-7' && <DepreciationTable view={v} />}
+          {item === 'asset-stats' && <DepreciationTable view={v} />}
           <AssetCount view={v} submit={(body) => void run('/counts', body)} />
-          {item !== '4-7' && <DepreciationTable view={v} />}
+          {item !== 'asset-stats' && <DepreciationTable view={v} />}
           {v.can_edit && !v.locked && (
-            <details open={!v.cards.length || item === '4-1' || item === '4-2' || item === '4-3'}>
+            <details
+              open={
+                !v.cards.length ||
+                item === 'asset-cards' ||
+                item === 'asset-change' ||
+                item === 'asset-retire'
+              }
+            >
               <summary>新增卡片或登记变动</summary>
               <div className="pr-fields">
                 <label>

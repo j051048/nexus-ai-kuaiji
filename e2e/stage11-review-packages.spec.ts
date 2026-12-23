@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openNavigation } from './ui-navigation';
 
 test('同类复核包保留金额差异、明确选择和人工确认，审核后仍等待导出', async ({ page, request }) => {
   const session = await (await request.get('/api/session?persona=accountant')).json();
@@ -56,6 +57,7 @@ test('同类复核包保留金额差异、明确选择和人工确认，审核�
   ).toBe(200);
   await page.goto('/');
   await page.getByLabel('切换验证身份').selectOption('accountant');
+  await openNavigation(page);
   const nav = page.getByRole('navigation', { name: '主导航', exact: true });
   // 会计入口默认收在“会计工作区”折叠组里：先展开再点，测试不应依赖“恰好落在该分组”。
   if (!(await nav.getByRole('button', { name: '批量复核', exact: true }).isVisible())) {

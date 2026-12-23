@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { e2ePython } from '../scripts/e2e_runtime';
 import { choosePersona, openBusiness } from './ui-navigation';
 
 // These are UI recovery contracts against the real isolated SQLite API. Only
@@ -73,7 +74,7 @@ async function fixture(request: APIRequestContext, kind: 'stale' | 'running') {
   // This helper cannot touch PG, arbitrary SQLite paths or another test's row.
   const prepared = JSON.parse(
     execFileSync(
-      process.env.C01_TEST_PYTHON || 'python',
+      process.env.C01_TEST_PYTHON || e2ePython(),
       ['nexus_backend/tests/c01_prepare_intake_browser.py'],
       {
         input: JSON.stringify({

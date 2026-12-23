@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { independentReviewer } from './independent-review';
+import { openNavigation } from './ui-navigation';
 
 test.setTimeout(90_000);
 
@@ -73,6 +74,7 @@ test('同屏复核保留包选择，修改后重新准备，手机原件详情�
   ).toBe(200);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('切换验证身份').selectOption('accountant');
+  await openNavigation(page);
   const nav = page.getByRole('navigation', { name: '主导航' });
   await nav
     .locator('summary')

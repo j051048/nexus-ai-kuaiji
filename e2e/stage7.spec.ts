@@ -13,6 +13,12 @@ test('第七阶段真实客户配置：科目预览导入、固定模板演算�
   const book = await created.json();
   await page.goto('/');
   const selected = page.getByLabel('选择单位、账套和月份', { exact: true });
+  // The unscoped workbench deliberately keeps book choices lazy. A real user
+  // first focuses or clicks the picker; mirror that interaction before looking
+  // for its options instead of requiring a first-paint prefetch.
+  await expect(selected).toBeEnabled();
+  await selected.focus();
+  await expect(selected.locator('option:not([value=""])').first()).toBeAttached();
   await selected.selectOption(book.id);
   await expect(selected).toHaveValue(book.id);
   await page

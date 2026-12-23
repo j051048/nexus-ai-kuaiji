@@ -168,6 +168,18 @@ const targets: Record<string, [string, string]> = {
   自动处理记录: ['runs', '7-2'],
   消息通知: ['messages', '7-3'],
 };
+/**
+ * Resolve a canonical finance slot or a link saved before slots were renamed.
+ * Both forms identify the same feature, not two menu entries.
+ */
+export function financeSlotAlias(raw: string | null | undefined): string | null {
+  const key = raw?.trim();
+  if (!key) return null;
+  for (const [slot, legacy] of Object.values(targets)) {
+    if (key === slot || key === legacy) return slot;
+  }
+  return null;
+}
 export function financeItems(caps: Caps): FinanceItem[] {
   return [common, ...groups].flatMap((rows, i) =>
     rows.flatMap(([name, view, panel, note, aliases]) => {

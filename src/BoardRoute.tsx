@@ -44,7 +44,7 @@ function ReviewProgress({
         if (!month) {
           const work = await api<{
             books: { period: string; permissions?: { review: boolean } }[];
-          }>('/workbench', session, { signal, force: true });
+          }>('/workbench?limit=100&offset=0&choices_only=true', session, { signal, force: true });
           month =
             work.books
               .filter((b) => b.permissions?.review)

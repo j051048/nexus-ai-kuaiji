@@ -2404,6 +2404,7 @@ export default function App() {
                     primarySurface !== 'client' &&
                     (!!workBook || routeUsesBook))
                 }
+                scopeManaged={canSeeAccounting && primarySurface !== 'client'}
                 combined
                 manualMode={manualMode}
                 dutySummary={currentRoleMeta.dutySummary}

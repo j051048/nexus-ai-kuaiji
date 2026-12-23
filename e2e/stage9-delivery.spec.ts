@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openNavigation } from './ui-navigation';
 
 test('人工客户回执与逐行差异：原审核版本留存，差异说明不修改已导出分录', async ({
   page,
@@ -103,6 +104,7 @@ test('人工客户回执与逐行差异：原审核版本留存，差异说明�
   });
   facts.items[1].lines[0].debit = '113.02';
   await page.goto('/');
+  await openNavigation(page);
   // The owner profile arrives asynchronously. Wait for its current primary
   // action instead of selecting a retired fallback from an initial count().
   const clients = page

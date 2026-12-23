@@ -56,6 +56,17 @@
 .finance-rail .finance-book-prompt:focus {
   outline: 2px solid var(--blue);
 }
+.finance-rail .finance-book-error {
+  border-color: #e1b7a9;
+  background: #fff7f3;
+}
+.finance-rail .finance-book-error button {
+  margin-top: 6px;
+  border: 1px solid #c9a294;
+  border-radius: 4px;
+  background: #fff;
+  padding: 6px 8px;
+}
 .finance-rail .finance-book-choices {
   max-height: 34dvh;
   overflow: auto;
@@ -194,7 +205,7 @@
   .agent-shell:has(.finance-rail) .sidebar {
     top: var(--ribbon-h);
     bottom: 0;
-    height: calc(100dvh - var(--ribbon-h));
+    height: calc(var(--layout-viewport-height, 100dvh) - var(--ribbon-h));
     width: var(--rail-w);
     padding: 0;
     background: white;

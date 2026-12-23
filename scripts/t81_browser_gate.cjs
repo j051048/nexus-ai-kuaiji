@@ -339,9 +339,13 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await expect(ref.first()).toBeVisible();
     await expect(submit).toBeVisible();
     const company = p.getByLabel('当前办理子公司', { exact: true });
-    await expect(company).toHaveValue(live[0].company_id);
+    await expect(company).toHaveValue(/\S/);
+    await expect(company).toHaveAttribute('readonly', '');
     await info(p, 'original-company' + w);
-    await company.selectOption(live[1].company_id);
+    // T113: 财务导航是唯一可编辑的“单位、账套、月份”入口，常驻条只读展示单位事实。
+    const scopeSwitcher = p.getByLabel('选择单位、账套和月份', { exact: true });
+    await expect(scopeSwitcher).toBeEnabled();
+    await scopeSwitcher.selectOption(live[1].id);
     await expect.poll(() => new URL(p.url()).searchParams.get('company')).toBe(live[1].company_id);
     await expect(submit).toHaveCount(0);
     await expect(ref).toHaveCount(0);
@@ -351,9 +355,8 @@ run(async ({ open, url, books, live, expect, info, out }) => {
     await info(p, 'changed-company' + w);
     await p.context().close();
     const fresh = await open('B', w, changed.pathname + changed.search);
-    await expect(fresh.getByLabel('当前办理子公司', { exact: true })).toHaveValue(
-      live[1].company_id,
-    );
+    await expect(fresh.getByLabel('选择单位、账套和月份', { exact: true })).toHaveValue(live[1].id);
+    await expect(fresh.getByLabel('当前办理子公司', { exact: true })).toHaveCount(0);
     await expect(fresh.getByRole('button', { name: '提交补件核验', exact: true })).toHaveCount(0);
     await expect(fresh.getByText(new RegExp('T74-1-11-' + suffix))).toHaveCount(0);
     await info(fresh, 'reopened-company' + w);

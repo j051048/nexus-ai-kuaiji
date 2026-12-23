@@ -39,6 +39,18 @@
   font: inherit;
   font-weight: var(--weight-medium);
 }
+.workspace-context-company .workspace-context-readonly {
+  max-width: 18ch;
+  min-height: 30px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: var(--weight-strong);
+  text-overflow: ellipsis;
+  cursor: default;
+}
 .workspace-context-company .text-button {
   white-space: nowrap;
   flex-shrink: 0;
@@ -153,6 +165,14 @@
   .workspace-context-company select {
     flex: 1 1 0;
     width: 0;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 32px;
+    font-size: var(--font-size-sm);
+  }
+  .workspace-context-company .workspace-context-readonly {
+    flex: 1 1 auto;
+    width: auto;
     min-width: 0;
     max-width: 100%;
     min-height: 32px;

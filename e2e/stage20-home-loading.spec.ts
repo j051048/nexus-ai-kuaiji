@@ -3,6 +3,7 @@ import {
   choosePersona,
   openAccounting,
   openManagement,
+  openNavigation,
   returnWorkspaceHome,
 } from './ui-navigation';
 
@@ -35,6 +36,7 @@ test('首页只请求待办所需数据，会计工作区按需读取，运营�
   const reads = observeReads(page);
   await page.goto('/workspace/home');
   await readyHome(page);
+  await openNavigation(page);
   await expect(page.locator('summary').filter({ hasText: /^总账与凭证快捷入口$/ })).toBeVisible();
   expect(reads.filter((path) => path === '/api/workspace/bootstrap')).toHaveLength(1);
   expect(reads).not.toContain('/api/me');
@@ -80,6 +82,7 @@ test('离开会计工作区取消慢读取；回到首页不再启动凭证瀑�
     await page.goto('/workspace/home');
     await readyHome(page);
     expect(reads).not.toContain('/api/workspace/tasks');
+    await openNavigation(page);
     await page
       .getByRole('navigation', { name: '主导航', exact: true })
       .getByRole('button', { name: '子公司账套', exact: true })

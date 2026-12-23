@@ -206,7 +206,16 @@ function WorkloadPage({
   );
 }
 
-export default function EfficiencyWorkload(props: Props) {
+function WorkloadScope(props: Props) {
   const [offset, move] = useState(0);
   return <WorkloadPage {...props} key={offset} offset={offset} move={move} />;
+}
+
+export default function EfficiencyWorkload(props: Props) {
+  return (
+    <WorkloadScope
+      {...props}
+      key={JSON.stringify([props.session.scope_key, props.company, props.period])}
+    />
+  );
 }

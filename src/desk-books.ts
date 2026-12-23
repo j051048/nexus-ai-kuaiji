@@ -21,13 +21,18 @@ async function pages<T extends BookChoice>(
   choices: boolean,
 ) {
   const options: T[] = [];
+  const seen = new Set<string>();
   for (let offset = 0; ;) {
     const path = '/workbench?limit=100&offset=' + offset + (choices ? '&choices_only=true' : '');
     const result = await api<{ books: T[]; pagination?: Pagination }>(path, session, {
       force: true,
       signal,
     });
-    options.push(...result.books);
+    for (const book of result.books) {
+      if (seen.has(book.id)) continue;
+      seen.add(book.id);
+      options.push(book);
+    }
     if (!result.pagination?.has_more || !result.books.length) break;
     offset += result.books.length;
   }

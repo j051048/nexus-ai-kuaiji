@@ -88,7 +88,8 @@ export function AgentNavigation({
   onAccountingFilter: (filter: 'pending' | 'approved') => void;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [moreExpanded, setMoreExpanded] = useState(true);
+  // 财务模式首屏只展开当前主线；低频入口仍在“更多功能”里一键可见。
+  const [moreExpanded, setMoreExpanded] = useState(false);
   const opener = useRef<HTMLButtonElement>(null),
     panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -142,6 +143,9 @@ export function AgentNavigation({
     settings,
   } = workspaceNavigation(presentationNav, capabilities, businessLabel);
   const settingsItems = settings.flatMap((group) => group.items);
+  const mainNavigationNames = new Set(
+    [...mainItems, ...dailyItems, ...accountingItems].map((item) => item.label),
+  );
   function renderEntry(item: PresentationNavItem, primary = false) {
     const Icon = navigationIcon(item.id);
     const active = current === item.id;
@@ -256,6 +260,7 @@ export function AgentNavigation({
             mobileOpen={mobileOpen}
             expand={() => setMobileOpen(true)}
             onHome={() => go('home')}
+            hideNames={mainNavigationNames}
           />
         )}
         <details
@@ -266,24 +271,26 @@ export function AgentNavigation({
           }}
         >
           <summary hidden={!finance}>更多功能</summary>
-          <button
-            type="button"
-            className={'workbench-entry' + (workbenchActive ? ' active' : '')}
-            aria-label="我的工作"
-            aria-current={workbenchActive ? 'page' : undefined}
-            disabled={locked}
-            onClick={() => {
-              if (locked) return;
-              onNavigate('workbench');
-              setMobileOpen(false);
-            }}
-          >
-            <LayoutDashboard size={18} />
-            <span>
-              我的工作
-              <small>{presentationLabel ?? '我的岗位任务'}</small>
-            </span>
-          </button>
+          {!finance && (
+            <button
+              type="button"
+              className={'workbench-entry' + (workbenchActive ? ' active' : '')}
+              aria-label="我的工作"
+              aria-current={workbenchActive ? 'page' : undefined}
+              disabled={locked}
+              onClick={() => {
+                if (locked) return;
+                onNavigate('workbench');
+                setMobileOpen(false);
+              }}
+            >
+              <LayoutDashboard size={18} />
+              <span>
+                我的工作
+                <small>{presentationLabel ?? '我的岗位任务'}</small>
+              </span>
+            </button>
+          )}
           <nav aria-label="主导航" className="agent-primary-nav">
             {presentationLabel && (
               <p className="agent-nav-context" aria-label="当前工作视角">
