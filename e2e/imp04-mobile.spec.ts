@@ -1,17 +1,38 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '@playwright/test';
 import { choosePersona } from './ui-navigation';
 
 test.setTimeout(60_000);
 
+async function seedSavedDraft(request: APIRequestContext) {
+  const session = await (await request.get('/api/session?persona=employee')).json();
+  const headers = { Authorization: `Bearer ${session.token}` };
+  const context = await (await request.get('/api/business/context', { headers })).json();
+  const company = context.companies.find((c: { can_submit: boolean }) => c.can_submit);
+  const response = await request.post('/api/intake/drafts', {
+    headers,
+    data: {
+      company_id: company.id,
+      department_id: company.department_id ?? company.departments?.[0]?.id ?? null,
+      template_id: 'reimbursement',
+      fields: { amount: '128.50', description: 'IMP04 首屏草稿回归' },
+      idempotency_key: crypto.randomUUID(),
+    },
+  });
+  expect(response.status()).toBe(201);
+}
+
 test('IMP04 mobile intake shows amount and date in the first viewport after opening', async ({
   page,
+  request,
 }) => {
+  await seedSavedDraft(request);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/workspace/home', { waitUntil: 'domcontentloaded' });
   await choosePersona(page, 'employee');
   await page.getByRole('button', { name: /提交报销/ }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
+  await expect(dialog.locator('summary').filter({ hasText: /继续未完成的录入/ })).toBeVisible();
   await expect(dialog.getByRole('button', { name: /选择附件/ })).toBeVisible();
   await expect(dialog.getByRole('button', { name: '提交审批' })).toBeDisabled();
   await page.screenshot({
