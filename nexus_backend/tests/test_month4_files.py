@@ -43,7 +43,9 @@ def concurrent_sign(c):
     with ThreadPoolExecutor(2) as workers:
         assert sum(workers.map(sign, range(2))) == 1
     with c.db.transaction(actor=c.manager) as conn:
-        assert month_check(conn, c.book)["status"] == "pass"
+        check = month_check(conn, c.book)
+        assert check["status"] == "blocked"
+        assert any("尚未按本版完成制单、复核和记账" in pending for pending in check["detail"]["pending"])
     assert svc.submit(c.maker, b, sample(revision=2, error=True))["status"] == "blocked"
     assert svc.history(c.reviewer, b, "workbook", 2)["digest"] == upload["digest"]
     with c.db.transaction(actor=c.manager) as conn:

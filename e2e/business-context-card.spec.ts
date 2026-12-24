@@ -78,7 +78,18 @@ for (const [device, viewport] of [
       page.on('request', (req) => {
         if (req.method() === 'POST') writes++;
       });
+      // 首次进入业务工作区时还要加载该路由的懒模块、恢复会话和账套范围。
+      // 先等本事项的只读上下文响应，再做有固定超时的内容断言，避免把这段
+      // 初始化耗时误判成卡片内容不符合预期。
+      const contextLoaded = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'GET' &&
+          new URL(response.url()).pathname ===
+            `/api/agent-workspace/context/events/${event.id}` &&
+          response.ok(),
+      );
       await open(page, event);
+      await contextLoaded;
       const card = page.getByRole('region', { name: '本事项办理助手' });
       await expect(card).toContainText('企业财务');
       await expect(card).toContainText('2026-10');

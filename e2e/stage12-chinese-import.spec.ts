@@ -78,7 +78,7 @@ test('中文流水向导在手机分步确认，保留原件并识别再次导�
   await expect(dialog).toContainText('2条流水');
   await dialog
     .getByLabel('使用保存的银行格式')
-    .selectOption({ label: '****1234 · bank-statement · v1' });
+    .selectOption({ label: '****1234（2026-10） · bank-statement · v1' });
   await dialog.getByRole('button', { name: '确认字段', exact: true }).click();
   await dialog.getByRole('button', { name: '预览流水', exact: true }).click();
   await expect(dialog).toContainText('重复将跳过');

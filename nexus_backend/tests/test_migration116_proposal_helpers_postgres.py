@@ -31,6 +31,7 @@ from test_business_postgres import (
 )
 from test_intelligence_workflow import FakeProvider, create_event, invoice_document
 from test_queue_postgres import WORKER_URL
+from test_queue_worker_postgres import _cancel_unfinished_queue_jobs
 
 pytestmark = pytest.mark.skipif(
     not ADMIN_URL or not APP_URL,
@@ -64,23 +65,14 @@ def handoff_case(business_case, tmp_path):
         queue=queue,
     )
     case = SimpleNamespace(**values)
+    # The real dispatcher is intentionally cross-company and the CI verify job
+    # shares one PostgreSQL database across test files. Start and finish this
+    # case with no unfinished work from an earlier test that could win claim().
+    _cancel_unfinished_queue_jobs(case)
     yield case
-    # Local fixture cleanup preserves immutable evidence but leaves no eligible
-    # work behind for a later test's real cross-company dispatcher.
-    with case.psycopg.connect(ADMIN_URL) as conn:
-        for table in ("ocr_attempts", "proposal_attempts"):
-            conn.execute(
-                f"UPDATE accounting.{table} SET phase='finished',status='cancelled',"
-                "finished_at=accounting.ocr_utc_now() WHERE firm_id=%s AND status='running'",
-                (case.owner.firm_id,),
-            )
-        for table in ("ocr_jobs", "proposal_jobs"):
-            conn.execute(
-                f"UPDATE accounting.{table} SET status='cancelled',lease_token=NULL,"
-                "lease_until=NULL,worker_id=NULL,finished_at=accounting.ocr_utc_now() "
-                "WHERE firm_id=%s AND status IN ('waiting','queued','running','retry_wait')",
-                (case.owner.firm_id,),
-            )
+    # Preserve immutable evidence while leaving no eligible work for a later
+    # test's real cross-company dispatcher.
+    _cancel_unfinished_queue_jobs(case)
 
 
 def ready_event(case):

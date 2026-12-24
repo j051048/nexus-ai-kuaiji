@@ -334,15 +334,6 @@ def test_b01_employee_to_customer_signoff(client, flow):
         json={"expected_version": draft_view["version"]},
     )
     assert self_review.status_code == 403, self_review.text
-    approved = client.post(
-        f"/api/books/{flow.book}/drafts/{draft_id}/approve",
-        headers=manager,
-        json={"expected_version": draft_view["version"]},
-    )
-    assert approved.status_code == 200, approved.text
-    approved = approved.json()
-    assert approved["status"] == "approved" and approved["version"] > draft_view["version"]
-
     # ⑤b 期初冻结与绑定：正式记账只接受已冻结的期初包
     ledger_id = "ledger_" + flow.book
     policy = client.post(
@@ -474,6 +465,17 @@ def test_b01_employee_to_customer_signoff(client, flow):
     )
     assert bound.status_code == 201, bound.text
     assert bound.json()["binding"]["status"] == "active"
+
+    # 独立复核须在期初政策、科目映射与冻结绑定完成之后进行；
+    # 否则审批时的正式分录依据尚未确定，过账时必然因依据变化要求重核。
+    approved = client.post(
+        f"/api/books/{flow.book}/drafts/{draft_id}/approve",
+        headers=manager,
+        json={"expected_version": draft_view["version"]},
+    )
+    assert approved.status_code == 200, approved.text
+    approved = approved.json()
+    assert approved["status"] == "approved" and approved["version"] > draft_view["version"]
 
     # ⑥ 正式过账（追加式凭证）
     posted = client.post(

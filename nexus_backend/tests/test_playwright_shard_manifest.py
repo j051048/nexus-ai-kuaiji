@@ -9,7 +9,14 @@ def test_collect_specs_walks_nested_suites_and_inherits_file() -> None:
             {
                 "title": "file.spec.ts",
                 "file": "file.spec.ts",
-                "specs": [{"id": "a", "title": "one", "line": 3}],
+                "specs": [
+                    {
+                        "id": "a",
+                        "title": "one",
+                        "line": 3,
+                        "tests": [{"projectName": "chromium"}],
+                    }
+                ],
                 "suites": [
                     {
                         "title": "describe",
@@ -20,8 +27,14 @@ def test_collect_specs_walks_nested_suites_and_inherits_file() -> None:
         ]
     }
     assert shard_manifest.collect_specs(report) == [
-        {"id": "a", "file": "file.spec.ts", "title": "one", "line": 3},
-        {"id": "b", "file": "file.spec.ts", "title": "two", "line": 9},
+        {
+            "id": "a",
+            "file": "file.spec.ts",
+            "title": "one",
+            "line": 3,
+            "project": "chromium",
+        },
+        {"id": "b", "file": "file.spec.ts", "title": "two", "line": 9, "project": ""},
     ]
 
 

@@ -135,7 +135,14 @@ def test_real_postgres_http_workflow_with_duties_and_immediate_revocation(client
     receipt_id = receipt.json()["id"]
     assert client.get(f"/api/books/{book}/exports/{receipt_id}", headers=viewer).status_code == 403
     assert client.get(f"/api/books/{book}/exports/{receipt_id}", headers=operator).status_code == 403
-    assert client.get(f"/api/books/{book}/exports/{receipt_id}", headers=reviewer).json() == receipt.json()
+    detail_response = client.get(f"/api/books/{book}/exports/{receipt_id}", headers=reviewer)
+    assert detail_response.status_code == 200
+    detail = detail_response.json()
+    # GET 详情在持久化回执之外补充实时读侧派生字段；先逐个严格校验再全量比较。
+    assert detail.pop("read_only") is False
+    assert detail.pop("synthetic_lineage") is False
+    assert detail.pop("ledger_authority")["authority"] == "ours"
+    assert detail == receipt.json()
     reviewer_id = client.provider.identities["reviewer"].user_id
     assert client.delete(f"/api/books/{book}/members/{reviewer_id}", headers=owner).status_code == 200
     assert client.get(f"/api/books/{book}", headers=reviewer).status_code == 404
