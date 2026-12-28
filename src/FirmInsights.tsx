@@ -42,6 +42,7 @@ import {
   StandardBreakdown,
 } from './firm-insights-coverage';
 import { buildSubsidiaryCards } from './firm-insights-subsidiaries';
+import { briefingData } from './group-briefing-data';
 import { FirmCloseMatrix, type CloseMatrixRow } from './FirmCloseMatrix';
 import './firm-insights.css';
 import './firm-insights-executive.css';
@@ -197,6 +198,8 @@ const STAGE_COLORS = ['#246b4f', '#3c8568', '#68a48c', '#98c3b3', '#c1dad0', '#d
 
 import { FinanceBoard, emptyBoard, type BoardSelection } from './FinanceBoard';
 const EfficiencyWorkload = lazy(() => import('./EfficiencyWorkload'));
+const GroupBriefing = lazy(() => import('./GroupBriefing'));
+const GroupQuery = lazy(() => import('./GroupQuery'));
 
 import { lastBoard, rememberBoard, useBoardPeriod, type BoardProps } from './board-session';
 export default function ManagementBoard({
@@ -220,6 +223,10 @@ export default function ManagementBoard({
   // 外部上下文真正变化时才重新同步单位，并清除旧查询的行/账套选择。
   useEffect(() => {
     if (initialCompanyId === undefined || initialCompanyId === selection.company) return;
+    if (initialCompanyId) {
+      setView((current) => (current === 'briefing' || current === 'query' ? 'overview' : current));
+      setWallMode(false);
+    }
     setBookId('');
     setDrilldown(null);
     setSelection((current) => ({
@@ -248,9 +255,9 @@ export default function ManagementBoard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
-  const [view, setView] = useState<'overview' | 'matrix' | 'company' | 'compare' | 'timeline'>(
-    'overview',
-  );
+  const [view, setView] = useState<
+    'overview' | 'matrix' | 'company' | 'compare' | 'timeline' | 'briefing' | 'query'
+  >('overview');
   const [loaded, setLoaded] = useState('');
   const requestKey = JSON.stringify([session.scope_key, period, revision]);
   const fresh = loaded === requestKey && !loading;
@@ -360,7 +367,7 @@ export default function ManagementBoard({
         signal: controller.signal,
         force: true,
       }),
-      api<{ rows: ComparisonRow[] }>(
+      api<{ period: string; rows: ComparisonRow[] }>(
         `/firm/observability/insights/companies?period=${encodeURIComponent(period)}`,
         session,
         { signal: controller.signal, force: true },
@@ -369,18 +376,26 @@ export default function ManagementBoard({
       .then(([overviewResult, companiesResult]) => {
         if (controller.signal.aborted) return;
         setLoaded(requestKey);
-        if (overviewResult.status === 'fulfilled') {
+        if (overviewResult.status === 'fulfilled' && overviewResult.value.period === period) {
           setData(overviewResult.value);
         } else {
           setData(null);
-          setError(errorMessage(overviewResult.reason));
+          setError(
+            overviewResult.status === 'rejected'
+              ? errorMessage(overviewResult.reason)
+              : '看板数据月份不符，请刷新。',
+          );
         }
-        if (companiesResult.status === 'fulfilled') {
+        if (companiesResult.status === 'fulfilled' && companiesResult.value.period === period) {
           setCompanyRows(companiesResult.value.rows ?? []);
           setCompaniesError('');
         } else {
           setCompanyRows([]);
-          setCompaniesError(errorMessage(companiesResult.reason));
+          setCompaniesError(
+            companiesResult.status === 'rejected'
+              ? errorMessage(companiesResult.reason)
+              : '单位明细月份不符，请刷新。',
+          );
         }
       })
       .finally(() => {
@@ -390,7 +405,8 @@ export default function ManagementBoard({
   }, [period, revision, session, requestKey]);
 
   const enterWallMode = useCallback(() => {
-    setView('overview');
+    setDrilldown(null);
+    setAutoRotate(false);
     setWallSlide(0);
     setWallMode(true);
     const el = rootRef.current;
@@ -441,8 +457,9 @@ export default function ManagementBoard({
     [subsidiaryCards],
   );
 
-  // 投屏轮播总屏数：屏0全集团图表总览 + 屏1子公司健康墙与人效 + 每家已复核子公司单屏巡检
-  const wallTotalSlides = 2 + knownSubsidiaries.length;
+  // 投屏只轮播汇总，退出后才可打开单位依据。
+  const wallReady = wallMode && data && briefingData(data, companyRows).wallReady;
+  const wallTotalSlides = 2 + (wallReady ? knownSubsidiaries.length : 0);
 
   useEffect(() => {
     if (!wallMode || !autoRotate || wallTotalSlides <= 1) return undefined;
@@ -808,7 +825,7 @@ export default function ManagementBoard({
           emptyText={
             companiesError ? '子公司列表暂时读取失败，请点击下方重试' : donutConfig.emptyText
           }
-          onSelect={pieDimension === 'exceptions' ? undefined : openDrilldownById}
+          onSelect={wallMode || pieDimension === 'exceptions' ? undefined : openDrilldownById}
         />
       </div>
 
@@ -841,7 +858,7 @@ export default function ManagementBoard({
               profitCents: item.profitCents,
             }))}
             ariaLabel="各子公司本月收入支出与净结余对比柱状图"
-            onSelect={openDrilldownById}
+            onSelect={wallMode ? undefined : openDrilldownById}
             presentation={wallMode}
           />
         )}
@@ -849,101 +866,14 @@ export default function ManagementBoard({
     </section>
   ) : null;
 
-  const subsidiariesWall = (
-    <section className="firm-insights-subsidiaries" aria-label="各子公司经营健康卡片墙">
-      <div className="firm-insights-section-bar">
-        <h2>子公司经营卡片（{subsidiaryCards.length} 项）</h2>
-        <span>按法人与账套分别展示，点击查看明细</span>
-      </div>
-      {companiesError && (
-        <div className="firm-insights-error" role="alert">
-          <span>
-            子公司明细暂时无法读取（{companiesError}），以下未包含已开账明细，不代表缺报或零收入。
-          </span>
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => {
-              clearApiReadCache();
-              setRevision((value) => value + 1);
-            }}
-          >
-            重试读取
-          </button>
-        </div>
-      )}
-      {subsidiaryCards.length ? (
-        <div className="firm-insights-subsidiary-grid">
-          {subsidiaryCards.map((item) => {
-            const status = !item.known
-              ? { cls: 'pending', text: '核算中' }
-              : item.profitCents < 0
-                ? { cls: 'loss', text: '亏损预警' }
-                : { cls: 'healthy', text: '稳健盈利' };
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className="firm-insights-sub-card"
-                onClick={() => openDrilldownById(item.id)}
-              >
-                <div className="firm-insights-sub-head">
-                  <div className="firm-insights-sub-title">
-                    <strong title={item.displayLabel}>{item.companyName}</strong>
-                    {item.subLabel && (
-                      <small className="firm-insights-sub-label">{item.subLabel}</small>
-                    )}
-                  </div>
-                  <span className={`firm-insights-lamp ${status.cls}`}>{status.text}</span>
-                </div>
-                {item.known ? (
-                  <div className="firm-insights-sub-metrics">
-                    <div>
-                      <span>本月收入</span>
-                      <b>{formatCompactCny(item.revenueCents)}</b>
-                    </div>
-                    <div>
-                      <span>本月支出</span>
-                      <b>{formatCompactCny(item.expensesCents)}</b>
-                    </div>
-                    <div>
-                      <span>净结余</span>
-                      <b className={item.profitCents < 0 ? 'is-loss' : ''}>
-                        {formatCompactCny(item.profitCents)}
-                      </b>
-                    </div>
-                    <div>
-                      <span>资金余额</span>
-                      <b>{formatCompactCny(item.cashCents)}</b>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="firm-insights-sub-pending-text">
-                    未完成原因：{item.pendingReason || '等待完成票据核对与凭证复核'}
-                  </p>
-                )}
-                <div className="firm-insights-sub-foot">
-                  <span>{item.ownerName ? `分管：${item.ownerName}` : `${period} 账期`}</span>
-                  <span className="drill-cta">点击下钻明细 →</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      ) : (
-        <p className="firm-insights-empty">当前会计期间暂无已建档子公司记录。</p>
-      )}
-    </section>
-  );
-
   const wallFocusedSubsidiary =
-    wallMode && wallSlide >= 2 ? (knownSubsidiaries[wallSlide - 2] ?? null) : null;
+    wallReady && wallSlide >= 2 ? (knownSubsidiaries[wallSlide - 2] ?? null) : null;
 
   const wallSlideTitle =
     wallSlide === 0
-      ? '第 1 屏 · 集团财务汇总'
+      ? '第 1 屏 · 集团汇报'
       : wallSlide === 1
-        ? '第 2 屏 · 各单位进度与人员待办'
+        ? '第 2 屏 · 收支与结账趋势'
         : `第 ${wallSlide + 1} 屏 · ${wallFocusedSubsidiary?.companyName ?? '子公司'} 财务明细`;
 
   return (
@@ -959,7 +889,7 @@ export default function ManagementBoard({
             <div>
               <h1>{session.firm_name || '集团共享财务中心'} · 数据看板</h1>
               <span>
-                {period} 账期 · {wallSlideTitle} · 刷新于 {data?.generated_on || '实时'}
+                {period} 账期 · {wallSlideTitle} · 数据日期 {data?.generated_on || '待读取'}
               </span>
             </div>
           </div>
@@ -1013,7 +943,33 @@ export default function ManagementBoard({
       ) : (
         <>
           <header className="firm-insights-head">
-            <h1>数据看板</h1>
+            <div className="board-title-actions">
+              <h1>数据看板</h1>
+              {!selection.company && (
+                <button
+                  type="button"
+                  aria-pressed={view === 'briefing'}
+                  onClick={() => {
+                    setDrilldown(null);
+                    setView(view === 'briefing' ? 'overview' : 'briefing');
+                  }}
+                >
+                  {view === 'briefing' ? '返回工作视图' : '集团汇报'}
+                </button>
+              )}
+              {!selection.company && (
+                <button
+                  type="button"
+                  aria-pressed={view === 'query'}
+                  onClick={() => {
+                    setDrilldown(null);
+                    setView(view === 'query' ? 'overview' : 'query');
+                  }}
+                >
+                  跨单位查数
+                </button>
+              )}
+            </div>
             <div className="firm-insights-controls">
               <input
                 type="month"
@@ -1118,84 +1074,62 @@ export default function ManagementBoard({
         </div>
       ) : null}
 
+      {data && !wallMode && !selection.company && view === 'query' && (
+        <Suspense fallback={<p role="status">正在打开跨单位查数…</p>}>
+          <GroupQuery key={requestKey} session={session} period={period} />
+        </Suspense>
+      )}
+      {data && !selection.company && (wallMode || view === 'briefing') && (
+        <div hidden={wallMode && wallSlide !== 0}>
+          <Suspense fallback={<p role="status">正在读取集团汇报…</p>}>
+            <GroupBriefing
+              key={JSON.stringify([requestKey, wallMode])}
+              data={data}
+              session={session}
+              rows={companyRows}
+              unavailable={!!companiesError}
+              onInspect={wallMode ? undefined : (id) => openDrilldownById('book:' + id)}
+            />
+          </Suspense>
+        </div>
+      )}
       {wallMode && data ? (
         <>
-          {wallSlide === 0 && (
+          {wallSlide === 1 && wallReady && (
             <>
               {data.financial.known_books ? heroKpis : <p>本期暂无已复核报表</p>}
               {chartsBlock}
             </>
           )}
-          {wallSlide === 1 && (
-            <>
-              {subsidiariesWall}
-              <section className="firm-insights-grid">
-                <div className="firm-insights-card">
-                  <div className="firm-insights-card-head">
-                    <h2>共享中心人员负荷</h2>
-                    <span>当前分管账套与阻塞数</span>
-                  </div>
-                  {data.staff.length ? (
-                    <ul className="firm-insights-staff">
-                      {data.staff.map((row) => (
-                        <li key={row.user_id ?? row.name}>
-                          <div>
-                            <span>{row.name}</span>
-                            <strong>{row.books} 套</strong>
-                          </div>
-                          <div className="firm-insights-bar">
-                            <i style={{ width: `${(row.books / staffMax) * 100}%` }} />
-                          </div>
-                          <small>
-                            {row.blocked} 套阻断 · {row.overdue} 套逾期
-                          </small>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="firm-insights-empty">本期暂未分配主办会计负载。</p>
-                  )}
-                </div>
-                <div className="firm-insights-card">
-                  <div className="firm-insights-card-head">
-                    <h2>月结阶段分布</h2>
-                    <span>按资料与复核进度实时统计</span>
-                  </div>
-                  {stageTotal ? (
-                    <div className="firm-insights-stages">
-                      {data.stages.map((stage, index) => (
-                        <span key={stage.code}>
-                          <i style={{ background: palette[index % palette.length] }} />
-                          {stage.label}
-                          <strong>{stage.count}</strong>
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="firm-insights-empty">本期没有在办账套。</p>
-                  )}
-                </div>
-              </section>
-            </>
+          {wallSlide === 1 && !wallReady && (
+            <section className="firm-insights-card">
+              <h2>月结阶段分布</h2>
+              <p>报表未齐、准则不同或金额待核对时，仅列示结账进度。</p>
+              <div className="firm-insights-stages">
+                {data.stages.map((stage, index) => (
+                  <span key={stage.code}>
+                    <i style={{ background: palette[index % palette.length] }} />
+                    {stage.label}
+                    <strong>{stage.count}</strong>
+                  </span>
+                ))}
+              </div>
+            </section>
           )}
           {wallFocusedSubsidiary && (
             <section className="wall-focus-company" aria-label="大屏子公司巡检专屏">
               <div className="wall-focus-header">
                 <div>
-                  <h2>{wallFocusedSubsidiary.companyName}</h2>
+                  <h2>{wallFocusedSubsidiary.displayLabel}</h2>
                   <p>
                     {period} 已复核财务明细 ·{' '}
-                    {wallFocusedSubsidiary.profitCents < 0 ? '本期亏损预警' : '本期经营稳健盈利'}
+                    {wallFocusedSubsidiary.profitCents < 0
+                      ? '本期亏损'
+                      : wallFocusedSubsidiary.profitCents === 0
+                        ? '本期盈亏平衡'
+                        : '本期盈利'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="wall-ctrl-btn active"
-                  onClick={() => openDrilldownById(wallFocusedSubsidiary.id)}
-                >
-                  展开深度明细抽屉
-                  <ArrowUpRight size={15} />
-                </button>
               </div>
               <section className="firm-insights-hero-kpis">
                 <article className="firm-insights-hero-card">
@@ -1240,9 +1174,6 @@ export default function ManagementBoard({
                   <small>货币资金期末余额</small>
                 </article>
               </section>
-              {wallFocusedSubsidiary.bookId && (
-                <CompanyProfile session={session} bookId={wallFocusedSubsidiary.bookId} />
-              )}
             </section>
           )}
         </>
@@ -1599,7 +1530,7 @@ export default function ManagementBoard({
         <p className="firm-insights-empty">当前会计期间没有可显示的经营数据。</p>
       ) : null}
 
-      {data && drilldown && (
+      {!wallMode && data && drilldown && (
         <CompanyDrilldownDrawer
           session={session}
           companyName={drilldown.companyName}

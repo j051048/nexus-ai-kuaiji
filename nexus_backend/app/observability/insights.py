@@ -566,6 +566,8 @@ class FirmInsightsService:
         )[:12]
         amounts = {row["book_id"]: row for row in included_companies}
         close_matrix = self._book_rows(items, sources_by_book, material, draft_stats, amounts)
+        for row in close_matrix:
+            row["open_cases"] = int(cases.get(row["book_id"], 0))
         for company_id, company_name in company_names.items():
             if company_id in opened_ids:
                 continue

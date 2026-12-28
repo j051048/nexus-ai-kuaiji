@@ -19,6 +19,42 @@ from .service import AccountingService, fingerprint, now
 _UNSET_ROLE = object()
 
 
+def _sheet_ref(source):
+    """Only server-created business sources can point to an original sheet."""
+    if source["source_kind"] != "business":
+        return {}
+    from ..fsc.sheet_vouchers import ORIGIN
+
+    matched = ORIGIN.fullmatch(source["external_id"])
+    if not matched:
+        return {}
+    return {"original_sheet": {"envelope_id": matched[1], "group_index": int(matched[2])}}
+
+
+def _sheet_freeze_ready(book, archive_managed, items, result):
+    """UI hint for this receipt only. Export rechecks live access and every voucher."""
+    ids = result["approved_ids"]
+    return bool(
+        archive_managed
+        and book["permissions"]["review"]
+        and not book["permissions"]["export"]
+        and book["period_status"] == "open"
+        and result["status"] == "succeeded"
+        and result["book_id"] == book["id"]
+        and ids
+        and len(items) == len(ids) == len(set(ids))
+        and set(ids) == {item["draft_id"] for item in items}
+        and all(
+            item["template"] == "original_sheet"
+            and item["book_id"] == book["id"]
+            and item.get("original_sheet")
+            and (item.get("review_responsibility") or {}).get("mode") == "independent"
+            for item in items
+        )
+        and len({item["original_sheet"]["envelope_id"] for item in items}) == 1
+    )
+
+
 class ReviewService:
     def __init__(self, db, accounting=None):
         self.db = db
@@ -69,6 +105,7 @@ class ReviewService:
         if template not in {
             "all",
             "bank",
+            "original_sheet",
             "reimbursement",
             "procurement_expense",
             "daily_cashflow",
@@ -94,7 +131,8 @@ class ReviewService:
             cte = health_cte(scope, self.db.dialect)
             cte += """, pending AS (
                 SELECT h.*,v.name AS book_name,v.company_id,v.company_name,v.period,v.period_status,
-                    COALESCE(e.template_id,'bank') AS business_template,
+                    CASE WHEN h.source_kind='business' AND substr(h.external_id,1,13)='fsc-original:'
+                         THEN 'original_sheet' ELSE COALESCE(e.template_id,'bank') END AS business_template,
                     e.applicant_id AS applicant_id,
                     CASE WHEN h.basic_exception=1 OR v.period_status<>'open'
                       OR e.applicant_id=? THEN 'basic_exception' ELSE 'basic_clear' END AS review_risk
@@ -151,6 +189,7 @@ class ReviewService:
                     "book_name": row["book_name"],
                     "period": row["period"],
                     "template": row["business_template"],
+                    **_sheet_ref(row),
                     **self._risk_in_transaction(conn, actor, row),
                     "description": row["description"],
                     "source_date": row["source_date"],
@@ -295,7 +334,15 @@ class ReviewService:
             "company_name": book["company_name"],
             "book_name": book["name"],
             "period": book["period"],
-            "template": mapping["template_id"] if mapping else "bank",
+            "template": (
+                "original_sheet"
+                if source["source_kind"] == "business"
+                and source["external_id"].startswith("fsc-original:")
+                else mapping["template_id"]
+                if mapping
+                else "bank"
+            ),
+            **_sheet_ref(source),
             "fact_version": mapping["fact_version"] if mapping else None,
             "source_amount": value["source_amount"],
             "source_date": value["source_date"],
@@ -445,6 +492,7 @@ class ReviewService:
                             raise AccountingError(
                                 "该账套存在阻断异常：" + "；".join(current["issues"]), 409
                             )
+                    checked_originals = set()
                     for item in selected:
                         self.accounting._approve_in_transaction(
                             conn,
@@ -454,6 +502,7 @@ class ReviewService:
                             item["expected_version"],
                             item["review_responsibility"]["policy_version"],
                             request.review_reason,
+                            checked_originals=checked_originals,
                         )
                     result = {
                         "book_id": book_id,
@@ -491,10 +540,19 @@ class ReviewService:
                     if not existing:
                         self._save_receipt(conn, command_id, book_id, result)
                     results.append(result)
+        handoff = {}
         with self.db.transaction(actor=actor) as conn:
             self._preview(conn, actor, preview_id)
+            # Re-evaluate on idempotent replay; never persist a grant in the receipt.
+            if len(results) == 1 and all(item.get("original_sheet") for item in items):
+                bid = results[0]["book_id"]
+                book = self.accounting._book(conn, actor, bid, reviewer=True)
+                handoff["can_freeze"] = _sheet_freeze_ready(
+                    book, self.access.archive_managed(conn, bid), items, results[0]
+                )
         succeeded = sum(result["status"] == "succeeded" for result in results)
         return {
+            **handoff,
             "id": command_id,
             "preview_id": preview_id,
             "status": "completed"

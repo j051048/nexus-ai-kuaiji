@@ -137,7 +137,7 @@ def _table(rows, encoding, *, header_locked=False, **extra):
     }
 
 
-def parse_csv(data):
+def parse_csv(data, *, original_rows=False):
     try:
         text, encoding = data.decode("utf-8-sig"), "UTF-8"
     except UnicodeDecodeError:
@@ -159,6 +159,8 @@ def parse_csv(data):
             positions.append(first_line)
             if len(rows) > MAX_ROWS + 1 or len(row) > MAX_COLUMNS:
                 raise AccountingError("每次最多5,000条流水、64列，请拆分文件", 413)
+        if original_rows:
+            return rows, positions, [], "CSV", encoding
         return _table(rows, encoding, row_positions=positions[1:])
     except csv.Error:
         raise AccountingError("CSV引号或分隔符无效，请检查文件", 422) from None
@@ -176,7 +178,7 @@ def _xml(archive, name):
     return ET.fromstring(data)
 
 
-def parse_xlsx(data, sheet_name=None, *, list_sheets=False):
+def parse_xlsx(data, sheet_name=None, *, list_sheets=False, original_rows=False):
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             entries = archive.infolist()
@@ -258,6 +260,8 @@ def parse_xlsx(data, sheet_name=None, *, list_sheets=False):
                     r"([A-Z]{1,3})([1-9][0-9]*):([A-Z]{1,3})([1-9][0-9]*)", mc.get("ref", "")
                 )
                 if not mref:
+                    if original_rows:
+                        raise AccountingError("合并范围无效，请检查工作表", 422)
                     continue
                 c1 = c2 = 0
                 for ch in mref[1]:
@@ -274,6 +278,8 @@ def parse_xlsx(data, sheet_name=None, *, list_sheets=False):
                     ref = re.fullmatch(r"([A-Z]{1,3})([1-9][0-9]*)", cell.get("r", ""))
                     if not ref or count > 64064:
                         raise AccountingError("Excel单元格位置或数量超过限制", 413)
+                    if original_rows and ref[2] != element.get("r"):
+                        raise AccountingError("Excel单元格与原表行号不符", 422)
                     column = 0
                     for char in ref[1]:
                         column = column * 26 + ord(char) - 64
@@ -286,6 +292,8 @@ def parse_xlsx(data, sheet_name=None, *, list_sheets=False):
                         )
                     value = cell.findtext("s:v", "", NS)
                     if cell.get("t") == "s":
+                        if original_rows and not re.fullmatch("[0-9]{1,6}", value):
+                            raise AccountingError("Excel共享文本索引无效", 422)
                         value = strings[int(value)]
                     elif cell.get("t") == "inlineStr":
                         value = "".join(node.text or "" for node in cell.iterfind(".//s:t", NS))
@@ -305,6 +313,8 @@ def parse_xlsx(data, sheet_name=None, *, list_sheets=False):
             header_locked = False
             skipped_preamble = 0
             sheet_title = chosen.get("name", "Sheet1")
+            if original_rows:
+                return rows, positions, merges, sheet_title, "XLSX"
             if rows:
                 width = max(len(r) for r in rows)
                 rows = [row + [""] * (width - len(row)) for row in rows]
@@ -490,6 +500,30 @@ def validate_import_upload_original(filename, claimed_type, data):
             raise AccountingError("XLSX 声明格式与实际内容不符", 422)
         return name, XLSX
     raise AccountingError("仅支持CSV与.xlsx；旧版.xls请另存为.xlsx或CSV", 422)
+
+
+def parse_original_rows(filename, claimed_type, data):
+    """Read one bounded sheet before bank-specific header inference or any row filtering."""
+    if not data or len(data) > MAX_BYTES:
+        raise AccountingError("文件不能为空，单个文件最多10MB", 413)
+    media = (claimed_type or "").split(";", 1)[0].strip().lower()
+    name = (filename or "").lower()
+    if name.endswith(".csv") and media in CSV_CLAIMS:
+        raw = parse_csv(data, original_rows=True)
+    elif (
+        name.endswith(".xlsx")
+        and data[:2] == b"PK"
+        and media in {"", XLSX, "application/octet-stream"}
+    ):
+        raw = parse_xlsx(data, original_rows=True)
+    else:
+        raise AccountingError("请选择格式相符的 CSV 或单工作表 XLSX 原表", 422)
+    rows, positions = raw[:2]
+    if len(rows) < 2 or any(a >= b for a, b in zip(positions, positions[1:])):
+        raise AccountingError("原表缺少明细或存在重复、错序行号", 422)
+    if any(len(cell) > MAX_CELL for row in rows for cell in row):
+        raise AccountingError("单元格内容超过2,000字，请检查文件", 413)
+    return raw
 
 
 def validate_import_original(filename, claimed_type, data, sheet_name=None):

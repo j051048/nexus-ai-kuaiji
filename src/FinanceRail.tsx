@@ -83,7 +83,9 @@ export function FinanceRail({
   const matchesScope = (b: BookChoice) =>
     (!state.company || state.company === b.company_id) &&
     (!state.period || state.period === b.period);
-  const current = available.find((b) => b.id === state.book && matchesScope(b));
+  const current = available.find(
+    (b) => b.id === (books.selectedId ?? state.book) && matchesScope(b),
+  );
   // Resolve a unique book only for an explicit book-required action. An
   // aggregate view must stay aggregate, and a stale link must not be retargeted.
   const destination =

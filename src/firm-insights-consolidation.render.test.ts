@@ -66,6 +66,91 @@ const sheet: WorksheetSheet = {
 };
 
 describe('集团合并试算底稿视图', () => {
+  it('区分双方差异、单边及准则未确认，列明两边金额和待查动作', () => {
+    const pair = {
+      ...sheet.open_differences![0],
+      company_id: 'c-a',
+      counterparty_company_id: 'c-b',
+      left_company_name: '合成甲公司',
+      right_company_name: '合成乙公司',
+      kind_label: '内部应收',
+      counterpart_kind_label: '内部应付',
+      left: '10,350.00',
+      right: '10,000.00',
+      left_cents: 1035000,
+      right_cents: 1000000,
+    };
+    const oneSided = {
+      ...pair,
+      status: 'one_sided',
+      left: '0.00',
+      left_cents: 0,
+      difference: '10,000.00',
+      difference_cents: 1000000,
+      matched_cents: 0,
+      matched: '0.00',
+      kind_label: '内部成本',
+      counterpart_kind_label: '内部收入',
+      kind: 'internal_cost',
+      counterpart_kind: 'internal_revenue',
+    };
+    const html = renderToStaticMarkup(
+      createElement(ConsolidationWorksheetView, {
+        sheet: {
+          ...sheet,
+          pairs: [pair],
+          open_differences: [pair],
+          not_merged_pairs: [{ ...oneSided, reason: 'standard_unknown' }],
+          unmapped_lines: [{ reason: 'unmapped_party' }, { reason: 'direction' }],
+        },
+        error: '',
+        loading: false,
+      }),
+    );
+    for (const text of [
+      '内部往来核对',
+      '双方金额不一致',
+      '内部应收',
+      '内部应付',
+      '10,350.00',
+      '10,000.00',
+      '差额 350.00 元',
+      '仅一方有记录',
+      '准则未确认',
+      '核对入账期间',
+      '未匹配关联方 1 行',
+      '方向待核 1 行',
+      '筛选往来单位',
+      '筛选核对结果',
+    ]) {
+      expect(html).toContain(text);
+    }
+  });
+
+  it('无可比数据时不显示已核对成功，也不回显已撤权单位名称', () => {
+    const html = renderToStaticMarkup(
+      createElement(ConsolidationWorksheetView, {
+        sheet: {
+          ...sheet,
+          included_companies: sheet.included_companies.slice(0, 1),
+          pairs: [],
+          open_differences: [],
+          denied_companies: ['c-d'],
+          missing_companies: ['c-d'],
+          totals_by_standard: [],
+          totals: { ...sheet.totals, pairs: 0, matched: '0.00' },
+          not_merged_totals: undefined,
+        },
+        companyNames: { 'c-d': '已撤权的合成丁公司' },
+        error: '',
+        loading: false,
+      }),
+    );
+    expect(html).toContain('至少需要两家有权查看的单位');
+    expect(html).not.toContain('已撤权的合成丁公司');
+    expect(html).not.toContain('匹配 0.00 元');
+  });
+
   it('列出纳入与缺报法人，并固定声明非审计合并报表', () => {
     const html = renderToStaticMarkup(
       createElement(ConsolidationWorksheetView, { sheet, error: '', loading: false }),

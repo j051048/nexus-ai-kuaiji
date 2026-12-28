@@ -1,0 +1,89 @@
+.modal:has(> .role-eff-report) {
+  width: min(960px, calc(100vw - 32px));
+}
+.role-eff-report {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: clamp(14px, 2.4vw, 26px);
+  color: #213954;
+  font-size: 14px;
+}
+.role-eff-report label {
+  white-space: nowrap;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.role-eff-report select {
+  flex: 0 1 380px;
+  min-width: 0;
+  width: 100%;
+}
+.role-eff-report p {
+  margin: 0;
+  line-height: 1.6;
+}
+.role-eff-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr));
+  gap: 12px;
+}
+.role-eff-list section {
+  border: 1px solid var(--border, #dbe3ec);
+  padding: 12px;
+  border-radius: 8px;
+  min-width: 0;
+}
+.role-eff-list header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.role-eff-list dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 12px;
+  border-top: 1px solid #e3ebf3;
+  padding-top: 8px;
+}
+.role-eff-list section dl {
+  margin: 9px 0 0;
+}
+.role-eff-list dl > div {
+  display: grid;
+  justify-content: start;
+  gap: 2px;
+  margin: 0;
+  font-size: 14px;
+}
+.role-eff-list dd {
+  margin: 0;
+  text-align: left;
+  font-size: 14px;
+  color: #193853;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.role-eff-list dt,
+.role-eff-list p,
+.role-eff-list span {
+  font-size: 13px;
+  color: var(--muted, #4e647a);
+}
+.role-eff-list p {
+  padding-top: 3px;
+}
+.role-eff-list header strong {
+  font-size: 15px;
+}
+.role-eff-list section:has(.role-time-recorded) {
+  background: #f4f9ff;
+  border-color: #c3d8f1;
+}
+.role-eff-list .role-time-recorded {
+  color: #1b569e;
+  font-weight: 600;
+}

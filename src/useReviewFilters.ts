@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { ReviewWorkspaceSession } from './review-session';
+import { reviewTemplateLabels } from './review-helpers';
 
 export function readReviewFilters(search: string) {
   const query = new URLSearchParams(search);
@@ -11,11 +12,7 @@ export function readReviewFilters(search: string) {
   return {
     company: (query.get('review_company') ?? query.get('company') ?? '').slice(0, 200),
     period: /^\d{4}-(0[1-9]|1[0-2])$/.test(period) ? period : '',
-    template: ['all', 'bank', 'reimbursement', 'procurement_expense', 'daily_cashflow'].includes(
-      template,
-    )
-      ? template
-      : 'all',
+    template: Object.keys(reviewTemplateLabels).includes(template) ? template : 'all',
     risk: ['all', 'high', 'medium', 'low', 'basic_clear', 'basic_exception'].includes(risk)
       ? risk
       : 'all',

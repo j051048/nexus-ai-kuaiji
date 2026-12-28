@@ -90,6 +90,33 @@ def build_report_router(actor_dependency):
             current, book_id, period, line_code, report_run_id, offset=offset, limit=limit
         )
 
+    @router.get("/briefing")
+    def briefing(
+        book_id: str = Query(min_length=1, max_length=100),
+        company_id: str = Query(min_length=1, max_length=100),
+        period: str = Query(min_length=7, max_length=7),
+        report_id: str = Query(min_length=1, max_length=100),
+        version: int = Query(ge=1),
+        metric: str = Query(min_length=1, max_length=32),
+        group_by: str = Query(default="account", max_length=16),
+        group_key: str = Query(default="", max_length=512),
+        offset: int = Query(default=0, ge=0, le=10_000_000),
+        current=Depends(actor_dependency),
+        reports=Depends(service),
+    ):
+        return reports.briefing(
+            current,
+            company_id=company_id,
+            book_id=book_id,
+            period=period,
+            report_id=report_id,
+            version=version,
+            metric=metric,
+            group_by=group_by,
+            group_key=group_key,
+            offset=offset,
+        )
+
     @router.get("/fleet")
     def fleet_overview(
         book_id: str = Query(min_length=1, max_length=100),

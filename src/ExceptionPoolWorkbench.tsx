@@ -45,6 +45,38 @@ import { ReviewDraftPaths } from './DraftPaths';
 import { BusinessInvestigationPanel } from './BusinessInvestigationPanel';
 
 const PoolSourceDialog = lazy(() => import('./PoolSourceDialog'));
+const InspectionSheet = lazy(() =>
+  import('./OriginalSheet').then(({ InspectionSheet }) => ({ default: InspectionSheet })),
+);
+
+function SheetLink({
+  book,
+  session,
+  sheet,
+}: {
+  book: PoolBook;
+  session: Session;
+  sheet: NonNullable<PoolTrace['sheet']>;
+}) {
+  const [open, show] = useState(false);
+  return (
+    <>
+      <button type="button" className="dw-button ep-link" onClick={() => show(true)}>
+        查看原表明细
+      </button>
+      {open && (
+        <Suspense fallback={<span role="status">正在打开原表…</span>}>
+          <InspectionSheet
+            session={session}
+            book={book}
+            sheet={sheet}
+            onClose={() => show(false)}
+          />
+        </Suspense>
+      )}
+    </>
+  );
+}
 
 type InvoiceRef = { batch_id: string; line: number; duplicate: boolean };
 function CompareInvoices({
@@ -999,6 +1031,20 @@ export function ExceptionPoolPanel({
                     <li key={`${trace.trace_type}-${index}`}>
                       <strong>{trace.label}</strong> ·{' '}
                       {inspectionCaption(trace.label, poolTraceSummary(trace))}
+                      {trace.sheet && (
+                        <SheetLink
+                          key={JSON.stringify([
+                            session.scope_key,
+                            book.id,
+                            book.period,
+                            detail.id,
+                            trace.sheet,
+                          ])}
+                          session={session}
+                          book={book}
+                          sheet={trace.sheet}
+                        />
+                      )}
                       {trace.invoice_rows && (
                         <CompareInvoices
                           key={detail.id + ':' + index}

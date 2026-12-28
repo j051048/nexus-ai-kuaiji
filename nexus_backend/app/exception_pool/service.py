@@ -35,6 +35,13 @@ from .telemetry import record_metric_event
 
 logger = logging.getLogger(__name__)
 
+SHEET_INSPECTIONS = (
+    "inspection:industry:",
+    "inspection:sheetconfirm:",
+    "inspection:sheetprepare:",
+)
+RESTRICTED_INSPECTIONS = ("inspection:materials:", *SHEET_INSPECTIONS)
+
 DOCUMENT_ACTIONS_TO_METRIC = {
     "submitted": "document_submitted",
     "approved": "document_approved",
@@ -131,7 +138,7 @@ class ExceptionPoolService:
         if row["book_id"]:
             book = self.access.book(conn, actor, row["book_id"])
             if book["company_id"] != row["company_id"] or (
-                row["dedup_key"].startswith("inspection:materials:")
+                row["dedup_key"].startswith(RESTRICTED_INSPECTIONS)
                 and not book["permissions"]["edit"]
             ):
                 raise AccountingError("异常不存在或无权访问", 404)
@@ -144,7 +151,7 @@ class ExceptionPoolService:
                 row["firm_id"],
                 row["company_id"],
                 row["book_id"],
-                row["dedup_key"].startswith("inspection:materials:"),
+                row["dedup_key"].startswith(RESTRICTED_INSPECTIONS),
             )
             if scope not in allowed:
                 try:
@@ -571,6 +578,14 @@ class ExceptionPoolService:
                 trace["invoice_rows"] = matching_invoice_rows(
                     conn, item["book_id"], source["source_id"], source["source_ref"]
                 )
+            if item["dedup_key"] == source["source_id"] and item["dedup_key"].startswith(
+                SHEET_INSPECTIONS
+            ):
+                from .sheet_checks import source_sheet
+
+                sheet = source_sheet(conn, item)
+                if sheet:
+                    trace["sheet"] = sheet
             if (
                 item["dedup_key"].startswith("inspection:materials:")
                 and item["dedup_key"] == source["source_id"]

@@ -11,6 +11,12 @@ from ..writeoff.recheck import _key, proxy_hint
 from ..writeoff.service import WriteoffService
 
 
+def source_key(code, book_id, key):
+    # Hash stable source identity, not a translated label, amount or a person.
+    digest = sha256(f"{book_id}:{key}".encode()).hexdigest()
+    return f"inspection:{code}:{digest}"
+
+
 @dataclass
 class Check:
     code: str
@@ -20,11 +26,10 @@ class Check:
     checked: int = 0
     unexamined: str | None = None
     findings: dict = field(default_factory=dict)
+    verified: set[str] = field(default_factory=set)
 
     def finding(self, book_id, key, evidence, linked=None):
-        # Hash stable source identity, not a translated label, amount or a person.
-        digest = sha256(f"{book_id}:{key}".encode()).hexdigest()
-        self.findings.setdefault(f"inspection:{self.code}:{digest}", (evidence, linked))
+        self.findings.setdefault(source_key(self.code, book_id, key), (evidence, linked))
 
 
 def _bank(conn, db, book):
@@ -364,6 +369,8 @@ def _followups(conn, book):
 
 
 def collect(conn, db, book, day):
+    from .sheet_checks import sheet_checks
+
     return [
         _bank(conn, db, book),
         _invoice(conn, book),
@@ -371,4 +378,5 @@ def collect(conn, db, book, day):
         _close(conn, db, book, day),
         _tplus(conn, book),
         *_followups(conn, book),
+        *sheet_checks(conn, book, day),
     ]

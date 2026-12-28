@@ -120,7 +120,7 @@ class ImportWizardBodyLimitMiddleware:
             scope["type"] != "http"
             or scope.get("method") != "POST"
             or not re.fullmatch(
-                r"/api/books/[^/]+/import-wizard/(files|sheets|paste|previews)",
+                r"/api/(?:books/[^/]+/import-wizard/(files|sheets|paste|previews)|fsc/books/[^/]+/original-sheet)",
                 scope.get("path", ""),
             )
         ):

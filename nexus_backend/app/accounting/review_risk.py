@@ -31,6 +31,9 @@ def grade_review_risk(
 
     if reasons:
         grade = "high"
+    elif business_template == "original_sheet":
+        grade = "medium"
+        reasons.append("原表汇总，须核对分组、原行与借贷分录")
     elif business_template != "bank":
         grade = "medium"
         reasons.append("业务事项来源，需核对申请事由与原始附件")

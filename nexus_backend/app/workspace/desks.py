@@ -187,8 +187,17 @@ def live_inspections(actor, desk):
     codes, role = {
         "tax": (("invoice", "followup_invoice"), "税务会计"),
         "cashier": (("bank", "followup_bank_import"), "出纳"),
-        "accountant": (("materials", "followup_bank_intake", "followup_auto_draft"), "核算会计"),
-        "reviewer": (("close",), "财务主管"),
+        "accountant": (
+            (
+                "materials",
+                "followup_bank_intake",
+                "followup_auto_draft",
+                "industry",
+                "sheetprepare",
+            ),
+            "核算会计",
+        ),
+        "reviewer": (("close", "sheetconfirm"), "财务主管"),
         "archive": (("tplus",), "档案员"),
     }[desk]
     filters = ["p.dedup_key LIKE ?" for _ in codes]
@@ -197,6 +206,9 @@ def live_inspections(actor, desk):
         actor.firm_id,
         actor.user_id,
         "inspection:materials:%",
+        "inspection:industry:%",
+        "inspection:sheetconfirm:%",
+        "inspection:sheetprepare:%",
         *(f"inspection:{code}:%" for code in codes),
     ]
     if desk == "cashier":
@@ -218,7 +230,8 @@ def live_inspections(actor, desk):
           AND fc.status='active' JOIN companies c ON c.id=b.company_id AND c.status='active'
           WHERE p.firm_id=? AND p.merged_into IS NULL AND p.status<>'resolved'
           AND (p.assignee_id IS NULL OR p.assignee_id=?)
-          AND (p.dedup_key NOT LIKE ? OR EXISTS(SELECT 1 FROM edit_books e WHERE e.id=b.id))
+          AND ((p.dedup_key NOT LIKE ? AND p.dedup_key NOT LIKE ? AND p.dedup_key NOT LIKE ? AND p.dedup_key NOT LIKE ?)
+            OR EXISTS(SELECT 1 FROM edit_books e WHERE e.id=b.id))
           AND ("""
         + " OR ".join(filters)
         + ")"

@@ -967,6 +967,14 @@ class LegacyMigrationService:
             | self._sheet_summary(value, project, row["category"])
         )
 
+    def _dispatch_time(self, conn):
+        # The worker claims immediately eligible jobs against this database clock.
+        if self.db.is_postgres:
+            return conn.execute(
+                "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"+00:00\"')"
+            ).fetchone()[0]
+        return now()
+
     def enqueue(self, actor, book_id, project_id, phase, body):
         if phase not in {"parse", "validate"}:
             raise AccountingError("迁移任务类型无效")
@@ -1006,6 +1014,7 @@ class LegacyMigrationService:
                         raise AccountingError("部分原件尚未成功解析，请处理任务后继续", 409)
                 tasks = [(None, body.idempotency_key)]
             changed = False
+            stamp = self._dispatch_time(conn)
             for file_id, key in tasks:
                 digest = fingerprint(
                     {
@@ -1038,7 +1047,6 @@ class LegacyMigrationService:
                     ).fetchone()
                 ):
                     continue
-                stamp = now()
                 conn.execute(
                     "INSERT INTO migration_jobs(id,project_id,file_id,firm_id,company_id,phase,execution_user_id,expected_version,available_at,request_key,request_fingerprint,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (
@@ -1061,7 +1069,7 @@ class LegacyMigrationService:
             if changed:
                 conn.execute(
                     "UPDATE migration_projects SET status='processing',active_validation_id=NULL,updated_at=? WHERE id=?",
-                    (now(), project_id),
+                    (stamp, project_id),
                 )
                 self._audit(
                     conn,
@@ -1118,7 +1126,7 @@ class LegacyMigrationService:
                 if prior["request_fingerprint"] != digest:
                     raise AccountingError("重试编号已经用于不同任务", 409)
                 return self._detail(conn, actor, book_id, project_id)
-            stamp = now()
+            stamp = self._dispatch_time(conn)
             conn.execute(
                 "INSERT INTO migration_jobs(id,project_id,file_id,firm_id,company_id,phase,execution_user_id,expected_version,available_at,request_key,request_fingerprint,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (

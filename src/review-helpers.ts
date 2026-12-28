@@ -2,6 +2,7 @@ import type { ReviewPending, ReviewSelection } from './review-types';
 
 export const reviewTemplateLabels: Record<string, string> = {
   bank: '银行流水',
+  original_sheet: '原表汇总',
   reimbursement: '员工报销',
   procurement_expense: '采购 / 费用',
   daily_cashflow: '日常收支',

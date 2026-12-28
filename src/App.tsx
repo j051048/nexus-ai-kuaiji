@@ -2636,8 +2636,28 @@ function DeskShell({
   children: React.ReactNode;
 }) {
   const books = useBookChoices(session, shareBooks, visit);
+  const scope = JSON.stringify([session.scope_key, visit]);
+  const [selection, setSelection] = useState<{ scope: string; id: string }>();
+  const selectForImport = useCallback(
+    (id: string | undefined) => {
+      setSelection((old) =>
+        id === undefined ? (old?.scope === scope ? undefined : old) : { scope, id },
+      );
+    },
+    [scope],
+  );
   return (
-    <ImportBooks.Provider value={shareBooks ? books : null}>
+    <ImportBooks.Provider
+      value={
+        shareBooks
+          ? {
+              ...books,
+              selectForImport,
+              selectedId: selection?.scope === scope ? selection.id : undefined,
+            }
+          : null
+      }
+    >
       <div className={className}>{children}</div>
     </ImportBooks.Provider>
   );

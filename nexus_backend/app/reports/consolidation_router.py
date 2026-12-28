@@ -3,7 +3,7 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import Field, StrictBool, StrictInt
 
 from ..accounting.models import InputModel
 
@@ -31,9 +31,34 @@ class EliminationWrite(InputModel):
     note: str = Field(default="", max_length=500)
 
 
-class EliminationReview(BaseModel):
-    approve: bool
+class EliminationReview(InputModel):
+    approve: StrictBool
     note: str = Field(default="", max_length=500)
+
+
+class CounterpartyLink(InputModel):
+    company_id: str = Field(min_length=1, max_length=100)
+    counterparty_company_id: str = Field(min_length=1, max_length=100)
+    code: str = Field(min_length=1, max_length=64)
+
+
+class MatchedElimination(InputModel):
+    period: str = Field(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")
+    company_id: str = Field(min_length=1, max_length=100)
+    counterparty_company_id: str = Field(min_length=1, max_length=100)
+    match_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class AllocationItem(InputModel):
+    company_id: str = Field(min_length=1, max_length=100)
+    weight: StrictInt = Field(gt=0, le=10**9)
+
+
+class AllocationPreview(InputModel):
+    source_company_id: str = Field(min_length=1, max_length=100)
+    period: str = Field(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")
+    amount_cents: StrictInt = Field(gt=0, le=10**15)
+    items: list[AllocationItem] = Field(min_length=1, max_length=50)
 
 
 def _company_ids(value: str):
@@ -86,6 +111,42 @@ def build_consolidation_router(actor_dependency):
         consolidation=Depends(service),
     ):
         return consolidation.eliminations(current, period, _company_ids(company_ids))
+
+    @router.post("/map-counterparty")
+    def link(
+        payload: CounterpartyLink, current=Depends(actor_dependency), consolidation=Depends(service)
+    ):
+        return consolidation.map_counterparty(
+            current, payload.company_id, payload.counterparty_company_id, payload.code
+        )
+
+    @router.post("/allocation-preview")
+    def preview(
+        payload: AllocationPreview,
+        current=Depends(actor_dependency),
+        consolidation=Depends(service),
+    ):
+        return consolidation.allocation_preview(
+            current,
+            payload.period,
+            payload.source_company_id,
+            payload.amount_cents,
+            [(row.company_id, row.weight) for row in payload.items],
+        )
+
+    @router.post("/matched-eliminations")
+    def propose(
+        payload: MatchedElimination,
+        current=Depends(actor_dependency),
+        consolidation=Depends(service),
+    ):
+        return consolidation.propose_match(
+            current,
+            payload.period,
+            payload.company_id,
+            payload.counterparty_company_id,
+            payload.match_id,
+        )
 
     @router.post("/eliminations")
     def create_elimination(

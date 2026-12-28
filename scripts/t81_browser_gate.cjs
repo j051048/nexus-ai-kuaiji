@@ -35,7 +35,19 @@ const trial =
   process.argv[3] === '--trial'
     ? require('./t108_browser_trial.cjs')({ host, accounts, fixture, expect, baseURL, books, live })
     : null;
-const directory = path.join(host, akr ? 'akr-browser' : 't81-browser');
+const sheetMode = process.argv[3] === '--sheet';
+const industryMode = process.argv[3] === '--industry';
+const auditMode = process.argv[3] === '--audit';
+const directory = path.join(
+  host,
+  akr
+    ? 'akr-browser'
+    : sheetMode
+      ? 'sheet-browser'
+      : industryMode
+        ? 'industry-browser'
+        : 't81-browser',
+);
 fs.mkdirSync(directory, { mode: 0o700 });
 const out = path.join(directory, 'check');
 const url = (name, b, append = '') =>
@@ -150,6 +162,12 @@ const run = async (fn) => {
 };
 
 run(async ({ open, url, books, live, expect, info, out }) => {
+  if (industryMode) {
+    return require('./soe_industry_browser.cjs')({ open, url, books, live, expect, info, out });
+  }
+  if (sheetMode) {
+    return require('./soe_sheet_browser.cjs')({ open, url, books, live, expect, info, out });
+  }
   const selectDraft = async (p, ref) => {
     const item = p.locator('.draft-title').filter({ hasText: ref });
     await p.locator('.draft-title').first().waitFor();
@@ -466,6 +484,21 @@ run(async ({ open, url, books, live, expect, info, out }) => {
       expect(names.has(name)).toBe(false);
       names.add(name);
       await dl.saveAs(out + '-' + w + '-' + i + '.zip');
+      if (auditMode) {
+        const region = p.locator('.ar-main');
+        const submit = region.getByRole('button', { name: /下载迎检包/ });
+        await expect(submit).toHaveCount(0);
+        await region.getByRole('button', { name: '检查迎检资料' }).click();
+        const pack = region.getByRole('region', { name: '审计迎检资料包' });
+        await expect(pack).toContainText(b.period);
+        await expect(submit).toBeEnabled();
+        await expect.poll(() => p.evaluate(() => document.documentElement.scrollWidth)).toBe(w);
+        if (i === slots[0]) await info(p, 'audit' + w);
+        const [zip] = await Promise.all([p.waitForEvent('download'), submit.click()]);
+        expect(zip.suggestedFilename()).toContain(b.company_id);
+        expect(zip.suggestedFilename()).toContain(b.period);
+        await zip.saveAs(out + '-audit-' + w + '-' + i + '.zip');
+      }
       if (trial) {
         console.log('zip-received', w, Date.now() - initiated);
         if (i === 7) {

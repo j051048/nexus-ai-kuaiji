@@ -184,7 +184,10 @@ def _project(pool, conn, actor, book, check, at, refresh):
     ids = set()
     resolved = set()
     new = 0
+    evidence_by_key = {}
     for key, (evidence, linked) in check.findings.items():
+        if check.code in {"industry", "sheetconfirm", "sheetprepare"}:
+            evidence_by_key[key] = {"text": evidence, "id": None}
         current = prior.get(key)
         item = links.get(linked) if linked else current
         if item is not None:
@@ -196,6 +199,7 @@ def _project(pool, conn, actor, book, check, at, refresh):
                 or item["company_id"] != book["company_id"]
             ):
                 check.unexamined = "部分来源不属于当前账套，未显示其内容"
+                evidence_by_key.pop(key, None)
                 continue
             if item["status"] == "resolved":
                 if (
@@ -211,8 +215,11 @@ def _project(pool, conn, actor, book, check, at, refresh):
                         continue
                 else:
                     resolved.add(item["id"])
+                    evidence_by_key.pop(key, None)
                     continue
             ids.add(item["id"])
+            if key in evidence_by_key:
+                evidence_by_key[key]["id"] = item["id"]
         elif not refresh:
             new += 1
         elif not linked:
@@ -240,6 +247,8 @@ def _project(pool, conn, actor, book, check, at, refresh):
             )
             if created:
                 ids.add(created)
+                if key in evidence_by_key:
+                    evidence_by_key[key]["id"] = created
             else:
                 raise AccountingError("检查来源已变化，请重新核对", 409)
         else:
@@ -248,7 +257,7 @@ def _project(pool, conn, actor, book, check, at, refresh):
     # A truncated check or an unavailable dataset is never evidence of resolution.
     if (
         refresh
-        and check.code in {"materials", "bank", "close"}
+        and (check.code in {"materials", "bank", "close"} or check.verified)
         and not (
             check.code in {"bank", "materials"}
             and check.unexamined
@@ -257,6 +266,8 @@ def _project(pool, conn, actor, book, check, at, refresh):
         )
     ):
         for key, row in prior.items():
+            if check.verified and key not in check.verified:
+                continue
             if key in check.findings and not check.findings[key][1]:
                 continue
             if row["status"] == "open" and _unattended(conn, row):
@@ -269,6 +280,7 @@ def _project(pool, conn, actor, book, check, at, refresh):
         "checked": check.checked,
         "count": len(ids) + new,
         "pool_ids": sorted(ids),
+        **({"observations": list(evidence_by_key.values())} if evidence_by_key else {}),
         "resolved": len(resolved),
         "unexamined": check.unexamined,
     }
@@ -289,6 +301,7 @@ def _report(db, conn, actor, book, at, *, refresh):
         "checks": results,
         "background_state": watch["state"] if watch else "not_registered",
         "last_background_at": watch["last_background_at"] if watch else None,
+        "next_background_at": watch["next_at"] if watch and watch["state"] == "scheduled" else None,
     }
 
 

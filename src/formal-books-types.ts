@@ -67,7 +67,7 @@ export type FormalBookData =
       vouchers: FormalEntry[];
     };
 export type OriginalFile = {
-  kind: 'business' | 'bank' | 'source' | 'document';
+  kind: 'business' | 'bank' | 'source' | 'document' | 'industry_sheet';
   id: string;
   owner_id: string;
   name: string;
@@ -256,7 +256,13 @@ export function parseFormalVoucher(
           originals: list(payload.originals).map((item) => {
             const file = record(item);
             const kind = file.kind;
-            if (kind !== 'business' && kind !== 'bank' && kind !== 'source' && kind !== 'document')
+            if (
+              kind !== 'business' &&
+              kind !== 'bank' &&
+              kind !== 'source' &&
+              kind !== 'document' &&
+              kind !== 'industry_sheet'
+            )
               throw invalid();
             return {
               kind,

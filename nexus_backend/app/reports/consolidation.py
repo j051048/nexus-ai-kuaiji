@@ -249,7 +249,10 @@ def build_worksheet(*, requested, companies, standards, pairs, eliminations):
     # would silently add differently measured balances together.
     scoped_pairs = []
     not_mixed = []
+    visible = set(included)
     for pair in pairs:
+        if not {pair["company_id"], pair["counterparty_company_id"]} <= visible:
+            continue
         left = standards.get(pair["company_id"], "unclassified")
         right = standards.get(pair["counterparty_company_id"], "unclassified")
         named = {
@@ -259,14 +262,19 @@ def build_worksheet(*, requested, companies, standards, pairs, eliminations):
                 pair["counterparty_company_id"], pair["counterparty_company_id"]
             ),
         }
-        if left == right and left not in {"mixed"}:
+        unknown = "unclassified" in (left, right)
+        if left == right and left != "mixed" and not unknown:
             scoped_pairs.append({**named, "standard": left})
         else:
             not_mixed.append(
                 {
                     **named,
-                    "reason": "standard_mismatch",
-                    "label": "两家法人准则口径不同，未合并试算",
+                    "reason": "standard_unknown" if unknown else "standard_mismatch",
+                    "label": (
+                        "会计准则尚未确认，未合并试算"
+                        if unknown
+                        else "会计准则不同或存在多套准则，未合并试算"
+                    ),
                     "standards": [
                         STANDARD_LABELS.get(left, left),
                         STANDARD_LABELS.get(right, right),
@@ -414,7 +422,15 @@ class ConsolidationService:
                 "ORDER BY party_key",
                 (actor.firm_id, company_id),
             ).fetchall()
-        return {"company_id": company_id, "items": [self._party(row) for row in rows]}
+            _, denied = self._visible_companies(
+                conn, actor, dict.fromkeys(r["counterparty_company_id"] for r in rows)
+            )
+        return {
+            "company_id": company_id,
+            "items": [
+                self._party(row) for row in rows if row["counterparty_company_id"] not in denied
+            ],
+        }
 
     def _party(self, row):
         return {
@@ -428,6 +444,9 @@ class ConsolidationService:
             "updated_at": row["updated_at"],
         }
 
+    def map_counterparty(self, actor, company_id, counterparty_company_id, code):
+        return self.save_party(actor, company_id, None, None, counterparty_company_id, _code=code)
+
     def save_party(
         self,
         actor,
@@ -438,12 +457,13 @@ class ConsolidationService:
         status="active",
         *,
         now=None,
+        _code=None,
     ):
         party_key = (party_key or "").strip()
         party_name = (party_name or "").strip()
-        if not 2 <= len(party_key) <= 120:
+        if _code is None and not 2 <= len(party_key) <= 120:
             raise AccountingError("关联方标识需 2-120 字", 422)
-        if not 1 <= len(party_name) <= 120:
+        if _code is None and not 1 <= len(party_name) <= 120:
             raise AccountingError("关联方名称需 1-120 字", 422)
         if status not in {"active", "inactive"}:
             raise AccountingError("未知的启用状态", 422)
@@ -455,12 +475,25 @@ class ConsolidationService:
         ) as conn:
             self.access.company(conn, actor, company_id, manage=True)
             self.access.company(conn, actor, counterparty_company_id)
+            if _code is not None:
+                self._require_pair_access(conn, actor, [company_id, counterparty_company_id])
+                party = conn.execute(
+                    "SELECT id,name FROM company_master_entities WHERE firm_id=? AND company_id=? "
+                    "AND kind='counterparty' AND code=? AND active=1",
+                    (actor.firm_id, company_id, _code.strip()),
+                ).fetchone()
+                if not party:
+                    raise AccountingError("本方没有该编码的有效往来档案，请核对单位与编码", 404)
+                party_key, party_name = party["id"], party["name"]
             existing = conn.execute(
                 "SELECT * FROM group_related_parties "
                 "WHERE firm_id=? AND company_id=? AND party_key=?",
                 (actor.firm_id, company_id, party_key),
             ).fetchone()
             if existing:
+                self.access.company(conn, actor, existing["counterparty_company_id"])
+                if _code is not None:
+                    raise AccountingError("该档案已有对应关系，请核实原设置后再变更", 409)
                 conn.execute(
                     "UPDATE group_related_parties SET party_name=?,counterparty_company_id=?,"
                     "status=?,updated_at=? WHERE id=?",
@@ -494,9 +527,11 @@ class ConsolidationService:
 
     # ------------------------------------------------------------ eliminations
     def eliminations(self, actor, period, company_ids):
+        self._check_period(period)
         with self.db.transaction(actor=actor) as conn:
             self.access.require_manager(conn, actor)
-            rows = self._eliminations(conn, actor, period, company_ids)
+            companies, _ = self._visible_companies(conn, actor, dict.fromkeys(company_ids))
+            rows = self._eliminations(conn, actor, period, [row["company_id"] for row in companies])
         return {
             "period": period,
             "items": [self._elimination(row) for row in rows],
@@ -527,11 +562,13 @@ class ConsolidationService:
         if not company_ids:
             return []
         marks = ",".join("?" for _ in company_ids)
-        return conn.execute(
+        rows = conn.execute(
             "SELECT * FROM consolidation_eliminations WHERE firm_id=? AND period=? "
             f"AND company_id IN ({marks}) ORDER BY created_at,id",
             (actor.firm_id, period, *company_ids),
         ).fetchall()
+        visible = set(company_ids)
+        return [row for row in rows if row["counterparty_company_id"] in visible]
 
     def create_elimination(
         self,
@@ -544,10 +581,15 @@ class ConsolidationService:
         note="",
         *,
         now=None,
+        _match_id=None,
     ):
-        if kind not in KINDS:
+        from .intercompany import PREFIX, live_match
+
+        if (note or "").strip().startswith(PREFIX):
+            raise AccountingError("业务核对凭据须由服务器生成", 422)
+        if _match_id is None and kind not in KINDS:
             raise AccountingError("未知的抵消分录类型", 422)
-        if not isinstance(amount_cents, int) or isinstance(amount_cents, bool) or amount_cents <= 0:
+        if _match_id is None and (type(amount_cents) is not int or amount_cents <= 0):
             raise AccountingError("抵消金额必须是正整数分", 422)
         self._check_period(period)
         if counterparty_company_id == company_id:
@@ -560,6 +602,23 @@ class ConsolidationService:
         ) as conn:
             self.access.company(conn, actor, company_id, manage=True)
             self.access.company(conn, actor, counterparty_company_id)
+            ids = [company_id, counterparty_company_id]
+            if _match_id is not None:
+                self._require_pair_access(conn, actor, ids)
+                live = live_match(self._recheck(conn, actor, period, ids), *ids, _match_id)
+                amount_cents, kind = live["left_cents"], live["kind"]
+                note = PREFIX + _match_id
+            for existing in self._eliminations(conn, actor, period, ids):
+                if existing["status"] == "rejected":
+                    continue
+                auto = (existing["note"] or "").startswith(PREFIX)
+                if auto and note == existing["note"]:
+                    raise AccountingError("该笔业务已有抵销草稿或已核准，请刷新查看", 409)
+                if auto != (_match_id is not None) and existing["kind"] in {
+                    kind,
+                    COUNTERPARTS[kind],
+                }:
+                    raise AccountingError("该类往来已有另一方式录入的抵销，请先核查，避免重复", 409)
             row_id = uuid4().hex
             conn.execute(
                 "INSERT INTO consolidation_eliminations(id,firm_id,company_id,"
@@ -591,6 +650,10 @@ class ConsolidationService:
         return self._elimination(row)
 
     def review_elimination(self, actor, elimination_id, approve, note="", *, now=None):
+        from .intercompany import PREFIX, current_eliminations
+
+        if type(approve) is not bool:
+            raise AccountingError("请明确选择核准或退回", 422)
         if len(note or "") > 500:
             raise AccountingError("复核意见不能超过 500 字", 422)
         with self.db.transaction(actor=actor) as conn:
@@ -598,6 +661,8 @@ class ConsolidationService:
                 "SELECT * FROM consolidation_eliminations WHERE id=?", (elimination_id,)
             ).fetchone()
             if not head:
+                raise AccountingError("抵消分录不存在或无权访问", 404)
+            if head["firm_id"] != actor.firm_id:
                 raise AccountingError("抵消分录不存在或无权访问", 404)
             self.access.company(conn, actor, head["company_id"])
             company_id = head["company_id"]
@@ -616,17 +681,29 @@ class ConsolidationService:
                 raise AccountingError("该抵消分录已经复核，不能重复处理", 409)
             if row["created_by"] == actor.user_id:
                 raise AccountingError("不能复核自己录入的抵消分录", 403)
-            conn.execute(
+            if (row["note"] or "").startswith(PREFIX):
+                ids = [company_id, row["counterparty_company_id"]]
+                self._require_pair_access(conn, actor, ids)
+                if approve:
+                    live = self._recheck(conn, actor, row["period"], ids)
+                    _, stale = current_eliminations(live, [row], actor)
+                    if stale:
+                        raise AccountingError("往来依据已变化，请退回后重新核对", 409)
+            updated = conn.execute(
                 "UPDATE consolidation_eliminations SET status=?,reviewed_by=?,reviewed_at=?,"
-                "review_note=?,state_version=state_version+1 WHERE id=?",
+                "review_note=?,state_version=state_version+1 WHERE id=? AND firm_id=? AND status='pending' AND state_version=?",
                 (
                     "approved" if approve else "rejected",
                     actor.user_id,
                     stamp,
                     note or "",
                     elimination_id,
+                    actor.firm_id,
+                    row["state_version"],
                 ),
             )
+            if updated.rowcount != 1:
+                raise AccountingError("抵销草稿已经变更，请刷新后核对", 409)
             self._audit(
                 conn,
                 actor,
@@ -640,8 +717,70 @@ class ConsolidationService:
         return self._elimination(row)
 
     # ---------------------------------------------------------------- worksheet
+    def _require_pair_access(self, conn, actor, ids):
+        self.access.require_manager(conn, actor)
+        for cid in ids:
+            self.access.company(conn, actor, cid, manage=True)
+
+    def propose_match(self, actor, period, company_id, counterparty_company_id, match_id):
+        if not match_id:
+            raise AccountingError("请选择已对平的业务", 422)
+        return self.create_elimination(
+            actor, company_id, counterparty_company_id, period, None, None, _match_id=match_id
+        )
+
+    def allocation_preview(self, actor, period, source_id, amount_cents, weights):
+        from .intercompany import allocate
+
+        self._check_period(period)
+        result = allocate(amount_cents, weights)
+        with self.db.transaction(actor=actor) as conn:
+            self._require_pair_access(conn, actor, {source_id, *(cid for cid, _ in weights)})
+        return {**result, "period": period, "source_company_id": source_id}
+
+    def _recheck(self, conn, actor, period, ids):
+        from .intercompany import reconcile
+
+        standards, lines, _ = self._scope_lines(conn, actor, period, ids)
+        return reconcile(lines, period, standards)
+
+    def _scope_lines(self, conn, actor, period, ids):
+        marks = ",".join("?" for _ in ids)
+        policies = conn.execute(
+            "SELECT id,company_id,ledger_id,standard_kind,approved_by FROM accounting_policies "
+            f"WHERE firm_id=? AND company_id IN ({marks}) AND status='active' "
+            "AND effective_from<=? AND (effective_to IS NULL OR effective_to>=?)",
+            (actor.firm_id, *ids, period, period),
+        ).fetchall()
+        standards = standards_by_company([dict(r) for r in policies])
+        active = {}
+        for policy in policies:
+            if policy["approved_by"]:
+                active.setdefault(policy["ledger_id"], []).append(policy["id"])
+        parties = self._party_index(conn, actor, ids)
+        lines = self._internal_lines(conn, actor, period, ids, parties)
+        for row in lines:
+            approved = active.get(row["ledger_id"], [])
+            row["policy"] = approved[0] if len(approved) == 1 else None
+        return standards, lines, parties
+
+    def _visible_companies(self, conn, actor, company_ids):
+        companies = []
+        denied = []
+        for company_id in company_ids:
+            try:
+                row = self.access.company(conn, actor, company_id)
+            except AccountingError as error:
+                if error.status not in {403, 404}:
+                    raise
+                denied.append(company_id)
+                continue
+            companies.append({"company_id": company_id, "name": row["name"]})
+        return companies, denied
+
     def worksheet(self, actor, period, company_ids):
         """Read-only: never opens a write transaction and never touches a ledger."""
+        from .intercompany import reconcile, current_eliminations
 
         self._check_period(period)
         company_ids = [cid for cid in dict.fromkeys(company_ids or []) if cid]
@@ -649,26 +788,11 @@ class ConsolidationService:
             raise AccountingError("请至少选择一家法人", 422)
         with self.db.transaction(actor=actor) as conn:
             self.access.require_manager(conn, actor)
-            companies = []
-            denied = []
-            for company_id in company_ids:
-                try:
-                    row = self.access.company(conn, actor, company_id)
-                except AccountingError:
-                    # A company the reader cannot see is reported as missing from
-                    # the consolidation scope; it is never silently dropped.
-                    denied.append(company_id)
-                    continue
-                companies.append({"company_id": company_id, "name": row["name"]})
+            companies, denied = self._visible_companies(conn, actor, company_ids)
             if not companies:
                 raise AccountingError("所选法人中没有可访问的账套范围", 404)
             visible_ids = [row["company_id"] for row in companies]
             marks = ",".join("?" for _ in visible_ids)
-            policy_rows = conn.execute(
-                "SELECT company_id,standard_kind FROM accounting_policies "
-                f"WHERE firm_id=? AND company_id IN ({marks}) AND status='active'",
-                (actor.firm_id, *visible_ids),
-            ).fetchall()
             book_rows = conn.execute(
                 "SELECT id,company_id FROM books "
                 f"WHERE firm_id=? AND period=? AND company_id IN ({marks})",
@@ -681,12 +805,13 @@ class ConsolidationService:
                 "AND rr.status IN ('reviewed','published')",
                 (actor.firm_id, period, *visible_ids),
             ).fetchall()
-            standards = standards_by_company([dict(row) for row in policy_rows])
-            parties = self._party_index(conn, actor, visible_ids)
-            rows = self._internal_lines(conn, actor, period, visible_ids, parties)
+            standards, lines, parties = self._scope_lines(conn, actor, period, visible_ids)
+            matches = reconcile(lines, period, standards)
+            rows = [line for line in lines if line["period"] == period]
             eliminations = [
                 dict(row) for row in self._eliminations(conn, actor, period, visible_ids)
             ]
+            eliminations, stale = current_eliminations(matches, eliminations, actor)
         books_by_company: dict[str, set[str]] = {}
         for row in book_rows:
             books_by_company.setdefault(row["company_id"], set()).add(row["id"])
@@ -760,6 +885,13 @@ class ConsolidationService:
                 reporting_label=reporting_label,
             )
         sheet["period"] = period
+        sheet["reconciliation"] = matches
+        sheet["stale_eliminations"] = stale
+        sheet["party_links"] = [
+            {k: r[k] for k in ("company_id", "counterparty_company_id", "party_key", "party_code")}
+            for r in parties.values()
+            if r["party_code"] and r["counterparty_company_id"] in visible_ids
+        ]
         sheet["denied_companies"] = denied
         sheet["scope_summary"] = {
             "requested_companies": len(company_ids),
@@ -790,36 +922,73 @@ class ConsolidationService:
     def _party_index(self, conn, actor, company_ids):
         marks = ",".join("?" for _ in company_ids)
         rows = conn.execute(
-            "SELECT company_id,party_key,counterparty_company_id FROM group_related_parties "
-            f"WHERE firm_id=? AND status='active' AND company_id IN ({marks})",
+            "SELECT g.company_id,g.party_key,g.counterparty_company_id,g.id,g.updated_at,"
+            "e.version AS party_version,e.code AS party_code FROM group_related_parties g "
+            "LEFT JOIN company_master_entities e ON e.firm_id=g.firm_id AND e.company_id=g.company_id "
+            "AND e.id=g.party_key AND e.kind='counterparty' "
+            "WHERE (e.id IS NULL OR e.active=1) AND g.firm_id=? AND g.status='active' "
+            f"AND g.company_id IN ({marks}) ORDER BY g.company_id,g.party_key",
             (actor.firm_id, *company_ids),
         ).fetchall()
-        return {
-            (row["company_id"], row["party_key"]): row["counterparty_company_id"] for row in rows
-        }
+        return {(row["company_id"], row["party_key"]): row for row in rows}
 
     def _internal_lines(self, conn, actor, period, company_ids, parties):
+        from .intercompany import months, reference
+
         marks = ",".join("?" for _ in company_ids)
         rows = conn.execute(
-            "SELECT v.company_id,v.book_id,v.period,l.code_snapshot AS code,"
+            "SELECT v.company_id,v.book_id,v.ledger_id,v.period,l.code_snapshot AS code,"
+            "v.voucher_type,v.voucher_no,l.id AS line_id,l.source_ref,s.external_id,s.evidence_ref,"
+            "(v.reversal_of IS NOT NULL OR EXISTS(SELECT 1 FROM vouchers rv WHERE "
+            "rv.reversal_of=v.id AND rv.firm_id=v.firm_id AND rv.company_id=v.company_id)) AS reversed,"
             "l.debit_cents,l.credit_cents,l.aux_json "
             "FROM vouchers v JOIN voucher_lines l ON l.voucher_id=v.id "
-            f"WHERE v.firm_id=? AND v.period=? AND v.company_id IN ({marks})",
-            (actor.firm_id, period, *company_ids),
+            "LEFT JOIN sources s ON v.source_kind='draft' AND l.source_ref=s.id AND s.book_id=v.book_id "
+            f"WHERE v.firm_id=? AND v.period IN (?,?,?) AND v.company_id IN ({marks}) "
+            "AND (v.period=? OR CAST(l.aux_json AS TEXT) LIKE ? OR CAST(l.aux_json AS TEXT) LIKE ?)",
+            (
+                actor.firm_id,
+                *months(period),
+                *company_ids,
+                period,
+                "%counterparty%",
+                "%related_party_key%",
+            ),
         ).fetchall()
+        readable = self.access.readable_books(conn, actor, sorted({row["book_id"] for row in rows}))
+        visible = set(company_ids)
         result = []
         for row in rows:
+            if row["book_id"] not in readable:
+                continue
             data = _json(row["aux_json"], {})
-            key = str(data.get("related_party_key") or "").strip()
+            # Posted auxiliary data uses the counterparty master ID. Accept it
+            # only through the same active map; never infer a link by name.
+            key = data.get("related_party_key", data.get("counterparty"))
+            key = key.strip() if isinstance(key, str) else ""
+            mapping = parties.get((row["company_id"], key))
+            counterparty = mapping["counterparty_company_id"] if mapping else ""
+            if counterparty and counterparty not in visible:
+                continue
             result.append(
                 {
                     "company_id": row["company_id"],
                     "book_id": row["book_id"],
+                    "ledger_id": row["ledger_id"],
+                    "line_id": row["line_id"],
+                    "voucher_no": f"{row['voucher_type']}-{row['voucher_no']:04d}",
+                    "reference": reference(
+                        row["source_ref"], row["external_id"], row["evidence_ref"]
+                    ),
+                    "reversed": bool(row["reversed"]),
+                    "mapping": [mapping["id"], str(mapping["updated_at"]), mapping["party_version"]]
+                    if mapping
+                    else None,
                     "period": row["period"],
                     "code": row["code"],
                     "debit_cents": int(row["debit_cents"]),
                     "credit_cents": int(row["credit_cents"]),
-                    "counterparty_company_id": parties.get((row["company_id"], key), ""),
+                    "counterparty_company_id": counterparty,
                 }
             )
         return result

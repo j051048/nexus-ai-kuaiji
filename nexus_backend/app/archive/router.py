@@ -57,6 +57,38 @@ def build_archive_router(actor_dependency):
     ):
         return archive.detail(actor, book_id, archive_id, category=category, state=state, q=q)
 
+    def inspection(request: Request, archive=Depends(service)):
+        from .audit_pack import AuditPack
+
+        return AuditPack(archive, request.app.state.attachment_store)
+
+    @router.get("/{archive_id}/audit-pack")
+    def inspection_preview(
+        book_id: str,
+        archive_id: str,
+        actor=Depends(actor_dependency),
+        packet=Depends(inspection),
+    ):
+        return packet.preview(actor, book_id, archive_id)
+
+    @router.get("/{archive_id}/audit-pack/download")
+    def inspection_download(
+        book_id: str,
+        archive_id: str,
+        fingerprint: str = Query(pattern=r"^[0-9a-f]{64}$"),
+        actor=Depends(actor_dependency),
+        packet=Depends(inspection),
+    ):
+        return Response(
+            packet.download(actor, book_id, archive_id, fingerprint),
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": 'attachment; filename="audit-pack.zip"',
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, no-store",
+            },
+        )
+
     @router.get("/{archive_id}/download")
     def archive_download(
         book_id: str,

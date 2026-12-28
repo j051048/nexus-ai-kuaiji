@@ -90,7 +90,22 @@
   gap: 4px;
   max-width: 16em;
 }
+.book-checks .check-origin {
+  background: transparent;
+  border: 0;
+  color: var(--brand-hover);
+  min-height: 32px;
+  text-align: left;
+  padding: 4px 0;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
 @media (max-width: 860px) {
+  .book-checks .check-origin {
+    min-height: 44px;
+  }
   .book-checks > ul > li {
     grid-template-columns: 1fr auto;
   }

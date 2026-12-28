@@ -27,6 +27,10 @@ def test_insights_returns_six_step_close_matrix_and_preserves_unopened_companies
         assert response.status_code == 200, response.text
         body = response.json()
         matrix = body["close_matrix"]
+        assert (
+            sum(item["open_cases"] for item in matrix if item["book_id"])
+            == body["kpis"]["exceptions"]
+        )
         assert len(matrix) >= 2
 
         by_company = {row["company_id"]: row for row in matrix}
@@ -39,7 +43,14 @@ def test_insights_returns_six_step_close_matrix_and_preserves_unopened_companies
         assert missing_row["steps"]["close"]["status"] == "missing"
 
         opened_row = next(row for row in matrix if row["book_id"] == book["id"])
-        assert set(opened_row["steps"]) == {"book", "sources", "materials", "review", "report", "close"}
+        assert set(opened_row["steps"]) == {
+            "book",
+            "sources",
+            "materials",
+            "review",
+            "report",
+            "close",
+        }
         assert opened_row["steps"]["book"]["status"] == "done"
 
         # 没有任何账套的未来月份依然完整列出全部纳管公司
@@ -92,4 +103,7 @@ def test_operations_portfolio_aggregates_and_audits_ai_switch_toggle(tmp_path):
             row for row in refreshed["companies"] if row["company_id"] == target["company_id"]
         )
         assert updated["ai_enabled"] is next_enabled
-        assert refreshed["summary"]["ai_enabled_count"] + refreshed["summary"]["ai_paused_count"] == refreshed["summary"]["total_companies"]
+        assert (
+            refreshed["summary"]["ai_enabled_count"] + refreshed["summary"]["ai_paused_count"]
+            == refreshed["summary"]["total_companies"]
+        )

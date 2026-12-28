@@ -227,6 +227,7 @@ export type PoolTrace = {
   event_created_at?: string | null;
   source_ref?: string;
   invoice_rows?: { batch_id: string; line: number; duplicate: boolean }[];
+  sheet?: { recipe: string; id: string; fingerprint: string };
   detail?: string;
   document?: PoolTraceDocument;
 };

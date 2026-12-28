@@ -6,7 +6,10 @@ export interface ReviewSelection {
   draft_id: string;
   expected_version: number;
 }
-export interface ReviewPending extends ReviewSelection {
+interface OriginalSheetSource {
+  original_sheet?: { envelope_id: string; group_index: number };
+}
+export interface ReviewPending extends ReviewSelection, OriginalSheetSource {
   company_id: string;
   company_name: string;
   book_name: string;
@@ -27,7 +30,7 @@ export interface ReviewList {
   pagination: Pagination;
   risk_scope: string;
 }
-export interface ReviewSnapshot extends ReviewSelection {
+export interface ReviewSnapshot extends ReviewSelection, OriginalSheetSource {
   posting_preview?: import('./review-policy').FormalPosting | null;
   review_responsibility?: ReviewResponsibilityData;
   company_id: string;
@@ -53,6 +56,7 @@ export interface ReviewPreview {
   blocked_count: number;
 }
 export interface ReviewReceipt {
+  can_freeze?: boolean;
   id: string;
   preview_id: string;
   status: 'completed' | 'partial' | 'failed';

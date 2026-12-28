@@ -8,6 +8,7 @@ export type ComparisonRow = SubsidiaryComparisonRow & {
   equity_cents: number;
   previous_known: boolean;
   comparison_reason?: string;
+  report_id?: string | null;
   report_version?: number | null;
   previous_version?: number | null;
   receivables_cents: number;

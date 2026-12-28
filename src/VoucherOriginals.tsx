@@ -10,6 +10,9 @@ export function originalPath(book: string, file: OriginalFile) {
     return encodeURIComponent(part);
   });
   switch (file.kind) {
+    case 'industry_sheet':
+      if (!/^[0-9a-f]{32}$/.test(id)) throw new Error('原表编号有误，请刷新后查看');
+      return '/fsc/books/' + b + '/original-sheet/' + id + '/file';
     case 'bank':
       return '/books/' + b + '/import-wizard/files/' + id;
     case 'business':
@@ -20,7 +23,13 @@ export function originalPath(book: string, file: OriginalFile) {
       return '/books/' + b + '/documents/' + owner + '/attachments/' + id + '/content';
   }
 }
-const names = { business: '业务附件', bank: '银行文件', source: '来源附件', document: '单据附件' };
+const names = {
+  business: '业务附件',
+  bank: '银行文件',
+  source: '来源附件',
+  document: '单据附件',
+  industry_sheet: '行业原表',
+};
 
 export function VoucherOriginals({ session, detail }: { session: Session; detail: FormalVoucher }) {
   const active = useRef<AbortController>();

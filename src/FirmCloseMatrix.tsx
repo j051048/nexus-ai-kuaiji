@@ -13,6 +13,7 @@ export interface CloseMatrixStep {
 export interface CloseMatrixRow {
   row_key: string;
   review_pending?: number;
+  open_cases?: number;
   materials_pending?: number;
   has_risk?: boolean;
   has_report?: boolean;

@@ -29,6 +29,10 @@ const render = (overrides: Record<string, unknown> = {}) =>
   );
 
 describe('workspace context bar', () => {
+  it('does not assert that an unverified or undated book is unlocked', () => {
+    expect(render({ period: '' })).not.toContain('未锁期');
+    expect(render()).toContain('锁期核对中');
+  });
   it('shows firm, working unit, identity and period', () => {
     const html = render();
     expect(html).toContain('虚构示例事务所');

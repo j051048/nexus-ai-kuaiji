@@ -16,6 +16,7 @@ type Check = {
   summary_only?: boolean;
   resolved: number;
   pool_ids: string[];
+  observations?: { id: string | null; text: string }[];
   unexamined: string | null;
 };
 export function CheckStatus({
@@ -46,6 +47,7 @@ type Inspection = {
   period: string;
   checked_at: string;
   last_background_at: string | null;
+  next_background_at?: string | null;
   background_state: keyof typeof scheduling;
   checks: Check[];
 };
@@ -137,6 +139,9 @@ export function BookChecks({
           {data?.last_background_at && (
             <small>上次后台检查 {poolTimeText(data.last_background_at)}</small>
           )}
+          {data?.next_background_at && (
+            <small>计划下次检查 {poolTimeText(data.next_background_at)}</small>
+          )}
         </div>
         {canEdit ? (
           <button className="dw-button" disabled={busy} onClick={() => void inspect()}>
@@ -161,11 +166,22 @@ export function BookChecks({
               <CheckStatus {...check} />
               <span>
                 {check.owner_role} · {check.next_action}
+                {check.observations?.map(({ text, id }) => (
+                  <small key={text}>
+                    {id && check.pool_ids.includes(id) ? (
+                      <button type="button" className="check-origin" onClick={() => open(id)}>
+                        查看{text}
+                      </button>
+                    ) : (
+                      text
+                    )}
+                  </small>
+                ))}
                 {check.unexamined && <small>{check.unexamined}</small>}
                 {check.resolved > 0 && <small>已有处理记录 {check.resolved} 项</small>}
               </span>
               <div className="check-links">
-                {check.pool_ids.length > 0 && (
+                {!check.observations && check.pool_ids.length > 0 && (
                   <button
                     type="button"
                     className="dw-button"
@@ -174,7 +190,7 @@ export function BookChecks({
                     查看{check.label}
                   </button>
                 )}
-                {check.pool_ids.length > 1 && (
+                {!check.observations && check.pool_ids.length > 1 && (
                   <label>
                     其他事项{' '}
                     <select

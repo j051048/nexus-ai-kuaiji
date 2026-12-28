@@ -206,7 +206,7 @@ class ReportService:
             for row in conn.execute(sql, params)
         }, closing_vouchers
 
-    def _cash_source(self, conn, book):
+    def _cash_source(self, conn, book, *, include_aux=False):
         closing_vouchers = [
             row[0]
             for row in conn.execute(
@@ -215,8 +215,9 @@ class ReportService:
                 (book["id"],),
             )
         ]
+        auxiliary = "l.aux_json," if include_aux else ""
         sql = (
-            "SELECT v.id AS voucher_id,v.voucher_type,v.voucher_no,v.voucher_date,v.description,l.code_snapshot,l.name_snapshot,l.account_id,l.debit_cents,"
+            f"SELECT {auxiliary}v.id AS voucher_id,v.voucher_type,v.voucher_no,v.voucher_date,v.description,l.code_snapshot,l.name_snapshot,l.account_id,l.debit_cents,"
             "l.credit_cents,l.line_no FROM voucher_lines l JOIN vouchers v ON v.id=l.voucher_id "
             "WHERE v.book_id=? AND v.voucher_date LIKE ? "
         )
@@ -872,6 +873,156 @@ class ReportService:
                 report["ledger_authority"] = ledger_authority
                 reports.append(report)
             return reports
+
+    def briefing(
+        self,
+        actor,
+        *,
+        company_id,
+        book_id,
+        period,
+        report_id,
+        version,
+        metric,
+        offset=0,
+        group_by="account",
+        group_key="",
+    ):
+        """Trace one reviewed amount only. Vouchers and originals keep their own authorization."""
+        signs = {
+            "cash_closing_cents": {"cash": 1},
+            "revenue_cents": {"income": -1},
+            "expenses_cents": {"expense": 1},
+            "profit_cents": {"income": -1, "expense": -1},
+        }
+        if metric not in signs:
+            raise AccountingError("请选择集团汇报中的金额", 422)
+        if group_by not in ("account", "project", "original"):
+            raise AccountingError("请选择按科目、项目或原表分组查看", 422)
+        with self.db.transaction(actor=actor) as conn:
+            self.accounting.access.require_manager(conn, actor)
+            book, _ = self._book(conn, actor, book_id)
+            if book["company_id"] != company_id or book["period"] != period:
+                raise AccountingError("单位或期间已变化，请刷新集团汇报", 409)
+            latest = conn.execute(
+                "SELECT id,version FROM report_runs WHERE book_id=? AND period=? "
+                "AND status IN ('reviewed','published') ORDER BY version DESC LIMIT 1",
+                (book_id, period),
+            ).fetchone()
+            if not latest or latest["id"] != report_id or latest["version"] != version:
+                raise AccountingError("已复核报表版本已变化，请刷新集团汇报", 409)
+            report = self._current_in_transaction(conn, actor, report_id)
+            if self.effective_mode(report)[0] != "formal" or self._lineage_reasons(conn, book):
+                raise AccountingError("仅支持正式核算口径的已复核报表", 409)
+            content = json.loads(report["content_json"])
+            cash = content["cash_flow"]
+            profit = content["profit_statement"]
+            opening = 0
+            if metric == "cash_closing_cents":
+                opening = cash["opening_cash_cents"]
+                expected = cash["closing_cash_cents"]
+                accounts = {
+                    item["account_id"]: "cash"
+                    for item in content["balance_sheet"]["items"]
+                    if item["code"].startswith(("1001", "1002"))
+                }
+            else:
+                expected = profit["expense_cents" if metric == "expenses_cents" else metric]
+                accounts = {item["account_id"]: item["section"] for item in profit["items"]}
+            # This source excludes posted closing transfers just like report activity.
+            # Reconcile the complete population before exposing any page.
+            total, count, lines = opening, 0, []
+            by_project = group_by == "project"
+            if group_by == "original":
+                from ..fsc.imports import FscImportService
+                from ..fsc.sheet_vouchers import original_groups
+
+                originals = original_groups(conn, actor, book, FscImportService(self.db))
+            groups = {}
+            for voucher in self._cash_source(conn, book, include_aux=by_project).values():
+                for line in voucher:
+                    sign = signs[metric].get(accounts.get(line["account_id"]))
+                    if not sign:
+                        continue
+                    contribution = sign * (line["debit_cents"] - line["credit_cents"])
+                    total += contribution
+                    # Only the actual posted auxiliary dimension is authoritative.
+                    # Text in descriptions or import rows does not imply an accounting project.
+                    if by_project:
+                        try:
+                            aux = json.loads(line["aux_json"] or "{}")
+                            project = aux.get("project")
+                            if project is not None and not isinstance(project, str):
+                                raise ValueError
+                        except (AttributeError, TypeError, ValueError) as exc:
+                            raise AccountingError("项目记录格式不正确，请核对原凭证", 409) from exc
+                        key = "project:" + project if project and project.strip() else "none"
+                        label = project if key != "none" else "未列项目"
+                    elif group_by == "original":
+                        key, label = originals.get(line["voucher_id"], ("none", "其他制单来源"))
+                    else:
+                        key = "account:" + line["account_id"]
+                        label = f"{line['code_snapshot']} {line['name_snapshot']}"
+                    group = groups.setdefault(
+                        key, dict(key=key, label=label, count=0, amount_cents=0)
+                    )
+                    group["count"] += 1
+                    group["amount_cents"] += contribution
+                    if group_key and key != group_key:
+                        continue
+                    if offset <= count < offset + 30:
+                        lines.append(
+                            {
+                                **{
+                                    k: line[k]
+                                    for k in (
+                                        "voucher_id",
+                                        "voucher_type",
+                                        "voucher_no",
+                                        "voucher_date",
+                                        "line_no",
+                                        "description",
+                                        "code_snapshot",
+                                        "name_snapshot",
+                                    )
+                                },
+                                "amount_cents": contribution,
+                                "group_key": key,
+                            }
+                        )
+                    count += 1
+            if total != expected:
+                raise AccountingError("明细与已复核报表金额不符，请重新核对", 409)
+            if group_key and group_key not in groups:
+                raise AccountingError("分组已变化，请重新查看明细", 409)
+            if by_project and groups.keys() - {"none"}:
+                for ref in conn.execute(
+                    "SELECT id, code, name FROM company_master_entities "
+                    "WHERE firm_id=? AND company_id=? AND kind='project'",
+                    (actor.firm_id, company_id),
+                ):
+                    item = groups.get("project:" + ref["id"])
+                    if item:
+                        item["label"] = f"{ref['code']} {ref['name']}"
+            return dict(
+                company_id=company_id,
+                book_id=book_id,
+                period=period,
+                report_id=report_id,
+                version=version,
+                metric=metric,
+                opening_cents=opening,
+                total_cents=total,
+                group_by=group_by,
+                can_group_original=bool(
+                    book["permissions"]["edit"] or book["permissions"]["review"]
+                ),
+                group_key=group_key,
+                groups=sorted(groups.values(), key=lambda r: (-abs(r["amount_cents"]), r["key"])),
+                offset=offset,
+                count=count,
+                lines=lines,
+            )
 
     def _can_export(self, conn, actor, book_id):
         try:

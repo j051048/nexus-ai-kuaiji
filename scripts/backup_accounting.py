@@ -395,7 +395,7 @@ def _validate_references(item):
     references = item.get("references")
     if not isinstance(references, list) or not references:
         raise ValueError("原件清单缺少完整引用")
-    allowed = {table for table, _, _ in ORIGINAL_TABLES}
+    allowed = {table for table, _, _ in ORIGINAL_TABLES} | {"fsc_import_envelopes"}
     for reference in references:
         if not isinstance(reference, dict) or reference.get("table") not in allowed:
             raise ValueError("原件引用表不合法")
@@ -667,6 +667,46 @@ def original_rows(conn, dialect):
             rows = _collect_originals(conn, table, predicate, scope_columns)
             for item in rows:
                 _merge_original(originals, item)
+    # The original sheet's immutable file key lives in the registration event.
+    # Read it from the same snapshot as all other attachment references.
+    is_pg = dialect == "postgres"
+    available = (
+        conn.execute("SELECT to_regclass('accounting.fsc_import_envelope_events')").fetchone()[0]
+        if is_pg
+        else "fsc_import_envelope_events" in tables
+    )
+    if available:
+        prefix = "accounting." if is_pg else ""
+        for eid, bid, firm, company, creator, digest, size, detail in conn.execute(
+            f"SELECT e.id,e.book_id,e.firm_id,e.company_id,e.created_by,e.sha256,e.size_bytes,v.detail_json "
+            f"FROM {prefix}fsc_import_envelopes e JOIN {prefix}fsc_import_envelope_events v "
+            "ON e.id=v.envelope_id AND e.created_by=v.actor_id "
+            "WHERE e.source_system='industry_original' AND v.event='sheet.original'"
+        ):
+            key = (json.loads(detail) if isinstance(detail, str) else detail)["storage_key"]
+            table = "fsc_import_envelopes"
+            if table not in present:
+                present.append(table)
+            scope = {"firm_id": firm, "company_id": company}
+            reference = {
+                "table": table,
+                "row_id": eid,
+                "scope": scope,
+                "links": {"book_id": bid},
+                "created_by": creator,
+            }
+            _merge_original(
+                originals,
+                {
+                    "storage_key": key,
+                    "tables": [table],
+                    "scope": scope,
+                    "sha256": digest,
+                    "size_bytes": size,
+                    "references": [reference],
+                    "object_version": None,
+                },
+            )
     for item in originals.values():
         _validate_references(item)
         _validate_consumed_targets(conn, dialect, item)

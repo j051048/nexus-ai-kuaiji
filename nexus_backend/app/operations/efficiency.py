@@ -475,11 +475,15 @@ class EfficiencyService:
                             "draft_count": sum(book["draft_count"] for book in entries),
                         }
                     )
+            extras = {}
             if with_workload and items:
                 from .efficiency_workload import enrich_workload
+                from .role_measurement import role_measurement
 
                 enrich_workload(conn, actor, period, items)
+                extras["role_measurement"] = role_measurement(conn, actor.firm_id, items)
             return {
+                **extras,
                 "items": items,
                 "pagination": {
                     "total": total,

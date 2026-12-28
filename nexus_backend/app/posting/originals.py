@@ -18,11 +18,21 @@ def linked_originals(conn, actor, book, voucher):
     if voucher["source_kind"] == "draft":
         # Free-text references in manual journals must never authorize retrieval.
         draft = conn.execute(
-            "SELECT d.source_id FROM drafts d JOIN sources s ON s.id=d.source_id AND s.book_id=d.book_id WHERE d.book_id=? AND d.id=?",
+            "SELECT d.source_id,s.book_id,s.external_id,s.source_kind,s.fingerprint "
+            "FROM drafts d JOIN sources s ON s.id=d.source_id AND s.book_id=d.book_id "
+            "WHERE d.book_id=? AND d.id=?",
             (book["id"], voucher["source_id"]),
         ).fetchone()
         if draft:
             source = draft["source_id"]
+            rights = book["permissions"]
+            if draft["source_kind"] == "business" and (rights["edit"] or rights["review"]):
+                from ..fsc.sheet_vouchers import verify_source
+
+                # Bind to the issuing event and stored original, not a user-entered reference.
+                sheet = verify_source(conn, draft, voucher["source_id"])
+                if sheet:
+                    add("industry_sheet", sheet, source)
             for row in conn.execute(
                 "SELECT a.id,a.filename,a.event_id FROM business_mappings m "
                 "JOIN business_events e ON e.id=m.event_id AND e.status='handed_off' "

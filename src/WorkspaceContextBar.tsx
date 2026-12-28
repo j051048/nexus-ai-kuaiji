@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
+import { ImportBooks } from './useBookChoices';
 import { api } from './api';
 import { confirmLeaveIfDirty, registerUnsavedGuard } from './unsaved-guard';
 import { beginScope, isCurrentScope, scopedController } from './request-scope';
@@ -69,8 +70,21 @@ export function WorkspaceContextBar({
   /** 财务导航已经提供唯一“单位、账套、月份”选择器；这里只读展示单位事实。 */
   scopeManaged?: boolean;
 }) {
-  const [close, setClose] = useState<CloseRow | null>(null);
-  const [error, setError] = useState('');
+  const choices = useContext(ImportBooks);
+  if (choices) {
+    const selected = choices.data?.find(
+      (b) => b.id === (choices.selectedId ?? bookId) && b.permissions.edit,
+    );
+    bookId = selected?.id;
+    fixedBook = !!selected;
+    if (selected) {
+      companyName = selected.company_name || selected.name;
+      companyId = selected.company_id;
+      period = selected.period;
+    }
+  }
+  const lockKey = JSON.stringify([session.scope_key, bookId, period]);
+  const [lock, setLock] = useState<{ key: string; label: string }>();
   const labelsKey = (unsavedLabels ?? []).join('|');
 
   useEffect(() => {
@@ -82,11 +96,10 @@ export function WorkspaceContextBar({
 
   useEffect(() => {
     if (!bookId || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
-      setClose(null);
+      setLock(undefined);
       return;
     }
-    setClose(null);
-    setError('锁期核对中');
+    setLock(undefined);
     let active = true;
     const scope = scopedController();
     const query = new URLSearchParams({ book_id: bookId, period });
@@ -95,33 +108,32 @@ export function WorkspaceContextBar({
     })
       .then((data) => {
         if (!active || !isCurrentScope(scope.epoch)) return;
-        setError('');
         const current = data.runs.filter((row) => row.period === period);
-        setClose(
-          current.find((row) => row.status === 'locked' || row.status === 'published') ??
-            current[0] ??
-            null,
-        );
+        setLock({
+          key: lockKey,
+          label: current.some((row) => row.status === 'locked' || row.status === 'published')
+            ? '已锁期'
+            : '未锁期',
+        });
       })
       .catch(() => {
         if (!active || !isCurrentScope(scope.epoch)) return;
-        setClose(null);
-        setError('锁期状态待核实');
+        setLock({ key: lockKey, label: '锁期状态待核实' });
       })
       .finally(() => scope.release());
     return () => {
       active = false;
       scope.abort();
     };
-  }, [bookId, period, session]);
+  }, [bookId, period, session, lockKey]);
 
   const lockLabel = !bookId
     ? '未选择账套'
-    : error
-      ? error
-      : close?.status === 'locked' || close?.status === 'published'
-        ? '已锁期'
-        : '未锁期';
+    : !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)
+      ? '锁期状态待核实'
+      : lock?.key === lockKey
+        ? lock.label
+        : '锁期核对中';
 
   const hasMultiCompanies =
     !scopeManaged && !fixedBook && !!companies && companies.length > 0 && !!onCompanyChange;

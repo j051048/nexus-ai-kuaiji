@@ -1,0 +1,306 @@
+.group-briefing {
+  --gb-action: #1558bc;
+  --gb-warn: #9d5706;
+  --gb-red: #b62b28;
+  --gb-muted: #526780;
+  --gb-border: #d9e3ee;
+  --gb-surface: #fff;
+  --gb-tint: #f2f6fc;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  color: #152d4c;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  container-type: inline-size;
+}
+.is-presentation-wall .group-briefing {
+  --gb-action: #85bcff;
+  --gb-warn: #ffd088;
+  --gb-red: #ff9d96;
+  --gb-muted: #b8c7de;
+  --gb-border: #334562;
+  --gb-surface: #14233a;
+  --gb-tint: #1b304d;
+  color: #f0f6ff;
+  font-size: clamp(14px, 1vw, 20px);
+}
+.group-briefing :is(h2, h3, dl, dd, p) {
+  margin: 0;
+}
+.group-briefing > header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.group-briefing h2 {
+  font-size: 1.35em;
+}
+.group-briefing h3 {
+  font-size: 1.08em;
+  margin-bottom: 8px;
+}
+.group-briefing :is(header span, p, dt, small) {
+  color: var(--gb-muted);
+}
+.group-briefing p {
+  margin-top: 7px;
+  font-size: 0.93em;
+}
+.group-briefing :is(.gb-finance, section) {
+  border: 1px solid var(--gb-border);
+  background: var(--gb-surface);
+  border-radius: 6px;
+  min-width: 0;
+  padding: 12px 16px;
+}
+.group-briefing .gb-finance {
+  border-top: 3px solid var(--gb-action);
+}
+.gb-finance dl,
+.gb-operations {
+  display: grid;
+  gap: 10px;
+}
+.gb-finance dl {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.firm-insights .group-briefing dt,
+.firm-insights .group-briefing .gb-rows dd {
+  font-size: max(13px, 0.95em);
+  line-height: 1.5;
+}
+.firm-insights .gb-finance dl > div {
+  display: grid;
+  gap: 3px;
+  align-content: start;
+  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.firm-insights .gb-finance dl > div dd {
+  text-align: left;
+}
+.gb-finance dd {
+  font-size: clamp(17px, 2cqw, 32px);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.gb-finance dl > div:first-child dd:not(.gb-loss) {
+  color: var(--gb-action);
+}
+.gb-operations {
+  grid-template-columns: 1fr 1fr 1.35fr;
+}
+.gb-operations strong {
+  display: block;
+  font-size: 1.26em;
+}
+.gb-operations progress {
+  display: block;
+  width: 100%;
+  height: 14px;
+  margin: 12px 0;
+  accent-color: var(--gb-action);
+}
+.gb-rows > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+}
+.gb-rows dd {
+  font-weight: 600;
+}
+.gb-warning {
+  color: var(--gb-warn);
+}
+.gb-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.gb-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: inherit;
+  color: inherit;
+}
+.gb-scroll table :is(td, th) {
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--gb-border);
+  text-align: right;
+  white-space: nowrap;
+  color: inherit;
+  background: var(--gb-surface);
+}
+.gb-scroll table .gb-loss,
+.gb-finance .gb-loss {
+  color: var(--gb-red);
+}
+.gb-scroll table th:first-child {
+  text-align: left;
+  position: sticky;
+  left: 0;
+  white-space: normal;
+  min-width: 8em;
+  max-width: 14em;
+  overflow-wrap: anywhere;
+}
+.gb-scroll table thead th {
+  background: var(--gb-tint);
+  font-weight: 500;
+}
+.gb-scroll th small {
+  display: block;
+  font-size: 0.9em;
+  font-weight: 400;
+}
+.gb-scroll button {
+  padding: 6px;
+  min-height: 36px;
+  border: 0;
+  background: transparent;
+  color: var(--gb-action);
+  font: inherit;
+  cursor: pointer;
+}
+.group-briefing button.gb-link {
+  border: none;
+  color: var(--gb-action);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+  min-height: 36px;
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+  text-underline-offset: 4px;
+}
+.group-briefing .gb-loss button.gb-link {
+  color: var(--gb-red);
+}
+.gb-trace {
+  padding: 14px 18px 18px;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.gb-trace label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.gb-trace select {
+  width: 100%;
+  min-width: 0;
+}
+.gb-options {
+  display: grid;
+  grid-template-columns: minmax(134px, 1fr) minmax(0, 2fr);
+  gap: 10px;
+}
+@media (max-width: 540px) {
+  .gb-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.gb-breakdown {
+  display: grid;
+  overflow: auto;
+  max-height: min(30dvh, 230px);
+  border-block: 1px solid var(--gb-border);
+}
+.gb-breakdown button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  font: inherit;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  border: none;
+  background: transparent;
+  color: var(--gb-action);
+  cursor: pointer;
+}
+.gb-breakdown button:hover,
+.gb-breakdown button:focus-visible {
+  background: var(--gb-tint);
+}
+.gb-trace > *,
+.gb-trace span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gb-source > button,
+.gb-pages {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+}
+.gb-source > button {
+  width: 100%;
+  background: var(--gb-tint);
+  border: 1px solid var(--gb-border);
+  color: inherit;
+  text-align: left;
+  padding: 9px;
+  border-radius: 5px;
+  cursor: pointer;
+  font: inherit;
+}
+.gb-source > button span:last-child {
+  text-align: right;
+  color: var(--gb-action);
+  flex-shrink: 0;
+  max-width: 48%;
+}
+.gb-source small {
+  display: block;
+  font-size: 13px;
+}
+.gb-source aside {
+  padding: 10px;
+}
+.gb-source b {
+  margin-left: 10px;
+}
+.gb-source aside button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.gb-scroll button:hover {
+  text-decoration: underline;
+}
+@container (max-width: 780px) {
+  .gb-finance dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gb-operations {
+    grid-template-columns: 1fr 1fr;
+  }
+  .gb-operations section:last-child {
+    grid-column: 1/-1;
+  }
+}
+@container (max-width: 480px) {
+  .gb-operations {
+    grid-template-columns: 1fr;
+  }
+  .gb-scroll table th:first-child {
+    min-width: 6em;
+    max-width: 8em;
+  }
+  .gb-scroll button {
+    min-height: 44px;
+  }
+}

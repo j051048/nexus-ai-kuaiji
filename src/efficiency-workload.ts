@@ -24,7 +24,86 @@ export type WorkloadCompany = Omit<Company, 'books'> &
     as_of: string;
     books: (Company['books'][number] & Stats)[];
   };
-type Page = Omit<EfficiencyPortfolioPage, 'items'> & { items: WorkloadCompany[] };
+type RoleSample = {
+  operators: number;
+  sample_books: number;
+  active_ms: number | null;
+  wait_ms: number | null;
+  credited_seconds: number | null;
+  offline_minutes: number | null;
+};
+type RoleMeasurement = Record<keyof typeof roles | 'unassigned' | 'total', RoleSample>;
+export type Page = Omit<EfficiencyPortfolioPage, 'items'> & {
+  items: (WorkloadCompany & { role_measurement?: RoleMeasurement })[];
+  role_measurement?: RoleMeasurement;
+};
+
+const timeKeys = ['active_ms', 'wait_ms', 'credited_seconds', 'offline_minutes'] as const;
+const sampleKeys = [...roleKeys, 'unassigned' as const];
+
+// An unmeasured interval stays null. A sampled interval may legitimately be zero.
+function sumTimes(values: (number | null)[]) {
+  const measured = values.filter((v): v is number => v !== null);
+  return measured.length ? measured.reduce((a, b) => a + b, 0) : null;
+}
+
+function verifyMeasurements(page: Page, fail: () => never) {
+  const all = page.role_measurement;
+  if (all === undefined && page.items.every((item) => item.role_measurement === undefined)) return;
+  if (!all) return fail();
+  function verify(stats: RoleMeasurement, bookCount: number) {
+    const valid = (value: number) => Number.isSafeInteger(value) && value >= 0;
+    for (const key of [...sampleKeys, 'total' as const]) {
+      const sample = stats[key];
+      if (
+        !sample ||
+        !valid(sample.operators) ||
+        !valid(sample.sample_books) ||
+        sample.sample_books > bookCount ||
+        !timeKeys.every((k) => sample[k] === null || valid(sample[k]))
+      )
+        fail();
+      const worked = !!(sample.active_ms || sample.credited_seconds || sample.offline_minutes);
+      if (worked !== !!sample.operators || worked !== !!sample.sample_books) fail();
+    }
+    for (const key of timeKeys) {
+      if (stats.total[key] !== sumTimes(sampleKeys.map((role) => stats[role][key]))) fail();
+    }
+    for (const key of ['operators', 'sample_books'] as const) {
+      const parts = sampleKeys.map((role) => stats[role][key]);
+      if (
+        parts.some((n) => n > stats.total[key]) ||
+        stats.total[key] > parts.reduce((a, b) => a + b, 0)
+      )
+        fail();
+    }
+  }
+  for (const item of page.items) {
+    const stats = item.role_measurement;
+    if (!stats) return fail();
+    verify(stats, item.books.length);
+    for (const key of timeKeys) {
+      const source =
+        key === 'credited_seconds' ? item.credited_seconds : (item.observed?.[key] ?? null);
+      if (stats.total[key] !== source) fail();
+    }
+  }
+  verify(
+    all,
+    page.items.reduce((n, i) => n + i.books.length, 0),
+  );
+  for (const role of [...sampleKeys, 'total' as const]) {
+    const rows = page.items.map((i) => i.role_measurement![role]);
+    const total = all[role];
+    if (
+      total.sample_books !== rows.reduce((n, r) => n + r.sample_books, 0) ||
+      rows.some((r) => r.operators > total.operators) ||
+      total.operators > rows.reduce((n, r) => n + r.operators, 0) ||
+      timeKeys.some((key) => total[key] !== sumTimes(rows.map((r) => r[key])))
+    )
+      fail();
+  }
+}
 
 export function parseWorkload(raw: unknown, period: string, company: string, offset: number): Page {
   parseEfficiencyPortfolio(raw, { period, offset, limit: 5 });
@@ -55,6 +134,7 @@ export function parseWorkload(raw: unknown, period: string, company: string, off
       verify((s) => s.roles[role].pending);
     }
   }
+  verifyMeasurements(page, fail);
   return page;
 }
 

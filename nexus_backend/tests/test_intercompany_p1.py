@@ -1,0 +1,246 @@
+"""P1 双向业务编号核对、管理抵销独立核准及总部费用分配。"""
+
+from types import SimpleNamespace
+
+import pytest
+
+from app.accounting.domain import AccountingError
+from app.ledgers.models import EntityCreate, EntityUpdate
+from app.ledgers.service import LedgersService
+from app.opening.models import AccountCreate
+from app.opening.service import OpeningService
+from app.posting.models import ManualLine, ManualVoucher
+from app.reports.consolidation import ConsolidationService
+from review_policy_fixtures import post_reviewed_manual
+from test_b04_pilot import setup_b03
+from test_business import business  # noqa: F401
+import test_posting_service
+
+P = "2026-10"
+
+
+def line(left, **changes):
+    return dict(
+        {
+            "company_id": "A" if left else "B",
+            "counterparty_company_id": "B" if left else "A",
+            "period": P,
+            "code": "1122" if left else "2202",
+            "debit_cents": 101 if left else 0,
+            "credit_cents": 0 if left else 101,
+            "line_id": "left" if left else "right",
+            "voucher_no": 1,
+            "book_id": str(left),
+            "reference": "IC-003",
+            "policy": "policy-1",
+            "reversed": False,
+        },
+        **changes,
+    )
+
+
+@pytest.mark.parametrize(
+    "others,expected",
+    [
+        ([line(False)], "exact"),
+        ([], "one_sided"),
+        ([line(False, reference="IC-004")], "one_sided"),
+        ([line(False, credit_cents=100)], "difference"),
+        ([line(False, period="2026-09")], "wrong_period"),
+        ([line(False), line(False, line_id="third")], "multiple"),
+        ([line(False), line(False, line_id="third", credit_cents=0, debit_cents=101)], "refund"),
+        ([line(False, reversed=True)], "refund"),
+        ([line(False, policy=None)], "policy"),
+        ([line(False, counterparty_company_id="C")], "one_sided"),
+    ],
+)
+def test_match_never_uses_equal_totals_as_proof(others, expected):
+    from app.reports.intercompany import reconcile
+
+    matches = reconcile([line(True), *others], P, {"A": "enterprise", "B": "enterprise"})
+    assert matches[0]["status"] == expected
+    assert bool(matches[0]["match_id"]) is (expected == "exact")
+    if expected != "exact":
+        assert not any(r["match_id"] for r in matches)
+
+
+def test_allocation_rounds_by_remainder_and_checks_both_sides(business):
+    service = ConsolidationService(business.db)
+    a, b = business.company["id"], business.other["id"]
+    weights = [(b, 2), (a, 1)]
+    result = service.allocation_preview(business.manager, P, a, 101, weights)
+    assert {r["company_id"]: r["amount_cents"] for r in result["items"]} == {a: 34, b: 67}
+    assert result["tail_cents"] == 1
+    assert result == service.allocation_preview(business.manager, P, a, 101, weights[::-1])
+    for malformed in (
+        [(a, 1), (a, 1)],
+        [(b, 0)],
+        [(b, 1.5)],
+        [(b, True)],
+        [(b, 1), ("unknown", 1)],
+    ):
+        with pytest.raises(AccountingError):
+            service.allocation_preview(business.manager, P, a, 101, malformed)
+    with pytest.raises(AccountingError):
+        service.allocation_preview(business.actors["accountant"], P, a, 101, weights)
+
+
+def post_pair(case):
+    company_ids = [case.company["id"], case.other["id"]]
+    service = ConsolidationService(case.db)
+    for i, book in enumerate((case.book, case.other_book)):
+        opening, posting = setup_b03(SimpleNamespace(**{**vars(case), "book": book}))
+        actor = case.manager
+        other = company_ids[1 - i]
+        party = LedgersService(case.db).create_entity(
+            actor, book["id"], EntityCreate(kind="counterparty", code="IC-BOTH", name="合成关联方")
+        )
+        service.save_party(actor, company_ids[i], party["id"], "合成关联方", other)
+        if not i:
+            acc = OpeningService(case.db).create_account(
+                actor,
+                AccountCreate(
+                    ledger_id=opening["ledger_id"],
+                    code="1122",
+                    name="应收账款",
+                    category="asset",
+                    normal_balance="debit",
+                    effective_from="2026-01",
+                    effective_to="2026-12",
+                    reason="核对测试",
+                ),
+            )
+        else:
+            acc = opening["payable"]
+        post_reviewed_manual(
+            posting,
+            actor,
+            ManualVoucher(
+                command_key="ic-post-both-" + str(i),
+                book_id=book["id"],
+                voucher_date="2026-10-12",
+                description="合成往来",
+                lines=[
+                    ManualLine(
+                        account_id=acc["id"],
+                        account_version=1,
+                        source_ref="往来:IC-003",
+                        auxiliary_values={"counterparty": party["id"]},
+                        **{("credit" if i else "debit"): "101.03"},
+                    ),
+                    ManualLine(
+                        account_id=opening["bank"]["id"],
+                        account_version=1,
+                        **{("debit" if i else "credit"): "101.03"},
+                    ),
+                ],
+            ),
+        )
+    return service, company_ids, party["id"]
+
+
+def exercise_pair(case):
+    service, ids, key = post_pair(case)
+    manager = case.manager
+    reviewer = test_posting_service.admin(case)
+
+    def check():
+        return service.worksheet(manager, P, ids)
+
+    assert not service.worksheet(manager, P, ids[:1])["reconciliation"]
+    row = check()["reconciliation"][0]
+    assert row["reference"] == "IC-003" and row["status"] == "exact"
+
+    def create():
+        return service.propose_match(manager, P, *ids, row["match_id"])
+
+    first = create()
+    assert first["status"] == "pending" and first["amount_cents"] == 10103
+    with pytest.raises(AccountingError) as duplicate:
+        create()
+    assert duplicate.value.status == 409
+    with pytest.raises(AccountingError) as self_review:
+        service.review_elimination(manager, first["id"], True)
+    assert self_review.value.status == 403
+    service.save_party(manager, ids[1], key, "合成关联方", ids[0], status="inactive")
+    with pytest.raises(AccountingError) as stale:
+        service.review_elimination(reviewer, first["id"], True)
+    assert stale.value.status == 409
+    service.review_elimination(reviewer, first["id"], False)
+    service.save_party(manager, ids[1], key, "合成关联方", ids[0])
+    row = check()["reconciliation"][0]
+    second = create()
+    service.review_elimination(reviewer, second["id"], True)
+    assert check()["elimination_totals"]["approved_cents"] == 10103
+    service.save_party(manager, ids[1], key, "合成关联方", ids[0], status="inactive")
+    assert check()["elimination_totals"]["approved_cents"] == 0
+    with case.db.transaction(actor=manager) as conn:
+        assert (
+            conn.execute(
+                "SELECT count(*) AS n FROM vouchers WHERE firm_id=?", (manager.firm_id,)
+            ).fetchone()["n"]
+            == 2
+        )
+
+
+def test_posted_pair_is_rechecked_before_approval_and_aggregation(business):
+    exercise_pair(business)
+
+
+def test_map_active_counterparty_by_exact_code_only(business):
+    service = ConsolidationService(business.db)
+    a, b = business.company["id"], business.other["id"]
+    party = LedgersService(business.db).create_entity(
+        business.manager,
+        business.book["id"],
+        EntityCreate(kind="counterparty", code="IC-A1", name="合成往来单位"),
+    )
+    with pytest.raises(AccountingError):
+        service.map_counterparty(business.manager, a, b, "合成往来单位")
+    with pytest.raises(AccountingError):
+        service.map_counterparty(business.manager, b, a, "IC-A1")
+    mapped = service.map_counterparty(business.manager, a, b, "IC-A1")
+    assert mapped["party_key"] == party["id"] and mapped["counterparty_company_id"] == b
+    with pytest.raises(AccountingError):
+        service.map_counterparty(business.actors["accountant"], a, b, "IC-A1")
+    with pytest.raises(AccountingError):
+        service.create_elimination(
+            business.manager, a, b, P, "internal_receivable", 100, "往来核对凭据：bad"
+        )
+
+
+def test_disabled_master_and_changed_versions_invalidate_pending_proposal(business):
+    service, ids, key = post_pair(business)
+    actor = business.manager
+    sheet = service.worksheet(actor, P, ids)
+    assert not service.worksheet(actor, P, ids[:1])["party_links"]
+    assert {r["party_code"] for r in sheet["party_links"]} == {"IC-BOTH"}
+    row = sheet["reconciliation"][0]
+    proposal = service.propose_match(actor, P, *ids, row["match_id"])
+    LedgersService(business.db).update_entity(
+        actor,
+        business.other_book["id"],
+        key,
+        EntityUpdate(
+            expected_version=1, name="合成往来单位", active=False, reason="往来单位档案停用"
+        ),
+    )
+    refreshed = service.worksheet(actor, P, ids)
+    assert refreshed["stale_eliminations"][0]["id"] == proposal["id"]
+    assert not any(item["match_id"] for item in refreshed["reconciliation"])
+    assert len(refreshed["party_links"]) == 1
+
+
+def test_missing_or_conflicting_business_refs_never_unlock_proposals():
+    from app.reports.intercompany import reference
+
+    assert reference("往来：IC-01") == "IC-01"
+    assert not reference("12345", "流水号-ABC")
+    assert not reference("往来:IC-103", "往来:IC-104")
+
+
+def test_mixed_standards_do_not_create_a_proposal():
+    from app.reports.intercompany import reconcile
+
+    row = reconcile([line(True), line(False)], P, {"A": "small_enterprise", "B": "enterprise"})[0]
+    assert row["status"] == "policy" and not row["match_id"]

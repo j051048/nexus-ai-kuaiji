@@ -166,6 +166,7 @@ from .fsc.industry import HospitalSummaryDrafts, PropertyServiceDrafts, TradeInv
 from .fsc.imports import FscImportService
 from .fsc.evidence import FscEvidenceService
 from .fsc.caliber import FscCaliberService
+from .fsc.group_query import build_group_query_router
 from .fsc.router import build_fsc_router
 from .scheduler.router import build_scheduler_router
 from .ingestion.middleware import IngestionBodyLimitMiddleware
@@ -520,6 +521,7 @@ def create_app(
                 storage_path, settings=storage_settings
             )
             await run_in_threadpool(application.state.attachment_store.verify_private)
+            application.state.service.sheet_storage = application.state.attachment_store
             application.state.subledger.storage = application.state.attachment_store
             application.state.uploads = UploadIntentService(
                 database, application.state.attachment_store
@@ -664,7 +666,9 @@ def create_app(
             application.state.fsc_profiles = FscProfileService(database)
             application.state.fsc_organization = FscOrganizationService(database)
             application.state.fsc_contracts = FscContractService(database)
-            application.state.fsc_imports = FscImportService(database)
+            application.state.fsc_imports = FscImportService(
+                database, storage=application.state.attachment_store
+            )
             application.state.fsc_evidence = FscEvidenceService(database)
             application.state.fsc_caliber = FscCaliberService(database)
             application.state.fsc_advertising = AdvertisingRevenueService(database)
@@ -1449,6 +1453,7 @@ def create_app(
     app.include_router(build_firm_tasks_router(actor))
     app.include_router(build_observability_router(actor))
     app.include_router(build_fsc_router(actor))
+    app.include_router(build_group_query_router(actor))
     app.include_router(build_scheduler_router(actor))
     app.include_router(build_ingestion_router(actor))
     app.include_router(build_onboarding_router(actor))

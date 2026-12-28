@@ -1,6 +1,9 @@
 """Check the actual T81 browser downloads against the frozen reports, offline."""
 
+import csv
+import io
 import json
+from hashlib import sha256
 import sqlite3
 import sys
 from contextlib import closing
@@ -66,7 +69,72 @@ def check_sheet(path, period, content):
     return amounts
 
 
-def verify(host):
+def check_audit(path, book, frozen):
+    """Tie each exported payload to the independently downloaded frozen package."""
+    with ZipFile(path) as z:
+        assert z.testzip() is None
+        meta = json.loads(z.read("manifest.json"))
+        assert (meta["company_id"], meta["book_id"], meta["period"]) == (
+            book["company_id"],
+            book["id"],
+            book["period"],
+        )
+        paths = z.namelist()
+        assert len(paths) == len(set(paths)) == 1 + len(meta["files"])
+        assert {entry["path"] for entry in meta["files"]} == set(paths) - {"manifest.json"}
+        for record in meta["files"]:
+            data = z.read(record["path"])
+            assert (
+                len(data) == record["size_bytes"] and sha256(data).hexdigest() == record["sha256"]
+            )
+        assert {
+            "source/account_balances.csv",
+            "source/formal_vouchers.json",
+            "source/formal_books.json",
+            "vouchers.csv",
+            "originals.csv",
+        } <= set(paths)
+
+        def rows(name):
+            return list(csv.DictReader(io.StringIO(z.read(name).decode("utf-8-sig"))))
+
+        vouchers = json.loads(frozen.read("source/formal_vouchers.json"))
+        assert z.read("source/formal_vouchers.json") == frozen.read("source/formal_vouchers.json")
+        assert meta["voucher_count"] == len(vouchers)
+        expected = {
+            (voucher["id"], line["line_no"]): (line["debit_cents"], line["credit_cents"])
+            for voucher in vouchers
+            for line in voucher["lines"]
+        }
+        lines = rows("vouchers.csv")
+        assert len(expected) == len(lines)
+        for line in lines:
+            assert expected.pop((line["凭证标识"], int(line["行次"]))) == (
+                Decimal(line["借方（元）"]) * 100,
+                Decimal(line["贷方（元）"]) * 100,
+            )
+        assert not expected
+        assert len(rows("originals.csv")) == meta["original_count"]
+        assert meta["original_count"] == sum(p.startswith("originals/") for p in paths)
+        assert (
+            meta["missing_count"]
+            == len(list(csv.reader(io.StringIO(z.read("missing.csv").decode("utf-8-sig"))))) - 1
+        )
+        assert z.read("archive/manifest.json") == frozen.read("manifest.json")
+        report = frozen.read("source/published_report.json")
+        assert z.read("source/published_report.json") == report
+        check_sheet(
+            io.BytesIO(z.read("report.xlsx")), book["period"], json.loads(report)["content"]
+        )
+        return (
+            meta["fingerprint"],
+            meta["archive_sha256"],
+            meta["missing_count"],
+            meta["original_count"],
+        )
+
+
+def verify(host, *, audit=False):
     if not __debug__ or not host.is_relative_to(Path("tmp_test").resolve()):
         raise ValueError("Run without -O against a local T81 directory under tmp_test")
     books = json.loads((host / "fixture-private.json").read_text(encoding="utf8"))["cases"]["t81"][
@@ -80,6 +148,12 @@ def verify(host):
         with ZipFile(files[0]) as archive:
             assert archive.testzip() is None
             meta = json.loads(archive.read("manifest.json"))
+            if audit:
+                summaries = [
+                    check_audit(folder / f"check-audit-{width}-{index}.zip", b, archive)
+                    for width in (1400, 390)
+                ]
+                assert summaries[0] == summaries[1]
             assert (meta["company_id"], meta["book_id"], meta["period"]) == (
                 b["company_id"],
                 b["id"],
@@ -93,6 +167,10 @@ def verify(host):
     print(
         "T81: 20 ZIP downloads, 10 scoped pairs, both Excel files match all three frozen statements"
     )
+    if audit:
+        print(
+            "P2: 20 audit ZIPs checked against frozen archives, all file digests and statements match"
+        )
 
 
 def verify_akr(host):
@@ -144,5 +222,10 @@ def verify_akr(host):
 
 
 if __name__ == "__main__":
-    check = verify_akr if sys.argv[2:] == ["--akr"] else verify
-    check(Path(sys.argv[1]).resolve())
+    target = Path(sys.argv[1]).resolve()
+    if sys.argv[2:] == ["--akr"]:
+        verify_akr(target)
+    elif sys.argv[2:] in ([], ["--audit"]):
+        verify(target, audit=sys.argv[2:] == ["--audit"])
+    else:
+        raise SystemExit("Expected a local T81 directory and optional --akr or --audit")

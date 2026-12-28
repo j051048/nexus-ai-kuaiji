@@ -1,5 +1,8 @@
-from fastapi import APIRouter, Depends, Request
+from urllib.parse import quote
 
+from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
+
+from ..import_wizard.parser import MAX_BYTES
 from .advertising import AdvertisingDraftWrite
 from .caliber import (
     CaliberBindRequest,
@@ -13,6 +16,7 @@ from .evidence import EvidenceEvaluate, EvidencePolicyWrite, EvidenceRequest, Po
 from .imports import ImportConfirm, ImportEnvelopeWrite
 from .industry import IndustryDraftWrite
 from .profiles import ProfileConfirm, ProfileWrite
+from .sheet_vouchers import SheetCommand, SheetVouchers
 
 
 def build_fsc_router(actor_dependency):
@@ -29,6 +33,9 @@ def build_fsc_router(actor_dependency):
 
     def imports(request: Request):
         return request.app.state.fsc_imports
+
+    def summaries(request: Request):
+        return SheetVouchers(imports(request), request.app.state.service)
 
     def advertising(request: Request):
         return request.app.state.fsc_advertising
@@ -160,6 +167,65 @@ def build_fsc_router(actor_dependency):
     ):
         return imports(request).list(actor, book_id, period)
 
+    @router.get("/books/{book_id}/original-sheet")
+    def registered_sheet(
+        request: Request, book_id: str, recipe: str, actor=Depends(actor_dependency)
+    ):
+        return imports(request).registered_sheet(actor, book_id, recipe)
+
+    @router.post("/books/{book_id}/original-sheet")
+    def original_sheet(
+        request: Request,
+        book_id: str,
+        file: UploadFile = File(...),
+        recipe: str = Form(..., max_length=32),
+        confirm_fingerprint: str = Form("", max_length=64),
+        actor=Depends(actor_dependency),
+    ):
+        return imports(request).original_sheet(
+            actor,
+            book_id,
+            recipe,
+            file.filename,
+            file.content_type,
+            file.file.read(MAX_BYTES + 1),
+            confirm_fingerprint,
+        )
+
+    @router.get("/books/{book_id}/original-sheet/{envelope_id}/file")
+    def download_sheet(
+        request: Request, book_id: str, envelope_id: str, actor=Depends(actor_dependency)
+    ):
+        record, data = summaries(request).original(actor, book_id, envelope_id)
+        return Response(
+            data,
+            media_type=record["media_type"],
+            headers={
+                "Content-Disposition": "attachment; filename*=UTF-8''"
+                + quote(record["filename"], safe=""),
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @router.get("/books/{book_id}/original-sheet/evidence/{draft_id}")
+    def sheet_evidence(
+        request: Request, book_id: str, draft_id: str, actor=Depends(actor_dependency)
+    ):
+        return summaries(request).evidence(actor, book_id, draft_id)
+
+    @router.post("/books/{book_id}/original-sheet/{envelope_id}/drafts")
+    def sheet_drafts(
+        request: Request,
+        book_id: str,
+        envelope_id: str,
+        payload: SheetCommand,
+        actor=Depends(actor_dependency),
+    ):
+        return summaries(request).prepare(
+            actor, book_id, envelope_id, payload.accounts, payload.confirm_fingerprint
+        )
+
     @router.post("/books/{book_id}/imports")
     def import_envelope(
         request: Request,
@@ -187,7 +253,12 @@ def build_fsc_router(actor_dependency):
     def confirm_import(
         request: Request, envelope_id: str, payload: ImportConfirm, actor=Depends(actor_dependency)
     ):
-        return imports(request).confirm(actor, envelope_id, payload.expected_version)
+        return imports(request).confirm(
+            actor,
+            envelope_id,
+            payload.expected_version,
+            expected_fingerprint=payload.expected_fingerprint,
+        )
 
     @router.post("/books/{book_id}/advertising/drafts")
     def advertising_draft(

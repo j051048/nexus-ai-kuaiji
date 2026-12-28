@@ -1,5 +1,5 @@
 import './queue-panels.css';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -27,7 +27,10 @@ import {
 import { previewExpired, reviewAuthorization, singleOperatorNote } from './review-authorization';
 import { reviewEligibility } from './review-eligibility';
 import { clearReviewSession, readReviewWorkspace, saveReviewWorkspace } from './review-session';
-import { isQuickReviewCandidate } from './fsc-triage';
+import { pendingBatch } from './review-batch';
+import { PendingBatchPanel, PreviewBatchPanel } from './review-batch-panels';
+import { SheetEvidenceButton } from './review-sheet-evidence';
+import { SheetHandoff } from './review-sheet-handoff';
 import type { Draft, Session } from './types';
 import './review.css';
 import './workbench-focus.css';
@@ -286,8 +289,7 @@ export function ReviewWorkbench({
       window.removeEventListener('accounting:unauthorized', revoke);
     };
   }, [clear]);
-  const riskCounts = { high: 0, medium: 0, low: 0 };
-  for (const item of list?.items ?? []) riskCounts[item.risk] += 1;
+  const batch = useMemo(() => pendingBatch(list?.items ?? []), [list]);
   function select(id: string, checked: boolean) {
     if (busy || preview) return;
     setSelected((value) => {
@@ -376,7 +378,14 @@ export function ReviewWorkbench({
             items: old.items
               .map((row) =>
                 row.book_id === bookId && row.draft_id === draft.id
-                  ? { ...row, expected_version: draft.version, description: draft.description }
+                  ? {
+                      ...row,
+                      expected_version: draft.version,
+                      description: draft.description,
+                      // The old risk result cannot qualify a newly edited version for quick selection.
+                      risk_rule_version: '',
+                      risk_reasons: ['凭证已修改，请刷新后核对风险'],
+                    }
                   : row,
               )
               .filter(
@@ -459,7 +468,7 @@ export function ReviewWorkbench({
           <ClipboardCheck size={24} />
           <div>
             <strong>跨企业批量复核</strong>
-            <p>预览完成金额、证据、科目和异常检查。审核通过后仍需会计执行导出。</p>
+            <p>先核对原表、证据和分录。分岗账套审核通过后由主管冻结交接，档案员按授权下载。</p>
           </div>
           <span>
             <ShieldCheck size={15} />
@@ -478,9 +487,10 @@ export function ReviewWorkbench({
           <div className="panel-heading">
             <div>
               <h2>
-                待复核事项<span className="count-label">{list?.pagination.total ?? 0}</span>
+                待复核事项
+                {list && !loading && <span className="count-label">{list.pagination.total}</span>}
               </h2>
-              <p>风险分档用于排序和定位待办，正式审核会重新核验全部事实和原因</p>
+              <p>风险张数仅统计本页。点击风险等级可筛选全部待办，正式审核时会重新核验每张凭证。</p>
             </div>
           </div>
           <div className="batch-review-filters">
@@ -555,26 +565,18 @@ export function ReviewWorkbench({
               </select>
             </label>
           </div>
-          <div className="review-risk-summary" aria-label="本页风险摘要">
-            <span className="risk-high">高风险需核对 {riskCounts.high}</span>
-            <span className="risk-medium">中风险 {riskCounts.medium}</span>
-            <span className="risk-low">低风险凭证 {riskCounts.low}</span>
-            {(() => {
-              const greenIds = (list?.items ?? [])
-                .filter(isQuickReviewCandidate)
-                .map((item) => item.draft_id);
-              return (
-                <button
-                  type="button"
-                  className="text-button"
-                  disabled={loading || frozen || !greenIds.length}
-                  onClick={() => setSelected(new Set(greenIds))}
-                >
-                  勾选本页低风险凭证（{greenIds.length} 张，限 5,000 元以内，仍需预览）
-                </button>
-              );
-            })()}
-          </div>
+          <PendingBatchPanel
+            batch={batch}
+            risk={risk}
+            loaded={!!list && !loading}
+            disabled={loading || frozen}
+            onFilter={(next) => {
+              setRisk(next);
+              setOffset(0);
+            }}
+            onSelect={(ids) => setSelected(new Set(ids))}
+            onOpen={openInline}
+          />
           <div className="batch-selection-bar">
             <label>
               <input
@@ -623,7 +625,7 @@ export function ReviewWorkbench({
               <LoaderCircle size={16} className="spinner" />
               正在读取待复核事项…
             </div>
-          ) : list?.items.length ? (
+          ) : !list ? null : list.items.length ? (
             <div className="review-table" role="table" aria-label="待复核事项">
               <div className="review-table-head" role="row">
                 <span role="columnheader" aria-label="选择" />
@@ -639,6 +641,8 @@ export function ReviewWorkbench({
                 <div
                   key={item.draft_id}
                   className={`review-table-row risk-${item.risk}`}
+                  data-review-sample={batch.samples.includes(item) || undefined}
+                  data-review-sheet={item.original_sheet ? true : undefined}
                   data-work-book={item.book_id}
                   data-work-source="voucher"
                   data-work-activity="review"
@@ -664,6 +668,7 @@ export function ReviewWorkbench({
                       {reviewRiskLabel(item.risk)}
                     </span>
                     <span className="review-risk-reason">
+                      {batch.samples.includes(item) && '建议抽查 · '}
                       {item.risk_reasons[0] ?? '无硬性异常'}
                     </span>
                   </div>
@@ -672,6 +677,7 @@ export function ReviewWorkbench({
                     <span>
                       {item.source_date} · 版本 {item.expected_version}
                     </span>
+                    {item.original_sheet && <SheetEvidenceButton item={item} session={session} />}
                   </div>
                   <span className="review-amount-cell" role="cell">
                     ¥{item.source_amount}
@@ -699,7 +705,9 @@ export function ReviewWorkbench({
           )}
           <div className="business-pagination">
             <span>
-              {list?.pagination.total ?? 0} 张待办 · 第 {Math.floor(offset / 20) + 1} 页
+              {list &&
+                !loading &&
+                `${list.pagination.total} 张待办 · 第 ${Math.floor(offset / 20) + 1} 页`}
             </span>
             <div>
               <button
@@ -755,6 +763,7 @@ export function ReviewWorkbench({
                   可确认 {preview.ready_count} · 阻断 {preview.blocked_count}
                 </span>
                 <p>同一账套任何一张未通过，该账套整批不提交；其他账套分别返回结果。</p>
+                <PreviewBatchPanel items={preview.items} />
               </div>
               <div
                 className="review-check-list"
@@ -810,6 +819,7 @@ export function ReviewWorkbench({
                       </tbody>
                     </table>
                     <p className="batch-evidence-ref">证据：{item.evidence_ref || '尚未补充'}</p>
+                    {item.original_sheet && <SheetEvidenceButton item={item} session={session} />}
                     {item.issues.length > 0 && (
                       <ul className="batch-preview-issues">
                         {item.issues.map((issue) => (
@@ -853,14 +863,26 @@ export function ReviewWorkbench({
                       </strong>
                       <p>
                         {item.status === 'succeeded'
-                          ? `${item.approved_ids.length} 张已审核，等待会计导出`
+                          ? `${item.approved_ids.length} 张已审核${receipt.can_freeze ? '' : '，等待会计导出'}`
                           : item.error}
                       </p>
                     </div>
                   ))}
-                  <p className="field-help">
-                    处理失败账套的原因后，关闭本预览并重新选择。重试本命令保持原回执。
-                  </p>
+                  {receipt.can_freeze && scope === lastScope.current && (
+                    <SheetHandoff
+                      key={receipt.id}
+                      preview={preview}
+                      receipt={receipt}
+                      session={session}
+                      onChanged={onChanged}
+                      onBusyChange={(value) => setBusy(value ? 'freeze' : '')}
+                    />
+                  )}
+                  {receipt.failed_book_count > 0 && (
+                    <p className="field-help">
+                      处理失败账套的原因后，关闭本预览并重新选择。重试本命令保持原回执。
+                    </p>
+                  )}
                 </section>
               ) : (
                 <section className="batch-review-confirm">

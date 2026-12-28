@@ -92,7 +92,9 @@ def test_preview_does_not_confer_ledger_access(migration_case, tmp_path):
             legacy.preview_tplus_sheet(actor, book, "test.xlsx", blob)
 
 
-def test_supplement_replaces_original_and_only_worker_reads_history(migration_case, tmp_path):
+def test_supplement_replaces_original_and_only_worker_reads_history(
+    migration_case, tmp_path, monkeypatch
+):
     from app.accounting.database import Database
     from app.legacy_migration.models import VersionCommand
     from app.legacy_migration.worker import MigrationWorker
@@ -134,7 +136,11 @@ def test_supplement_replaces_original_and_only_worker_reads_history(migration_ca
         parse(initial["detail"]["project"]["version"])
     headers, data = supplemented()
     updated = upload(sheet(data, headers), supplement_mapping(), initial["file"]["id"])
-    parse(updated["detail"]["project"]["version"])
+    # Application and worker clocks can differ. Immediately eligible work must
+    # use the same clock as PostgreSQL's dispatch function.
+    with monkeypatch.context() as clock:
+        clock.setattr("app.legacy_migration.service.now", lambda: "2099-01-01T00:00:00+00:00")
+        parse(updated["detail"]["project"]["version"])
     assert WORKER_URL
     worker = MigrationWorker(LegacyMigrationService(Database(WORKER_URL), store))
     job = worker.run_once()

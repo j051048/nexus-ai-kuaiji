@@ -16,6 +16,7 @@ import { checkCounts, monthBounds, periodHoles, sourceMenu } from './desk-collec
 import './import-center.css';
 
 const SheetCheck = lazy(() => import('./TplusSheetCheck'));
+const OriginalSheet = lazy(() => import('./OriginalSheet'));
 const Register = lazy(() => import('./PeriodRegister'));
 const MonthEvidence = lazy(() =>
   import('./MonthEvidence').then((m) => ({ default: m.MonthEvidence })),
@@ -95,6 +96,7 @@ const tabs = [
   '资产与仓储记录',
   '本月进度',
   'T+ 已有凭证核对',
+  '原表核对',
 ];
 const kindName = (k: string) => (k === 'bank_receipt' ? '银行回单' : '银行流水');
 const workSources = [
@@ -128,6 +130,12 @@ export default function ImportCenter(props: Props) {
   const target = selected ?? (requested || (books.length === 1 ? books[0].id : ''));
   const book = books.find((b) => b.id === target);
   const active = book?.id ?? '';
+  const { selectForImport } = query;
+  useEffect(() => {
+    if (!selectForImport || !loaded) return;
+    selectForImport(active);
+    return () => selectForImport(undefined);
+  }, [selectForImport, active, loaded]);
   const error =
     query.error || (loaded && target && !book ? '该账套不在当前授权范围，请重新选择' : '');
   const [batch, setBatch] = useState<{ id: string; scope: string; offset: number; kind: string }>();
@@ -206,7 +214,7 @@ export default function ImportCenter(props: Props) {
               ))}
           </nav>
           <nav aria-label="后续办理">
-            {[9, 4, 2, 10, 5, 8]
+            {[11, 9, 4, 2, 10, 5, 8]
               .map((i) => tabs[i])
               .map((v) => ({ v, i: tabs.indexOf(v) }))
               .map(({ v, i }) => (
@@ -230,6 +238,7 @@ export default function ImportCenter(props: Props) {
               data-work-source={workSources[tab]}
               data-work-busy={busy}
             >
+              {tab === 11 && <OriginalSheet session={session} book={book} onBusy={block} />}
               {tab === 10 && <SheetCheck session={session} book={book} onBusy={block} />}
               {tab === 9 && (
                 <History

@@ -482,6 +482,34 @@
   font-weight: 600;
 }
 
+.ar-audit {
+  margin-top: 12px;
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.ar-audit .ar-detail-head {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.ar-audit p {
+  margin: 4px 0 8px;
+}
+
+.ar-audit-gaps {
+  border-left: 3px solid var(--brand);
+  padding-left: 10px;
+}
+
+.ar-audit-gaps ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
 .ar-facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

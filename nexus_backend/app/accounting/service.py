@@ -115,6 +115,7 @@ class AccountingService:
         # The application may bind its shared intelligence service. Legacy
         # callers still get deterministic guards through a lazy local instance.
         self.intelligence = None
+        self.sheet_storage = None
         self.settlements = None
         self.cases = None
         self.learning = None
@@ -478,7 +479,7 @@ class AccountingService:
             issues.append("银行存款分录的金额或方向与原始流水不符")
         return list(dict.fromkeys(issues))
 
-    def _draft_json(self, conn, draft, actor=None):
+    def _draft_json(self, conn, draft, actor=None, *, check_originals=None):
         source = conn.execute(
             "SELECT * FROM sources WHERE id=? AND book_id=?", (draft["source_id"], draft["book_id"])
         ).fetchone()
@@ -521,6 +522,38 @@ class AccountingService:
         formal, formal_issues = preview(
             conn, draft, source, evidence, mapping, lines, auxiliary_values
         )
+        responsibility = ReviewPolicyService(self.db).responsibility_in_transaction(
+            conn, actor, draft
+        )
+        if source["source_kind"] == "business" and source["external_id"].startswith(
+            "fsc-original:"
+        ):
+            from ..fsc.sheet_vouchers import read_original, verify_source
+
+            formal_issues = list(formal_issues)
+            try:
+                origin = verify_source(conn, source, draft["id"])
+                if (
+                    not origin
+                    or responsibility["mode"] != "independent"
+                    or responsibility["independent"] is False
+                ):
+                    formal_issues.append("原表汇总只允许独立复核，不能按单人办理")
+                elif (
+                    draft["status"] == "draft"
+                    and actor
+                    and actor.user_id in (origin["actor_id"], origin["created_by"])
+                    and responsibility["can_review"]
+                ):
+                    formal_issues.append("原表登记人或原制单人不能复核本批凭证")
+                elif check_originals is not None and origin["id"] not in check_originals:
+                    # Re-read once per original within each write transaction.
+                    # Preview/list access and previously completed commands must
+                    # not populate this set for later approval or handover.
+                    read_original(conn, self.sheet_storage, origin)
+                    check_originals.add(origin["id"])
+            except AccountingError as exc:
+                formal_issues.append(str(exc))
         return {
             "posting_preview": formal,
             "id": draft["id"],
@@ -536,9 +569,7 @@ class AccountingService:
             "evidence_ref": evidence,
             "source_kind": source["source_kind"],
             "business_origin": mapping,
-            "review_responsibility": ReviewPolicyService(self.db).responsibility_in_transaction(
-                conn, actor, draft
-            ),
+            "review_responsibility": responsibility,
             "source_inactive": bool(
                 conn.execute(
                     "SELECT 1 FROM sources s WHERE s.id=? AND s.book_id=? AND "
@@ -1440,6 +1471,8 @@ class AccountingService:
         expected_policy_version=None,
         review_reason="",
         expected_posting_fingerprint=None,
+        *,
+        checked_originals=None,
     ):
         """Single and batch review share every guard and the caller's transaction."""
         book = self._book(conn, actor, book_id, reviewer=True)
@@ -1467,7 +1500,12 @@ class AccountingService:
         ).fetchone()
         if own_variance:
             raise AccountingError("差异处理人不能复核自己生成的凭证", 403)
-        value = self._draft_json(conn, draft, actor)
+        value = self._draft_json(
+            conn,
+            draft,
+            actor,
+            check_originals=checked_originals if checked_originals is not None else set(),
+        )
         formal = value["posting_preview"]
         if expected_posting_fingerprint and (
             not formal or formal["fingerprint"] != expected_posting_fingerprint
@@ -1617,6 +1655,7 @@ class AccountingService:
                     raise AccountingError("预览后凭证集合或版本已变化，请重新预览", 409)
             self._open(book)
             selected = []
+            checked_originals = set()
             for draft_id in request.draft_ids:
                 draft = conn.execute(
                     "SELECT * FROM drafts WHERE id=? AND book_id=?", (draft_id, book_id)
@@ -1624,7 +1663,7 @@ class AccountingService:
                 if not draft or draft["status"] != "approved":
                     raise AccountingError("只能导出当前账套内已审核且未导出的凭证", 409)
                 ReviewPolicyService.approved_receipt(conn, draft)
-                value = self._draft_json(conn, draft, actor)
+                value = self._draft_json(conn, draft, actor, check_originals=checked_originals)
                 if value["issues"]:
                     raise AccountingError(
                         "凭证当前校验失败，不能导出：" + "；".join(value["issues"]), 409

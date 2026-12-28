@@ -1,0 +1,86 @@
+.ic-checks {
+  margin-block: 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.ic-checks h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.ic-checks p {
+  margin: 5px 0;
+}
+.ic-checks .ic-checks-note {
+  color: #92400e;
+}
+.ic-checks-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-block: 10px;
+}
+.ic-checks-filters select {
+  max-width: 100%;
+  min-width: 0;
+  width: auto;
+}
+.ic-checks-line {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.35fr);
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid #e2e8f0;
+}
+.ic-checks-line strong {
+  display: block;
+  margin-bottom: 2px;
+}
+.ic-checks-totals {
+  overflow-x: auto;
+}
+.ic-trial,
+.ic-map {
+  margin: 12px 0;
+  border: 1px solid #d6e1ef;
+  border-radius: 8px;
+  padding: 12px;
+}
+.ic-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  border: 0;
+  align-items: end;
+  gap: 10px;
+  min-width: 0;
+  padding: 0;
+  margin: 12px 0;
+}
+.ic-inputs label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.ic-inputs :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+}
+.ic-result {
+  margin-top: 12px;
+  padding: 10px;
+  background: #f4f8fc;
+  border-radius: 6px;
+}
+.ic-checks-totals .consolidation-table {
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .ic-checks-line {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ic-checks-line > :last-child {
+    grid-column: 1 / -1;
+  }
+}

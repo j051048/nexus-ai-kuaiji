@@ -6,6 +6,22 @@ export const SEED_BOOK = {
   period: '2026-10',
 } as const;
 
+/** 巡检条数取决于账套登记过哪些原表。写入原表和验证空账套时使用独立账套。 */
+export async function freshInspectionBook(
+  request: APIRequestContext,
+  name: string,
+): Promise<string> {
+  const session = await request.get('/api/session?persona=accountant');
+  expect(session.ok()).toBe(true);
+  const { token } = await session.json();
+  const response = await request.post('/api/books', {
+    headers: { Authorization: 'Bearer ' + token },
+    data: { name: name + ' ' + crypto.randomUUID().slice(0, 8), period: SEED_BOOK.period },
+  });
+  expect(response.status()).toBe(201);
+  return (await response.json()).id;
+}
+
 /**
  * 通过真实 API 分页找到预置演示账套。共享 E2E 数据库里前置用例会创建名称更靠前的
  * 账套，页面列表和各单位工作安排均按名称排序，因此不能依赖默认选中项。

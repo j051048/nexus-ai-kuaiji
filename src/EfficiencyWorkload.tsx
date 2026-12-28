@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { api } from './api';
 import type { Session } from './types';
 import { useScopedQuery } from './useScopedQuery';
@@ -13,6 +13,8 @@ import {
 } from './efficiency-workload';
 import './efficiency-workload.css';
 import { observedTime } from './ObservedWork';
+
+const RoleEfficiency = lazy(() => import('./RoleEfficiency'));
 
 type Props = { session: Session; company: string; period: string };
 
@@ -145,7 +147,10 @@ function WorkloadPage({
   if (company) params.set('company_id', company);
   const { data, loading, error, reload } = useScopedQuery(
     async (signal) => {
-      const response = await api<unknown>('/efficiency/workload?' + params, session, { signal });
+      const response = await api<unknown>('/efficiency/workload?' + params, session, {
+        signal,
+        force: true,
+      });
       return parseWorkload(response, period, company, offset);
     },
     JSON.stringify([session.scope_key, params.toString()]),
@@ -167,6 +172,9 @@ function WorkloadPage({
       {!data.items.length && <p>本期没有可统计的正式账套。</p>}
       {data.items.length > 0 && (
         <>
+          <Suspense fallback={<p role="status">正在读取岗位汇总…</p>}>
+            <RoleEfficiency page={data} />
+          </Suspense>
           <details>
             <summary>
               统计口径与来源 · 更新于 {new Date(data.items[0].as_of).toLocaleString('zh-CN')}

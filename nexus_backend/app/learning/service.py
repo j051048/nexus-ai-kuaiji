@@ -232,6 +232,17 @@ class LearningService:
         ).fetchone()
         if source is None:
             raise AccountingError("审核样例缺少来源", 409)
+        if source["source_kind"] == "business" and source["external_id"].startswith(
+            "fsc-original:"
+        ):
+            from ..fsc.sheet_vouchers import verify_source
+
+            if verify_source(conn, source, draft["id"]):
+                return {
+                    "id": None,
+                    "captured": False,
+                    "reason": "原表按批汇总，不能作为单笔业务的分类样例",
+                }
         if str(source["external_id"]).startswith("lease:"):
             return {
                 "id": None,

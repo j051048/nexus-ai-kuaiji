@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, apiBlob, errorMessage } from './api';
 import type { Book, Session } from './types';
 import { deskBooks } from './desk-books';
+import { AuditPack } from './AuditPack';
 import {
   ARCHIVE_STATEMENT_FALLBACK,
   archiveCreateBlocker,
@@ -431,7 +432,12 @@ function ScopedArchive({
           )}
         </aside>
 
-        <main className="ar-main">
+        <main
+          className="ar-main"
+          data-work-book={selectedBook?.id}
+          data-work-source="voucher"
+          data-work-activity="review"
+        >
           {!bookId ? (
             <p className="ar-muted">请选择账套查看归档。</p>
           ) : (
@@ -723,6 +729,22 @@ function ScopedArchive({
                         )}
                       </div>
                     </div>
+                    {canArchive &&
+                      permissions?.export &&
+                      selectedBook &&
+                      selectedId === detail.archive.id && (
+                        <AuditPack
+                          key={JSON.stringify([
+                            session.scope_key,
+                            bookId,
+                            detail.archive.id,
+                            detail.archive.manifest_sha256,
+                          ])}
+                          session={session}
+                          book={selectedBook}
+                          archive={detail.archive}
+                        />
+                      )}
                     <dl className="ar-facts">
                       <div>
                         <dt>归档指纹（manifest_sha256）</dt>

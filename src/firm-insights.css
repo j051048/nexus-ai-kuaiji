@@ -11,6 +11,29 @@
   align-items: center;
   margin-bottom: 16px;
 }
+.board-title-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.board-title-actions button {
+  color: #1555b1;
+  font-size: 14px;
+  font-weight: 500;
+  border-radius: 5px;
+  border: 1px solid #b6ccf1;
+  background: #f9fbff;
+  cursor: pointer;
+  padding: 7px 12px;
+  min-height: 36px;
+}
+.board-title-actions button:hover,
+.board-title-actions button[aria-pressed='true'] {
+  background: #e6efff;
+  border-color: #91b5f0;
+}
 .firm-insights-head h1 {
   margin: 0;
   font-size: clamp(21px, 2.2vw, 28px);

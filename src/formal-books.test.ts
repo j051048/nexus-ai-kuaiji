@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { originalPath } from './VoucherOriginals';
 import {
   FormalBooksRequestGuard,
   formalBooksPath,
@@ -174,6 +175,18 @@ describe('formal accounting book read contracts', () => {
       relations: [],
     };
     expect(parseFormalVoucher(detail, expected, 'voucher-a').voucher.id).toBe('voucher-a');
+    const file = {
+      kind: 'industry_sheet',
+      id: 'a'.repeat(32),
+      owner_id: 'source-a',
+      name: 'taxi-2026-10.csv',
+    };
+    const linked = parseFormalVoucher({ ...detail, originals: [file] }, expected, 'voucher-a')
+      .originals![0];
+    expect(originalPath('book-a', linked)).toBe(
+      '/fsc/books/book-a/original-sheet/' + file.id + '/file',
+    );
+    expect(() => originalPath('book-a', { ...linked, id: '../book-b' })).toThrow();
     expect(() => parseFormalVoucher(detail, expected, 'voucher-b')).toThrow();
     for (const [field, value] of [
       ['book_id', 'book-b'],
