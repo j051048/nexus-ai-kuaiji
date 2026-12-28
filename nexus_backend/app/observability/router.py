@@ -19,9 +19,10 @@ def build_observability_router(actor_dependency):
     def review_progress(
         request: Request,
         period: str = Query(min_length=7, max_length=7),
+        briefing: bool = Query(False),
         current=Depends(actor_dependency),
     ):
-        return request.app.state.firm_insights.review_progress(current, period)
+        return request.app.state.firm_insights.review_progress(current, period, briefing=briefing)
 
     @router.get("/insights")
     def insights(

@@ -68,8 +68,40 @@ def test_pending_renewal_covers_full_scope_and_preserves_prior_review():
         pc.pending_scope(files, review)
 
 
+def test_403_keeps_402_inventory_unsigned_and_cannot_hide_a_changed_393():
+    files = {
+        "nexus_backend/migrations/postgres/393_a.sql": b"keep",
+        "nexus_backend/migrations/postgres/402_b.sql": b"keep",
+        "nexus_backend/migrations/sqlite/299_c.sql": b"keep",
+    }
+
+    def inventory():
+        return pc.rc._digest(sorted((p, pc.digest(v)) for p, v in files.items()))
+
+    old = dict(
+        schema="migration-release-review-v1",
+        status="pending_human_review",
+        candidate_migration_sha256=inventory(),
+        reviewed_by=None,
+        reviewed_at=None,
+    )
+    new = "nexus_backend/migrations/postgres/403_inspection_tax_handoffs.sql"
+    files[new] = b"added"
+    delta = pc.pending_scope(files, old)
+    assert not delta["review_matches"] and delta["review_inventory"] == 3
+    assert [row["path"] for row in delta["new_migrations"]] == [new]
+    renewed = dict(old, candidate_migration_sha256=inventory(), previous_pending_review=old)
+    covered = pc.pending_scope(files, renewed)
+    assert covered["review_inventory"] == 4 and covered["review_matches"]
+    assert not covered["signed"] and not covered["deploy_allowed"]
+    files["nexus_backend/migrations/postgres/393_a.sql"] = b"tampered"
+    with pytest.raises(ValueError):
+        pc.pending_scope(files, dict(renewed, candidate_migration_sha256=inventory()))
+
+
 def test_projected_sources_must_include_route_and_kernel_dependencies():
     for path in (
+        "nexus_backend/migrations/postgres/403_inspection_tax_handoffs.sql",
         "nexus_backend/app/assistant/routing.py",
         "nexus_backend/app/assistant/service.py",
         "nexus_backend/tests/test_akr_continuity.py",

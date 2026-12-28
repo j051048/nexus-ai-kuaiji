@@ -15,6 +15,20 @@ const target = (overrides: Record<string, string> = {}) => ({
 });
 
 describe('month-close blocked check destinations', () => {
+  it('reopens intake in the current company, period and book for outstanding originals', () => {
+    const destination = resolveCloseAction(target({ kind: 'industry_sheet' }), context);
+    expect(destination.mode).toBe('link');
+    if (destination.mode !== 'link') throw new Error('missing original intake link');
+    const url = new URL(destination.href, 'http://localhost');
+    expect(url.pathname).toBe('/workspace/workbench');
+    expect(url.searchParams.get('desk')).toBe('import');
+    expect(url.searchParams.get('book')).toBe(context.bookId);
+    expect(url.searchParams.get('company')).toBe(context.companyId);
+    expect(url.searchParams.get('period')).toBe(context.period);
+    expect(
+      resolveCloseAction(target({ kind: 'industry_sheet', period: '2026-09' }), context).mode,
+    ).toBe('manual');
+  });
   it('keeps an unknown destination as a manual explanation instead of guessing a page', () => {
     const destination = resolveCloseAction(target({ kind: 'sql_admin' }), context);
     expect(destination.mode).toBe('manual');

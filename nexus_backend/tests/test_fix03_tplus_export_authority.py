@@ -63,7 +63,7 @@ def _receipt_csv(batch_id, version, sha, rows):
                 str(version),
                 sha,
                 row["key"],
-                "",
+                "TP-BAL-FIX03",
                 "",
                 "",
                 row["closing"],

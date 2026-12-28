@@ -11,7 +11,9 @@ from scripts import release_candidate as rc
 from scripts import release_gate
 
 REVIEW = "deploy/release/migration-review.json"
+HANDOFF_MIGRATION = "nexus_backend/migrations/postgres/403_inspection_tax_handoffs.sql"
 REQUIRED = {
+    HANDOFF_MIGRATION,
     "nexus_backend/migrations/postgres/393_case_accounting_collector.sql",
     "nexus_backend/app/workspace/bank_tasks.py",
     "nexus_backend/app/cases/service.py",
@@ -71,8 +73,13 @@ def require_pending(review, expected):
 
 
 def pending_scope(files, review):
-    # Frozen T83 unsigned baseline. Keep its digest verifiable after renewal.
-    limits = {"postgres": 392, "sqlite": 293}
+    # T102 froze PG 402 / SQLite 299. Keep the T83 split for older projections.
+    # A renewal must still match the entire preceding inventory byte for byte.
+    limits = (
+        {"postgres": 402, "sqlite": 299}
+        if HANDOFF_MIGRATION in files
+        else {"postgres": 392, "sqlite": 293}
+    )
     past = []
     additions = []
     seen = set()

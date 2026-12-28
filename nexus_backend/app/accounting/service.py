@@ -528,11 +528,34 @@ class AccountingService:
         if source["source_kind"] == "business" and source["external_id"].startswith(
             "fsc-original:"
         ):
-            from ..fsc.sheet_vouchers import read_original, verify_source
+            from ..fsc.sheet_vouchers import (
+                validate_sheet_lines,
+                verify_accounting_original,
+                verify_source,
+            )
 
             formal_issues = list(formal_issues)
             try:
                 origin = verify_source(conn, source, draft["id"])
+                if origin:
+                    if (
+                        draft["status"] == "draft"
+                        and conn.execute(
+                            "SELECT 1 FROM internal_period_locks WHERE book_id=? AND period=?",
+                            (origin["book_id"], origin["period"]),
+                        ).fetchone()
+                    ):
+                        raise AccountingError("已内部锁期，不能复核原表凭证", 409)
+                    validate_sheet_lines(conn, origin, source, lines)
+                    if any(auxiliary_values.values()):
+                        raise AccountingError("原表汇总分录不支持附加辅助核算", 409)
+                    if origin["confirmed_by"] == responsibility["maker_user_id"]:
+                        raise AccountingError("原表确认人不能兼任本批制单人", 409)
+                    if responsibility["reviewer_user_id"] in (
+                        origin["actor_id"],
+                        origin["created_by"],
+                    ):
+                        raise AccountingError("原表登记人或原制单人不能复核本批凭证", 409)
                 if (
                     not origin
                     or responsibility["mode"] != "independent"
@@ -550,7 +573,7 @@ class AccountingService:
                     # Re-read once per original within each write transaction.
                     # Preview/list access and previously completed commands must
                     # not populate this set for later approval or handover.
-                    read_original(conn, self.sheet_storage, origin)
+                    verify_accounting_original(conn, self.sheet_storage, origin)
                     check_originals.add(origin["id"])
             except AccountingError as exc:
                 formal_issues.append(str(exc))
@@ -1314,8 +1337,12 @@ class AccountingService:
 
     def update_draft_in_transaction(self, conn, actor, book_id, draft_id, request):
         """Share the exact human-edit guards with atomic clearance commands."""
-        self._open(self._book(conn, actor, book_id, edit=True))
+        from ..fsc.sheet_vouchers import validate_sheet_edit
+
+        book = self._book(conn, actor, book_id, edit=True)
+        self._open(book)
         draft = self._editable_draft(conn, book_id, draft_id, request.expected_version)
+        validate_sheet_edit(conn, self.access, actor, book, draft, request)
         before = self._draft_json(conn, draft, actor)
         legacy = getattr(self, "legacy_settlements", None)
         if legacy and legacy.source_allocated_in_transaction(
@@ -1398,9 +1425,12 @@ class AccountingService:
     ):
         """A fenced worker may fill an untouched draft; it never approves it."""
         from .catalog import CatalogService
+        from ..fsc.sheet_vouchers import validate_sheet_edit
 
-        self._open(self._book(conn, actor, book_id, edit=True))
+        book = self._book(conn, actor, book_id, edit=True)
+        self._open(book)
         draft = self._editable_draft(conn, book_id, draft_id, expected_version)
+        validate_sheet_edit(conn, self.access, actor, book, draft, None)
         if draft["last_manual_edit_version"]:
             raise AccountingError("会计已经修改草稿，自动任务不能覆盖", 409)
         if generated["issues"]:
@@ -1634,6 +1664,7 @@ class AccountingService:
                     conn, existing["id"], expected_drafts
                 ):
                     raise AccountingError("已存在导出的冻结版本与批量预览不一致", 409)
+                self._verify_frozen_sheets(conn, book, existing)
                 return {
                     **{
                         k: existing[k]
@@ -1803,6 +1834,11 @@ class AccountingService:
                 "ledger_authority": authority_summary(conn, actor.firm_id, book["company_id"]),
             }
 
+    def _verify_frozen_sheets(self, conn, book, record):
+        from ..fsc.sheet_vouchers import verify_frozen_sheets
+
+        verify_frozen_sheets(conn, self.sheet_storage, book, record)
+
     def get_export(self, actor: Actor, book_id: str, export_id: str):
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, book_id, "export")
@@ -1812,6 +1848,7 @@ class AccountingService:
             ).fetchone()
             if not record:
                 raise AccountingError("导出记录不存在或无权访问", 404)
+            self._verify_frozen_sheets(conn, book, record)
             data = dict(record)
             data["purpose"] = book_purpose(book)
             data["rehearsal"] = book_purpose(book) == "rehearsal"

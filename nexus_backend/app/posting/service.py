@@ -469,7 +469,7 @@ class PostingService:
                 (draft_id,),
             ).fetchone():
                 raise AccountingError("该草稿已经生成过正式凭证", 409)
-            value = self.accounting._draft_json(conn, draft, actor)
+            value = self.accounting._draft_json(conn, draft, actor, check_originals=set())
             formal = value["posting_preview"]
             if not formal or len(formal["lines"]) != len(value["lines"]):
                 raise AccountingError("旧账套科目尚未映射到长期稳定科目", 409)

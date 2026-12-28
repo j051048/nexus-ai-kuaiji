@@ -15,6 +15,7 @@ if (
   throw Error('Expected running T81 host inside tmp_test');
 const fixture = JSON.parse(fs.readFileSync(path.join(host, 'fixture-private.json'), 'utf8'));
 const { books, live, accounts } = fixture.cases.t81;
+const continuous = process.argv[3] === '--continuous';
 if (
   akr &&
   (fixture.auth_origin !== 'https://c01-auth.example.test' ||
@@ -24,7 +25,7 @@ if (
   throw Error('Expected an isolated AKR host and local C01 password grants');
 if (
   new URL(fixture.auth_local_origin).hostname !== '127.0.0.1' ||
-  books.length !== 10 ||
+  (continuous ? !fixture.cases.t81.continuous || books.length !== 0 : books.length !== 10) ||
   live.length !== 5 ||
   new Set(live.map((b) => b.company_id)).size !== 5 ||
   new Set(Object.values(accounts).map((a) => a.user_id)).size !== 5 ||
@@ -46,7 +47,9 @@ const directory = path.join(
       ? 'sheet-browser'
       : industryMode
         ? 'industry-browser'
-        : 't81-browser',
+        : continuous
+          ? 'continuous-browser'
+          : 't81-browser',
 );
 fs.mkdirSync(directory, { mode: 0o700 });
 const out = path.join(directory, 'check');
@@ -76,6 +79,15 @@ const run = async (fn) => {
   const browser = await chromium.launch({ args: ['--disable-background-networking'] });
   try {
     async function open(k, w = 1400, path = '/') {
+      const customer =
+        continuous && k.startsWith('contact-') ? fixture.cases.t81.recipients[k.slice(8)] : null;
+      if (
+        customer &&
+        (!customer.email.endsWith('@example.test') ||
+          Object.values(accounts).some((a) => a.user_id === customer.user_id))
+      )
+        throw Error('Expected independent synthetic recipient');
+      const account = customer || accounts[k];
       const c = await browser.newContext({
         viewport: { width: w, height: w < 500 ? 844 : 910 },
         baseURL,
@@ -128,11 +140,12 @@ const run = async (fn) => {
           console.log('progress read interrupted', k, w, Date.now() - start);
       });
       await p.goto(path);
-      await p.getByLabel('工作邮箱', { exact: true }).fill(accounts[k].email);
-      await p.getByLabel('密码', { exact: true }).fill(accounts[k].password);
+      await p.getByLabel('工作邮箱', { exact: true }).fill(account.email);
+      await p.getByLabel('密码', { exact: true }).fill(account.password);
       await p.getByRole('button', { name: '登录工作空间', exact: true }).click();
       await expect(p.getByLabel('工作邮箱', { exact: true })).toHaveCount(0, { timeout: 18000 });
       if (akr && !authenticated) throw Error('No verified C01 password grant');
+      if (customer) return p;
       const duty = {
         A: '档案员',
         B: '核算会计',
@@ -162,6 +175,7 @@ const run = async (fn) => {
 };
 
 run(async ({ open, url, books, live, expect, info, out }) => {
+  if (continuous) return require('./fsc_continuous.cjs')({ open, url, live, expect, info, out });
   if (industryMode) {
     return require('./soe_industry_browser.cjs')({ open, url, books, live, expect, info, out });
   }

@@ -394,6 +394,7 @@ def test_authority_switch_prechecks_block_until_clean(docs):
         rows.append(
             {
                 "key": item_row["item_key"],
+                "ref": "TP-BAL-001",
                 "closing": signed_cents_to_money(item_row["amount_cents"]),
             }
         )

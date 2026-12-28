@@ -1418,7 +1418,9 @@ class WorkspaceService:
         if perspective:
             from .desks import live_inspections
 
-            extra, bindings = live_inspections(actor, perspective)
+            extra, bindings = live_inspections(
+                conn, actor, perspective, company_id, period, book_id
+            )
             if perspective == "reviewer" and role_gates[0] == "reviewer":
                 from .desks import receipt_tasks
 

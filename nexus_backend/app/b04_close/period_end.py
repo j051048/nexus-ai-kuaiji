@@ -118,6 +118,7 @@ def review_queue(conn, b):
 
 def posting_check(conn, book):
     from ..documents.month_end import month_check
+    from ..fsc.sheet_close import sheet_check
 
     periodic = conn.execute(
         "SELECT COUNT(*) FROM periodic_drafts d JOIN periodic_runs r ON r.id=d.run_id "
@@ -132,7 +133,16 @@ def posting_check(conn, book):
         "AND NOT EXISTS(SELECT 1 FROM vouchers v WHERE v.review_request_id=m.id AND v.book_id=m.book_id AND v.status='posted')",
         (book["id"],),
     ).fetchone()[0]
-    return periodic, manual, review_queue(conn, book["id"]), month_check(conn, book)
+    month = month_check(conn, book)
+    sheets = sheet_check(conn, book)
+    if sheets:
+        month = month or {"status": "pass", "detail": {"pending": [], "total": 0}}
+        month["detail"]["industry_sheet"] = sheets
+        if sheets["total"]:
+            month["status"] = "blocked"
+            month["detail"]["pending"].extend(sheets["pending"])
+            month["detail"]["total"] += sheets["total"]
+    return periodic, manual, review_queue(conn, book["id"]), month
 
 
 def require_posted_sources(conn, book):

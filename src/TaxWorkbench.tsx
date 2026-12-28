@@ -6,6 +6,7 @@
  * 本政策库条目并给出处，缺依据明确拒答，模型不选择税率、不编造政策、不计算税额。
  */
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { VerificationCoverageNotice } from './TaxVerificationCoverage';
 import {
   TaxHandlingRows,
   TaxStageAction,
@@ -1129,7 +1130,7 @@ function ReceiptsPanel({ session, bookId, canEdit, target }: PanelProps) {
   );
   const receipts = useLoad(
     (signal) =>
-      api<TaxListResponse<TaxReceipt>>(
+      api<TaxListResponse<TaxReceipt> & { verification_coverage?: unknown }>(
         `/tax-workbench/receipts?${taxQuery({ book_id: bookId })}`,
         session,
         { signal, force: true },
@@ -1243,6 +1244,9 @@ function ReceiptsPanel({ session, bookId, canEdit, target }: PanelProps) {
             只登记人工从电子税局等外部渠道取得的回执；系统不连接电子税局、不自动申报、不代缴款。
           </span>
         </div>
+        {canEdit ? (
+          <VerificationCoverageNotice coverage={receipts.data?.verification_coverage} />
+        ) : null}
         <div className="tw-form-grid">
           <label className="dw-field">
             <span>已确认的申报表</span>

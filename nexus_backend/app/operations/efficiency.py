@@ -388,10 +388,21 @@ class EfficiencyService:
                   OR (NOT EXISTS(SELECT 1 FROM memberships fm WHERE fm.firm_id=b.firm_id AND fm.user_id=?)
                     AND EXISTS(SELECT 1 FROM company_memberships cm WHERE cm.company_id=b.company_id
                       AND cm.user_id=? AND cm.role='finance')))))"""
-            if with_workload:
-                self.access.require_manager(conn, actor)
-                scope += " AND b.purpose='formal'"
             args = [actor.firm_id, period, *([actor.user_id] * 5)]
+            allowed = None
+            if with_workload:
+                from ..accounting.access import FIRM_MANAGERS
+                from ..accounting.supervision import supervised_books
+
+                scope += " AND b.purpose='formal'"
+                if self.access.firm_role(conn, actor) not in FIRM_MANAGERS:
+                    allowed = supervised_books(conn, actor, self.access, period)
+                    if not allowed:
+                        raise AccountingError("仅可查看本人主管的正式账套工作量", 403)
+                    if company_id and company_id not in allowed.values():
+                        raise AccountingError("当前单位不存在或无权查看", 404)
+                    scope += " AND b.id IN (" + ",".join("?" for _ in allowed) + ")"
+                    args.extend(allowed)
             if company_id:
                 # An explicit unauthorized enterprise remains opaque even when
                 # an actor can see similarly named companies in another scope.
@@ -482,6 +493,10 @@ class EfficiencyService:
 
                 enrich_workload(conn, actor, period, items)
                 extras["role_measurement"] = role_measurement(conn, actor.firm_id, items)
+            if allowed is not None and allowed != supervised_books(
+                conn, actor, self.access, period
+            ):
+                raise AccountingError("主管授权已变化，请刷新后重新核对", 403)
             return {
                 **extras,
                 "items": items,

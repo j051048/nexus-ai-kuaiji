@@ -52,6 +52,12 @@ for (const width of [1366, 390]) {
     await expect(page.getByText(/已交档案岗领取/)).toBeVisible();
     await expect(page.getByLabel('导出文件内容')).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath('review.png'), fullPage: true });
+    await page.getByLabel('交接内容').selectOption('trial_balance');
+    await page.getByRole('button', { name: '核对待交接余额表' }).click();
+    await expect(page.getByText(/预览核对.*2 行.*借方/)).toBeVisible();
+    await page.getByRole('button', { name: '确认复核并交档案岗' }).click();
+    await expect(page.getByText(/已交档案岗领取/)).toBeVisible();
+    await expect(page.getByLabel('导出文件内容')).toHaveCount(0);
     const a = await browser.newPage();
     try {
       await enter(a, 'desk-archive');
@@ -68,6 +74,65 @@ for (const width of [1366, 390]) {
         width + 1,
       );
       await a.screenshot({ path: test.info().outputPath('archive.png'), fullPage: true });
+      await a.getByLabel('交接内容').selectOption('trial_balance');
+      const picked = a.waitForResponse(
+        (r) => r.url().endsWith('/api/tplus/export-batches') && r.request().method() === 'POST',
+      );
+      await a.getByRole('button', { name: '领取已复核余额表' }).click();
+      const balance = await checked(await picked);
+      expect(balance.batch.dataset).toBe('trial_balance');
+      expect(balance.batch.id).not.toBe(batch.batch.id);
+      const balanceFile = a.waitForEvent('download');
+      await a.getByRole('button', { name: '下载 CSV v1', exact: true }).click();
+      const raw = await readFile(await (await balanceFile).path());
+      expect(createHash('sha256').update(raw).digest('hex')).toBe(balance.content.content_sha256);
+      await a.locator('.tp').getByRole('button', { name: '回执登记', exact: true }).click();
+      await a.getByLabel('选择导出批次').selectOption(balance.batch.id);
+      await a.getByLabel('回执引用').fill('合成余额表回单');
+      await a.getByRole('button', { name: '填入空白回执模板' }).click();
+      const input = a.getByLabel('回执 CSV 内容');
+      const lines = (await input.inputValue()).split('\n');
+      expect(lines).toHaveLength(3);
+      for (const line of lines.slice(1))
+        expect(line.split(',').slice(4)).toEqual(Array(6).fill(''));
+      const submit = a.getByRole('button', { name: '提交回执（逐分核对）' });
+      await submit.click();
+      await expect(a.getByText(/不能直接提交空白模板/)).toBeVisible();
+      // Independent synthetic statement: 10,000 opening plus 100 posted.
+      const rows = f.accounts.map(({ id }, i) =>
+        [
+          balance.batch.id,
+          1,
+          balance.batch.content_sha256,
+          id,
+          '合成外部报表',
+          '',
+          '',
+          i === 0 ? '10100.00' : '-10100.00',
+          '成功',
+          '',
+        ].join(','),
+      );
+      await input.fill([lines[0], ...rows].join('\n'));
+      await submit.click();
+      await expect(a.getByText(/全部 2 项逐分一致/)).toBeVisible();
+      await expect(a.getByText('人工登记 · 未与 T+ 直连验证')).toBeVisible();
+      await a.screenshot({ path: test.info().outputPath('balance-receipt.png'), fullPage: true });
+      const table = a.locator('.tp-receipt table');
+      await expect(table).toHaveCount(1);
+      const heights = await table
+        .locator('tbody tr')
+        .evaluateAll((rows) => rows.map((r) => r.clientHeight));
+      expect(heights).toHaveLength(2);
+      expect.soft(Math.max(...heights)).toBeLessThan(230);
+      await expect.soft(table).toContainText('1002 虚构银行存款');
+      await expect.soft(table).toContainText('2202 虚构应付账款');
+      await expect(a.getByLabel('选择导出批次').locator('option:checked')).toContainText(
+        '回执逐项匹配',
+      );
+      expect(await a.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width + 1,
+      );
     } finally {
       await a.close();
     }

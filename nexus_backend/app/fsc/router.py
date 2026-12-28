@@ -169,9 +169,13 @@ def build_fsc_router(actor_dependency):
 
     @router.get("/books/{book_id}/original-sheet")
     def registered_sheet(
-        request: Request, book_id: str, recipe: str, actor=Depends(actor_dependency)
+        request: Request,
+        book_id: str,
+        recipe: str,
+        actor=Depends(actor_dependency),
+        envelope_id: str = "",
     ):
-        return imports(request).registered_sheet(actor, book_id, recipe)
+        return imports(request).registered_sheet(actor, book_id, recipe, envelope_id)
 
     @router.post("/books/{book_id}/original-sheet")
     def original_sheet(
@@ -179,6 +183,9 @@ def build_fsc_router(actor_dependency):
         book_id: str,
         file: UploadFile = File(...),
         recipe: str = Form(..., max_length=32),
+        append: bool = Form(False),
+        replace_id: str = Form("", max_length=64),
+        reason: str = Form("", max_length=200),
         confirm_fingerprint: str = Form("", max_length=64),
         actor=Depends(actor_dependency),
     ):
@@ -190,6 +197,9 @@ def build_fsc_router(actor_dependency):
             file.content_type,
             file.file.read(MAX_BYTES + 1),
             confirm_fingerprint,
+            append=append,
+            replace_id=replace_id,
+            reason=reason,
         )
 
     @router.get("/books/{book_id}/original-sheet/{envelope_id}/file")

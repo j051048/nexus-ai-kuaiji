@@ -12,6 +12,7 @@ from app.posting.originals import linked_originals
 from test_business import business  # noqa: F401
 from test_b04_pilot import setup_b03
 from test_sheet_voucher_flow import receive, team, SHEET
+from app.fsc.sheet_close import sheet_check
 
 
 def test_confirmed_sheet_original_is_found_only_for_review_or_edit(business, tmp_path):
@@ -55,6 +56,7 @@ def test_group_expense_reconciles_posted_sheet_batch_and_returns_original(busine
     bid = business.book["id"]
     _, posting = setup_b03(business)
     business.ledger.sheet_storage = AttachmentStore(tmp_path)
+    posting.accounting.sheet_storage = business.ledger.sheet_storage
     users = team(db, business.manager, bid)
     imports = FscImportService(db, storage=AttachmentStore(tmp_path))
     csv = (
@@ -81,9 +83,16 @@ def test_group_expense_reconciles_posted_sheet_batch_and_returns_original(busine
         users["E"], preview["id"], ReviewConfirmRequest(idempotency_key="review-" + envelope)
     )
     assert approved["approved_count"] == 2
-    for item in drafts:
+
+    def progress(role):
+        return imports.registered_sheet(users[role], bid, "management")
+
+    assert progress("E")["can_post"] is True
+    for key in ("B", "C", "D"):
+        assert not progress(key)["can_post"]
+    for count, item in enumerate(drafts, 1):
         draft = business.ledger.get_draft(users["E"], bid, item["draft_id"])
-        posting.post_draft(
+        result = posting.post_draft(
             users["E"],
             bid,
             item["draft_id"],
@@ -93,6 +102,14 @@ def test_group_expense_reconciles_posted_sheet_batch_and_returns_original(busine
                 voucher_date="2026-10-20",
             ),
         )
+        status = progress("E")
+        assert status["can_post"] is (count < 2)
+        assert sum(bool(v["posted_id"]) for v in status["vouchers"]) == count
+        assert status["vouchers"][count - 1]["posted_id"] == result["voucher"]["id"]
+        assert status["vouchers"][count - 1]["voucher_no"] == result["voucher"]["voucher_no"]
+        assert all(v["status"] == "approved" for v in status["vouchers"])
+        with db.transaction(actor=users["E"]) as conn:
+            assert sheet_check(conn, business.book)["total"] == 2 - count
     reports = ReportService(db)
     report = reports.create(business.manager, bid, "2026-10")["report"]
     reports.validate(business.manager, report["id"])

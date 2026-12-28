@@ -87,6 +87,8 @@ def _header(rows, positions, recipe, company):
     for i, row in enumerate(rows[:10]):
         fields = [HEADINGS.get(value, value) for value in row]
         if "金额" in fields and "日期" in fields:
+            if recipe == "management" and {"实收金额", "收款金额", "收入金额"}.intersection(row):
+                _fail(positions[i], "不能用收入或收款列登记管理费用，请上传费用明细")
             if recipe in COLUMNS and any(
                 key == "金额" and raw not in {"金额", "金额(元)"} for raw, key in zip(row, fields)
             ):
@@ -120,6 +122,15 @@ def _header(rows, positions, recipe, company):
                 _fail(positions[i], "单位与当前账套不符")
         elif not re.fullmatch(r"[\u4e00-\u9fffA-Za-z0-9 ()/年月至.-]{1,68}(?:表|清单|明细)", title):
             _fail(positions[i], "表头前内容无法确认")
+        else:
+            # An explicit owner on a title line remains binding even when the
+            # subsequent rows have no company column. Do not guess short names.
+            label = re.sub(r"\s+", "", title)
+            name = re.sub(r"\s+", "", company)
+            if not label.startswith(name):
+                label = re.sub(r"^\d{4}年(?:\d{1,2}月)?", "", label)
+            if re.search(r"公司|医院|集团|企业|事务所", label.removeprefix(name)):
+                _fail(positions[i], "标题中的单位与当前账套不符或无法确认")
     raise AccountingError("前 10 行未找到日期和金额列，请检查表格类型与原表表头")
 
 
@@ -146,12 +157,15 @@ def _dimensions(recipe, row, line):
     return tuple(row[key] for key in keys)
 
 
-def _amount(row, line):
+def _amount(row, line, recipe):
     try:
         cents = import_money_cents(row["金额"], allow_grouping=True, signed=True)
     except ValueError:
         _fail(line, "金额格式无效，须精确到分")
     direction = row.get("方向", "")
+    if recipe == "management" and direction in {"支出", "付款"}:
+        # The expense amount is the debit, not a signed bank movement.
+        return cents
     if direction in {"退费", "退款", "支出", "付款"}:
         return -abs(cents)
     if direction and (direction not in {"收入", "收款"} or cents < 0):
@@ -210,11 +224,13 @@ def check_sheet(recipe, period, company, filename, media_type, data):
     known.update(COLUMNS.get(recipe, ()))
     identities = set()
     blocker = "表内含未映射的字段，请分开核算" if set(fields) - known else ""
+    schedule_issue = ""
     if any(
         end >= positions[start] or end < begin or last < first for begin, first, end, last in merges
     ):
         raise AccountingError("表头或明细存在合并区域，无法确定每行归属")
     details, checks, groups, seen = [], [], {}, set()
+    unnumbered = {}
     total = segment = segment_count = 0
     checked = False
     for line, values in zip(positions[start + 1 :], rows[start + 1 :]):
@@ -234,7 +250,7 @@ def check_sheet(recipe, period, company, filename, media_type, data):
             part = markers[0] in SUB
             if not (segment_count if part else details):
                 _fail(line, "汇总行缺少对应明细")
-            cents = _amount(row, line)
+            cents = _amount(row, line, recipe)
             delta = cents - (segment if part else total)
             if delta:
                 _fail(line, f"{markers[0]}与明细差额 {delta:+d} 分")
@@ -251,9 +267,19 @@ def check_sheet(recipe, period, company, filename, media_type, data):
             _fail(line, "单据号重复或格式错误")
         seen.add(external)
         keys = _dimensions(recipe, row, line)
-        cents = _amount(row, line)
+        cents = _amount(row, line, recipe)
+        if recipe == "taxi" and "单据号" not in fields:
+            first = unnumbered.setdefault((day, keys, cents), line)
+            if first != line:
+                _fail(line, f"与第 {first} 行车牌、日期和金额相同，请核实并提供不同单据号")
         if recipe == "management" and row.get("方向") in {"收入", "收款"}:
             blocker = f"第 {line} 行的收支方向与管理费用不符"
+        if recipe in {"property", "property_prepaid"}:
+            item = re.sub(r"\s+", "", row["收费项目"])
+            if any(x in item for x in ("代收", "水费", "电费", "押金", "保证金")):
+                blocker = f"第 {line} 行代收款或押金不适用物业收入核算，请分开核对"
+            elif recipe == "property" and "预收" in item:
+                blocker = f"第 {line} 行是预收款，请改用物业预收摊销核对"
         if cents <= 0 and not blocker:
             blocker = f"第 {line} 行含退费、冲销或非正金额，请单独核算"
         details.append({"line": line, "external_id": external, "date": day, "amount_cents": cents})
@@ -270,11 +296,8 @@ def check_sheet(recipe, period, company, filename, media_type, data):
                     else (row["合同号"], row["收费项目"])
                 )
                 if info.get("issue"):
-                    blocker = info["issue"]
-                if recipe == "property_prepaid" and any(
-                    x in row["收费项目"] for x in ("代收", "水费", "电费", "押金", "保证金")
-                ):
-                    blocker = "代收款或押金不适用物业收入摊销，请分开核算"
+                    # 退款要进入巡检，但不能掩盖混入代收款等禁止登记的错误。
+                    schedule_issue = info["issue"]
             elif recipe in HOSPITAL_KINDS:
                 identity = keys if recipe == "hospital_stock" else (day, keys)
             else:
@@ -298,8 +321,11 @@ def check_sheet(recipe, period, company, filename, media_type, data):
         blocker = "收费项目或收款方式不同，请分开核算"
     if len(groups) > 1000:
         blocker = "超过 1,000 组，请核对汇总维度"
+    invalid_property = recipe in {"property", "property_prepaid"} and bool(blocker)
+    blocker = blocker or schedule_issue
     return {
         **period_summary(recipe, details, groups.values()),
+        **({"registration_blocker": blocker} if invalid_property else {}),
         **({"voucher_blocker": blocker} if blocker and recipe not in HOSPITAL_KINDS else {}),
         "recipe": recipe,
         "version": VERSION,

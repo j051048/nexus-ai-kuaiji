@@ -6,6 +6,7 @@ import { parseWorkload, ratioText, type WorkloadCompany } from './efficiency-wor
 import { boardAmount, closed } from './finance-board-data';
 import { amountFor, type ComparisonRow } from './firm-comparison';
 import type { Insights } from './FirmInsights';
+import type { CloseMatrixRow } from './FirmCloseMatrix';
 import {
   briefingData,
   measures,
@@ -20,6 +21,14 @@ import './group-briefing.css';
 const TraceDialog = lazy(() => import('./GroupBriefingTrace'));
 const RoleEfficiency = lazy(() => import('./RoleEfficiency'));
 type Measure = (typeof measures)[number][0];
+
+function closeStatus(r: CloseMatrixRow) {
+  if (!r.book_id) return '未开账';
+  if (typeof r.internal_locked !== 'boolean')
+    return closed(r) ? '已结账' : r.overdue ? '逾期' : '未结账';
+  const materials = closed(r) ? '资料已关期' : r.overdue ? '资料逾期' : '资料待关期';
+  return (r.internal_locked ? '已锁期' : '未锁期') + ' · ' + materials;
+}
 
 function hasTrace(row: ComparisonRow | null) {
   return (
@@ -131,6 +140,10 @@ export default function GroupBriefing({ data, rows, unavailable, onInspect, sess
   const [trace, setTrace] = useState<{ metric: Measure; book?: string } | null>(null);
   const [pending, show] = useState<PendingMetric | null>(null);
   const records = pending && pendingForBriefing(data, pending);
+  const books = pendingForBriefing(data, 'books');
+  const locks = books?.every((r) => typeof r.internal_locked === 'boolean')
+    ? books.filter((r) => r.internal_locked).length
+    : null;
   const reports = lines.flatMap(({ report }) => (report ? [report] : []));
   function drill(key: PendingMetric, text: string) {
     return onInspect && kpis[key] > 0 ? (
@@ -195,9 +208,21 @@ export default function GroupBriefing({ data, rows, unavailable, onInspect, sess
           <h3>结账进度</h3>
           {kpis.books ? (
             <>
-              <strong>{drill('books', kpis.closed + ' / ' + kpis.books + ' 套已结账')}</strong>
-              <progress aria-label="已结账账套" value={kpis.closed} max={kpis.books} />
+              <strong>
+                {drill(
+                  'books',
+                  locks === null
+                    ? kpis.closed + ' / ' + kpis.books + ' 套已结账'
+                    : '正式账已锁期 ' + locks + ' 套',
+                )}
+              </strong>
+              <progress
+                aria-label={locks === null ? '已结账账套' : '正式账已锁期'}
+                value={locks ?? kpis.closed}
+                max={kpis.books}
+              />
               <p>
+                {locks !== null && '资料关期 ' + kpis.closed + ' / ' + kpis.books + ' 套 · '}
                 报表已复核 {financial.known_books} 套 · 逾期 {kpis.overdue} 套
               </p>
             </>
@@ -216,12 +241,14 @@ export default function GroupBriefing({ data, rows, unavailable, onInspect, sess
                 </dd>
               </div>
             ))}
-            <div>
-              <dt>通知结果待核对（全部期间）</dt>
-              <dd className={kpis.notification_unknown ? 'gb-warning' : ''}>
-                {kpis.notification_unknown} 项
-              </dd>
-            </div>
+            {kpis.notification_unknown != null && (
+              <div>
+                <dt>通知结果待核对（全部期间）</dt>
+                <dd className={kpis.notification_unknown ? 'gb-warning' : ''}>
+                  {kpis.notification_unknown} 项
+                </dd>
+              </div>
+            )}
           </dl>
         </section>
         <section>
@@ -283,9 +310,7 @@ export default function GroupBriefing({ data, rows, unavailable, onInspect, sess
                         </td>
                       );
                     })}
-                    <td>
-                      {!r.book_id ? '未开账' : closed(r) ? '已结账' : r.overdue ? '逾期' : '未结账'}
-                    </td>
+                    <td>{closeStatus(r)}</td>
                     {onInspect && (
                       <td>
                         {report ? (
@@ -342,9 +367,7 @@ export default function GroupBriefing({ data, rows, unavailable, onInspect, sess
                     </span>
                     <span>
                       {pending === 'books'
-                        ? closed(r)
-                          ? '已结账'
-                          : '未结账'
+                        ? closeStatus(r)
                         : pending === 'exceptions'
                           ? r.open_cases + ' 项'
                           : pending === 'materials_pending'

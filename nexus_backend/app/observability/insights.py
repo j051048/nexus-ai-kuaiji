@@ -666,8 +666,9 @@ class FirmInsightsService:
             "close_matrix": close_matrix,
         }
 
-    def review_progress(self, actor, period: str):
-        """Only the supervisor's own books. Never request firm totals or report amounts."""
+    def review_progress(self, actor, period: str, *, briefing=False):
+        """Ordinary progress has no amounts. A briefing requires explicit supervision."""
+        from ..accounting.supervision import supervised_books
         from ..workspace.desks import require_desk
 
         period = _period(period)
@@ -683,7 +684,11 @@ class FirmInsightsService:
                 (actor.user_id, actor.firm_id, period),
             ).fetchall()
             scoped = [row["id"] for row in candidates if row["id"] in grants]
-            allowed = list(self.access.review_books(conn, actor, scoped))
+            readable = self.access.review_books(conn, actor, scoped)
+            supervised = supervised_books(conn, actor, self.access, period)
+            allowed = [bid for bid in readable if not briefing or bid in supervised]
+            if briefing and not allowed:
+                raise AccountingError("仅可查看本人主管的正式账套汇报", 403)
             items, sources, materials, drafts, reviewed = [], {}, {}, {}, set()
             if allowed:
                 marks = ",".join("?" for _ in allowed)
@@ -749,10 +754,19 @@ class FirmInsightsService:
                             "top_blocker": reason,
                         }
                     )
+            matrix = self._book_rows(items, sources, materials, drafts, reviewed)
+            if briefing:
+                from .supervisor_briefing import supervisor_summary
+
+                summary = supervisor_summary(conn, actor, period, today, matrix, readable)
+                if supervised != supervised_books(conn, actor, self.access, period):
+                    raise AccountingError("主管授权已变化，请刷新后重新核对", 403)
+                return summary
         return {
             "period": period,
             "generated_on": today,
-            "close_matrix": self._book_rows(items, sources, materials, drafts, reviewed),
+            "close_matrix": matrix,
+            **({"can_brief": True} if supervised else {}),
         }
 
     @staticmethod
@@ -858,14 +872,20 @@ class FirmInsightsService:
         return close_matrix
 
     @staticmethod
-    def _latest_reports(conn, firm_id: str, period: str) -> dict[str, dict]:
+    def _latest_reports(conn, firm_id: str, period: str, book_ids=None) -> dict[str, dict]:
+        clause = ""
+        if book_ids is not None:
+            if not book_ids:
+                return {}
+            clause = "AND b.id IN (" + ",".join("?" for _ in book_ids) + ") "
         rows = conn.execute(
             "SELECT rr.id,rr.book_id,rr.version,rr.status,rr.mode,rr.standard_kind,"
             "rr.policy_version,rr.policy_approver,rr.created_at,rr.content_json "
             "FROM report_runs rr JOIN books b ON b.id=rr.book_id "
             "WHERE b.firm_id=? AND rr.period=? AND rr.status IN ('reviewed','published') "
-            "ORDER BY rr.book_id,rr.version DESC",
-            (firm_id, period),
+            + clause
+            + "ORDER BY rr.book_id,rr.version DESC",
+            (firm_id, period, *(book_ids or [])),
         ).fetchall()
         result = {}
         for row in rows:

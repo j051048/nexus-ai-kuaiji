@@ -88,10 +88,11 @@ def build_exception_pool_router(actor_dependency):
     @router.get("/assignees")
     def assignees(
         company_id: str,
+        item_id: str | None = None,
         actor=Depends(actor_dependency),
         pool=Depends(service),
     ):
-        return pool.assignees(actor, company_id)
+        return pool.assignees(actor, company_id, item_id=item_id)
 
     @router.get("/items/{item_id}")
     def detail(

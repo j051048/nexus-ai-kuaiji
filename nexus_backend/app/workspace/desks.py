@@ -178,33 +178,23 @@ def receipt_tasks(conn, access, actor, company, period, book):
     )
 
 
-def live_inspections(actor, desk):
+def live_inspections(conn, actor, desk, company_id=None, period=None, book_id=None):
     """Include live findings before counts and pagination in both query paths.
 
     task_scope applies the active desk grant, including book revocations.
     Material requests additionally require edit access, as in the pool.
     """
-    codes, role = {
-        "tax": (("invoice", "followup_invoice"), "税务会计"),
-        "cashier": (("bank", "followup_bank_import"), "出纳"),
-        "accountant": (
-            (
-                "materials",
-                "followup_bank_intake",
-                "followup_auto_draft",
-                "industry",
-                "sheetprepare",
-            ),
-            "核算会计",
-        ),
-        "reviewer": (("close", "sheetconfirm"), "财务主管"),
-        "archive": (("tplus",), "档案员"),
-    }[desk]
+    from ..exception_pool.assignment import INSPECTION_DESKS, unclaimed_inspections
+
+    codes, role = INSPECTION_DESKS[desk]
+    released = list(unclaimed_inspections(conn, actor, desk, company_id, period, book_id))
+    takeover = (" OR p.id IN (" + ",".join("?" for _ in released) + ")") if released else ""
     filters = ["p.dedup_key LIKE ?" for _ in codes]
     args = [
         role,
         actor.firm_id,
         actor.user_id,
+        *released,
         "inspection:materials:%",
         "inspection:industry:%",
         "inspection:sheetconfirm:%",
@@ -229,7 +219,9 @@ def live_inspections(actor, desk):
           AND b.firm_id=p.firm_id JOIN firm_clients fc ON fc.company_id=b.company_id AND fc.firm_id=b.firm_id
           AND fc.status='active' JOIN companies c ON c.id=b.company_id AND c.status='active'
           WHERE p.firm_id=? AND p.merged_into IS NULL AND p.status<>'resolved'
-          AND (p.assignee_id IS NULL OR p.assignee_id=?)
+          AND (p.assignee_id IS NULL OR p.assignee_id=?"""
+        + takeover
+        + """)
           AND ((p.dedup_key NOT LIKE ? AND p.dedup_key NOT LIKE ? AND p.dedup_key NOT LIKE ? AND p.dedup_key NOT LIKE ?)
             OR EXISTS(SELECT 1 FROM edit_books e WHERE e.id=b.id))
           AND ("""

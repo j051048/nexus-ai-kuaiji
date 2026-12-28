@@ -1503,6 +1503,8 @@ class TaxWorkbenchService:
         return {"batch": self._present_batch(row)}
 
     def list_receipts(self, actor, book_id, return_id=None, period_value=None, tax_kind=None):
+        from ..accounting.staffing_actions import tax_coverage
+
         if tax_kind is not None and tax_kind not in TAX_KIND_LABELS:
             raise AccountingError("回执税种只能是 vat 或 surtax", 422)
         as_of = _period(period_value, "查询期间") if period_value else None
@@ -1521,7 +1523,10 @@ class TaxWorkbenchService:
                 params.append(tax_kind)
             rows = conn.execute(sql + " ORDER BY created_at DESC, id LIMIT 500", params).fetchall()
             items = [self._present_receipt(row) for row in rows]
-        return {"items": items, "as_of": as_of}
+            coverage = (
+                tax_coverage(conn, book, actor) if not (tax_kind or return_id or as_of) else {}
+            )
+        return {"items": items, "as_of": as_of, **coverage}
 
     def list_import_batches(self, actor, book_id):
         with self.db.transaction(actor=actor) as conn:

@@ -1,11 +1,11 @@
 {
   "schema": "migration-release-review-v1",
   "status": "pending_human_review",
-  "candidate_migration_sha256": "30efd151090e47d5bfbd6169ba6167221d3d6f414c008d9534650f6cb4ab1f0b",
+  "candidate_migration_sha256": "e36be8d5fee280d2e7021aa3be863c4597cb2303d630ac9e2d6f861a75296eec",
   "baseline_reference": "A1 technical baseline PG 339 / SQLite 245, 570 files as stored by Git (LF), reconstructed from f96e47d8. Previous pending review PG 360 / SQLite 266, 612 files.",
   "baseline_digest": "5367a7d832329f318e0ef2e51ac4aceef58ec5d22b530dc02e854b9c32fe3989",
-  "apply_evidence": "T102 迁移预审副本。PG16/17 空库各 389 份至 402，受限身份各 13 项，台账逐份校验。SQLite 298 份至 299 沿用同字节的本机升级证据。未执行现场变更。",
-  "compatibility_review_reference": "待独立复核。相对上次待审范围增加 PG 393–402 和 SQLite 294–299。检查费用约束、档案分岗和回执可见性、SQLite 重建。不得按旧 15 份清单签批。",
+  "apply_evidence": "403 声明修正后重新在本机合成库核验。PG16/17 空库与 339 → 392 → 402 → 403 分段升级各 390 份，重跑无新增。每版另验 403 函数授权及隔离 2 项，零跳过。SQLite 298 份至 299 未变，沿用原升级记录。未执行现场迁移。",
+  "compatibility_review_reference": "待独立复核。相对 T102 新增 PG 403，核对巡检指派与税务核验人查询的账套范围、撤权和函数执行权限。原 PG 393–402、SQLite 294–299 仍未获签批，须连同此前待审范围一起复核。",
   "rollback": "forward_repair",
   "reviewed_by": null,
   "reviewed_at": null,
@@ -13,31 +13,31 @@
   "local_verification": {
     "status": "local_evidence_only",
     "scope": "仅合成数据，非现场，未授权部署",
-    "source_sha256_before_review": "66b560a57f455fe064bd2bb3bdce302b2205452c402c48df83232f0dcb120d27",
-    "migration_sha256": "30efd151090e47d5bfbd6169ba6167221d3d6f414c008d9534650f6cb4ab1f0b",
-    "inventory_count": 687,
+    "source_sha256_before_review": "7d372b9bf05548ce9241ed6eb700bd8f014fc6c147d93e369e1b21eec8b1fdbd",
+    "migration_sha256": "e36be8d5fee280d2e7021aa3be863c4597cb2303d630ac9e2d6f861a75296eec",
+    "inventory_count": 688,
     "postgres": {
       "16": {
         "server_version_num": 160015,
         "rls_tables": 494,
-        "ledger_versions": 389,
+        "ledger_versions": 390,
         "rls_all_enabled_and_forced": true,
         "ledger_checksums_verified": true,
-        "restricted_tests": 13,
+        "restricted_tests": 2,
         "skipped": 0,
-        "ledger_report_sha256": "991c4b9c2afccc6507dfe08447bd4a1ccaa06f407141ed7e81b2c1d0987b0fb5",
-        "junit_sha256": "a30404327dc839b94b077e20b9115c35ca4cb1c72b47cb7735bd5dd745074607"
+        "ledger_report_sha256": "824dcbd71c533e493952fd74e918f5f7c96e9dc87fb04cc63a5cc48872eef2b5",
+        "junit_sha256": "b7c03196994c624a54725ac5e9e11406d1075d599593137890a38071dee69953"
       },
       "17": {
         "server_version_num": 170011,
         "rls_tables": 494,
-        "ledger_versions": 389,
+        "ledger_versions": 390,
         "rls_all_enabled_and_forced": true,
         "ledger_checksums_verified": true,
-        "restricted_tests": 13,
+        "restricted_tests": 2,
         "skipped": 0,
-        "ledger_report_sha256": "bd531623e17cb32c91f8050d89ed2cf37e948b6ed3c197d09dafaa783efb302b",
-        "junit_sha256": "060e4816a48ec908bf2334119ac0151ef3e12ecd3df73b8e9571a85123a545e0"
+        "ledger_report_sha256": "af80f4186e9ff2f09e94f3aff7078721cc21dd74e3f9dbde35dbfc69c3e98098",
+        "junit_sha256": "00a65694011a674aca4d5e3c27dec87535631269f6a1ffe92428c2f73c7d0243"
       }
     },
     "sqlite": {
@@ -52,10 +52,10 @@
     }
   },
   "previous_pending_review": {
-    "candidate_migration_sha256": "480014d413855f78ec0067588d93c57770c898873f14a425a2e80323328ca687",
+    "candidate_migration_sha256": "30efd151090e47d5bfbd6169ba6167221d3d6f414c008d9534650f6cb4ab1f0b",
     "status": "pending_human_review",
-    "inventory_count": 671,
-    "file_sha256": "fea6ecb307f179a400fbcefbfe5fdb89f3fcf7c16eec72ad12a32d1f01406112",
+    "inventory_count": 687,
+    "file_sha256": "8a8eef1748f21d76970e7f83b35592ed26c556cc284a616e8949d441cd102ac8",
     "signed": false
   },
   "executed_by": null,

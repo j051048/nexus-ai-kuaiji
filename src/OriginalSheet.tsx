@@ -46,6 +46,13 @@ function scheduled(recipe: string) {
 }
 type Recipe = keyof typeof templates;
 type Detail = PeriodDetail;
+export function postingCandidates<
+  T extends { status: string; posted_id?: string | null; reversal_id?: string | null },
+>(rows: T[]) {
+  return rows.filter(
+    (v) => ['approved', 'exported'].includes(v.status) && v.posted_id === null && !v.reversal_id,
+  );
+}
 type Result = {
   industry?: IndustrySummary;
   book_id: string;
@@ -60,6 +67,7 @@ type Result = {
   verified: boolean;
   can_register: boolean;
   voucher_blocker?: string;
+  registration_blocker?: string;
   company_column: boolean;
   fingerprint: string;
   total_cents: number;
@@ -81,7 +89,29 @@ type Result = {
   can_review?: boolean;
   has_original?: boolean;
   accounts?: { code: string; name: string; side?: 'debit' | 'credit' }[];
-  vouchers?: { draft_id: string; status: string; group_index: number }[];
+  can_post?: boolean;
+  can_correct?: boolean;
+  batches?: {
+    id: string;
+    source_version: number;
+    row_count: number;
+    total_cents: number;
+    status: string;
+  }[];
+  revisions?: { version: number; reason: string; previous_id: string }[];
+  needs_opening?: boolean;
+  vouchers?: {
+    draft_id: string;
+    status: string;
+    group_index: number;
+    version: number;
+    posted_id: string | null;
+    voucher_no: number | null;
+    voucher_type: string | null;
+    reversal_id: string | null;
+    voucher_date: string;
+    amount_cents: number;
+  }[];
   reopened?: boolean;
 };
 
@@ -104,6 +134,14 @@ export default function OriginalSheet({
   onBusy: (busy: boolean) => void;
 }) {
   const [recipe, choose] = useState<Recipe | ''>('');
+  const [mode, setMode] = useState<'new' | 'append' | 'correct'>('new');
+  const [replacing, setReplacing] = useState('');
+  const [reason, setReason] = useState('');
+  function resetBatch() {
+    setMode('new');
+    setReason('');
+    setReplacing('');
+  }
   const [searching, setSearching] = useState(false);
   const canSearch =
     !!session.role &&
@@ -127,8 +165,9 @@ export default function OriginalSheet({
     show(undefined);
     fail('');
   }
-  async function run(original: File | 'history' | undefined, confirm?: string) {
+  async function run(original: File | 'history' | undefined, confirm?: string, selected = '') {
     if (!original || recipe === '' || active.current) return;
+    if (original === 'history') resetBatch();
     if (!confirm) reset();
     if (original !== 'history' && (!original.size || original.size > 10 * 1024 * 1024)) {
       fail('请选择非空原表，文件最大 10 MB。');
@@ -148,27 +187,41 @@ export default function OriginalSheet({
     const path = '/fsc/books/' + encodeURIComponent(book.id) + '/original-sheet';
     const body = new FormData();
     if (original !== 'history') body.set('file', original);
+    if (mode === 'append') body.set('append', 'true');
+    if (mode === 'correct') {
+      body.set('replace_id', replacing);
+      body.set('reason', reason.trim());
+    }
     body.set('recipe', recipe);
     if (confirm) body.set('confirm_fingerprint', confirm);
     try {
       const next =
         original === 'history'
-          ? await api<Result>(path + '?recipe=' + encodeURIComponent(recipe), session, {
-              force: true,
-              signal: c.signal,
-            })
+          ? await api<Result>(
+              path +
+                '?recipe=' +
+                encodeURIComponent(recipe) +
+                (selected ? '&envelope_id=' + encodeURIComponent(selected) : ''),
+              session,
+              {
+                force: true,
+                signal: c.signal,
+              },
+            )
           : await api<Result>(path, session, { method: 'POST', body, signal: c.signal });
       if (
         next.book_id !== book.id ||
         next.period !== book.period ||
         next.company_id !== book.company_id ||
         next.recipe !== recipe ||
+        (selected && next.registration?.id !== selected) ||
         (confirm && (next.fingerprint !== confirm || !next.registration))
       )
         throw new Error('账套或核对结果不一致，请重新选择原表');
       if (!c.signal.aborted) {
         file.current =
           original !== 'history' && next.can_register && !next.registration ? original : undefined;
+        if (next.registration) resetBatch();
         show(next);
       }
     } catch (e) {
@@ -225,6 +278,7 @@ export default function OriginalSheet({
                 disabled={!!busy}
                 onChange={(e) => {
                   reset();
+                  resetBatch();
                   choose(e.target.value as Recipe);
                 }}
               >
@@ -252,6 +306,51 @@ export default function OriginalSheet({
                 ? '禁止上传患者信息。'
                 : '保留原表，发现差额请回原系统检查。'}
             </small>
+            {recipe && !recipe.startsWith('hospital') && book.permissions.edit && (
+              <div>
+                {mode === 'correct' ? (
+                  <>
+                    <label>
+                      更正批次 {replacing.slice(0, 8)} 的原因
+                      <input
+                        value={reason}
+                        disabled={!!busy}
+                        maxLength={200}
+                        onChange={(e) => {
+                          reset();
+                          setReason(e.target.value);
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="rw-btn"
+                      disabled={!!busy}
+                      onClick={() => {
+                        resetBatch();
+                        reset();
+                      }}
+                    >
+                      取消更正
+                    </button>
+                    <small>上传完整更正表。原件保留，须重新确认后才能制单。</small>
+                  </>
+                ) : (
+                  <label>
+                    <input
+                      type="checkbox"
+                      disabled={!!busy}
+                      checked={mode === 'append'}
+                      onChange={(e) => {
+                        reset();
+                        setMode(e.target.checked ? 'append' : 'new');
+                      }}
+                    />
+                    同月追加不同批次（分别制单）
+                  </label>
+                )}
+              </div>
+            )}
           </div>
           <label
             className="os-drop"
@@ -293,12 +392,52 @@ export default function OriginalSheet({
             onSave={() => void run(file.current, result.fingerprint)}
           />
         )}
+        {result?.registration && result.reopened && (
+          <div className="os-summary">
+            {result.batches && result.batches.length > 1 && (
+              <label>
+                本月登记批次
+                <select
+                  value={result.registration.id}
+                  disabled={!!busy}
+                  onChange={(e) => void run('history', undefined, e.target.value)}
+                >
+                  {result.batches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.id.slice(0, 8)} · 第{b.source_version}版 · {b.row_count}行 ·{' '}
+                      {yuan(b.total_cents)}元 · {b.status === 'confirmed' ? '已确认' : '待确认'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {result.revisions?.map((v) => (
+              <span key={v.version}>
+                第{v.version}版更正自 {v.previous_id.slice(0, 8)} · {v.reason}
+              </span>
+            ))}
+            {result.can_correct && (
+              <button
+                className="rw-btn"
+                type="button"
+                disabled={!!busy}
+                onClick={() => {
+                  setReplacing(result.registration!.id);
+                  setMode('correct');
+                  reset();
+                }}
+              >
+                更正本批原表
+              </button>
+            )}
+          </div>
+        )}
         {result?.registration && (
           <SheetHandover
             key={result.registration.id + result.registration.status}
             data={result}
             session={session}
-            onRefresh={() => void run('history')}
+            onRefresh={() => void run('history', undefined, result.registration?.id)}
             onProgress={(label) => {
               progress(label);
               onBusy(!!label);
@@ -354,7 +493,9 @@ export function InspectionSheet({
         '/fsc/books/' +
           encodeURIComponent(book.id) +
           '/original-sheet?recipe=' +
-          encodeURIComponent(sheet.recipe),
+          encodeURIComponent(sheet.recipe) +
+          '&envelope_id=' +
+          encodeURIComponent(sheet.id),
         session,
         { signal, force: true },
       );
@@ -420,7 +561,10 @@ function SheetResults({
         <strong>合计 {yuan(r.total_cents)} 元</strong>
       </div>
       {r.voucher_blocker && (
-        <p role="alert">{r.voucher_blocker}，不可汇总制单。登记只保留核对结果和原表。</p>
+        <p role="alert">
+          {r.voucher_blocker}，不可汇总制单。
+          {r.registration_blocker ? '请按提示拆分后重新上传。' : '登记只保留核对结果和原表。'}
+        </p>
       )}
       <details>
         <summary>
@@ -511,7 +655,7 @@ function SheetResults({
           </button>
         ) : (
           <span>
-            {r.verified && !r.recipe.startsWith('hospital')
+            {r.verified && !r.registration_blocker && !r.recipe.startsWith('hospital')
               ? '仅供核对，登记须账期开放并由授权出纳、核算会计或有复核权限的管理员办理'
               : '仅供核对，未登记'}
           </span>
@@ -552,6 +696,9 @@ function SheetHandover({
   const rows = r.vouchers ?? [];
   const waiting = rows.filter((d) => d.status === 'draft').length;
   const frozen = rows.filter((d) => d.status === 'exported').length;
+  const pending = postingCandidates(rows);
+  const posted = rows.filter((v) => v.posted_id);
+  const formal = new URLSearchParams({ book: r.book_id, company: r.company_id, period: r.period });
   const query = new URLSearchParams({
     review_company: r.company_id,
     book: r.book_id,
@@ -560,7 +707,7 @@ function SheetHandover({
     review_period: r.period,
     review_template: 'original_sheet',
   });
-  async function act(task: 'file' | 'confirm' | 'preview' | 'make') {
+  async function act(task: 'file' | 'confirm' | 'preview' | 'make' | 'post') {
     if (controller.current) return;
     const c = new AbortController();
     controller.current = c;
@@ -572,6 +719,7 @@ function SheetHandover({
         confirm: '正在确认原表…',
         preview: '正在生成预览…',
         make: '正在生成凭证草稿…',
+        post: '正在记账…',
       }[task],
     );
     let refresh = false;
@@ -584,6 +732,40 @@ function SheetHandover({
         a.download = receipt.filename;
         a.click();
         window.setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      } else if (task === 'post') {
+        if (!checked || !r.can_post || !pending.length) return;
+        for (const [index, v] of pending.entries()) {
+          if (signal.aborted) return;
+          onProgress('正在记账 ' + (index + 1) + ' / ' + pending.length + ' 张');
+          const reply = await api<{
+            voucher: { book_id: string; source_id: string; id: string };
+            posting: string;
+          }>(
+            '/books/' +
+              encodeURIComponent(r.book_id) +
+              '/drafts/' +
+              encodeURIComponent(v.draft_id) +
+              '/post',
+            session,
+            {
+              method: 'POST',
+              signal,
+              body: {
+                expected_version: v.version,
+                command_key: 'industry-post-' + v.draft_id + '-' + v.version,
+                voucher_date: v.voucher_date,
+              },
+            },
+          );
+          if (
+            reply.posting !== 'posted' ||
+            reply.voucher.book_id !== r.book_id ||
+            reply.voucher.source_id !== v.draft_id ||
+            !reply.voucher.id
+          )
+            throw new Error('记账结果与原表不符');
+        }
+        refresh = true;
       } else if (task === 'confirm') {
         await api('/fsc/imports/' + encodeURIComponent(receipt.id) + '/confirm', session, {
           method: 'POST',
@@ -638,7 +820,12 @@ function SheetHandover({
     } catch (e) {
       if (!c.signal.aborted) {
         setProblem(
-          errorMessage(e) + (task === 'make' || task === 'confirm' ? ' 请先刷新核实结果。' : ''),
+          errorMessage(e) +
+            (task === 'post'
+              ? ' 已停止后续记账。请先刷新办理进度，核实已记账凭证后续办。'
+              : task === 'make' || task === 'confirm'
+                ? ' 请先刷新核实结果。'
+                : ''),
         );
         setPlan(undefined);
         check(false);
@@ -697,6 +884,8 @@ function SheetHandover({
       {problem && <p role="alert">{problem}</p>}
       {r.reopened && !r.has_original ? (
         <p>历史登记未留存原文件，请核对档案，暂不能汇总制单。</p>
+      ) : receipt.status === 'draft' && r.recipe === 'property_prepaid' && r.voucher_blocker ? (
+        <p>请先核定合同退款金额，在“更正本批原表”中上传完整原表，重新核对后再确认。</p>
       ) : receipt.status === 'draft' ? (
         r.can_confirm ? (
           <>
@@ -730,6 +919,54 @@ function SheetHandover({
             已生成 {rows.length} 张凭证 · 待审核 {waiting} 张 · 已审核待交接{' '}
             {rows.length - waiting - frozen} 张 · 已冻结 {frozen} 张
           </p>
+          <p>
+            内部已记账 {posted.length} 张 · 审核后待记账 {pending.length} 张。冻结用于交接，T+
+            入账以回执为准。
+          </p>
+          {posted.length > 0 && (
+            <details>
+              <summary>已记账凭证号</summary>
+              {posted.map((v) => (
+                <p key={v.draft_id}>
+                  {v.voucher_type}-{v.voucher_no}　{yuan(v.amount_cents)} 元
+                  {v.reversal_id ? '（已冲销，请核对调整凭证）' : ''}
+                </p>
+              ))}
+            </details>
+          )}
+          {r.needs_opening && <p>内部记账前须绑定已冻结期初，请联系账套负责人。</p>}
+          {r.can_post && pending.length > 0 && (
+            <>
+              <details>
+                <summary>待记账明细</summary>
+                {pending.map((v) => (
+                  <p key={v.draft_id}>
+                    {v.voucher_date}　{yuan(v.amount_cents)} 元 · 版本 {v.version}
+                  </p>
+                ))}
+              </details>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={busy}
+                  onChange={(e) => check(e.target.checked)}
+                />
+                已核对记账日期和金额，共 {pending.length} 张，
+                {yuan(pending.reduce((n, v) => n + v.amount_cents, 0))} 元
+              </label>
+              <button
+                className="rw-action"
+                disabled={busy || !checked || !!problem}
+                onClick={() => void act('post')}
+              >
+                确认内部记账
+              </button>
+            </>
+          )}
+          {posted.length > 0 && (
+            <Link to={'/workspace/formal-books?' + formal.toString()}>查看正式账簿和月结进度</Link>
+          )}
           {waiting > 0 ? (
             r.can_review ? (
               <Link to={'/workspace/review?' + query.toString()}>去批量审核原表凭证</Link>

@@ -56,7 +56,70 @@ def process_bank_handoffs(session, fixture):
             worker.close()
 
 
-def prepare(session, identity, *, trial=False):
+def _continuous(env, matrix, team):
+    from test_fsc_r05_audit_industry import prepare_zero_book
+    from app.service_plans.models import PlanSave
+
+    def login(person):
+        return dict(email=person.email, password=person.password, user_id=person.id)
+
+    live = []
+    recipients = {}
+    for index, item in matrix.companies.items():
+        book = env.app.state.service.create_book(
+            env.owner_actor,
+            BookCreate(
+                company_id=item.company["id"], name=f"五岗连续办理{index + 1}", period="2026-10"
+            ),
+        )
+        bid = book["id"]
+        for key, _, _, role in TEAM_ROLES:
+            env.directory.grant_book_member(
+                env.owner_actor, bid, team[key].id, BookMemberGrant(role=role)
+            )
+        _grant_roles(env, bid, team, "五岗连续办理合成账套")
+        env.directory.grant_book_member(
+            env.owner_actor, bid, item.customer.id, BookMemberGrant(role="viewer")
+        )
+        live.append(
+            dict(id=bid, company_id=item.company["id"], name=book["name"], period=book["period"])
+        )
+        recipients[bid] = login(item.customer)
+        if index not in (0, 1):
+            continue
+        db = env.app.state.service.db
+        prepare_zero_book(
+            SimpleNamespace(db=db, manager=env.owner_actor, book=book),
+            Actor(team["E"].id, env.firm_id),
+        )
+        env.app.state.service_plans.save_plan(
+            env.owner_actor,
+            bid,
+            PlanSave(
+                expected_version=0,
+                contact_user_id=item.customer.id,
+                due_on="2026-11-10",
+                reason="指定本机合成独立签收人",
+            ),
+        )
+        with db.transaction(actor=env.owner_actor) as conn:
+            for table in ("drafts", "vouchers", "fsc_import_envelopes", "internal_period_locks"):
+                assert (
+                    conn.execute(
+                        f"SELECT COUNT(*) FROM {table} WHERE book_id=?", (bid,)
+                    ).fetchone()[0]
+                    == 0
+                )
+    return dict(
+        books=[],
+        live=live,
+        accounts={k: login(v) for k, v in team.items()},
+        recipients=recipients,
+        continuous=True,
+    )
+
+
+def prepare(session, identity, *, trial=False, continuous=False):
     # Each browser uses its own email and password. RealGoTrue authenticates the
     # local application; no synthetic JWT or demo role switch is exposed.
     env = SimpleNamespace(
@@ -78,6 +141,8 @@ def prepare(session, identity, *, trial=False):
     team = matrix.companies[0].team
     assert len({v.id for v in team.values()}) == 5
     print("T81 five identities provisioned", flush=True)
+    if continuous:
+        return _continuous(env, matrix, team)
     with MonkeyPatch.context() as mp:
         _run_flows(env, matrix, mp, independent=True)
     books = []

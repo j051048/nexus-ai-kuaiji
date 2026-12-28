@@ -26,7 +26,14 @@ def main():
         action="store_true",
         help="Local T108/T109 measurements on the disposable T81 fixture",
     )
+    parser.add_argument(
+        "--continuous",
+        action="store_true",
+        help="Open zero-activity books only, from source upload through archive",
+    )
     args = parser.parse_args()
+    if args.continuous and (not args.t81 or args.trial):
+        parser.error("--continuous requires --t81 without --trial")
     if args.trial and not args.t81:
         parser.error("--trial requires --t81")
     output = Path(args.out).resolve()
@@ -72,7 +79,7 @@ def main():
                 create_session(Path(args.config), output / "application", identity=identity)
             )
             sessions.append(session)
-            cases["t81"] = prepare(session, identity, trial=args.trial)
+            cases["t81"] = prepare(session, identity, trial=args.trial, continuous=args.continuous)
         for mode in () if args.t81 else ("desktop", "mobile"):
             session = stack.enter_context(
                 create_session(Path(args.config), output / "application", identity=identity)

@@ -833,14 +833,31 @@ function BatchesPanel({
   } | null>(null);
   const reviewing = overview?.split_role === 'review';
   const receiving = overview?.split_role === 'archive';
+  const balance = createDataset === 'trial_balance';
+  const handoffName = balance ? '余额表' : '凭证';
+  const signed = balance ? overview?.balance_review_grant : overview?.review_grant;
   const grant =
     overview?.book_id === book.id &&
     overview.company_id === book.company_id &&
     overview.period === book.period &&
-    overview.review_grant?.book_id === book.id
-      ? overview.review_grant
+    signed?.dataset === createDataset &&
+    signed.book_id === book.id
+      ? signed
       : null;
-  const handoff = grant ? overview?.handoff_batch : null;
+  const handoff = grant
+    ? balance
+      ? overview?.balance_handoff_batch
+      : overview?.handoff_batch
+    : null;
+  function selectHandoff(dataset: TplusDataset) {
+    setCreateDataset(dataset);
+    setDatasetFilter(dataset);
+    setPreview(null);
+    setDetail(null);
+    setCreateError('');
+    setNotice('');
+    setIdempotencyKey(newTplusIdempotencyKey());
+  }
   const ready = preview?.key === previewKey && (canExport || reviewing) ? preview : null;
   async function receive() {
     if (!receiving || !grant || handoff?.claimed || busy) return;
@@ -857,6 +874,7 @@ function BatchesPanel({
         result.batch.book_id !== book.id ||
         result.batch.company_id !== book.company_id ||
         result.batch.period !== book.period ||
+        result.batch.dataset !== createDataset ||
         (handoff && handoff.id !== result.batch.id) ||
         (result.batch.idempotency_key !== grant.idempotency_key && !result.idempotent_replay) ||
         !result.content_available
@@ -920,7 +938,7 @@ function BatchesPanel({
           method: 'POST',
           body: {
             book_id: book.id,
-            dataset: 'vouchers',
+            dataset: createDataset,
             preview_digest: ready.digest,
             idempotency_key: idempotencyKey.trim(),
             note: note.trim(),
@@ -1002,7 +1020,7 @@ function BatchesPanel({
       <div className="lw-section">
         <div className="lw-section-head">
           <h3>
-            {reviewing ? '复核已记账凭证' : receiving ? '领取复核版本' : '创建 T+ 标准导出批次'}
+            {reviewing ? '复核交接文件' : receiving ? '领取复核版本' : '创建 T+ 标准导出批次'}
           </h3>
           <Tag tone={canExport ? 'ok' : 'muted'}>
             {reviewing
@@ -1014,16 +1032,43 @@ function BatchesPanel({
                   : '只读'}
           </Tag>
         </div>
+        {(receiving || reviewing) && (
+          <label className="dw-field">
+            <span>交接内容</span>
+            <select
+              aria-label="交接内容"
+              disabled={busy || detailLoading}
+              value={createDataset}
+              onChange={(event) => selectHandoff(event.target.value as TplusDataset)}
+            >
+              {tplusDatasets.map((dataset) => (
+                <option key={dataset} value={dataset}>
+                  {tplusDatasetLabels[dataset]}
+                  {receiving &&
+                  (dataset === 'vouchers'
+                    ? overview?.review_grant && !overview.handoff_batch?.claimed
+                    : overview?.balance_review_grant && !overview.balance_handoff_batch?.claimed)
+                    ? '（待领取）'
+                    : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {receiving ? (
           <>
             <p>
-              {datasetFilter === 'trial_balance'
-                ? '已筛选余额表，请切回凭证文件核对交接记录。'
-                : loading || !data || error
-                  ? error
-                    ? '交接记录读取失败，请刷新后核对。'
-                    : '正在核对交接记录…'
-                  : handoffMessage(Boolean(grant), batches, grant?.idempotency_key, handoff)}
+              {loading || !data || error
+                ? error
+                  ? '交接记录读取失败，请刷新后核对。'
+                  : '正在核对交接记录…'
+                : handoffMessage(
+                    Boolean(grant),
+                    batches,
+                    grant?.idempotency_key,
+                    handoff,
+                    createDataset,
+                  )}
             </p>
             <button
               type="button"
@@ -1034,17 +1079,16 @@ function BatchesPanel({
                 loading ||
                 !data ||
                 !!error ||
-                datasetFilter === 'trial_balance' ||
                 batches.some(
                   (b) =>
                     b.book_id === book.id &&
-                    b.dataset === 'vouchers' &&
+                    b.dataset === createDataset &&
                     b.idempotency_key === grant.idempotency_key,
                 )
               }
               onClick={() => void receive()}
             >
-              {handoff && !handoff.claimed ? '重新授权查看原批次' : '领取已复核凭证'}
+              {handoff && !handoff.claimed ? '重新授权查看原批次' : `领取已复核${handoffName}`}
             </button>
             {handoff?.claimed && (
               <button
@@ -1058,7 +1102,7 @@ function BatchesPanel({
           </>
         ) : reviewing ? (
           <>
-            <p>核对本期凭证行数与借贷合计后，交档案岗下载。</p>
+            <p>核对本期{handoffName}行数与借贷合计后，交档案岗下载。</p>
             {ready && (
               <p>
                 预览核对 · {ready.rows} 行 · 借方 {(ready.debit / 100).toFixed(2)} 元 · 贷方{' '}
@@ -1066,7 +1110,7 @@ function BatchesPanel({
               </p>
             )}
             <button type="button" disabled={busy} onClick={() => void createBatch()}>
-              {ready ? '确认复核并交档案岗' : '核对待交接凭证'}
+              {ready ? '确认复核并交档案岗' : `核对待交接${handoffName}`}
             </button>
           </>
         ) : !canExport ? (
@@ -1178,7 +1222,12 @@ function BatchesPanel({
               <select
                 aria-label="筛选导出内容"
                 value={datasetFilter}
-                onChange={(event) => setDatasetFilter(event.target.value as 'all' | TplusDataset)}
+                disabled={busy || detailLoading}
+                onChange={(event) => {
+                  const next = event.target.value as 'all' | TplusDataset;
+                  if ((receiving || reviewing) && next !== 'all') selectHandoff(next);
+                  else setDatasetFilter(next);
+                }}
               >
                 <option value="all">全部内容</option>
                 {tplusDatasets.map((dataset) => (
@@ -1498,11 +1547,13 @@ function BatchesPanel({
 }
 
 function ReceiptItemsTable({
+  labels,
   items,
   session,
   book,
 }: {
   items: TplusReceiptItem[];
+  labels: ReadonlyMap<string, string>;
   session: Session;
   book: PoolBook;
 }) {
@@ -1512,7 +1563,7 @@ function ReceiptItemsTable({
       <table className="lw-table">
         <thead>
           <tr>
-            <th>对象键</th>
+            <th>凭证或科目</th>
             <th>回执结果</th>
             <th>外部引用</th>
             <th>申报借方</th>
@@ -1526,7 +1577,15 @@ function ReceiptItemsTable({
         <tbody>
           {items.map((item) => (
             <tr key={item.id} className={item.result === 'matched' ? undefined : 'tp-row-diff'}>
-              <td className="tp-mono">{item.item_key}</td>
+              <td>
+                <details>
+                  <summary>
+                    {labels.get(item.batch_version + ':' + item.item_key) ||
+                      shortHash(item.item_key)}
+                  </summary>
+                  <code>{item.item_key}</code>
+                </details>
+              </td>
               <td>
                 <Tag tone={tplusDiffTone(item.result)}>
                   {item.result_label || tplusReceiptResultLabels[item.result] || item.result}
@@ -1557,11 +1616,13 @@ function ReceiptItemsTable({
 }
 
 function ReceiptSummary({
+  labels,
   receipt,
   session,
   book,
 }: {
   receipt: TplusReceipt;
+  labels: ReadonlyMap<string, string>;
   session: Session;
   book: PoolBook;
 }) {
@@ -1569,6 +1630,7 @@ function ReceiptSummary({
     <div className="tp-receipt">
       <div className="tp-receipt-head">
         <strong>{receipt.receipt_ref}</strong>
+        <span>人工登记 · 未与 T+ 直连验证</span>
         <Tag tone={receipt.result_status === 'matched' ? 'ok' : 'danger'}>
           {receipt.result_status_label}
         </Tag>
@@ -1579,7 +1641,12 @@ function ReceiptSummary({
         </span>
       </div>
       {receipt.note ? <p className="tp-hint">备注：{receipt.note}</p> : null}
-      <ReceiptItemsTable session={session} book={book} items={receipt.items ?? []} />
+      <ReceiptItemsTable
+        labels={labels}
+        session={session}
+        book={book}
+        items={receipt.items ?? []}
+      />
     </div>
   );
 }
@@ -1755,6 +1822,15 @@ function ReceiptsPanel({
         { force: true },
       );
       setDetail(updated);
+      setData(
+        (prior) =>
+          prior && {
+            ...prior,
+            batches: prior.batches.map((batch) =>
+              batch.id === updated.batch.id ? updated.batch : batch,
+            ),
+          },
+      );
       onRefresh();
     } catch (failure: unknown) {
       setSubmitError(errorMessage(failure));
@@ -1764,6 +1840,17 @@ function ReceiptsPanel({
   };
 
   const batches = data?.batches ?? [];
+  const labels = new Map(
+    detail?.items.map(
+      (item) =>
+        [
+          item.batch_version + ':' + item.item_key,
+          item.kind === 'account'
+            ? `${String(item.payload.code)} ${String(item.payload.name)}`
+            : `${String(item.payload.voucher_type)}-${String(item.payload.voucher_no)}`,
+        ] as const,
+    ),
+  );
 
   return (
     <>
@@ -1870,11 +1957,11 @@ function ReceiptsPanel({
                 <div className="lw-section-head">
                   <h4>凭证交接进度</h4>
                   <strong>
-                    已记账 {detail.items.filter((i) => i.stage === 'posted').length} /{' '}
+                    回执登记已记账 {detail.items.filter((i) => i.stage === 'posted').length} /{' '}
                     {detail.items.length} 张
                   </strong>
                 </div>
-                <p>本地文件核对 · 成功仅表示已接收。请按 T+ 实际记账结果补交回执。</p>
+                <p>成功仅表示已接收。请按 T+ 实际记账结果补交回执。</p>
                 <ul>
                   {detail.items.map((item) => (
                     <li key={item.item_key}>
@@ -1915,6 +2002,10 @@ function ReceiptsPanel({
                 已处理结果，不代表本系统重新入账。凭证状态可填已接收、已记账或失败。
               </p>
             </details>
+            <p className="tp-hint">
+              上传或粘贴均按人工登记留痕，未与 T+
+              直连验证。请填写实际回执中的外部引用、金额和处理结果。
+            </p>
             <label className="dw-field">
               选择回执文件（UTF-8 CSV）
               <input
@@ -1986,7 +2077,7 @@ function ReceiptsPanel({
                   disabled={!canExport || busy}
                   onClick={() => setContent(buildReceiptTemplate(detail.batch, detail.items))}
                 >
-                  填入示例回执模板
+                  填入空白回执模板
                 </button>
                 <button
                   type="button"
@@ -2010,7 +2101,13 @@ function ReceiptsPanel({
               <p className="dw-empty">该批次尚未登记回执。</p>
             ) : (
               detail.receipts.map((receipt) => (
-                <ReceiptSummary session={session} book={book} key={receipt.id} receipt={receipt} />
+                <ReceiptSummary
+                  labels={labels}
+                  session={session}
+                  book={book}
+                  key={receipt.id}
+                  receipt={receipt}
+                />
               ))
             )}
           </div>

@@ -4,6 +4,7 @@ import { emptyWorkspaceRoute, workspaceRouteUrl } from './workspace-route';
  * whitelist: an unexpected kind is explained to the user, never guessed into a
  * page or turned into an arbitrary URL. */
 export const closeActionKinds = [
+  'industry_sheet',
   'periodic',
   'tax',
   'review',
@@ -34,6 +35,7 @@ export type CloseDestination =
   | { mode: 'manual'; label: string; reason: string };
 
 const labels: Record<CloseActionKind, string> = {
+  industry_sheet: '去核对行业原表',
   periodic: '去复核期末结转',
   tax: '去核对税务底稿',
   review: '去复核待审凭证',
@@ -49,7 +51,7 @@ function manual(reason: string): CloseDestination {
 }
 
 function route(
-  view: 'review' | 'formal-books' | 'delivery',
+  view: 'review' | 'formal-books' | 'delivery' | 'workbench',
   context: CloseActionContext,
   bookId: string,
 ): string {
@@ -88,6 +90,13 @@ export function resolveCloseAction(
   if (target.book_id !== context.bookId || target.period !== context.period)
     return manual('该检查项属于其他账套或月份；请切换到对应账套与月份后办理，本页不会跨账套操作。');
   switch (kind as CloseActionKind) {
+    case 'industry_sheet':
+      if (!context.companyId) return manual('请先选择对应企业，再进入办理。');
+      return {
+        mode: 'link',
+        href: route('workbench', context, target.book_id) + '&desk=import',
+        label: labels.industry_sheet,
+      };
     case 'subledger':
     case 'bank_reconciliation':
       if (!context.canReview)

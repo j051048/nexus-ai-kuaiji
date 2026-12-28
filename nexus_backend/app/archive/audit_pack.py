@@ -117,6 +117,14 @@ def _originals(conn, actor, book, items, files, plans, vouchers):
             (ref["id"], doc["id"], bid, book["company_id"], actor.firm_id),
         ).fetchone()
         add("document", ref, attachment)
+    # The archive duty is checked in this transaction and again after the
+    # storage reads. It authorizes this frozen package, never the raw sheet API.
+    rights = book["permissions"]
+    can_include_sheet = (
+        rights["edit"]
+        or rights["review"]
+        or (rights["export"] and "archive_manager" in plans.access.duty_roles(conn, actor, bid))
+    )
     for voucher in vouchers:
         if voucher["source_kind"] != "draft":
             continue
@@ -128,7 +136,7 @@ def _originals(conn, actor, book, items, files, plans, vouchers):
             raise AccountingError("记账凭证的制单依据不可用，请核对权限与来源", 409)
         row = verify_source(conn, source, voucher["source_id"])
         if row:
-            if not (book["permissions"]["edit"] or book["permissions"]["review"]):
+            if not can_include_sheet:
                 raise AccountingError("缺少行业原表查看权限，请由有权人员核对", 403)
             add("industry", row, _file(conn, row))
     if len(found) > MAX_ORIGINALS:

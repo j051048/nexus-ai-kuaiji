@@ -14,8 +14,8 @@ def source_sheet(conn, item):
     for row in conn.execute(
         "SELECT e.id,e.source_object,e.fingerprint FROM fsc_import_envelopes e JOIN books b ON b.id=e.book_id "
         "AND b.firm_id=e.firm_id AND b.company_id=e.company_id AND b.period=e.period "
-        "WHERE e.firm_id=? AND e.company_id=? AND e.book_id=? AND e.external_id=e.period "
-        "AND e.source_system='industry_original' AND e.source_version=1 AND e.status IN ('draft','confirmed')",
+        "WHERE e.firm_id=? AND e.company_id=? AND e.book_id=? "
+        "AND e.source_system='industry_original' AND e.status IN ('draft','confirmed')",
         (item["firm_id"], item["company_id"], item["book_id"]),
     ):
         if (
@@ -78,11 +78,11 @@ def sheet_checks(conn, book, day):
     )
     prepare = Check("sheetprepare", "月末原表待制单", "核算会计", "核对本期金额和科目后生成草稿")
     ending = (day + timedelta(days=1)).strftime("%Y-%m") > book["period"]
-    # At most one verified record per recipe/period. Avoid loading all files at once.
+    # Scan every active batch, including revised originals.
     for record in conn.execute(
         "SELECT * FROM fsc_import_envelopes WHERE firm_id=? AND company_id=? AND book_id=? "
-        "AND period=? AND external_id=period AND source_system='industry_original' "
-        "AND source_version=1 AND status IN ('draft','confirmed') ORDER BY source_object",
+        "AND period=? AND source_system='industry_original' "
+        "AND status IN ('draft','confirmed') ORDER BY source_object,id",
         (book["firm_id"], book["company_id"], bid, book["period"]),
     ):
         kind, key = record["source_object"], record["id"]

@@ -900,7 +900,13 @@ class ReportService:
         if group_by not in ("account", "project", "original"):
             raise AccountingError("请选择按科目、项目或原表分组查看", 422)
         with self.db.transaction(actor=actor) as conn:
-            self.accounting.access.require_manager(conn, actor)
+            from ..accounting.access import FIRM_MANAGERS
+            from ..accounting.supervision import supervised_books
+
+            access = self.accounting.access
+            restricted = access.firm_role(conn, actor) not in FIRM_MANAGERS
+            if restricted and book_id not in supervised_books(conn, actor, access, period):
+                raise AccountingError("仅可查看本人主管的正式账套汇报", 403)
             book, _ = self._book(conn, actor, book_id)
             if book["company_id"] != company_id or book["period"] != period:
                 raise AccountingError("单位或期间已变化，请刷新集团汇报", 409)
@@ -1004,6 +1010,11 @@ class ReportService:
                     item = groups.get("project:" + ref["id"])
                     if item:
                         item["label"] = f"{ref['code']} {ref['name']}"
+            if (
+                restricted
+                and supervised_books(conn, actor, access, period).get(book_id) != company_id
+            ):
+                raise AccountingError("主管授权已变化，请刷新后重新核对", 403)
             return dict(
                 company_id=company_id,
                 book_id=book_id,

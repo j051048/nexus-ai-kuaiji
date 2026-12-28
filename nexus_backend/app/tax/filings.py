@@ -301,6 +301,8 @@ def attachment_for(service, actor, filing_id, attachment_id):
 
 def list_page(service, actor, book_id, period=None):
     """Even an empty collection needs an authoritative book and period."""
+    from ..accounting.staffing_actions import tax_coverage
+
     with service.db.transaction(actor=actor) as conn:
         book = service.access.book(conn, actor, book_id, "read")
         period = _period(period or book["period"])
@@ -310,6 +312,7 @@ def list_page(service, actor, book_id, period=None):
             "book_id": book["id"],
             "period": period,
             "filings": _rows(conn, "WHERE f.book_id=? AND f.period=?", (book_id, period)),
+            **tax_coverage(conn, book, actor),
         }
 
 

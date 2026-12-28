@@ -17,6 +17,7 @@ export interface CloseMatrixRow {
   materials_pending?: number;
   has_risk?: boolean;
   has_report?: boolean;
+  internal_locked?: boolean;
   company_id: string;
   company_name: string;
   book_id: string | null;

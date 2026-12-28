@@ -17,6 +17,14 @@ from ..accounting.access import AccessControl
 from ..accounting.domain import AccountingError, Actor
 from ..accounting.service import now
 from ..intelligence.service import IntelligenceService
+from .assignment import (
+    SOURCE_STEPS,
+    inspection_code,
+    may_handle,
+    resolution_blocker,
+    restricted_handlers,
+    stale_assignment,
+)
 from .locators import source_locator
 from .models import (
     OPEN_STATUSES,
@@ -101,17 +109,17 @@ class ExceptionPoolService:
         if not self._can_manage(conn, actor, company_id):
             raise AccountingError("需要异常池管理权限（企业财务/管理员或账套复核权限）", 403)
 
-    def _assignee_allowed(self, conn, actor, company_id, assignee_id):
-        row = conn.execute(
-            "SELECT id FROM users WHERE id = ? AND active = 1", (assignee_id,)
-        ).fetchone()
-        if row is None:
-            return False
+    def _assignee_allowed(self, conn, actor, company_id, assignee_id, item=None):
+        if item is not None:
+            handlers = restricted_handlers(conn, item)
+            if handlers is not None:
+                return any(row["user_id"] == assignee_id for row in handlers)
+        assignee = Actor(user_id=assignee_id, firm_id=actor.firm_id)
         try:
-            self.access.company(conn, Actor(user_id=assignee_id, firm_id=actor.firm_id), company_id)
+            self.access.company(conn, assignee, company_id)
         except AccountingError:
             return False
-        return True
+        return item is None or may_handle(conn, assignee, item, access=self.access)
 
     # ------------------------------------------------------------- primitives
     @staticmethod
@@ -621,17 +629,34 @@ class ExceptionPoolService:
         manageable = self._can_manage(conn, actor, item["company_id"])
         is_assignee = item["assignee_id"] == actor.user_id
         merged_into = item["merged_into"]
+        active = item["status"] != "resolved"
+        eligible = active and may_handle(conn, actor, item, access=self.access)
+        released = eligible and not is_assignee and stale_assignment(conn, item)
+        blocker = resolution_blocker(conn, item) if active else None
+        if blocker:
+            detail["resolution_blocker"] = blocker
+        if released:
+            detail["assignee_unavailable"] = True
         detail["permissions"] = {
             "can_manage": manageable,
             "can_assign": manageable and item["status"] != "resolved",
-            "can_claim": item["status"] == "open"
-            and (item["assignee_id"] in (None, actor.user_id)),
-            "can_start": item["status"] in ("open", "acknowledged")
+            "can_claim": eligible
+            and (
+                released
+                or item["status"] == "open"
+                and (item["assignee_id"] in (None, actor.user_id))
+            ),
+            "can_start": eligible
+            and not released
+            and item["status"] in ("open", "acknowledged")
             and (manageable or is_assignee or item["assignee_id"] is None),
             "can_comment": True,
-            "can_resolve": item["status"] != "resolved" and (manageable or is_assignee),
+            "can_resolve": active and not blocker and (manageable or (is_assignee and eligible)),
             "can_reopen": item["status"] == "resolved" and manageable and not merged_into,
-            "can_merge": manageable and item["status"] != "resolved" and not merged_into,
+            "can_merge": manageable
+            and active
+            and not merged_into
+            and inspection_code(item) not in SOURCE_STEPS,
         }
         if item["dedup_key"].startswith("fleet:"):
             for flag in (
@@ -661,20 +686,41 @@ class ExceptionPoolService:
         return detail
 
     # ----------------------------------------------------------------- queries
-    def assignees(self, actor, company_id):
+    def assignees(self, actor, company_id, item_id=None):
         """Active users who may be assigned exception items of this company."""
         with self.db.transaction(actor=actor) as conn:
             self.access.require_user(conn, actor.user_id)
             self.access.company(conn, actor, company_id)
+            item = None
+            if item_id is not None:
+                item = self._require_visible_item(conn, actor, item_id)
+                if item["company_id"] != company_id:
+                    raise AccountingError("异常不存在或无权访问", 404)
+                self._require_manage(conn, actor, company_id)
+                if item["status"] == "resolved" or item["dedup_key"].startswith("fleet:"):
+                    return {"assignees": []}
+                handlers = restricted_handlers(conn, item)
+                if handlers is not None:
+                    return {"assignees": handlers}
             rows = conn.execute(
                 "SELECT u.id AS user_id, u.name FROM users u WHERE u.active=1 AND ("
                 "EXISTS (SELECT 1 FROM company_memberships m WHERE m.company_id=? "
                 "AND m.user_id=u.id) OR EXISTS (SELECT 1 FROM memberships fm WHERE "
-                "fm.firm_id=? AND fm.user_id=u.id AND fm.role IN ('owner','admin'))"
+                "fm.firm_id=? AND fm.user_id=u.id AND (fm.role IN ('owner','admin') OR EXISTS("
+                "SELECT 1 FROM effective_book_access a WHERE a.firm_id=fm.firm_id AND a.user_id=fm.user_id AND a.book_id=?)))"
                 ") ORDER BY u.name, u.id",
-                (company_id, actor.firm_id),
+                (company_id, actor.firm_id, item["book_id"] if item else None),
             ).fetchall()
-            return {"assignees": [{"user_id": row["user_id"], "name": row["name"]} for row in rows]}
+            return {
+                "assignees": [
+                    dict(row)
+                    for row in rows
+                    if not item
+                    or may_handle(
+                        conn, Actor(row["user_id"], actor.firm_id), item, access=self.access
+                    )
+                ]
+            }
 
     def list(
         self,
@@ -1242,7 +1288,16 @@ class ExceptionPoolService:
                 if book["company_id"] != payload.company_id:
                     raise AccountingError("账套不属于该企业", 422)
             if payload.assignee_id and not self._assignee_allowed(
-                conn, actor, payload.company_id, payload.assignee_id
+                conn,
+                actor,
+                payload.company_id,
+                payload.assignee_id,
+                {
+                    "firm_id": actor.firm_id,
+                    "company_id": payload.company_id,
+                    "book_id": book_id,
+                    "dedup_key": "manual:",
+                },
             ):
                 raise AccountingError("被分派人不存在或无权访问该企业", 422)
             dedup_key = (
@@ -1349,8 +1404,8 @@ class ExceptionPoolService:
             self._check_manual_item(row)
             if row["status"] == "resolved":
                 raise AccountingError("已解决的异常不能分派，请先重新打开", 409)
-            if not self._assignee_allowed(conn, actor, company_id, payload.assignee_id):
-                raise AccountingError("被分派人不存在或无权访问该企业", 422)
+            if not self._assignee_allowed(conn, actor, company_id, payload.assignee_id, row):
+                raise AccountingError("被分派人没有当前账套或该事项的办理权限", 422)
             priority = payload.priority or row["priority"]
             due_at = normalize_due_at(payload.due_at) if payload.due_at else row["due_at"]
             conn.execute(
@@ -1396,15 +1451,19 @@ class ExceptionPoolService:
             row = self._require_visible_item(conn, actor, item_id, for_update=True)
             self._check_version(row, payload.expected_version)
             self._check_manual_item(row)
-            if row["status"] != "open":
+            if not may_handle(conn, actor, row, access=self.access):
+                raise AccountingError("没有该事项的办理权限", 403)
+            released = row["status"] != "resolved" and stale_assignment(conn, row)
+            if row["status"] != "open" and not released:
                 raise AccountingError("只有待处理异常可以认领", 409)
-            if row["assignee_id"] and row["assignee_id"] != actor.user_id:
+            if row["assignee_id"] and row["assignee_id"] != actor.user_id and not released:
                 raise AccountingError("该异常已分派给他人，不能认领", 409)
+            status = "in_progress" if row["status"] == "in_progress" else "acknowledged"
             conn.execute(
-                "UPDATE exception_pool_items SET assignee_id = ?, status = 'acknowledged', "
+                "UPDATE exception_pool_items SET assignee_id = ?, status = ?, "
                 "version = version + 1, updated_by = ?, updated_at = ? "
                 "WHERE id = ? AND version = ?",
-                (actor.user_id, actor.user_id, at, item_id, row["version"]),
+                (actor.user_id, status, actor.user_id, at, item_id, row["version"]),
             )
             item = self._fetch_item(conn, item_id)
             event_id = self._append_event(
@@ -1413,10 +1472,13 @@ class ExceptionPoolService:
                 "claimed",
                 actor,
                 at,
-                note=payload.note or "认领异常",
+                note=payload.note or ("原经办人已无办理权限，接手异常" if released else "认领异常"),
                 from_status=row["status"],
-                to_status="acknowledged",
-                payload={"assignee_id": actor.user_id},
+                to_status=status,
+                payload={
+                    "assignee_id": actor.user_id,
+                    **({"previous_assignee_id": row["assignee_id"]} if released else {}),
+                },
             )
             detail = self._detail_in_tx(conn, actor, item)
         self._emit_pool_event(
@@ -1441,6 +1503,10 @@ class ExceptionPoolService:
             self._check_manual_item(row)
             if row["status"] not in ("open", "acknowledged"):
                 raise AccountingError("当前状态不能开始处理", 409)
+            if not may_handle(conn, actor, row, access=self.access):
+                raise AccountingError("没有该事项的办理权限", 403)
+            if stale_assignment(conn, row):
+                raise AccountingError("原经办人已无办理权限，请先接手异常", 409)
             manageable = self._can_manage(conn, actor, company_id)
             if row["assignee_id"] and row["assignee_id"] != actor.user_id and not manageable:
                 raise AccountingError("只有被分派人或管理人可以在该异常上开始处理", 403)
@@ -1511,8 +1577,12 @@ class ExceptionPoolService:
                 raise AccountingError("该异常已解决，不能重复解决", 409)
             manageable = self._can_manage(conn, actor, company_id)
             is_assignee = row["assignee_id"] == actor.user_id
-            if not (manageable or is_assignee):
+            if not (
+                manageable or (is_assignee and may_handle(conn, actor, row, access=self.access))
+            ):
                 raise AccountingError("只有被分派人或管理人才能解决异常", 403)
+            if blocker := resolution_blocker(conn, row):
+                raise AccountingError(blocker, 409)
             conn.execute(
                 "UPDATE exception_pool_items SET status = 'resolved', resolved_at = ?, "
                 "resolved_by = ?, resolution_code = ?, resolution_note = ?, "
@@ -1634,6 +1704,8 @@ class ExceptionPoolService:
             ):
                 raise AccountingError("被合并的异常不存在或不属于同一企业", 404)
             self._require_item_scope(conn, actor, duplicate)
+            if any(inspection_code(x) in SOURCE_STEPS for x in (target, duplicate)):
+                raise AccountingError("原表待确认、待制单事项须分别回原表办理，不能合并", 409)
             self._check_version(duplicate, payload.duplicate_version)
             if duplicate["merged_into"]:
                 raise AccountingError("该异常已被合并，不能重复合并", 409)

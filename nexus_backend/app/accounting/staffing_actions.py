@@ -133,6 +133,64 @@ def _tax(conn, book, people):
         )
 
 
+def tax_coverage(conn, book, actor):
+    """Early warning only. Never use an advisory count to authorize a write."""
+    from .access import AccessControl
+    from .database import PostgresConnection
+
+    if (
+        not book["permissions"]["edit"]
+        or not conn.execute(
+            "SELECT 1 FROM book_duty_roles WHERE book_id=? AND firm_id=? LIMIT 1",
+            (book["id"], actor.firm_id),
+        ).fetchone()
+    ):
+        return {}
+    pending = list(pending_tax_receipts(conn, book))
+    if isinstance(conn, PostgresConnection):
+        gaps = {
+            (r["kind"], r["ref"])
+            for r in conn.execute(
+                "SELECT kind,ref FROM accounting.fsc_tax_verification_gaps(?)", (book["id"],)
+            )
+        }
+        risk = ("new", book["id"]) in gaps
+        filings = sum(key == "filing" for key, _ in gaps)
+        receipts = sum(not stale and ("receipt", r["id"]) in gaps for r, _, stale in pending)
+    else:
+        access = AccessControl()
+        candidates = conn.execute(
+            "SELECT a.user_id FROM effective_book_access a JOIN memberships m "
+            "ON a.user_id=m.user_id AND a.firm_id=m.firm_id JOIN users u ON m.user_id=u.id "
+            "WHERE a.book_id=? AND a.firm_id=? AND m.role='reviewer' AND a.role='reviewer' AND u.active=1",
+            (book["id"], actor.firm_id),
+        ).fetchall()
+        independent = {
+            r["user_id"]
+            for r in candidates
+            if access.review_books(
+                conn, Actor(r["user_id"], actor.firm_id), [book["id"]], allow_delegation=False
+            )
+        }
+        remaining = independent - {actor.user_id}
+        risk = not remaining
+        filings = sum(
+            row["current"] and not (remaining - {row["registered_by"]})
+            for row in filing_history(conn, book["id"], book["period"])
+        )
+        receipts = sum(not stale and not (independent - excluded) for _, excluded, stale in pending)
+    return {
+        "verification_coverage": {
+            "would_lack_verifier": risk,
+            "filings_at_risk": filings,
+            "pending_without_verifier": receipts,
+            "guidance": "请另行安排未参与申报和回执登记的本账套复核人独立核验，临时复核授权或管理员身份不能代替。"
+            if risk or filings or receipts
+            else "",
+        }
+    }
+
+
 def _reviews(conn, book, people):
     pending = conn.execute(
         """SELECT id,created_by,submitted_by,'document' AS kind FROM accounting_documents
@@ -169,7 +227,12 @@ def _reviews(conn, book, people):
 def _exports(conn, book, people, db):
     # Reuse T+ read-only validation, including the exact delegation, version and digest.
     service = TplusService(db)
-    review = service._latest_review(conn, book)
+    for dataset, label in (("vouchers", "T+ 凭证领取"), ("trial_balance", "T+ 余额表领取")):
+        yield from _export_pickup(conn, book, people, service, dataset, label)
+
+
+def _export_pickup(conn, book, people, service, dataset, label):
+    review = service._latest_review(conn, book, dataset)
     if not review:
         return
     archives = [
@@ -185,6 +248,7 @@ def _exports(conn, book, people, db):
             conn,
             Actor(u["user_id"], book["firm_id"]),
             {**book, "permissions": u["capabilities"]},
+            dataset,
         )
         if grant:
             if batch and batch["claimed"]:
@@ -192,11 +256,11 @@ def _exports(conn, book, people, db):
             eligible.append(u)
     yield _item(
         "tplus",
-        "T+ 凭证领取",
+        label,
         review["object_id"],
         eligible,
-        "签认失效或凭证版本已变化" if archives else "缺少独立档案导出岗",
-        "重新核对签认授权、期限及凭证版本" if archives else "安排另一名有导出权限的档案员",
+        "签认失效或文件版本已变化" if archives else "缺少独立档案导出岗",
+        "重新核对签认授权、期限及文件版本" if archives else "安排另一名有导出权限的档案员",
     )
 
 

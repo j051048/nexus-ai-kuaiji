@@ -522,6 +522,7 @@ def create_app(
             )
             await run_in_threadpool(application.state.attachment_store.verify_private)
             application.state.service.sheet_storage = application.state.attachment_store
+            application.state.posting.accounting.sheet_storage = application.state.attachment_store
             application.state.subledger.storage = application.state.attachment_store
             application.state.uploads = UploadIntentService(
                 database, application.state.attachment_store

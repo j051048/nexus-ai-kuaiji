@@ -161,6 +161,7 @@ class CloseService:
         from ..periodic.register import register_check
 
         missing_month = bool(evidence and evidence["status"] == "blocked")
+        sheets = evidence["detail"].get("industry_sheet") if evidence else None
         records = register_check(conn, book, trial, actor)
         if records:
             if not evidence:
@@ -248,6 +249,12 @@ class CloseService:
                     )
                 elif end and end["pending"]:
                     owner, next_action = "核算会计与财务主管", end["pending"][0]
+            if check["code"] == "unposted_periodic" and sheets and sheets["total"]:
+                owner, next_action, target = (
+                    "核算会计与财务主管",
+                    "到资料导入核对原表，完成确认、制单、独立复核及记账后重新预检。",
+                    "industry_sheet",
+                )
             # Guidance describes a responsible role, never confers authorization
             # or guesses an assigned person. Preserve the exact book/period.
             check.update(

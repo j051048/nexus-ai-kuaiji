@@ -118,7 +118,17 @@
   white-space: pre;
 }
 
+.tp-receipt .lw-table th,
+.tp-receipt .lw-table td {
+  min-width: 84px;
+  white-space: nowrap;
+}
+.tp-receipt .lw-table-wrap {
+  overflow-x: auto;
+}
 .tp-receipt {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   border: 1px solid var(--border, #d9dde3);
   border-radius: 10px;
   padding: 10px 12px;

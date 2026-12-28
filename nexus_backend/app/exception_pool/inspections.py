@@ -86,16 +86,18 @@ def _unattended(conn, row):
     )
 
 
-def _transition(pool, conn, actor, row, at, *, reopen=False):
+def _transition(pool, conn, actor, row, at, *, reopen=False, successor=None):
     # Never close a pre-existing exception, assigned work, merged issue or
     # human-reviewed item. Each transition is independently visible in history.
     note = "自动复查发现问题再次出现" if reopen else AUTO_CLEAR
+    if successor:
+        note = "原表已更正，仅撤下旧版本的系统提醒；新版本须另行核对。"
     status = "open" if reopen else "resolved"
     code = None if reopen else "fixed"
     result = conn.execute(
         "UPDATE exception_pool_items SET status=?,resolved_at=?,resolved_by=?,resolution_code=?,"
         "resolution_note=?,version=version+1,updated_by=?,updated_at=? WHERE id=? AND version=? "
-        "AND merged_into IS NULL AND assignee_id IS NULL",
+        "AND merged_into IS NULL" + ("" if reopen else " AND assignee_id IS NULL"),
         (
             status,
             None if reopen else at,
@@ -119,11 +121,18 @@ def _transition(pool, conn, actor, row, at, *, reopen=False):
         note=note,
         from_status=row["status"],
         to_status=status,
-        payload={"origin": "periodic_inspection", "resolution_code": code, "resolution_note": note},
+        payload={
+            "origin": "periodic_inspection",
+            "resolution_code": code,
+            "resolution_note": note,
+            **({"replacement_id": successor} if successor else {}),
+        },
     )
 
 
 def _project(pool, conn, actor, book, check, at, refresh):
+    from .assignment import SOURCE_STEPS
+
     bid = book["id"]
     if check.code == "materials" and not book["permissions"]["edit"]:
         # The archive role can count inspection notices, never read a request
@@ -206,7 +215,7 @@ def _project(pool, conn, actor, book, check, at, refresh):
                     not linked
                     and current
                     and current["id"] == item["id"]
-                    and _unattended(conn, current)
+                    and (check.code in SOURCE_STEPS or _unattended(conn, current))
                 ):
                     if refresh:
                         _transition(pool, conn, actor, item, at, reopen=True)
@@ -289,6 +298,25 @@ def _project(pool, conn, actor, book, check, at, refresh):
 def _report(db, conn, actor, book, at, *, refresh):
     day = datetime.fromisoformat(at).astimezone(SHANGHAI).date()
     pool = ExceptionPoolService(db)
+    if refresh and book["permissions"]["edit"]:
+        from .assignment import replaced_steps
+
+        replaced = replaced_steps(conn, book["firm_id"], book["company_id"], book["id"])
+        if replaced:
+            # The previous "prepare" check can disappear entirely when the
+            # corrected sheet returns to "confirm". A missing check by itself
+            # must never count as completion.
+            rows = conn.execute(
+                "SELECT p.*, EXISTS(SELECT 1 FROM exception_pool_sources s WHERE s.item_id=p.id "
+                "AND s.source_id<>p.source_id) AS other_sources, "
+                "EXISTS(SELECT 1 FROM exception_pool_items m WHERE m.merged_into=p.id) AS has_merges "
+                "FROM exception_pool_items p WHERE p.firm_id=? AND p.company_id=? AND p.book_id=? "
+                "AND p.status='open' AND p.assignee_id IS NULL AND p.merged_into IS NULL",
+                (book["firm_id"], book["company_id"], book["id"]),
+            ).fetchall()
+            for row in rows:
+                if row["dedup_key"] in replaced and _unattended(conn, row):
+                    _transition(pool, conn, actor, row, at, successor=replaced[row["dedup_key"]])
     results = [
         _project(pool, conn, actor, book, check, at, refresh)
         for check in collect(conn, db, book, day)

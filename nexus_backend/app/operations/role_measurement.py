@@ -8,6 +8,8 @@ from .efficiency_workload import ROLES
 
 _FIELDS = ("active_ms", "wait_ms", "offline_minutes", "credited_seconds")
 _ALIASES = {"accountant": "accounting", "reviewer": "supervisor"}
+# Only for attribution within a recorded grant interval. Never grants a desk.
+_MEASURE_DUTIES = {**DUTIES, "payment_approver": "reviewer"}
 
 
 class _Sample:
@@ -49,7 +51,7 @@ def _role(interval, grants):
                 continue
             if first > start or (last and last <= end):
                 return "unassigned"
-            desk = DUTIES[grant["role"]]
+            desk = _MEASURE_DUTIES[grant["role"]]
             held.add(_ALIASES.get(desk, desk))
         return held.pop() if len(held) == 1 else "unassigned"
     except (TypeError, ValueError, OverflowError):
@@ -72,7 +74,7 @@ def role_measurement(conn, firm, items):
         + filt,
         args * 3,
     ):
-        if row["role"] in DUTIES and scope[row["book_id"]] == row["company_id"]:
+        if row["role"] in _MEASURE_DUTIES and scope[row["book_id"]] == row["company_id"]:
             grants[row["book_id"], row["user_id"]].append(row)
 
     def empty():

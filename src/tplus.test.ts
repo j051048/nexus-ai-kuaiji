@@ -14,6 +14,7 @@ import {
   BALANCE_HEADERS,
   buildReceiptTemplate,
   centsText,
+  handoffMessage,
   createBatchErrors,
   newTplusIdempotencyKey,
   newReconIdempotencyKey,
@@ -237,9 +238,9 @@ describe('D1/D3 主账设置与 T+ 交接类型与校验', () => {
     expect(voucherLines[0]).toBe(RECEIPT_HEADERS.join(','));
     expect(voucherLines).toHaveLength(3);
     expect(voucherLines[1]).toContain('batch-1,1,' + 'b'.repeat(64) + ',voucher-1');
-    expect(voucherLines[1]).toContain(',100.00,100.00,,成功,');
+    expect(voucherLines[1].split(',').slice(4)).toEqual(Array(6).fill(''));
     expect(voucherLines[2]).toContain('voucher-2');
-    expect(voucherLines[2]).toContain(',20.00,20.00,,成功,');
+    expect(voucherLines[2].split(',').slice(4)).toEqual(Array(6).fill(''));
 
     const balanceCsv = buildReceiptTemplate(
       { ...baseBatch, dataset: 'trial_balance' },
@@ -247,7 +248,17 @@ describe('D1/D3 主账设置与 T+ 交接类型与校验', () => {
     );
     const balanceLines = balanceCsv.split('\n');
     expect(balanceLines).toHaveLength(2);
-    expect(balanceLines[1]).toContain(',,,50.00,成功,');
+    expect(balanceLines[1].split(',').slice(4)).toEqual(Array(6).fill(''));
+    expect(receiptSubmitErrors('TP-2026', balanceCsv)).toHaveLength(1);
+  });
+
+  it('余额表交接独立于凭证批次，空模板不能当回执', () => {
+    expect(handoffMessage(true, [baseBatch], 'signed-balance', null, 'trial_balance')).toContain(
+      '余额表',
+    );
+    expect(
+      receiptSubmitErrors('TP-2026', buildReceiptTemplate(baseBatch, voucherItems)),
+    ).toHaveLength(1);
   });
 
   it('提交校验与状态映射', () => {
@@ -256,6 +267,9 @@ describe('D1/D3 主账设置与 T+ 交接类型与校验', () => {
         'T+ 回执 001',
         '批次编号,批次版本,内容指纹,对象键,外部引用,借方金额,贷方金额,期末余额,回执状态,回执说明',
       ),
+    ).toHaveLength(1);
+    expect(
+      receiptSubmitErrors('TP-2026', receiptHeaderLine() + '\nb,1,h,k,T-0038,,,10.10,成功,'),
     ).toEqual([]);
     expect(receiptSubmitErrors('', 'x')).toHaveLength(2);
     expect(rebuildErrors(' ')).toHaveLength(1);

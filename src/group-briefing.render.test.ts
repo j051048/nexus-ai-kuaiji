@@ -68,6 +68,25 @@ function render(overrides: Partial<Parameters<typeof GroupBriefing>[0]> = {}) {
 }
 
 describe('集团汇报只读视图', () => {
+  it('正式账已锁期仍显示未完成的资料关期，不把两类状态混用', () => {
+    const html = render({
+      data: {
+        ...data,
+        kpis: { ...data.kpis, closed: 0, overdue: 1 },
+        close_matrix: [
+          {
+            ...matrix,
+            internal_locked: true,
+            overdue: true,
+            steps: { close: { status: 'pending' } },
+          },
+        ] as unknown as Insights['close_matrix'],
+      },
+    });
+    expect(html).toContain('正式账已锁期 1 套');
+    expect(html).toContain('资料关期 0 / 1 套');
+    expect(html).toContain('已锁期 · 资料逾期');
+  });
   it('只展示与汇总核对一致的当期账套，不把缺少数字的单位算成零', () => {
     const sample = { ...matrix, open_cases: 3 };
     const rows = (...list: unknown[]) =>

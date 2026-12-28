@@ -17,6 +17,7 @@ from ..import_wizard.parser import XLSX
 from .industry_period import HOSPITAL_KINDS, period_summary
 from .original_sheet import DIMENSIONS, VERSION, add_contribution, check_sheet
 from .privacy import assert_no_patient_privacy
+from .sheet_close import assert_sheet_open, sheet_is_open
 
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 HEX = re.compile(r"^[0-9a-f]{64}$")
@@ -73,7 +74,7 @@ class FscImportService:
         self.storage = storage
 
     def _may_register(self, conn, actor, book):
-        if book["period_status"] != "open" or not book["permissions"]["edit"]:
+        if not book["permissions"]["edit"] or not sheet_is_open(conn, book):
             return False
         # Only the checked original-sheet path accepts an operating duty.
         if self.storage and self.access.duty_roles(conn, actor, book["id"]) & {
@@ -83,28 +84,56 @@ class FscImportService:
             return True
         return book["permissions"]["review"] and book["permissions"]["manage"]
 
-    def registered_sheet(self, actor, book_id, recipe):
+    def registered_sheet(self, actor, book_id, recipe, envelope_id=""):
         if recipe not in DIMENSIONS or recipe in HOSPITAL_KINDS:
             raise AccountingError("该类原表暂不支持登记", 422)
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, book_id)
             if not book["permissions"]["edit"]:
                 self.access.book(conn, actor, book_id, "review")
-            return self._registered(conn, actor, book, recipe)
+            view = self._registered(conn, actor, book, recipe, envelope_id)
+            view["can_correct"] = bool(
+                not view["vouchers"] and self._may_register(conn, actor, book)
+            )
+            rows = conn.execute(
+                "SELECT id,external_id,source_version,created_at,status,total_cents,row_count FROM fsc_import_envelopes "
+                "WHERE firm_id=? AND company_id=? AND book_id=? AND period=? AND source_system='industry_original' "
+                "AND source_object=? AND status IN ('draft','confirmed') ORDER BY created_at DESC,id",
+                (actor.firm_id, book["company_id"], book_id, book["period"], recipe),
+            )
+            view["batches"] = [dict(row) for row in rows]
+            view["revisions"] = []
+            if view["registration"]["source_version"] > 1:
+                for row in conn.execute(
+                    "SELECT e.source_version,v.detail_json FROM fsc_import_envelopes e JOIN fsc_import_envelope_events v "
+                    "ON e.id=v.envelope_id AND v.event='sheet.revision' WHERE e.book_id=? AND e.source_system='industry_original' "
+                    "AND e.source_object=? AND e.external_id=? ORDER BY e.source_version DESC",
+                    (book_id, recipe, view["registration"]["external_id"]),
+                ):
+                    detail = row["detail_json"]
+                    view["revisions"].append(
+                        {
+                            "version": row["source_version"],
+                            **(detail if isinstance(detail, dict) else json.loads(detail)),
+                        }
+                    )
+            return view
 
-    def _registered(self, conn, actor, book, recipe):
+    def _registered(self, conn, actor, book, recipe, envelope_id=""):
         book_id = book["id"]
         record = conn.execute(
             "SELECT * FROM fsc_import_envelopes WHERE firm_id=? AND company_id=? AND book_id=? "
-            "AND period=? AND source_system='industry_original' AND source_object=? AND external_id=? "
-            "AND source_version=1 AND status IN ('draft','confirmed')",
+            "AND period=? AND source_system='industry_original' AND source_object=? "
+            "AND status IN ('draft','confirmed') AND (?='' OR id=?) "
+            "ORDER BY created_at DESC,id LIMIT 1",
             (
                 actor.firm_id,
                 book["company_id"],
                 book_id,
                 book["period"],
                 recipe,
-                book["period"],
+                envelope_id,
+                envelope_id,
             ),
         ).fetchone()
         if not record:
@@ -147,12 +176,20 @@ class FscImportService:
     def _sheet_view(self, conn, actor, book, record):
         from .sheet_vouchers import sheet_actions
 
-        info, rows, meta = self.verified_rows(record)
+        data = self.sheet_data(record)
+        actions = sheet_actions(conn, actor, book, record, self.access)
+        if data.get("voucher_blocker"):
+            actions.update(can_prepare=False, accounts=[])
+            if data["recipe"] == "property_prepaid":
+                actions["can_confirm"] = False
+        return {**data, **actions}
+
+    @staticmethod
+    def sheet_data(record):
+        """Immutable grouping used by both the user view and posting completeness."""
+        info, rows, meta = FscImportService.verified_rows(record)
         recipe = info["source_object"]
         first = rows[0]["raw"]
-        actions = sheet_actions(conn, actor, book, record, self.access)
-        if meta.get("voucher_blocker"):
-            actions.update(can_prepare=False, accounts=[])
         groups, details = {}, []
         for item in rows:
             raw = item["raw"]
@@ -167,15 +204,14 @@ class FscImportService:
             )
         return {
             **meta,
-            **actions,
             **period_summary(recipe, details, groups.values()),
             "sheet": first["sheet"],
             "recipe": recipe,
             "version": VERSION,
             "dimensions": first["dimensions"],
-            "book_id": book["id"],
-            "company_id": book["company_id"],
-            "period": book["period"],
+            "book_id": record["book_id"],
+            "company_id": record["company_id"],
+            "period": record["period"],
             "sha256": info["sha256"],
             "fingerprint": info["fingerprint"],
             "verified": True,
@@ -188,34 +224,72 @@ class FscImportService:
             "reopened": True,
         }
 
-    def original_sheet(self, actor, book_id, recipe, filename, content_type, data, confirm=""):
+    def original_sheet(
+        self,
+        actor,
+        book_id,
+        recipe,
+        filename,
+        content_type,
+        data,
+        confirm="",
+        *,
+        append=False,
+        replace_id="",
+        reason="",
+    ):
+        reason = reason.strip()
+        if replace_id and (append or not 3 <= len(reason) <= 200):
+            raise AccountingError("更正原表须选择原批次并填写 3 至 200 字原因", 422)
+        if replace_id:
+            assert_no_patient_privacy({"reason": reason}, subject="原表更正")
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, book_id, "edit")
+            if confirm:
+                assert_sheet_open(conn, book)
             can_register = self._may_register(conn, actor, book)
+            target = None
+            if replace_id:
+                target = self._row(conn, actor, replace_id)
+                if (
+                    target["book_id"] != book_id
+                    or target["source_system"] != "industry_original"
+                    or target["source_object"] != recipe
+                ):
+                    raise AccountingError("原批次与当前账套、期间或表格类型不符", 404)
         result = check_sheet(
             recipe, book["period"], book["company_name"], filename, content_type, data
         )
         scope = {"company_id": book["company_id"], "book_id": book_id, "period": book["period"]}
+        scope.update(append=append, replace_id=replace_id, reason=reason if replace_id else "")
         token = _digest([actor.firm_id, actor.user_id, scope, result])
         output = {
             **scope,
             **result,
             "fingerprint": token,
-            "can_register": can_register and result["verified"] and recipe not in HOSPITAL_KINDS,
+            "can_register": can_register
+            and result["verified"]
+            and recipe not in HOSPITAL_KINDS
+            and not result.get("registration_blocker"),
         }
         if not confirm:
             return output
         if not can_register:
             raise AccountingError("当前期间或权限不允许登记核对草稿", 403)
+        if result.get("registration_blocker"):
+            raise AccountingError(result["registration_blocker"], 409)
         if confirm != token or not output["can_register"]:
             raise AccountingError("请重新核对原表、账套与合计，医院汇总仅可预览", 409)
         by_line = {line: group["keys"] for group in result["groups"] for line in group["lines"]}
-        # One monthly draft per category. A different file must not silently replace it.
+        # The existing default remains one named entry. Additional batches must
+        # be explicitly requested. Corrections advance only the selected stream.
         envelope = ImportEnvelopeWrite(
             source_system="industry_original",
             source_object=recipe,
-            external_id=book["period"],
-            source_version=1,
+            external_id=target["external_id"]
+            if target
+            else book["period"] + (("-" + result["sha256"]) if append else ""),
+            source_version=int(target["source_version"]) + 1 if target else 1,
             filename=f"{recipe}-{book['period']}"
             + (".xlsx" if result["encoding"] == "XLSX" else ".csv"),
             media_type=XLSX if result["encoding"] == "XLSX" else "text/csv",
@@ -264,7 +338,7 @@ class FscImportService:
         if output["registration"]["replayed"]:
             # A retry may follow an already confirmed or even frozen batch.
             # Show its current state without repeating writes.
-            current = self.registered_sheet(actor, book_id, recipe)
+            current = self.registered_sheet(actor, book_id, recipe, output["registration"]["id"])
             if current["registration"]["id"] != output["registration"]["id"]:
                 raise AccountingError("原表状态已变化，请刷新本月记录", 409)
             current["registration"]["replayed"] = True
@@ -340,11 +414,10 @@ class FscImportService:
             if not checked_scope:
                 self.access.company(conn, actor, book["company_id"], manage=True)
             if checked_scope:
+                assert_sheet_open(conn, book)
                 if not self._may_register(conn, actor, book) or company_id != book["company_id"]:
                     raise AccountingError("原表登记权限已变化，请重新核对", 403)
-                if book["period_status"] != "open" or any(
-                    book[key] != checked_scope[key] for key in ("company_id", "period")
-                ):
+                if any(book[key] != checked_scope[key] for key in ("company_id", "period")):
                     raise AccountingError("单位或期间已变化，请重新核对原表", 409)
             latest = conn.execute(
                 "SELECT * FROM fsc_import_envelopes WHERE book_id=? AND source_system=? "
@@ -364,6 +437,8 @@ class FscImportService:
                 raise AccountingError("同一导入版本的内容或映射不一致，请提升版本号", 409)
             if latest and request.source_version < int(latest["source_version"]):
                 raise AccountingError("导入信封版本已过期，请使用最新版本或提升版本号", 409)
+            if checked_scope:
+                self._check_sheet_batch(conn, book_id, request, rows, latest, checked_scope)
             stamp = _now()
             if latest:
                 conn.execute(
@@ -406,6 +481,18 @@ class FscImportService:
                 ),
             )
             self._event(conn, envelope_id, "imported", actor, {"version": request.source_version})
+            if checked_scope and latest:
+                self._event(
+                    conn,
+                    envelope_id,
+                    "sheet.revision",
+                    actor,
+                    {
+                        "reason": checked_scope["reason"],
+                        "previous_id": latest["id"],
+                        "previous_sha256": latest["sha256"],
+                    },
+                )
             if checked_scope:
                 from ..exception_pool.inspections import schedule
 
@@ -498,9 +585,12 @@ class FscImportService:
                     raise AccountingError(
                         "原表登记人不能确认本人登记的草稿，请交由独立复核人核对", 403
                     )
-                if book["period_status"] != "open":
-                    raise AccountingError("账套期间未开放，不可确认原表", 409)
-                snapshot = self._registered(conn, actor, book, row["source_object"])
+                assert_sheet_open(conn, book)
+                snapshot = self._registered(conn, actor, book, row["source_object"], envelope_id)
+                if row["source_object"] == "property_prepaid" and snapshot.get("voucher_blocker"):
+                    raise AccountingError(
+                        snapshot["voucher_blocker"] + "，请更正该批次后再确认", 409
+                    )
                 if snapshot["registration"]["id"] != envelope_id or (
                     expected_fingerprint is not None and expected_fingerprint != row["fingerprint"]
                 ):
@@ -594,6 +684,42 @@ class FscImportService:
                 "row": item,
             }
             return {**evidence, "receipt_fingerprint": _digest(evidence)}
+
+    def _check_sheet_batch(self, conn, bid, request, rows, latest, scope):
+        if scope["replace_id"]:
+            if (
+                not latest
+                or latest["id"] != scope["replace_id"]
+                or latest["status"] not in ("draft", "confirmed")
+            ):
+                raise AccountingError("原批次已变化，请重新核对", 409)
+            if latest["sha256"] == request.sha256:
+                raise AccountingError("更正文件与原表相同", 409)
+            if conn.execute(
+                "SELECT 1 FROM fsc_import_envelope_events WHERE envelope_id=? AND event='sheet.drafts'",
+                (latest["id"],),
+            ).fetchone():
+                raise AccountingError("原批次已经制单，不能替换，请按凭证调整流程办理", 409)
+
+        def key(item):
+            ref = item["external_id"].casefold()
+            if not re.fullmatch("row-[0-9]+", ref):
+                return ("id", ref)
+            return ("line", item["date"], item["amount_cents"], *item["raw"]["group"])
+
+        seen = {key(item): item["raw"]["source_line"] for item in rows}
+        for other in conn.execute(
+            "SELECT rows_json,sha256 FROM fsc_import_envelopes WHERE book_id=? AND source_system='industry_original' "
+            "AND source_object=? AND status IN ('draft','confirmed') AND id<>?",
+            (bid, request.source_object, scope["replace_id"]),
+        ):
+            if other["sha256"] == request.sha256:
+                raise AccountingError("同一原表重复登记，请查看已登记批次", 409)
+            for item in self._rows(other):
+                if key(item) in seen:
+                    raise AccountingError(
+                        f"第 {seen[key(item)]} 行与同月其他批次重复，请核对原单号和明细", 409
+                    )
 
     def _event(self, conn, envelope_id: str, event: str, actor, detail: dict):
         conn.execute(

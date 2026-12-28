@@ -7,13 +7,14 @@ from uuid import uuid4
 from pydantic import Field, StrictStr
 
 from ..accounting.domain import AccountingError
-from ..accounting.models import InputModel
+from ..accounting.models import InputModel, money_to_cents
 from ..accounting.review_policy import ReviewPolicyService
 from ..accounting.service import fingerprint, now
 from ..security.quotas import QuotaService
 from ..documents.accrual_ledger import _month_end
 from .industry_period import SCHEDULES, account_side, check_accounts, posting_basis
 from .original_sheet import check_sheet
+from . import sheet_close
 
 ORIGIN = re.compile(r"fsc-original:([0-9a-f]{32}):(0|[1-9][0-9]{0,3})")
 LABELS = {
@@ -43,8 +44,9 @@ def verify_source(conn, source, draft_id):
 def _issuance(conn, source):
     match = ORIGIN.fullmatch(source["external_id"])
     row = conn.execute(
-        "SELECT e.*,v.actor_id,v.detail_json FROM fsc_import_envelopes e "
+        "SELECT e.*,v.actor_id,v.detail_json,c.name AS company_name FROM fsc_import_envelopes e "
         "JOIN books b ON b.company_id=e.company_id AND b.firm_id=e.firm_id AND b.id=e.book_id AND b.period=e.period "
+        "JOIN companies c ON c.id=b.company_id "
         "JOIN fsc_import_envelope_events v ON v.envelope_id=e.id AND v.event='sheet.drafts' "
         "WHERE e.id=? AND e.book_id=? AND e.status='confirmed' AND e.source_system='industry_original'",
         (match[1], source["book_id"]),
@@ -139,10 +141,82 @@ def read_original(conn, storage, row):
     return storage.read(meta)
 
 
+def verify_accounting_original(conn, storage, origin):
+    """Reapply current source rules even to an old, already-issued draft."""
+    result = check_sheet(
+        origin["source_object"],
+        origin["period"],
+        origin["company_name"],
+        origin["filename"],
+        origin["media_type"],
+        read_original(conn, storage, origin),
+    )
+    if result.get("voucher_blocker"):
+        raise AccountingError(result["voucher_blocker"], 409)
+    if not result["verified"] or result["total_cents"] != origin["total_cents"]:
+        raise AccountingError("原表合计无法核实，请重新核对", 409)
+
+
+def verify_frozen_sheets(conn, storage, book, record):
+    """A replay and a fresh download must still have the approved original.
+
+    Use the audited export set, never a user-provided list or the CSV's text.
+    The archive operator needs no direct read capability on the raw source.
+    """
+    bid = book["id"]
+    if not conn.execute(
+        "SELECT 1 FROM sources WHERE book_id=? AND source_kind='business' AND external_id LIKE ? LIMIT 1",
+        (bid, "fsc-original:%"),
+    ).fetchone():
+        return
+    event = conn.execute(
+        "SELECT details FROM audit_events WHERE book_id=? AND action='draft.export' AND object_id=?",
+        (bid, record["id"]),
+    ).fetchone()
+    if not event:
+        raise AccountingError("冻结凭证缺少导出依据，请核查", 409)
+    details = event["details"]
+    ids = (details if isinstance(details, dict) else json.loads(details))["draft_ids"]
+    if len(set(ids)) != record["count"] or not ids:
+        raise AccountingError("冻结凭证与导出依据不一致", 409)
+    checked = set()
+    for draft in conn.execute(
+        "SELECT d.* FROM drafts d JOIN sources s ON s.book_id=d.book_id AND s.id=d.source_id "
+        "WHERE s.book_id=? AND s.source_kind='business' AND s.external_id LIKE ? "
+        "AND d.id IN (" + ",".join("?" for _ in ids) + ")",
+        (bid, "fsc-original:%", *ids),
+    ).fetchall():
+        source = conn.execute(
+            "SELECT * FROM sources WHERE book_id=? AND id=?", (bid, draft["source_id"])
+        ).fetchone()
+        origin = verify_source(conn, source, draft["id"])
+        receipt = ReviewPolicyService.approved_receipt(conn, draft)
+        if (
+            not origin
+            or draft["status"] != "exported"
+            or not receipt["independent"]
+            or receipt["mode"] != "independent"
+            or receipt["maker_user_id"] == origin["confirmed_by"]
+            or receipt["reviewer_user_id"]
+            in (origin["actor_id"], origin["created_by"], receipt["maker_user_id"])
+        ):
+            raise AccountingError("冻结原表凭证缺少独立复核依据，请核查", 409)
+        lines = conn.execute(
+            "SELECT * FROM draft_lines WHERE book_id=? AND draft_id=?", (bid, draft["id"])
+        ).fetchall()
+        validate_sheet_lines(conn, origin, source, lines)
+        if origin["id"] not in checked:
+            verify_accounting_original(conn, storage, origin)
+            checked.add(origin["id"])
+
+
 def _drafts(conn, bid, envelope):
     rows = conn.execute(
-        "SELECT s.external_id,d.id AS draft_id,d.status,d.version FROM sources s "
+        "SELECT s.external_id,s.date AS voucher_date,s.amount_cents,d.id AS draft_id,d.status,d.version,"
+        "v.id AS posted_id,v.voucher_type,v.voucher_no,r.id AS reversal_id FROM sources s "
         "JOIN drafts d ON d.source_id=s.id AND d.book_id=s.book_id "
+        "LEFT JOIN vouchers v ON v.book_id=d.book_id AND v.source_kind='draft' AND v.source_id=d.id "
+        "LEFT JOIN vouchers r ON r.book_id=v.book_id AND r.reversal_of=v.id "
         "WHERE s.book_id=? AND s.source_kind='business' AND s.external_id LIKE ?",
         (bid, "fsc-original:" + envelope + ":%"),
     )
@@ -152,22 +226,97 @@ def _drafts(conn, bid, envelope):
     )
 
 
-def _accounts(conn, bid):
+def _accounts(conn, bid, pair=None):
     return [
         dict(r)
         for r in conn.execute(
-            "SELECT code,name,version,category,auxiliary_requirements FROM accounts WHERE book_id=? AND active=1 ORDER BY code",
-            (bid,),
+            "SELECT code,name,version,category,auxiliary_requirements FROM accounts WHERE book_id=? AND active=1"
+            + (" AND code IN (?,?)" if pair else "")
+            + " ORDER BY code",
+            (bid, *pair) if pair else (bid,),
         )
         if not json.loads(r["auxiliary_requirements"])
     ]
 
 
+def _account_pair(conn, bid, recipe, debit, credit):
+    chart = {r["code"]: r for r in _accounts(conn, bid, (debit, credit))}
+    if debit == credit or debit not in chart or credit not in chart:
+        raise AccountingError("请选择两个不同且有效的科目，需要辅助核算的科目请分开制单", 409)
+    check_accounts(recipe, chart[debit], chart[credit])
+    bank_side = debit if recipe == "management" else credit
+    if bank_side.startswith(("1001", "1002")):
+        raise AccountingError("现金或银行科目与原表收支方向不符，请核对借贷方向", 409)
+    return chart
+
+
+def validate_sheet_lines(conn, origin, source, lines):
+    """Both an edited plan and a historic pending draft must obey issuance rules."""
+    amount = source["amount_cents"]
+    debit = [line for line in lines if line["debit_cents"] == amount and not line["credit_cents"]]
+    credit = [line for line in lines if line["credit_cents"] == amount and not line["debit_cents"]]
+    if amount <= 0 or len(lines) != 2 or len(debit) != 1 or len(credit) != 1:
+        raise AccountingError("原表汇总分录须各有一借一贷且金额等于本组制单金额", 409)
+    _account_pair(
+        conn,
+        origin["book_id"],
+        origin["source_object"],
+        debit[0]["account_code"],
+        credit[0]["account_code"],
+    )
+
+
+def validate_sheet_edit(conn, access, actor, book, draft, request):
+    """Generic draft editing cannot stand in for the book's voucher maker."""
+    source = conn.execute(
+        "SELECT * FROM sources WHERE book_id=? AND id=? AND source_kind='business' AND external_id LIKE ?",
+        (book["id"], draft["source_id"], "fsc-original:%"),
+    ).fetchone()
+    if not source:
+        return
+    sheet_close.assert_sheet_open(conn, book)
+    if request is None:
+        raise AccountingError("原表汇总凭证不可套用通用模板，请交核算会计核对", 409)
+    if not book["permissions"]["voucher_prepare"] or not access.can_prepare(conn, actor, book):
+        raise AccountingError("须由有制单权限的核算会计修改原表凭证", 403)
+    origin = verify_source(conn, source, draft["id"])
+    if not origin:
+        raise AccountingError("缺少原表制单依据，不能修改", 409)
+    if origin["confirmed_by"] == actor.user_id:
+        raise AccountingError("原表确认人不能修改本批分录", 403)
+    if any(line.auxiliary_values for line in request.lines):
+        raise AccountingError("原表汇总分录不支持附加辅助核算，请分开制单", 409)
+    validate_sheet_lines(
+        conn,
+        origin,
+        source,
+        [
+            {
+                "account_code": line.account_code,
+                "debit_cents": money_to_cents(line.debit),
+                "credit_cents": money_to_cents(line.credit),
+            }
+            for line in request.lines
+        ],
+    )
+
+
 def sheet_actions(conn, actor, book, row, access):
     rights = book["permissions"]
-    current = book["period_status"] == "open"
+    current = sheet_close.sheet_is_open(conn, book)
     original = bool(_file(conn, row))
     vouchers = _drafts(conn, book["id"], row["id"])
+    pending_post = any(
+        not v["posted_id"] and v["status"] in {"approved", "exported"} for v in vouchers
+    )
+    ready = bool(
+        pending_post
+        and conn.execute(
+            "SELECT 1 FROM opening_bindings b JOIN opening_package_versions o ON o.id=b.package_version_id "
+            "WHERE b.book_id=? AND b.status='active' AND o.status='frozen'",
+            (book["id"],),
+        ).fetchone()
+    )
     can_prepare = bool(
         current
         and original
@@ -195,6 +344,8 @@ def sheet_actions(conn, actor, book, row, access):
         "can_prepare": can_prepare and not vouchers,
         "accounts": accounts,
         "can_review": rights["review"],
+        "can_post": bool(current and rights["review"] and ready),
+        "needs_opening": pending_post and not ready,
         "can_freeze": bool(
             current
             and rights["review"]
@@ -220,6 +371,8 @@ class SheetVouchers:
             self.access.book(conn, actor, bid, "review")
         if maker and not self.access.can_prepare(conn, actor, book):
             raise AccountingError("须由有制单权限的核算会计办理", 403)
+        if maker:
+            sheet_close.assert_sheet_open(conn, book)
         row = self.imports._row(conn, actor, envelope)
         if (
             row["source_system"] != "industry_original"
@@ -250,7 +403,7 @@ class SheetVouchers:
                 raise AccountingError("未找到原表汇总依据", 404)
             book, row = self._scope(conn, actor, bid, match[1])
             verify_source(conn, source, draft_id)
-            sheet = self.imports._registered(conn, actor, book, row["source_object"])
+            sheet = self.imports._registered(conn, actor, book, row["source_object"], row["id"])
             sheet = posting_basis(sheet)
             index = int(match[2])
             if (
@@ -307,7 +460,7 @@ class SheetVouchers:
             ):
                 raise AccountingError("原表确认人与登记人、制单人须分开", 403)
             recipe = record["source_object"]
-            sheet = self.imports._registered(conn, actor, current, recipe)
+            sheet = self.imports._registered(conn, actor, current, recipe, envelope)
             if (
                 record["status"] != "confirmed"
                 or not record["confirmed_by"]
@@ -419,18 +572,12 @@ class SheetVouchers:
 
     @staticmethod
     def _plan(conn, book, sheet, choice):
-        chart = {r["code"]: r for r in _accounts(conn, book["id"])}
-        if choice.debit == choice.credit or choice.debit not in chart or choice.credit not in chart:
-            raise AccountingError("请选择两个不同且有效的科目，需要辅助核算的科目请分开制单", 409)
+        recipe = sheet["recipe"]
+        chart = _account_pair(conn, book["id"], recipe, choice.debit, choice.credit)
         rows = {d["line"]: d for d in sheet["details"]}
         groups = sheet["groups"]
         if not groups or len(groups) > 1000:
             raise AccountingError("每批支持 1 至 1,000 组，请核对汇总维度", 422)
-        recipe = sheet["recipe"]
-        check_accounts(recipe, chart[choice.debit], chart[choice.credit])
-        bank_side = choice.debit if recipe == "management" else choice.credit
-        if bank_side.startswith(("1001", "1002")):
-            raise AccountingError("现金或银行科目与原表收支方向不符，请核对借贷方向", 409)
         if any(d["amount_cents"] <= 0 for d in rows.values()):
             raise AccountingError("含退费、冲销或零金额，不可按净额汇总制单，请单独核算", 409)
         if recipe == "property" and len({tuple(g["keys"][1:]) for g in groups}) > 1:

@@ -212,7 +212,7 @@ class GroupQuery:
         document_id = None
         if kind == "sheet":
             recipe = row["state"]
-            sheet = FscImportService(self.db)._registered(conn, actor, book, recipe)
+            sheet = FscImportService(self.db)._registered(conn, actor, book, recipe, ref)
             if sheet["registration"]["id"] != ref:
                 raise AccountingError("原表版本已变化，请刷新", 409)
             index = next(

@@ -243,6 +243,8 @@ export type PoolPermissions = {
 };
 
 export type PoolItemDetail = PoolItem & {
+  resolution_blocker?: string;
+  assignee_unavailable?: boolean;
   sources: PoolSource[];
   events: PoolEvent[];
   traces: PoolTrace[];
@@ -291,6 +293,18 @@ export type PoolAssignee = {
 export type PoolAssigneesResponse = {
   assignees: PoolAssignee[];
 };
+
+export function poolAssigneePath(company: string, item: string) {
+  return `/exception-pool/assignees?company_id=${encodeURIComponent(company)}&item_id=${encodeURIComponent(item)}`;
+}
+
+export function poolAssigneeAvailable(
+  result: { item: string; people: PoolAssignee[] } | null,
+  item: string,
+  user: string,
+) {
+  return result?.item === item && result.people.some((person) => person.user_id === user);
+}
 
 export type PoolFilters = {
   company_id?: string;

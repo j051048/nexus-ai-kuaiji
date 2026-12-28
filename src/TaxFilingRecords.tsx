@@ -8,6 +8,7 @@ import { prepareUploadIntent } from './upload-client';
 import type { Session } from './types';
 import { parseYuanToCents } from './money';
 import { formatYuan, parseFilings, type TaxFiling } from './tax-filings';
+import { VerificationCoverageNotice } from './TaxVerificationCoverage';
 
 const KINDS = [
   { value: 'vat', label: '增值税' },
@@ -208,11 +209,14 @@ export function TaxFilingRecords({
         readSignal,
         interactiveRead.current ? 'high' : 'front',
       );
-      return parseFilings(raw, bookId, period);
+      return {
+        rows: parseFilings(raw, bookId, period),
+        coverage: (raw as { verification_coverage?: unknown }).verification_coverage,
+      };
     },
     JSON.stringify([session.scope_key, bookId, period]),
   );
-  const rows = list.data;
+  const rows = list.data?.rows;
   function refreshRecords() {
     interactiveRead.current = true;
     list.reload();
@@ -400,6 +404,9 @@ export function TaxFilingRecords({
               ref={formRef}
             >
               <fieldset className="tax-filing-form" disabled={busy}>
+                {status === 'filed' && entryKind !== 'void' ? (
+                  <VerificationCoverageNotice coverage={list.data?.coverage} filing />
+                ) : null}
                 {entryKind !== 'registration' && (
                   <p className="tax-filing-hint">
                     正在{ENTRY_LABELS[entryKind]}回执 {supersedes?.external_ref}

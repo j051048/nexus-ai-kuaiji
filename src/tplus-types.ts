@@ -187,18 +187,20 @@ export function handoffMessage(
   batches: readonly (Pick<TplusBatch, 'dataset' | 'status'> & { idempotency_key?: string })[],
   grantKey?: string,
   handoff?: HandoffBatch | null,
+  dataset: TplusDataset = 'vouchers',
 ) {
+  const name = dataset === 'trial_balance' ? '余额表' : '凭证';
   if (authorized && handoff && !handoff.claimed)
     return '复核人已重新签认，请领取原批次的查看授权，请勿重复导入。';
   const previous =
     (authorized && handoff?.claimed ? handoff : null) ??
     batches.find(
       (batch) =>
-        batch.dataset === 'vouchers' &&
+        batch.dataset === dataset &&
         (!authorized || (!!grantKey && batch.idempotency_key === grantKey)),
     );
-  if (authorized && !previous) return '复核人已签认本期凭证。领取时再次核对版本。';
-  if (!previous) return '等待复核人交接本期凭证。';
+  if (authorized && !previous) return `复核人已签认本期${name}。领取时再次核对版本。`;
+  if (!previous) return `等待复核人交接本期${name}。`;
   const result =
     previous.status === 'receipt_matched'
       ? '回执已核对'
@@ -207,7 +209,7 @@ export function handoffMessage(
         : '已导出，待核对回执';
   return authorized
     ? '本次签认已领取，' + result + '。请查看原批次，无需重复领取。'
-    : '最近凭证批次' + result + '。当前没有可领取的签认，请勿重复交接。';
+    : `最近${name}批次${result}。当前没有可领取的签认，请勿重复交接。`;
 }
 
 export type TplusBatch = {
@@ -299,6 +301,8 @@ export type TplusReceiptItem = {
 };
 
 export type TplusReceipt = {
+  source: 'manual_registration';
+  external_verified: false;
   id: string;
   firm_id: string;
   company_id: string;
@@ -365,16 +369,20 @@ export type TplusBatchesResponse = {
   boundary_note: string;
 };
 
+type ReviewGrant<D extends TplusDataset> = {
+  book_id: string;
+  dataset: D;
+  idempotency_key: string;
+  preview_digest: string;
+  note: string;
+};
+
 export type TplusOverview = {
   split_role?: 'review' | 'archive' | null;
   handoff_batch?: HandoffBatch | null;
-  review_grant?: {
-    book_id: string;
-    dataset: 'vouchers';
-    idempotency_key: string;
-    preview_digest: string;
-    note: string;
-  } | null;
+  review_grant?: ReviewGrant<'vouchers'> | null;
+  balance_handoff_batch?: HandoffBatch | null;
+  balance_review_grant?: ReviewGrant<'trial_balance'> | null;
   book_id: string;
   book_name: string;
   company_id: string;
@@ -476,31 +484,20 @@ function csvCell(value: string): string {
   return value;
 }
 
-/**
- * 生成回执 CSV 模板：批次编号/版本/内容指纹取自当前批次详情，金额仅格式化导出明细的既有分值，
- * 操作员仍须按 T+ 实际回执修改后才能提交，且提交由服务端逐分核对。
- */
+/** 只预填关联键。外部编号、金额、状态和说明须来自实际回执。 */
 export function buildReceiptTemplate(
   batch: Pick<TplusBatch, 'id' | 'dataset' | 'current_version' | 'content_sha256'>,
-  items: Pick<TplusItem, 'item_key' | 'debit_cents' | 'credit_cents' | 'amount_cents'>[],
+  items: Pick<TplusItem, 'item_key'>[],
 ): string {
   const lines = [RECEIPT_HEADERS.join(',')];
   for (const item of items) {
-    const debit = batch.dataset === 'vouchers' ? centsText(item.debit_cents) : '';
-    const credit = batch.dataset === 'vouchers' ? centsText(item.credit_cents) : '';
-    const closing = batch.dataset === 'trial_balance' ? centsText(item.amount_cents, true) : '';
     lines.push(
       [
         csvCell(batch.id),
         String(batch.current_version),
         csvCell(batch.content_sha256),
         csvCell(item.item_key),
-        '',
-        debit,
-        credit,
-        closing,
-        '成功',
-        '',
+        ...Array(6).fill(''),
       ].join(','),
     );
   }
@@ -524,8 +521,14 @@ export function authoritySwitchErrors(
 export function receiptSubmitErrors(receiptRef: string, content: string): string[] {
   const errors: string[] = [];
   if (receiptRef.trim().length < 2) errors.push('请填写至少 2 个字符的回执引用。');
-  if (content.trim().length < 10)
-    errors.push('请粘贴 T+ 回执 CSV 内容（须包含标准表头与至少一行数据）。');
+  const rows = content
+    .trim()
+    .split(/\r?\n/)
+    .slice(1)
+    .filter((line) => line.trim());
+  if (!rows.length) errors.push('请粘贴 T+ 回执 CSV 内容（须包含标准表头与至少一行数据）。');
+  else if (rows.some((line) => line.trim().endsWith(',,,,,,')))
+    errors.push('请按实际回执填写外部引用、金额和处理结果，不能直接提交空白模板。');
   return errors;
 }
 

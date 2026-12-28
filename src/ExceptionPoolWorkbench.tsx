@@ -8,6 +8,8 @@ import {
   metricsQuery,
   newIdempotencyKey,
   poolPriorityLabels,
+  poolAssigneeAvailable,
+  poolAssigneePath,
   poolPriorities,
   poolQuery,
   poolResolutionCodes,
@@ -320,7 +322,11 @@ export function ExceptionPoolPanel({
   const [appliedKeyword, setAppliedKeyword] = useState(resume?.appliedKeyword ?? '');
   const [offset, setOffset] = useState(resume?.offset ?? 0);
   const [syncing, setSyncing] = useState(false);
-  const [assignees, setAssignees] = useState<PoolAssignee[]>([]);
+  const [candidates, setCandidates] = useState<{
+    item: string;
+    people: PoolAssignee[];
+    failed?: boolean;
+  } | null>(null);
   const [selectedId, setSelectedId] = useState(directId ?? resume?.selectedId ?? '');
   const [detail, setDetail] = useState<PoolItemDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -331,6 +337,16 @@ export function ExceptionPoolPanel({
   const [actionNotice, setActionNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [assigneeId, setAssigneeId] = useState('');
+  const assignItem =
+    detail?.permissions.can_assign &&
+    detail.id === selectedId &&
+    detail.company_id === companyId &&
+    detail.book_id === book.id &&
+    detail.firm_id === session.firm_id
+      ? selectedId
+      : '';
+  const assignees = candidates?.item === assignItem ? candidates.people : [];
+  const canAssign = poolAssigneeAvailable(candidates, assignItem, assigneeId);
   const [assignPriority, setAssignPriority] = useState<PoolPriority>('normal');
   const [assignDue, setAssignDue] = useState('');
   const [commentNote, setCommentNote] = useState('');
@@ -395,16 +411,22 @@ export function ExceptionPoolPanel({
   ]);
 
   useEffect(() => {
+    setCandidates(null);
+    if (!assignItem) return;
     const controller = new AbortController();
-    api<{ assignees: PoolAssignee[] }>(
-      `/exception-pool/assignees?company_id=${encodeURIComponent(companyId)}`,
-      session,
-      { signal: controller.signal },
-    )
-      .then((data) => setAssignees(data.assignees))
-      .catch(() => setAssignees([]));
+    api<{ assignees: PoolAssignee[] }>(poolAssigneePath(companyId, assignItem), session, {
+      signal: controller.signal,
+      force: true,
+    })
+      .then((data) => {
+        if (!controller.signal.aborted) setCandidates({ item: assignItem, people: data.assignees });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setCandidates({ item: assignItem, people: [], failed: true });
+      });
     return () => controller.abort();
-  }, [session, companyId]);
+  }, [session, companyId, assignItem, detail?.version, detailRevision]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -551,7 +573,7 @@ export function ExceptionPoolPanel({
     await runAction(
       'claim',
       { expected_version: detail.version, note: '' },
-      '已认领异常，状态变为“已认领”。',
+      detail.assignee_unavailable ? '已接手异常。' : '已认领异常，状态变为“已认领”。',
     );
   }
 
@@ -566,7 +588,7 @@ export function ExceptionPoolPanel({
 
   async function assign() {
     if (!detail) return;
-    if (!assigneeId) {
+    if (!canAssign) {
       setActionError('请选择分派对象。');
       return;
     }
@@ -1177,7 +1199,7 @@ export function ExceptionPoolPanel({
                     disabled={busy}
                     onClick={() => void claim()}
                   >
-                    认领异常
+                    {detail.assignee_unavailable ? '接手异常' : '认领异常'}
                   </button>
                 ) : null}
                 {detail.permissions.can_start ? (
@@ -1231,16 +1253,27 @@ export function ExceptionPoolPanel({
                 />
               ) : null}
 
+              {detail.assignee_unavailable ? (
+                <p className="ep-sub">原经办人已无本项办理权限，可由有权人员接手。</p>
+              ) : null}
               {detail.permissions.can_assign ? (
                 <div className="ep-actions">
                   <label className="dw-field">
                     <span>分派给</span>
                     <select
                       aria-label="分派给"
-                      value={assigneeId}
+                      value={canAssign ? assigneeId : ''}
                       onChange={(event) => setAssigneeId(event.target.value)}
                     >
-                      <option value="">请选择</option>
+                      <option value="">
+                        {candidates?.item !== assignItem
+                          ? '读取办理人员中'
+                          : candidates.failed
+                            ? '办理人员读取失败，请刷新'
+                            : assignees.length
+                              ? '请选择'
+                              : '暂无有权办理人员'}
+                      </option>
                       {assignees.map((assignee) => (
                         <option key={assignee.user_id} value={assignee.user_id}>
                           {assignee.name}
@@ -1274,7 +1307,7 @@ export function ExceptionPoolPanel({
                   <button
                     type="button"
                     className="dw-button"
-                    disabled={busy}
+                    disabled={busy || !canAssign}
                     onClick={() => void assign()}
                   >
                     分派异常
@@ -1343,7 +1376,12 @@ export function ExceptionPoolPanel({
                 <p className="ep-sub">
                   请在原单补件、复检并登记车队回执。此处只能备注，原单办结或作废后同步关闭。
                 </p>
-              ) : !detail.permissions.can_manage && !detail.permissions.can_resolve ? (
+              ) : detail.resolution_blocker ? (
+                <p className="ep-sub">{detail.resolution_blocker}</p>
+              ) : !detail.permissions.can_manage &&
+                !detail.permissions.can_resolve &&
+                !detail.permissions.can_claim &&
+                !detail.permissions.can_start ? (
                 <p className="ep-sub">
                   当前账号仅可查看与备注；分派、解决与重新打开需异常池管理权限（企业财务/管理员或账套复核权限）或被分派人。
                 </p>
