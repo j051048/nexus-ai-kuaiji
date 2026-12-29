@@ -177,15 +177,7 @@ export function FilingList({
   );
 }
 
-export function TaxFilingRecords({
-  session,
-  bookId,
-  period,
-  canRegister,
-  initialKind = 'vat',
-  readiness,
-  onRecorded,
-}: {
+type FilingProps = {
   session: Session;
   bookId: string;
   period: string;
@@ -193,29 +185,48 @@ export function TaxFilingRecords({
   initialKind?: 'vat' | 'surtax';
   readiness?: FilingReadiness | null;
   onRecorded?: () => void;
-}) {
+};
+
+export function TaxFilingRecords(props: FilingProps) {
+  // Never carry a receipt number, pending file or editable draft across scopes.
+  const scope = JSON.stringify([
+    props.session.scope_key,
+    props.bookId,
+    props.period,
+    props.canRegister,
+  ]);
+  return <ScopedFilingRecords key={scope} scope={scope} {...props} />;
+}
+
+function ScopedFilingRecords({
+  session,
+  bookId,
+  period,
+  canRegister,
+  initialKind = 'vat',
+  readiness,
+  onRecorded,
+  scope,
+}: FilingProps & { scope: string }) {
   const interactiveRead = useRef(false);
-  const list = useScopedQuery(
-    async (signal) => {
-      const deadline = AbortSignal.timeout(20000);
-      const readSignal = AbortSignal.any([signal, deadline]);
-      const raw = await scheduleSubpanel(
-        () =>
-          api<unknown>(
-            `/tax/filings?book_id=${encodeURIComponent(bookId)}&period=${encodeURIComponent(period)}`,
-            session,
-            { signal: readSignal, force: true },
-          ),
-        readSignal,
-        interactiveRead.current ? 'high' : 'front',
-      );
-      return {
-        rows: parseFilings(raw, bookId, period),
-        coverage: (raw as { verification_coverage?: unknown }).verification_coverage,
-      };
-    },
-    JSON.stringify([session.scope_key, bookId, period]),
-  );
+  const list = useScopedQuery(async (signal) => {
+    const deadline = AbortSignal.timeout(20000);
+    const readSignal = AbortSignal.any([signal, deadline]);
+    const raw = await scheduleSubpanel(
+      () =>
+        api<unknown>(
+          `/tax/filings?book_id=${encodeURIComponent(bookId)}&period=${encodeURIComponent(period)}`,
+          session,
+          { signal: readSignal, force: true },
+        ),
+      readSignal,
+      interactiveRead.current ? 'high' : 'front',
+    );
+    return {
+      rows: parseFilings(raw, bookId, period),
+      coverage: (raw as { verification_coverage?: unknown }).verification_coverage,
+    };
+  }, scope);
   const rows = list.data?.rows;
   function refreshRecords() {
     interactiveRead.current = true;
@@ -365,27 +376,35 @@ export function TaxFilingRecords({
           系统不会代客户申报或缴款。请人工登记回执，登记不改变账务与底稿复核状态。
         </p>
       </header>
+      {/* A confirmed write is separate from the fresh list and its available actions. */}
+      {(list.loading || rows) && failure && (
+        <p className="tax-alert" role="alert">
+          {failure}
+        </p>
+      )}
+      {(list.loading || rows) && message && (
+        <p className="tax-notice" role="status">
+          {message}
+        </p>
+      )}
       {list.loading ? (
         <p role="status">正在读取办理记录…</p>
       ) : !rows ? (
         <div className="tax-alert" role="alert">
           暂时无法核实办理记录，请勿重复登记。{list.error}
-          <button className="button secondary" onClick={refreshRecords}>
+          <button
+            className="button secondary"
+            onClick={() => {
+              setMessage('');
+              setFailure('');
+              refreshRecords();
+            }}
+          >
             重新读取办理记录
           </button>
         </div>
       ) : (
         <>
-          {failure && (
-            <p className="tax-alert" role="alert">
-              {failure}
-            </p>
-          )}
-          {message && (
-            <p className="tax-notice" role="status">
-              {message}
-            </p>
-          )}
           <FilingList
             rows={rows}
             session={session}

@@ -78,8 +78,11 @@ class AssistantSnapshotReads:
             raise RuntimeError("助手只读快照不允许写操作或多条语句")
         # Only plain table SELECTs emitted by these existing domain guards.
         # Functions (including SECURITY DEFINER capabilities) always execute.
+        # Delegated book access uses a bound clock, not a SQL clock function.
+        # Two calls on the same clock tick must still run both authorization reads.
         cacheable = (
-            not re.search(
+            not re.search(r"\bbook_review_delegations\b", sql, re.I)
+            and not re.search(
                 r"\b(?:FOR\s+(?:UPDATE|SHARE)|NOWAIT|SKIP\s+LOCKED|clock_timestamp|random|nextval|setval|set_config|pg_\w+|strftime|julianday)\b",
                 sql,
                 re.I,

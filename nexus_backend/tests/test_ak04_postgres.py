@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from app.accounting.directory import DirectoryService
 from app.accounting.domain import Actor, AccountingError
-from app.accounting.models import ApprovalRequest, ExportRequest
+from app.accounting.models import ExportRequest
 from app.assistant.router import build_assistant_router
 from app.cases.models import CaseCommand
 from app.cases.service import CaseService
@@ -21,6 +21,7 @@ from app.execution.router import build_execution_router
 from test_ak03_postgres import (  # noqa: F401
     ADMIN_URL, APP_URL, WORKER_URL, business_case, business_postgres, pg_ai,
     chat_pg, billed_chat, facts_chat, isolated_target, ticket_http, pytestmark,
+    assert_export_blocked, original_finding, verify_original_and_export,
 )
 from test_intelligence_workflow import create_event, extract, handoff, propose
 from test_stage15_assistant_meter_postgres import cost
@@ -171,11 +172,14 @@ def test_pg_chat_handoff_uses_safe_runtime_columns_and_replays_one_case(facts_ch
     assert c.worker.run_once() is None and len(c.requests) == 1
 
 
-def test_pg_ticket_handoff_does_not_replace_original_or_accounting_review(ticket_http):
+@pytest.mark.parametrize("verified_before_case", [False, True])
+def test_pg_ticket_handoff_does_not_replace_original_or_accounting_review(ticket_http, verified_before_case):
     c = ticket_http
     event = create_event(c)
     run = extract(c, event)
-    mapping = handoff(c, event)
+    assert run["status"] == "succeeded"
+    mapping = handoff(c, event, verify_original=verified_before_case)
+    assert original_finding(c, event)["resolved"] is verified_before_case
     actor = c.actors["accountant"]
     cases = CaseService(c.db, c.business)
     service = HandoffService(cases, intelligence=c.intelligence)
@@ -191,29 +195,17 @@ def test_pg_ticket_handoff_does_not_replace_original_or_accounting_review(ticket
     with pytest.raises(AccountingError):
         service.create(c.actors["employee"], "ocr", run["id"], handoff_command(service.preview(c.actors["employee"], "ocr", run["id"])))
     export = ExportRequest(draft_ids=[mapping["draft_id"]], idempotency_key=uuid4().hex)
-    with pytest.raises(AccountingError):
-        c.ledger.export(actor, c.book["id"], export)
+    assert_export_blocked(c, export)
     case = cases.command(actor, first["case"]["id"], "close", CaseCommand(
         expected_version=first["case"]["version"], idempotency_key=uuid4().hex,
         reason="已完成合成资料人工调查，后续另行核验原件和凭证",
     ))
     assert case["state"] == "closed"
+    # A case changes the evidence version. Closing it cannot stand in for
+    # checking the current original, even if the previous version was verified.
+    assert not original_finding(c, event)["resolved"]
     suggestion = propose(c, mapping["draft_id"])
-    assert suggestion["status"] == "succeeded"
-    with pytest.raises(AccountingError):
-        c.intelligence.apply(actor, suggestion["id"], 1)
-    findings = c.intelligence.reconcile(actor, event["id"])["findings"]
-    issue = next(row for row in findings if row["code"] == "document_1_original_unverified")
-    with pytest.raises(AccountingError):
-        c.intelligence.resolve(c.actors["employee"], issue["id"], "申请人自称无需复核")
-    c.intelligence.resolve(actor, issue["id"], "会计已逐字段核对合成原件、日期、金额与往来方")
-    applied = c.intelligence.apply(actor, suggestion["id"], 1)
-    assert applied["status"] == "draft"
-    with pytest.raises(AccountingError):
-        c.ledger.export(actor, c.book["id"], export)
-    c.ledger.approve(actor, c.book["id"], applied["id"], ApprovalRequest(expected_version=applied["version"]))
-    assert c.ledger.export(actor, c.book["id"], export)["count"] == 1
-    assert len(c.requests) == 2
+    verify_original_and_export(c, event, suggestion, export)
 
 
 @pytest.mark.parametrize("moment", ["after_preview", "before_case_write"])

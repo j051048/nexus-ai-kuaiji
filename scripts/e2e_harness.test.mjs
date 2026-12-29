@@ -7,6 +7,139 @@ import { execFileSync } from 'node:child_process';
 import { parseModes, sourceFingerprint, readRunResult, playwrightCLI } from './run_e2e.mjs';
 import { testRecord, safeResults, buildFingerprint, sameBuild } from './e2e_reporter.mjs';
 import { validateResults } from './e2e_gate.mjs';
+import { createServer as httpServer, request } from 'node:http';
+import { once } from 'node:events';
+import { Socket } from 'node:net';
+import { createServer as viteServer, loadConfigFromFile } from 'vite';
+
+test('isolated Vite proxy reuses loopback API sockets without sharing request identity', async () => {
+  const before = { ...process.env };
+  const sockets = new Set();
+  const api = httpServer((req, res) => {
+    sockets.add(req.socket);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.write('[');
+    const finish = () => res.end(JSON.stringify(req.headers.authorization ?? null) + ']');
+    if (req.url === '/api/slow') setTimeout(finish, 2300);
+    else setImmediate(finish);
+  });
+  const config = async () =>
+    (await loadConfigFromFile({ command: 'serve', mode: 'development' }, 'vite.config.ts')).config;
+  let vite, proxy, agent;
+  try {
+    api.listen(0, '127.0.0.1');
+    await once(api, 'listening');
+    process.env.ACCOUNTING_API_PROXY = 'http://127.0.0.1:' + api.address().port;
+    process.env.E2E_LOCAL_ISOLATION = '0';
+    assert.equal((await config()).server.proxy['/api'].agent, undefined);
+    process.env.E2E_LOCAL_ISOLATION = '1';
+    const local = await config();
+    agent = local.server.proxy['/api'].agent;
+    process.env.ACCOUNTING_API_PROXY = 'http://127.0.0.1.invalid:1234';
+    assert.equal((await config()).server.proxy['/api'].agent, undefined);
+    vite = await viteServer({
+      configFile: false,
+      envDir: false,
+      server: { ...local.server, middlewareMode: true, hmr: false },
+      optimizeDeps: { noDiscovery: true },
+    });
+    proxy = httpServer(vite.middlewares);
+    proxy.listen(0, '127.0.0.1');
+    await once(proxy, 'listening');
+    const probe = async (auth, path = 'probe') => {
+      const url = 'http://127.0.0.1:' + proxy.address().port + '/api/' + path;
+      const headers = auth ? { authorization: auth } : {};
+      const req = request(url, { agent: false, headers });
+      const response = once(req, 'response');
+      req.end();
+      const [res] = await response;
+      assert.equal(res.statusCode, 200);
+      let text = '';
+      for await (const part of res) text += part;
+      assert.deepEqual(JSON.parse(text), [auth]);
+    };
+    for (let i = 0; i < 20; i++) await probe(['test-A', 'test-B', null][i % 3]);
+    assert.equal(sockets.size, 1);
+    assert.equal(local.preview.proxy['/api'].agent, agent);
+
+    // Uvicorn closes idle connections after 5s without a Keep-Alive hint.
+    // Retire ours first, but never interrupt a slow in-flight response.
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    await probe(null, 'again');
+    assert.equal(sockets.size, 2, 'idle connection was not retired ahead of upstream close');
+    await probe('test-B', 'slow');
+    assert.equal(sockets.size, 2);
+  } finally {
+    agent?.destroy();
+    proxy?.close();
+    await vite?.close();
+    api.close();
+    for (const key of ['ACCOUNTING_API_PROXY', 'E2E_LOCAL_ISOLATION']) {
+      if (before[key] === undefined) delete process.env[key];
+      else process.env[key] = before[key];
+    }
+  }
+});
+
+test('isolated proxy recovers only before connecting and never repeats a POST', async (t) => {
+  const api = httpServer((req, res) => {
+    deliveries.push(req.url);
+    if (req.url === '/reset') req.socket.destroy();
+    else res.end('ok');
+  });
+  const deliveries = [];
+  const before = { ...process.env };
+  let agent;
+  try {
+    api.listen(0, '127.0.0.1');
+    await once(api, 'listening');
+    const url = 'http://127.0.0.1:' + api.address().port;
+    process.env.ACCOUNTING_API_PROXY = url;
+    process.env.E2E_LOCAL_ISOLATION = '1';
+    const file = await loadConfigFromFile(
+      { command: 'serve', mode: 'development' },
+      'vite.config.ts',
+    );
+    agent = file.config.server.proxy['/api'].agent;
+    const connect = Socket.prototype.connect;
+    let errors = ['EADDRINUSE'];
+    const calls = t.mock.method(Socket.prototype, 'connect', function (...args) {
+      const code = errors.shift();
+      if (!code) return connect.apply(this, args);
+      process.nextTick(() =>
+        this.destroy(Object.assign(new Error(code), { code, syscall: 'connect' })),
+      );
+      return this;
+    });
+    const post = async (path) => {
+      const req = request(url + path, { method: 'POST', agent, headers: { connection: 'close' } });
+      const response = once(req, 'response');
+      req.end('synthetic');
+      const [res] = await response;
+      res.resume();
+      await once(res, 'end');
+      assert.equal(res.statusCode, 200);
+    };
+    await post('/once');
+    assert.equal(calls.mock.callCount(), 2);
+    errors = ['EADDRINUSE', 'EADDRINUSE'];
+    await assert.rejects(post('/occupied'), { code: 'EADDRINUSE' });
+    assert.equal(calls.mock.callCount(), 4);
+    errors = ['ECONNREFUSED'];
+    await assert.rejects(post('/refused'), { code: 'ECONNREFUSED' });
+    assert.equal(calls.mock.callCount(), 5);
+    await assert.rejects(post('/reset'), { code: 'ECONNRESET' });
+    assert.equal(calls.mock.callCount(), 6);
+    assert.deepEqual(deliveries, ['/once', '/reset']);
+  } finally {
+    agent?.destroy();
+    api.close();
+    for (const key of ['ACCOUNTING_API_PROXY', 'E2E_LOCAL_ISOLATION']) {
+      if (before[key] === undefined) delete process.env[key];
+      else process.env[key] = before[key];
+    }
+  }
+});
 
 test('preview must bind the same nonempty build before and after browser execution', () => {
   const dir = mkdtempSync(join(tmpdir(), 'v10-build-'));

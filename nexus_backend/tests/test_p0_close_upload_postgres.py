@@ -32,10 +32,13 @@ from app.b04_close.service import CloseService
 from app.business.models import BusinessEventCreate
 from app.business.service import BusinessService
 from app.business.storage import AttachmentStore
+from app.import_wizard.models import MappingSettings, PreviewRequest
+from app.import_wizard.service import ImportWizardService
 from app.ledgers.models import EntityCreate, PeriodLink
 from app.ledgers.service import LedgersService
 from app.opening.models import (
     AccountCreate,
+    MappingCreate,
     OpeningCommand,
     OpeningImport,
     OpeningLineInput,
@@ -44,12 +47,20 @@ from app.opening.models import (
 )
 from app.opening.service import OpeningService
 from policy_fixtures import approve_policy_independently
-from app.posting.models import OpeningBind
+from app.posting.models import OpeningBind, PostDraft
 from app.posting.service import PostingService
 from app.reports.models import ReportCommand
 from app.reports.service import ReportService
-from app.subledger.models import BankAdjustment
-from app.subledger.models import ControlAccountCreate, ControlApplicability
+from app.subledger.models import (
+    BankAccountCreate,
+    BankAdjustment,
+    BankCoverageCreate,
+    BankCoverageReview,
+    BankLineCreate,
+    BankMatch,
+    ControlAccountCreate,
+    ControlApplicability,
+)
 from app.subledger.service import SubledgerService
 from app.uploads import UploadCreate, UploadIntentService
 from app.upload_bindings import reference
@@ -141,6 +152,107 @@ def p0_case(p0_pg, tmp_path):
     )
 
 
+def _match_bank(c, account_id, rows, closing):
+    """Match each signed bank amount to its posted line and independently verify the CSV."""
+    b = c.book["id"]
+    sub = SubledgerService(c.db)
+    sub.storage = c.store
+    bank = sub.create_bank_account(
+        c.manager,
+        BankAccountCreate(
+            book_id=b,
+            name="P0合成银行账户",
+            ledger_account_id=account_id,
+            ledger_account_version=1,
+            reason="P0月结逐行勾对",
+        ),
+    )
+    text = "日期,摘要,金额,方向,编号\n"
+    for n, (date, amount, _) in enumerate(rows, 1):
+        direction = "支出" if amount.startswith("-") else "收入"
+        text += f"{date},合成银行收付,{amount.lstrip('-')},{direction},P0-{n}\n"
+    wizard = ImportWizardService(c.db, c.store)
+    original = wizard.upload(c.manager, b, "合成银行流水.csv", text.encode())
+    preview = wizard.preview(
+        c.manager,
+        b,
+        PreviewRequest(
+            file_id=original["file_id"],
+            namespace="p0-close",
+            bank_account=bank["id"],
+            mapping=MappingSettings(
+                columns={"date": 0, "description": 1, "amount": 2, "direction": 3, "external_id": 4}
+            ),
+        ),
+    )
+    wizard.confirm(c.manager, b, preview["id"])
+    for date, amount, voucher in rows:
+        assert voucher["voucher"]["voucher_date"] == date
+        (line,) = [r for r in voucher["lines"] if r["account_id"] == account_id]
+        statement = sub.add_bank_line(
+            c.manager,
+            BankLineCreate(
+                book_id=b,
+                bank_account_id=bank["id"],
+                line_date=date,
+                description="合成银行收付",
+                amount=amount,
+            ),
+        )
+        match = sub.match_bank_line(
+            c.manager, statement["id"], BankMatch(voucher_line_id=line["id"])
+        )
+        assert match["status"] == "matched"
+    coverage = sub.declare_bank_coverage(
+        c.manager,
+        BankCoverageCreate(
+            book_id=b,
+            account_id=bank["id"],
+            period=c.book["period"],
+            opening="0.00",
+            closing=closing,
+            source_file_id=original["file_id"],
+            source_preview_id=preview["id"],
+            source_sha256=original["sha256"],
+            reason="P0核对流水原件与本期收付",
+        ),
+    )
+    verified = sub.review_bank_coverage(
+        c.reviewer,
+        coverage["id"],
+        BankCoverageReview(
+            expected_version=coverage["version"], decision="verified", reason="独立核验银行原件"
+        ),
+    )
+    assert verified["state"] == "verified"
+    assert sub.bank_reconciliation(c.manager, b)["passed"]
+
+
+def _reviewed_report(c):
+    reports = ReportService(c.db)
+    report = reports.create(c.manager, c.book["id"], "2026-10")["report"]
+    reports.validate(c.manager, report["id"])
+    reports.review(
+        c.reviewer,
+        report["id"],
+        ReportCommand(expected_version=report["version"], reason="P0独立报表复核"),
+    )
+    return report["id"]
+
+
+def _preflight(c, close, report_id):
+    return close.preflight(
+        c.manager,
+        ClosePreflight(
+            book_id=c.book["id"],
+            period="2026-10",
+            report_id=report_id,
+            idempotency_key="p0-close-" + uuid4().hex,
+            reason="P0月结预检",
+        ),
+    )
+
+
 def _reviewed_close(c, adjustment=False, approved_draft=False, extra_report=False, payable=False):
     opening = OpeningService(c.db)
     with c.db.transaction(actor=c.manager) as conn:
@@ -161,10 +273,13 @@ def _reviewed_close(c, adjustment=False, approved_draft=False, extra_report=Fals
     )
     approve_policy_independently(opening, c.db, c.manager, policy["id"])
     accounts = {}
-    for code, name, category, normal in (
+    chart = [
         ("1002", "银行存款", "asset", "debit"),
         ("2202", "应付账款", "liability", "credit"),
-    ):
+    ]
+    if approved_draft:
+        chart.append(("6602.02", "管理费用—办公费", "expense", "debit"))
+    for code, name, category, normal in chart:
         accounts[code] = opening.create_account(
             c.manager,
             AccountCreate(
@@ -235,6 +350,17 @@ def _reviewed_close(c, adjustment=False, approved_draft=False, extra_report=Fals
         )["id"]
     draft_id = None
     if approved_draft:
+        for code in ("6602.02", "1002"):
+            opening.create_mapping(
+                c.manager,
+                MappingCreate(
+                    book_id=c.book["id"],
+                    book_account_code=code,
+                    account_id=accounts[code]["id"],
+                    account_version=1,
+                    reason="P0核对正式分录",
+                ),
+            )
         c.accounting.import_sources(
             c.manager,
             c.book["id"],
@@ -286,25 +412,31 @@ def _reviewed_close(c, adjustment=False, approved_draft=False, extra_report=Fals
     unreviewed_report_id = (
         reports.create(c.manager, c.book["id"], "2026-10")["report"]["id"] if extra_report else None
     )
-    report = reports.create(c.manager, c.book["id"], "2026-10")
-    report_id = report["report"]["id"]
-    reports.validate(c.manager, report_id)
-    reports.review(
-        c.reviewer,
-        report_id,
-        ReportCommand(expected_version=report["report"]["version"], reason="P0独立报表复核"),
-    )
+    report_id = _reviewed_report(c)
     close = CloseService(c.db)
-    run = close.preflight(
-        c.manager,
-        ClosePreflight(
-            book_id=c.book["id"],
-            period="2026-10",
-            report_id=report_id,
-            idempotency_key="p0-close-" + uuid4().hex,
-            reason="P0月结预检",
-        ),
-    )
+    run = _preflight(c, close, report_id)
+    if approved_draft:
+        assert run["close"]["status"] == "preflight_failed"
+        check = next(x for x in run["checks"] if x["code"] == "unapproved_drafts")
+        assert check["status"] == "blocked"
+        assert check["detail"]["total"] == 1
+        (item,) = check["detail"]["items"]
+        assert (item["id"], item["status"], item["amount_cents"]) == (draft_id, "approved", 30)
+        posted = PostingService(c.db).post_draft(
+            c.manager,
+            c.book["id"],
+            draft_id,
+            PostDraft(
+                expected_version=item["version"],
+                command_key="p0-post-before-lock",
+                voucher_date="2026-10-05",
+            ),
+        )
+        assert posted["posting"] == "posted"
+        _match_bank(c, accounts["1002"]["id"], [("2026-10-05", "-0.30", posted)], "-0.30")
+        report_id = _reviewed_report(c)
+        assert report_id != run["close"]["report_run_id"]
+        run = _preflight(c, close, report_id)
     assert run["close"]["status"] == "preflight_passed", run
     run = close.review(
         c.reviewer,
@@ -541,19 +673,60 @@ def test_real_pg_dependency_write_committed_before_waiting_close_invalidates_rev
 
 def test_real_pg_restoring_identical_bank_facts_does_not_restore_old_review(p0_case):
     c = p0_case
-    prepared = _reviewed_close(c, adjustment=True)
+    prepared = _reviewed_close(c, adjustment=True, approved_draft=True)
+    with pytest.raises(c.psycopg.errors.RaiseException, match="delivery evidence is append only"):
+        with _runtime_transaction(c, c.manager) as writer:
+            writer.execute(
+                "UPDATE bank_recon_adjustments SET explanation='P0暂时修订' WHERE id=%s",
+                (prepared.adjustment_id,),
+            )
+    b = c.book["id"]
     with _runtime_transaction(c, c.manager) as writer:
-        writer.execute(
-            "UPDATE bank_recon_adjustments SET explanation='P0暂时修订' WHERE id=%s",
-            (prepared.adjustment_id,),
-        )
-        writer.execute(
-            "UPDATE bank_recon_adjustments SET explanation='P0原始对账解释' WHERE id=%s",
-            (prepared.adjustment_id,),
-        )
+        assert writer.execute(
+            "SELECT explanation FROM bank_recon_adjustments WHERE id=%s AND book_id=%s",
+            (prepared.adjustment_id, b),
+        ).fetchone() == ("P0原始对账解释",)
+        lines = writer.execute(
+            "SELECT id,description FROM bank_statement_lines WHERE book_id=%s AND status='matched'",
+            (b,),
+        ).fetchall()
+        assert len(lines) == 1
+        line_id, original = lines[0]
+        revision = json.loads(prepared.run["dependencies_json"])["book"]["revision"]
+        assert original != "P0暂时修订"
+        for description in ("P0暂时修订", original):
+            assert (
+                writer.execute(
+                    "UPDATE bank_statement_lines SET description=%s WHERE id=%s AND book_id=%s",
+                    (description, line_id, b),
+                ).rowcount
+                == 1
+            )
+    assert prepared.close.subledger.bank_reconciliation(c.manager, b)["passed"]
     outcome = _lock(c, prepared)
     assert isinstance(outcome, AccountingError), outcome
     assert outcome.status == 409
+    with c.db.transaction(actor=c.manager) as conn:
+        assert (
+            conn.execute(
+                "SELECT revision FROM close_dependency_revisions WHERE scope_kind='book' AND scope_id=?",
+                (b,),
+            ).fetchone()[0]
+            >= revision + 2
+        )
+        assert (
+            conn.execute(
+                "SELECT description FROM bank_statement_lines WHERE id=? AND book_id=?",
+                (line_id, b),
+            ).fetchone()[0]
+            == original
+        )
+        assert (
+            conn.execute(
+                "SELECT COUNT(*) FROM internal_period_locks WHERE book_id=?", (b,)
+            ).fetchone()[0]
+            == 0
+        )
 
 
 def _insert_close_clone(c, conn, prepared, **changes):
@@ -689,6 +862,15 @@ def test_real_pg_period_lock_requires_current_book_period_and_reviewed_report_te
 def test_real_pg_approved_draft_exports_after_internal_lock_and_replay_stays_same(p0_case):
     c = p0_case
     prepared = _reviewed_close(c, approved_draft=True)
+    with c.db.transaction(actor=c.manager) as conn:
+        assert (
+            conn.execute(
+                "SELECT COUNT(*) FROM vouchers WHERE book_id=? AND source_kind='draft' "
+                "AND source_id=? AND status='posted'",
+                (c.book["id"], prepared.draft_id),
+            ).fetchone()[0]
+            == 1
+        )
     locked = _lock(c, prepared)
     assert not isinstance(locked, AccountingError), locked
     request = ExportRequest(draft_ids=[prepared.draft_id], idempotency_key="p0-export-after-lock")

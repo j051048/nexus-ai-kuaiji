@@ -6,9 +6,11 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+from app.accounting.access import AccessControl
 from app.accounting.domain import AccountingError
 from app.assistant.actions import ActionPrepare, AssistantActionService
 from app.assistant.models import TurnCreate
+from app.assistant.snapshot_reads import AssistantSnapshotReads
 from app.assistant.worker import AssistantWorker
 from app.jobs.service import QueueService
 from test_business_api import auth
@@ -85,6 +87,18 @@ def workspace_parity(case):
 
 
 def test_workspace_matches_three_reads_in_one_read_transaction(ai_case):
+    workspace_parity(ai_case)
+
+
+def test_same_clock_tick_still_checks_live_book_delegations_twice(ai_case, monkeypatch):
+    monkeypatch.setattr("app.accounting.access._now", lambda: "2026-10-01T00:00:00+00:00")
+    actor = ai_case.actors["accountant"]
+    access = AccessControl()
+    with statements(ai_case.db) as sql, ai_case.db.transaction(actor=actor) as conn:
+        reads = AssistantSnapshotReads(conn)
+        first = access.book(reads, actor, ai_case.book["id"])
+        assert access.book(reads, actor, ai_case.book["id"]) == first
+    assert sum("book_review_delegations" in query for query in sql) == 2
     workspace_parity(ai_case)
 
 

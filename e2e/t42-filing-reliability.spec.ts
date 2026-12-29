@@ -52,6 +52,18 @@ for (const width of [1366, 390]) {
       page.waitForResponse(
         (r) => r.url().endsWith('/attachments') && r.request().method() === 'POST',
       );
+    // Hold the read-back while the attachment result is uncertain. The write
+    // acknowledgement must remain visible, with no stale rows or submit form.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route(
+      '**/api/tax/filings?*',
+      async (route) => {
+        await gate;
+        await route.continue();
+      },
+      { times: 1 },
+    );
     const [registered, interrupted] = await Promise.all([
       saved(),
       attached(),
@@ -59,7 +71,21 @@ for (const width of [1366, 390]) {
     ]);
     expect(registered.status()).toBe(201);
     expect(interrupted.status()).toBe(503);
-    await expect(row).toContainText('T42-001');
+    await Promise.all([
+      expect(row).toContainText('T42-001'),
+      (async () => {
+        try {
+          await expect(records).toContainText('正在读取办理记录');
+          const [notice] = await records.getByRole('alert').allTextContents();
+          expect(notice).toContain('回执 T42-001 已登记');
+          expect(notice).toContain('原件绑定结果待核实');
+          await expect(records.locator('form, li')).toHaveCount(0);
+          expect(submitted).toEqual(['T42-001']);
+        } finally {
+          release();
+        }
+      })(),
+    ]);
     await expect(records.getByRole('alert')).toContainText('已登记');
     await expect(row).toContainText('待补原件');
     await records.getByLabel('回执或流水号').fill('T42-001');

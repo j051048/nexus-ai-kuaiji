@@ -1,5 +1,48 @@
+import { Agent, type ClientRequestArgs } from 'node:http';
+import { createConnection, type NetConnectOpts, type Socket } from 'node:net';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react-swc';
+
+const apiTarget = process.env.ACCOUNTING_API_PROXY || 'http://127.0.0.1:8000';
+// Vite otherwise closes the upstream socket after every request. The isolated
+// browser suite runs thousands of requests against the same local test API.
+const reuseTestSockets =
+  process.env.E2E_LOCAL_ISOLATION === '1' && /^http:\/\/127\.0\.0\.1:\d+$/.test(apiTarget);
+
+class LoopbackTestAgent extends Agent {
+  // Assign a socket to HTTP only after connect. On Windows an ephemeral port
+  // can collide before then. Never retry a request or an established socket.
+  override createConnection(
+    options: ClientRequestArgs,
+    ready?: (error: Error | null, socket: Socket) => void,
+  ) {
+    if (!ready) return super.createConnection(options);
+    const dial = (first: boolean) => {
+      const socket = createConnection(options as NetConnectOpts);
+      const failed = (error: NodeJS.ErrnoException) => {
+        socket.off('connect', connected);
+        socket.destroy();
+        if (
+          first &&
+          error.syscall === 'connect' &&
+          error.code === 'EADDRINUSE' &&
+          !socket.bytesWritten
+        ) {
+          console.warn('[e2e] Loopback port conflict before connect, allocating another port');
+          dial(false);
+        } else ready(error, socket);
+      };
+      const connected = () => {
+        socket.off('error', failed);
+        ready(null, socket);
+      };
+      socket.once('error', failed);
+      socket.once('connect', connected);
+    };
+    dial(true);
+    return undefined;
+  }
+}
 
 const localServer = {
   host: '127.0.0.1',
@@ -7,8 +50,21 @@ const localServer = {
   strictPort: true,
   proxy: {
     '/api': {
-      target: process.env.ACCOUNTING_API_PROXY || 'http://127.0.0.1:8000',
+      target: apiTarget,
       changeOrigin: false,
+      ...(reuseTestSockets
+        ? {
+            // Retire free sockets ahead of Uvicorn's five-second idle close.
+            // Node's agent destroys only sockets still in its free list on timeout.
+            agent: new LoopbackTestAgent({
+              keepAlive: true,
+              timeout: 1500,
+              maxSockets: 32,
+              maxFreeSockets: 8,
+            }),
+            headers: { connection: 'keep-alive' },
+          }
+        : {}),
     },
   },
 };

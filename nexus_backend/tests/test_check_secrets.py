@@ -1,6 +1,5 @@
-import shutil
+import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -11,14 +10,11 @@ import check_secrets  # noqa: E402
 
 
 @pytest.fixture()
-def tree():
-    # A temp directory inside the repo is git-ignored, and git-ignored files are
-    # intentionally skipped — so these cases use the system temp directory.
-    root = Path(tempfile.mkdtemp(prefix="secrets-scan-"))
-    try:
-        yield root
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
+def tree(tmp_path):
+    # The offline runner lives under ignored tmp_test/. Give each synthetic
+    # tree its own real Git boundary so the parent's rules cannot hide hits.
+    subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True)
+    return tmp_path
 
 
 def _write(root: Path, name: str, text: str) -> Path:
@@ -76,6 +72,13 @@ def test_test_paths_are_allowlisted_by_rule(tree):
 def test_clean_tree_reports_nothing(tree):
     _write(tree, "src/app.ts", "export const name = 'kuaiji';\n")
     assert check_secrets.scan(tree) == []
+
+
+def test_only_own_ignore_rules_apply_in_an_ignored_parent_directory(tree):
+    _write(tree, ".gitignore", "private/\n")
+    for path in ("private/key.pem", "deploy/key.pem"):
+        _write(tree, path, "-----BEGIN PRIVATE KEY-----\n")
+    assert [path for path, _, _ in check_secrets.scan(tree)] == ["deploy/key.pem"]
 
 
 @pytest.mark.parametrize(

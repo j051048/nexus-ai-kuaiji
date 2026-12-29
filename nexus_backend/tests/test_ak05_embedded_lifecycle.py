@@ -33,10 +33,12 @@ def _application(
     monkeypatch.delenv("ACCOUNTING_PROJECTION_DATABASE_URL", raising=False)
     monkeypatch.setattr(main_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     original_close = main_module.Database.close
+    primary = tmp_path / "embedded.db"
 
     def close(database):
-        closed.append(database)
-        events.append(("close",))
+        if database.path == str(primary):
+            closed.append(database)
+            events.append(("close",))
         original_close(database)
 
     monkeypatch.setattr(main_module.Database, "close", close)
@@ -69,7 +71,7 @@ def _application(
     for attribute in ("QueueWorker", "MigrationWorker", "AssistantWorker", "BatchWorker"):
         monkeypatch.setattr(main_module, attribute, worker_type(attribute))
     application = main_module.create_app(
-        tmp_path / "embedded.db",
+        primary,
         seed=False,
         attachment_root=tmp_path / "originals",
         queue_worker_enabled=True,
@@ -83,6 +85,11 @@ def _client(application):
 
 def test_stop_all_before_shared_deadline_drain_then_close(tmp_path, monkeypatch):
     application, events, closed, _ = _application(tmp_path, monkeypatch)
+    # A session schema template or a different application may close its own
+    # handle. Neither counts as a close by the embedded application.
+    other = main_module.Database(tmp_path / "other.db")
+    other.close()
+    assert closed == []
     with _client(application):
         pass
     waits = [event for event in events if event[0] == "wait"]
@@ -92,6 +99,7 @@ def test_stop_all_before_shared_deadline_drain_then_close(tmp_path, monkeypatch)
     assert [event[2] for event in waits] == [30, 23, 16, 9]
     assert events[-1] == ("close",)
     assert len(closed) == 1
+    assert closed[0].path == str(tmp_path / "embedded.db")
 
 
 @pytest.mark.parametrize("drain_result", [False, RuntimeError("drain failed")])

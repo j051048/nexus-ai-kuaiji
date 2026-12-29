@@ -115,31 +115,68 @@ def test_pg_cross_company_conversation_cannot_create_fact_context_or_charge(fact
         assert conn.execute("SELECT count(*) FROM accounting.model_costs WHERE firm_id=%s", (c.actor.firm_id,)).fetchone()[0] == 0
 
 
+def original_finding(c, event):
+    findings = c.intelligence.reconcile(c.actors["accountant"], event["id"])["findings"]
+    issue, = [row for row in findings if row["code"] == "document_1_original_unverified"]
+    assert issue["severity"] == "blocking"
+    return issue
+
+
+def assert_export_blocked(c, export):
+    with pytest.raises(AccountingError, match="已审核且未导出") as blocked:
+        c.ledger.export(c.actors["accountant"], c.book["id"], export)
+    assert blocked.value.status == 409
+
+
+def verify_original_and_export(c, event, suggestion, export):
+    """Both OCR flows require a current original check and a separate voucher reviewer."""
+    actor = c.actors["accountant"]
+    book = c.book["id"]
+    assert suggestion["status"] == "succeeded", suggestion
+    with pytest.raises(AccountingError, match="票据或流水核对异常") as blocked:
+        c.intelligence.apply(actor, suggestion["id"], 1)
+    assert blocked.value.status == 409
+    assert_export_blocked(c, export)
+    issue = original_finding(c, event)
+    assert not issue["resolved"]
+    with pytest.raises(AccountingError) as denied:
+        c.intelligence.resolve(c.actors["employee"], issue["id"], "申请人自称无误不能替代独立复核")
+    assert denied.value.status == 403
+    checked = c.intelligence.resolve(actor, issue["id"], "会计已逐字段核对合成原件，金额日期和往来方一致")
+    assert checked["resolved"] and checked["id"] == issue["id"]
+    applied = c.intelligence.apply(actor, suggestion["id"], 1)
+    assert applied["id"] == export.draft_ids[0] and applied["status"] == "draft"
+    assert_export_blocked(c, export)
+
+    approval = ApprovalRequest(expected_version=applied["version"])
+    with pytest.raises(AccountingError, match="制单责任人不能独立复核") as self_review:
+        c.ledger.approve(actor, book, applied["id"], approval)
+    assert self_review.value.status == 403
+    assert_export_blocked(c, export)
+    assert c.manager.user_id != actor.user_id
+    reviewed = c.ledger.approve(c.manager, book, applied["id"], approval)
+    assert reviewed["status"] == "approved"
+    receipt = reviewed["review_responsibility"]
+    assert receipt["independent"] is True and receipt["reviewed_version"] == applied["version"]
+    assert receipt["maker_user_id"] == actor.user_id and receipt["reviewer_user_id"] == c.manager.user_id
+    with pytest.raises(AccountingError) as read_only:
+        c.ledger.export(c.actors["viewer"], book, export)
+    assert read_only.value.status == 403
+    exported = c.ledger.export(actor, book, export)
+    assert exported["count"] == 1 and applied["id"] in exported["csv"]
+    assert c.ledger.export(actor, book, export)["id"] == exported["id"]
+    assert len(c.requests) == 2
+
+
 def test_pg_pure_vision_requires_independent_original_review_before_apply_and_export(ticket_http):
     c = ticket_http
     event = create_event(c)
     assert extract(c, event)["status"] == "succeeded"
-    receipt = handoff(c, event)
+    receipt = handoff(c, event, verify_original=False)
+    assert not original_finding(c, event)["resolved"]
     suggestion = propose(c, receipt["draft_id"])
-    assert suggestion["status"] == "succeeded", suggestion
-    with pytest.raises(AccountingError):
-        c.intelligence.apply(c.actors["accountant"], suggestion["id"], 1)
     export = ExportRequest(draft_ids=[receipt["draft_id"]], idempotency_key=uuid4().hex)
-    with pytest.raises(AccountingError):
-        c.ledger.export(c.actors["accountant"], c.book["id"], export)
-    findings = c.intelligence.reconcile(c.actors["accountant"], event["id"])["findings"]
-    issue = next(row for row in findings if row["code"] == "document_1_original_unverified")
-    assert issue["severity"] == "blocking" and not issue["resolved"]
-    with pytest.raises(AccountingError):
-        c.intelligence.resolve(c.actors["employee"], issue["id"], "申请人自称无误不能替代独立复核")
-    c.intelligence.resolve(c.actors["accountant"], issue["id"], "会计已逐字段核对合成原件，金额日期和往来方一致")
-    applied = c.intelligence.apply(c.actors["accountant"], suggestion["id"], 1)
-    assert applied["status"] == "draft"
-    with pytest.raises(AccountingError):
-        c.ledger.export(c.actors["accountant"], c.book["id"], export)
-    c.ledger.approve(c.actors["accountant"], c.book["id"], applied["id"], ApprovalRequest(expected_version=applied["version"]))
-    assert c.ledger.export(c.actors["accountant"], c.book["id"], export)["count"] == 1
-    assert len(c.requests) == 2
+    verify_original_and_export(c, event, suggestion, export)
 
 
 def test_pg_balanced_unproved_split_is_not_published_but_known_cost_is_kept(ticket_http):

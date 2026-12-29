@@ -3,6 +3,7 @@
 import psycopg
 import pytest
 
+from app.accounting.domain import AccountingError
 from app.opening.models import PolicyCreate
 from app.reports.models import ReportCommand
 from app.reports.service import ReportService
@@ -47,17 +48,28 @@ def test_formal_report_persists_policy_binding_and_blocks_trial_publish(formal_c
     trial = reports.create(c.manager, c.book["id"], "2026-10")
     assert trial["report"]["mode"] == "trial"
     assert "合成演练" in "；".join(trial["report"]["trial_reasons"])
-    with pytest.raises(Exception) as caught:
+    with pytest.raises(AccountingError, match="试算报表不能进入复核") as caught:
         reports.review(
             c.manager,
             trial["report"]["id"],
-            ReportCommand(expected_version=1, reason="不得复核试算"),
+            ReportCommand(expected_version=trial["report"]["version"], reason="不得复核试算"),
         )
-    assert "试算" in str(caught.value) or "不可" in str(caught.value)
+    assert caught.value.status == 409
 
-    with pytest.raises(psycopg.errors.RaiseException):
-        with c.db.transaction(write=True, actor=c.manager) as conn:
-            conn.execute(
-                "UPDATE report_runs SET mode='trial', status='published' WHERE id=?",
-                (formal["report"]["id"],),
-            )
+    # Protect both an existing trial and a formal report downgraded on publish.
+    for report in (formal["report"], trial["report"]):
+        with pytest.raises(psycopg.errors.CheckViolation, match="试算报表不能发布") as refusal:
+            with c.db.transaction(write=True, actor=c.manager) as conn:
+                conn.execute(
+                    "UPDATE report_runs SET mode='trial', status='published' WHERE id=?",
+                    (report["id"],),
+                )
+        assert refusal.value.sqlstate == "23514"
+        with c.db.transaction(actor=c.manager) as conn:
+            row = conn.execute(
+                "SELECT mode,status,version,content_hash,published_by,published_at FROM report_runs WHERE id=?",
+                (report["id"],),
+            ).fetchone()
+            assert row["mode"] == report["mode"] and row["status"] == report["status"] == "draft"
+            assert row["version"] == report["version"] and row["content_hash"] == report["content_hash"]
+            assert row["published_by"] is None and row["published_at"] is None
