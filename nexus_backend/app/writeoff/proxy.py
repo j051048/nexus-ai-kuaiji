@@ -324,7 +324,7 @@ class Checks:
                     == old["sha256"]
                 ):
                     if old["confirmed_by"] == actor.user_id and all(
-                        old[k] == v for k, v in p.model_dump().items()
+                        old[k] == v for k, v in p.model_dump(exclude={"pool_origin"}).items()
                     ):
                         return dict(replay=True)
                     raise AccountingError("回单已有核实记录，请刷新", 409)

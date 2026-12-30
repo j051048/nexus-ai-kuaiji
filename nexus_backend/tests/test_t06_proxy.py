@@ -159,6 +159,17 @@ def scenario(c, tmp_path, *, structured=False):
         with pytest.raises(AccountingError):
             checks.confirm(c.viewer, bid, record.model_copy(update=change))
     assert checks.confirm(c.viewer, bid, record)["replay"] is False
+    # A replay must still validate the task, and must match the original proof and reason.
+    unrelated = Check(
+        **record.model_dump(exclude={"pool_origin"}),
+        pool_origin={"exception_id": "unrelated", "version": 1},
+    )
+    with pytest.raises(AccountingError, match="待办与回单") as mismatch:
+        checks.confirm(c.viewer, bid, unrelated)
+    assert mismatch.value.status == 409
+    with pytest.raises(AccountingError, match="已有核实记录") as changed:
+        checks.confirm(c.viewer, bid, record.model_copy(update={"reason": "核实说明被改动"}))
+    assert changed.value.status == 409
     assert checks.confirm(c.viewer, bid, record)["replay"] is True
     assert any(
         r["receipt_id"] == proxy and r["active"] for r in checks.list(c.maker, bid)["confirmed"]
