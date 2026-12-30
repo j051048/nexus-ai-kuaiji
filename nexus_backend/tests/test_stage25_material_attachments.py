@@ -236,6 +236,8 @@ def test_standalone_original_accepts_encoded_csv_and_bounded_xlsx_without_proces
         ("bad.csv", "image/png", b"date,amount\n1,2"),
         ("bad.csv", "text/csv", b"\x00binary"),
     ],
+    # Zip timestamps change on every collection. Never embed workbook bytes in IDs.
+    ids=["invalid-xlsx", "macro-xlsx", "traversal-xlsx", "entity-xlsx", "wrong-mime", "binary-csv"],
 )
 def test_invalid_material_containers_rejected(name, mime, data):
     with pytest.raises(AccountingError):

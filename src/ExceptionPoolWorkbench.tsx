@@ -326,6 +326,7 @@ export function ExceptionPoolPanel({
   const detailRef = useRef<HTMLElement>(null);
   const companyId = book.company_id ?? '';
   const [revision, setRevision] = useState(0);
+  const [inspectionRevision, setInspectionRevision] = useState(0);
   const [list, setList] = useState<PoolListResponse | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [error, setError] = useState('');
@@ -387,6 +388,7 @@ export function ExceptionPoolPanel({
     busy || detailLoading || verifyResult || (listLoading && detail?.status === 'resolved');
   const [assigneeId, setAssigneeId] = useState('');
   const assignItem =
+    !verifyResult &&
     detail?.permissions.can_assign &&
     detail.id === selectedId &&
     detail.company_id === companyId &&
@@ -517,6 +519,19 @@ export function ExceptionPoolPanel({
           data.firm_id !== session.firm_id
         )
           throw new Error('来源已变化，请核对单位与账套。');
+        // 核实未知回执时先读回本笔。未变的冲突无需重算整账套巡检；
+        // 已生效、已改派或权限有变时仍重新读取队列和巡检，再允许续办。
+        if (
+          verifyResult &&
+          !directId &&
+          (data.version !== detail?.version ||
+            data.status !== detail.status ||
+            data.assignee_id !== detail.assignee_id ||
+            JSON.stringify(data.permissions) !== JSON.stringify(detail.permissions))
+        ) {
+          setListLoading(true);
+          refreshList();
+        }
         applyDetail(data);
         setVerifyResult(false);
         const fromCheck = checkJump.current;
@@ -531,6 +546,7 @@ export function ExceptionPoolPanel({
           setDetail(null);
           setSource(null);
           setDetailError(errorMessage(failure));
+          if (verifyResult && !directId) refreshList();
         }
       })
       .finally(() => {
@@ -549,8 +565,13 @@ export function ExceptionPoolPanel({
     row?.scrollIntoView({ block: 'center' });
   }, [list, resume]);
 
-  function refreshList() {
+  function refreshQueue() {
     setRevision((value) => value + 1);
+  }
+
+  function refreshList() {
+    refreshQueue();
+    setInspectionRevision((value) => value + 1);
   }
 
   function changeFilters() {
@@ -829,8 +850,8 @@ export function ExceptionPoolPanel({
           <BookChecks
             book={book}
             session={session}
-            revision={revision}
-            refreshList={refreshList}
+            revision={inspectionRevision}
+            refreshList={refreshQueue}
             canEdit={canEdit}
             open={(id) => selectItem({ id }, true)}
           />
@@ -1275,7 +1296,6 @@ export function ExceptionPoolPanel({
                       onClick={() => {
                         setActionError('');
                         setDetailRevision((v) => v + 1);
-                        refreshList();
                       }}
                     >
                       核实当前状态

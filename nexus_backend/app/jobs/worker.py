@@ -416,9 +416,11 @@ class QueueWorker:
         self._operations = None
         self._active_lock = threading.Lock()
         self._active = 0
+        self._heartbeat_writes = set()
         self._maintenance_lock = threading.Lock()
         self._last_maintenance = float("-inf")
-        self._followup_first = False
+        # Rotate before dispatch. Give the first cold slot to ready OCR work.
+        self._followup_first = True
         verify_worker_login(self.queue.db)
 
     def recover(self):
@@ -713,15 +715,17 @@ class QueueWorker:
     def run_once(self):
         if self._stop.is_set():
             return False
-        # Maintenance is best effort and runs before a claim. Its failure must
-        # never strand a claimed job or prevent its lease renewal from starting.
+        # Publish liveness before dispatch, but do not scan other companies'
+        # alerts, pending proposals and watches ahead of an already queued job.
         with self._maintenance_lock:
-            if time.monotonic() - self._last_maintenance >= 10:
+            due = time.monotonic() - self._last_maintenance >= 10
+            if due:
                 self._last_maintenance = time.monotonic()
-                try:
-                    self.maintenance(self.inflight_count())
-                except Exception:
-                    logger.warning("票据队列维护暂不可用，继续按持久任务状态处理")
+        if due:
+            try:
+                self.maintenance(self.inflight_count(), False, True)
+            except Exception:
+                logger.warning("票据队列维护暂不可用，继续按持久任务状态处理")
         if self._stop.is_set():
             return False
         self.recover()
@@ -731,13 +735,34 @@ class QueueWorker:
         with self._active_lock:
             self._followup_first = first = not self._followup_first
         if first and self._run_followup():
+            if due:
+                self._flush_maintenance()
             return True
-        job = self.queue.claim(
-            self.worker_id, self.lease_seconds, SchedulingSettings.from_env().requested_global_limit
-        )
+        job = self._claim_if_running()
+        if not job and due and not self._stop.is_set() and self._flush_maintenance():
+            # A newly resumed proposal is eligible even in a finite --once pass.
+            job = self._claim_if_running()
         if not job:
             return not first and self._run_followup()
         return self._execute_claimed(job)
+
+    def _claim_if_running(self):
+        # A previous import probe or recovery scan may have blocked across stop().
+        if self._stop.is_set():
+            return None
+        return self.queue.claim(
+            self.worker_id, self.lease_seconds, SchedulingSettings.from_env().requested_global_limit
+        )
+
+    def _flush_maintenance(self):
+        try:
+            resumed = self.maintenance(self.inflight_count())
+            with self._maintenance_lock:
+                self._last_maintenance = time.monotonic()
+            return resumed
+        except Exception:
+            logger.warning("票据队列告警与任务恢复将在下一轮维护重试")
+            return 0
 
     def _run_followup(self):
         from ..automation.followups import process_one
@@ -787,14 +812,8 @@ class QueueWorker:
                 self.heartbeat(self.inflight_count())
             except Exception:
                 logger.warning("票据队列完成心跳暂不可用")
-            try:
-                # Commit business outcomes before best-effort maintenance.
-                # This preserves prompt failure alerts and OCR→proposal resume,
-                # without running maintenance between claim and execution.
-                self.maintenance(self.inflight_count())
-                self._last_maintenance = time.monotonic()
-            except Exception:
-                logger.warning("任务已完成，后续告警与任务恢复将在下一轮维护重试")
+            # Keep scans after commit and never between a claim and its lease renewal.
+            self._flush_maintenance()
         return True
 
     def _heartbeat_loop(self, stop, interval=10.0):
@@ -807,6 +826,19 @@ class QueueWorker:
 
     def heartbeat(self, inflight=1):
         """Persist a lightweight in-flight observation without alert refresh."""
+        # The dispatcher and the leased job can observe the same count at once.
+        # Coalesce only overlapping writes, never the next tick or a state change.
+        with self._active_lock:
+            if inflight in self._heartbeat_writes:
+                return
+            self._heartbeat_writes.add(inflight)
+        try:
+            self._write_heartbeat(inflight)
+        finally:
+            with self._active_lock:
+                self._heartbeat_writes.discard(inflight)
+
+    def _write_heartbeat(self, inflight):
         if self._operations is None:
             from ..operations.service import OperationsService
 
@@ -820,7 +852,10 @@ class QueueWorker:
                 conn, self.worker_id, inflight, "active" if inflight else "idle"
             )
 
-    def maintenance(self, inflight=0, stopped=False):
+    def maintenance(self, inflight=0, stopped=False, heartbeat_only=False):
+        if heartbeat_only:
+            self.heartbeat(inflight)
+            return 0
         if self._operations is None:
             from ..operations.service import OperationsService
 
@@ -837,7 +872,7 @@ class QueueWorker:
                 "stopped" if stopped else "active" if inflight else "idle",
             )
         if not stopped:
-            self.queue.automation.resume_pending()
+            resumed = self.queue.automation.resume_pending()
             with self.queue.worker_transaction() as conn:
                 self._operations.refresh_pending(conn)
             from ..exception_pool.inspections import inspect_one
@@ -848,6 +883,7 @@ class QueueWorker:
                 logger.warning(
                     "本轮账套巡检未完成，继续处理队列，错误类型 %s", type(error).__name__
                 )
+            return resumed
 
     def _loop(self):
         monitor_stop = threading.Event()

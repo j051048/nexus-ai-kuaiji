@@ -72,9 +72,11 @@ export function BookChecks({
   const [done, setDone] = useState(false);
   const [retry, setRetry] = useState(0);
   const post = useRef<AbortController | null>(null);
+  const reportRead = useRef<AbortController | null>(null);
   const endpoint = '/exception-pool/inspections?book_id=' + encodeURIComponent(book.id);
   useEffect(() => {
     const controller = new AbortController();
+    reportRead.current = controller;
     setError('');
     api<Inspection>(endpoint, session, { signal: controller.signal, force: true })
       .then((r) => {
@@ -95,6 +97,8 @@ export function BookChecks({
   useEffect(() => () => post.current?.abort(), [session, book.id]);
   async function inspect() {
     if (busy) return;
+    // 复查成功直接使用本次报告，不能让较早启动的读取覆盖新结果。
+    reportRead.current?.abort();
     const controller = new AbortController();
     post.current = controller;
     setBusy(true);

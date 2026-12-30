@@ -292,3 +292,99 @@ def test_processed_work_flushes_alerts_but_idle_polls_do_not_repeat_scans():
     assert worker.run_once() and worker.run_once()
     assert not worker.run_once()
     assert len(scans) == 3  # initial maintenance + two completed jobs
+
+
+def test_first_pass_prefers_ocr_but_continuous_ocr_does_not_starve_imports(monkeypatch):
+    from app.jobs.worker import QueueWorker
+
+    completed = []
+
+    class Queue:
+        db = type("DB", (), {"is_postgres": False})()
+
+        def recover(self):
+            pass
+
+        def claim(self, *args):
+            return {"id": "ocr"}
+
+    worker = QueueWorker(Queue())
+    worker.maintenance = lambda *args, **kwargs: None
+    worker.heartbeat = lambda count: None
+    worker.process = lambda job: completed.append(job["id"])
+
+    def followup(_db):
+        completed.append("import")
+        return True
+
+    monkeypatch.setattr("app.automation.followups.process_one", followup)
+    for _ in range(4):
+        assert worker.run_once()
+    assert completed == ["ocr", "import", "ocr", "import"]
+    assert worker.inflight_count() == 0
+
+
+def test_stop_during_empty_import_check_or_recovery_prevents_ocr_claim(monkeypatch):
+    from app.jobs.worker import QueueWorker
+
+    claims = []
+    transitions = []
+
+    class Queue:
+        db = type("DB", (), {"is_postgres": False})()
+
+        def recover(self):
+            transitions.append("recover")
+            if stop_at == "recover":
+                worker.stop()
+
+        def claim(self, *args):
+            claims.append("claimed")
+
+    def check_imports(_db):
+        transitions.append("import")
+        worker.stop()
+        return False
+
+    monkeypatch.setattr("app.automation.followups.process_one", check_imports)
+    for stop_at in ("recover", "import"):
+        worker = QueueWorker(Queue())
+        worker._followup_first = False  # next turn belongs to imports
+        worker.maintenance = lambda *args, **kwargs: None
+        assert not worker.run_once()
+        assert worker.wait_for_idle(1)
+    assert transitions == ["recover", "recover", "import"]
+    assert claims == []
+
+
+def test_concurrent_same_state_heartbeat_does_not_queue_a_second_database_write():
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from app.jobs.worker import QueueWorker
+
+    entered, release = threading.Event(), threading.Event()
+    writes = []
+
+    def persist(_conn, _worker, count, state):
+        writes.append((count, state))
+        if len(writes) == 1:
+            entered.set()
+            assert release.wait(5)
+
+    queue = SimpleNamespace(db=SimpleNamespace(is_postgres=False), worker_transaction=nullcontext)
+    worker = QueueWorker(queue)
+    worker._operations = SimpleNamespace(heartbeat=persist)
+    monitor = threading.Thread(target=worker.heartbeat, args=(1,))
+    monitor.start()
+    try:
+        assert entered.wait(1)
+        worker.heartbeat(1)
+        assert writes == [(1, "active")]
+    finally:
+        release.set()
+        monitor.join(2)
+    assert not monitor.is_alive()
+    worker.heartbeat(1)
+    worker.heartbeat(0)
+    assert writes == [(1, "active"), (1, "active"), (0, "idle")]

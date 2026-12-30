@@ -8,7 +8,73 @@ on:
 permissions:
   contents: read
 jobs:
+  backend:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: accounting_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ACCOUNTING_ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/accounting_test
+      ACCOUNTING_RUNTIME_PASSWORD: accounting-ci-only-password
+      ACCOUNTING_WORKER_PASSWORD: accounting-ci-worker-only-password
+      ACCOUNTING_PROJECTION_PASSWORD: accounting-ci-projection-only-password
+      ACCOUNTING_TEST_POSTGRES_URL: postgresql://postgres:postgres@127.0.0.1:5432/accounting_test
+      ACCOUNTING_TEST_DATABASE_URL: postgresql://accounting_ci:accounting-ci-only-password@127.0.0.1:5432/accounting_test
+      ACCOUNTING_TEST_WORKER_DATABASE_URL: postgresql://accounting_ci_worker:accounting-ci-worker-only-password@127.0.0.1:5432/accounting_test
+      ACCOUNTING_PROJECTION_DATABASE_URL: postgresql://accounting_ci_projection:accounting-ci-projection-only-password@127.0.0.1:5432/accounting_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: python -m pip install -r nexus_backend/requirements.lock
+      - run: python scripts/migrate_accounting.py migrate
+      - run: python scripts/migrate_accounting.py status --strict
+      - run: python scripts/migrate_accounting.py provision-login --username accounting_ci
+      - run: python scripts/migrate_accounting.py provision-worker-login --username accounting_ci_worker
+      - run: python scripts/migrate_accounting.py provision-projection-login --username accounting_ci_projection
+      - run: python scripts/check_pg_test_target.py
+      - name: Run complete backend partition on a private PG16 service
+        run: >-
+          python -m pytest nexus_backend/tests -q
+          --ignore=nexus_backend/tests/test_tax_workpaper_postgres.py
+          --ignore=nexus_backend/tests/test_n02_tax_concurrency_postgres.py
+          --ignore=nexus_backend/tests/test_n03_notification_postgres.py
+          --ignore=nexus_backend/tests/test_n03_worker_postgres.py
+          --ignore=nexus_backend/tests/test_next_p0_receipts_postgres.py
+          --ignore=nexus_backend/tests/test_next_p1_handoff_postgres.py
+          --ignore=nexus_backend/tests/test_next_p2_handoff_postgres.py
+          --ignore=nexus_backend/tests/test_task_journey_postgres.py
+          -p scripts.backend_shards --backend-shard=${{ matrix.shard }}/4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-results-${{ matrix.shard }}
+          path: tmp_test/backend-reports/backend-${{ matrix.shard }}.xml
+          if-no-files-found: error
+
   verify:
+    needs: [backend]
+    if: always()
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -70,7 +136,16 @@ jobs:
       # They run below on BOTH PG16/17, with exact identities and zero skips.
       - name: SQLite/PostgreSQL SQL hygiene guard
         run: python -m pytest nexus_backend/tests/test_pg_sql_hygiene.py -q
-      - run: >-
+      - name: Require all backend jobs, including cancelled and skipped dependencies
+        if: needs.backend.result != 'success'
+        run: exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: backend-results-*
+          path: tmp_test/backend-reports/
+          merge-multiple: true
+      - name: Independently collect and verify exact backend evidence
+        run: >-
           python -m pytest nexus_backend/tests -q
           --ignore=nexus_backend/tests/test_tax_workpaper_postgres.py
           --ignore=nexus_backend/tests/test_n02_tax_concurrency_postgres.py
@@ -80,6 +155,7 @@ jobs:
           --ignore=nexus_backend/tests/test_next_p1_handoff_postgres.py
           --ignore=nexus_backend/tests/test_next_p2_handoff_postgres.py
           --ignore=nexus_backend/tests/test_task_journey_postgres.py
+          -p scripts.backend_shards --collect-only --backend-merge=4
 
   e2e:
     runs-on: ubuntu-24.04
