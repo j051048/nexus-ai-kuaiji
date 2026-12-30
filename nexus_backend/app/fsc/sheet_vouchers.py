@@ -14,7 +14,7 @@ from ..security.quotas import QuotaService
 from ..documents.accrual_ledger import _month_end
 from .industry_period import SCHEDULES, account_side, check_accounts, posting_basis
 from .original_sheet import check_sheet
-from . import sheet_close
+from . import sheet_auxiliary, sheet_close
 
 ORIGIN = re.compile(r"fsc-original:([0-9a-f]{32}):(0|[1-9][0-9]{0,3})")
 LABELS = {
@@ -37,8 +37,11 @@ def verify_source(conn, source, draft_id):
     if not match:
         return None
     row, detail = _issuance(conn, source)
-    _check_binding(source, draft_id, detail)
-    return row
+    index = _check_binding(source, draft_id, detail)
+    bindings, revision = sheet_auxiliary.latest(
+        conn, row["id"], draft_id, detail.get("auxiliaries", {}).get(str(index), {})
+    )
+    return dict(row, sheet_aux=bindings, aux_revision=revision)
 
 
 def _issuance(conn, source):
@@ -113,11 +116,16 @@ def original_groups(conn, actor, book, imports):
 class SheetSelection(InputModel):
     debit: StrictStr = Field(min_length=1, max_length=30)
     credit: StrictStr = Field(min_length=1, max_length=30)
+    debit_sources: dict[StrictStr, StrictStr] = Field(default_factory=dict, max_length=4)
+    credit_sources: dict[StrictStr, StrictStr] = Field(default_factory=dict, max_length=4)
 
 
-class SheetCommand(InputModel):
-    accounts: SheetSelection
+class AuxiliaryRecheck(InputModel):
     confirm_fingerprint: StrictStr = Field(default="", pattern=r"^(?:[0-9a-f]{64})?$")
+
+
+class SheetCommand(AuxiliaryRecheck):
+    accounts: SheetSelection
 
 
 def _file(conn, row):
@@ -204,7 +212,10 @@ def verify_frozen_sheets(conn, storage, book, record):
         lines = conn.execute(
             "SELECT * FROM draft_lines WHERE book_id=? AND draft_id=?", (bid, draft["id"])
         ).fetchall()
-        validate_sheet_lines(conn, origin, source, lines)
+        from ..accounting.catalog import CatalogService
+
+        auxiliary = CatalogService.load_auxiliaries_in_transaction(conn, bid, draft["id"])
+        validate_sheet_lines(conn, origin, source, lines, auxiliary)
         if origin["id"] not in checked:
             verify_accounting_original(conn, storage, origin)
             checked.add(origin["id"])
@@ -235,14 +246,13 @@ def _accounts(conn, bid, pair=None):
             + " ORDER BY code",
             (bid, *pair) if pair else (bid,),
         )
-        if not json.loads(r["auxiliary_requirements"])
     ]
 
 
 def _account_pair(conn, bid, recipe, debit, credit):
     chart = {r["code"]: r for r in _accounts(conn, bid, (debit, credit))}
     if debit == credit or debit not in chart or credit not in chart:
-        raise AccountingError("请选择两个不同且有效的科目，需要辅助核算的科目请分开制单", 409)
+        raise AccountingError("请选择两个不同且有效的科目", 409)
     check_accounts(recipe, chart[debit], chart[credit])
     bank_side = debit if recipe == "management" else credit
     if bank_side.startswith(("1001", "1002")):
@@ -250,20 +260,31 @@ def _account_pair(conn, bid, recipe, debit, credit):
     return chart
 
 
-def validate_sheet_lines(conn, origin, source, lines):
+def validate_sheet_lines(conn, origin, source, lines, auxiliary, *, refresh=False):
     """Both an edited plan and a historic pending draft must obey issuance rules."""
     amount = source["amount_cents"]
     debit = [line for line in lines if line["debit_cents"] == amount and not line["credit_cents"]]
     credit = [line for line in lines if line["credit_cents"] == amount and not line["debit_cents"]]
     if amount <= 0 or len(lines) != 2 or len(debit) != 1 or len(credit) != 1:
         raise AccountingError("原表汇总分录须各有一借一贷且金额等于本组制单金额", 409)
-    _account_pair(
+    chart = _account_pair(
         conn,
         origin["book_id"],
         origin["source_object"],
         debit[0]["account_code"],
         credit[0]["account_code"],
     )
+    return {
+        side: sheet_auxiliary.validate_binding(
+            conn,
+            origin,
+            chart[line["account_code"]],
+            auxiliary.get(line["ordinal"], {}),
+            side,
+            refresh=refresh,
+        )
+        for side, line in (("debit", debit[0]), ("credit", credit[0]))
+    }
 
 
 def validate_sheet_edit(conn, access, actor, book, draft, request):
@@ -284,20 +305,20 @@ def validate_sheet_edit(conn, access, actor, book, draft, request):
         raise AccountingError("缺少原表制单依据，不能修改", 409)
     if origin["confirmed_by"] == actor.user_id:
         raise AccountingError("原表确认人不能修改本批分录", 403)
-    if any(line.auxiliary_values for line in request.lines):
-        raise AccountingError("原表汇总分录不支持附加辅助核算，请分开制单", 409)
     validate_sheet_lines(
         conn,
         origin,
         source,
         [
             {
+                "ordinal": ordinal,
                 "account_code": line.account_code,
                 "debit_cents": money_to_cents(line.debit),
                 "credit_cents": money_to_cents(line.credit),
             }
-            for line in request.lines
+            for ordinal, line in enumerate(request.lines)
         ],
+        {i: line.auxiliary_values for i, line in enumerate(request.lines)},
     )
 
 
@@ -327,6 +348,28 @@ def sheet_actions(conn, actor, book, row, access):
         and row["confirmed_by"] != actor.user_id
     )
     accounts = _accounts(conn, book["id"]) if can_prepare and not vouchers else []
+    if can_prepare and vouchers:
+        issuance = conn.execute(
+            "SELECT detail_json FROM fsc_import_envelope_events WHERE envelope_id=? AND event='sheet.drafts'",
+            (row["id"],),
+        ).fetchone()
+        if issuance:
+            data = issuance["detail_json"]
+            details = data if isinstance(data, dict) else json.loads(data)
+            for voucher in vouchers:
+                if (
+                    not voucher["posted_id"]
+                    and voucher["status"] in ("draft", "approved")
+                    and str(voucher["group_index"]) in details.get("auxiliaries", {})
+                ):
+                    voucher["can_recheck_aux"] = True
+    if accounts:
+        from .original_sheet import DIMENSIONS
+
+        for entry in accounts:
+            entry["auxiliary_sources"] = sheet_auxiliary.choices(
+                entry, DIMENSIONS[row["source_object"]]
+            )
     if row["source_object"] in SCHEDULES:
         accounts = [
             {**entry, "side": side}
@@ -425,6 +468,123 @@ class SheetVouchers:
                 "sha256": row["sha256"],
                 "sheet": sheet["sheet"],
             }
+
+    def recheck_aux(self, actor, bid, envelope, draft_id, token=""):
+        """Refresh metadata on exactly the same accounts and archive IDs. Never approve."""
+        from ..accounting.models import DraftUpdate
+        from ..accounting.posting_review import RECHECK
+
+        txn = {}
+        if token:
+            txn = {
+                "write": True,
+                "company_id": self.ledger._company_of_book(actor, bid),
+                "write_scope": "company",
+            }
+        with self.db.transaction(actor=actor, **txn) as conn:
+            book, record = self._scope(conn, actor, bid, envelope, maker=True)
+            self.ledger._open(book)
+            if record["confirmed_by"] == actor.user_id or not book["permissions"]["edit"]:
+                raise AccountingError("请交由独立制单人核对档案", 403)
+            draft = conn.execute(
+                "SELECT d.* FROM drafts d JOIN sources s ON s.id=d.source_id AND s.book_id=d.book_id "
+                "WHERE d.id=? AND d.book_id=? AND s.source_kind='business' AND s.external_id LIKE ? "
+                "AND d.status IN ('draft','approved') AND NOT EXISTS (SELECT 1 FROM vouchers v "
+                "WHERE v.book_id=d.book_id AND v.source_kind='draft' AND v.source_id=d.id)",
+                (draft_id, bid, "fsc-original:" + envelope + ":%"),
+            ).fetchone()
+            if not draft:
+                raise AccountingError("未找到本批可核对的未记账凭证", 409)
+            source = conn.execute(
+                "SELECT * FROM sources WHERE book_id=? AND id=?", (bid, draft["source_id"])
+            ).fetchone()
+            origin = verify_source(conn, source, draft_id)
+            if not origin or origin["id"] != envelope or not origin["sheet_aux"]:
+                raise AccountingError("未找到本批辅助核算依据", 409)
+            verify_accounting_original(conn, self.imports.storage, origin)
+            value = self.ledger._draft_json(conn, draft, actor)
+            policy = ReviewPolicyService(self.db).policy_in_transaction(conn, bid)
+            if value["source_inactive"] or policy["mode"] != "independent":
+                raise AccountingError("请核实原表状态和独立复核政策", 409)
+            lines = conn.execute(
+                "SELECT * FROM draft_lines WHERE book_id=? AND draft_id=?", (bid, draft_id)
+            ).fetchall()
+            current = validate_sheet_lines(
+                conn,
+                origin,
+                source,
+                lines,
+                {i: x["auxiliary_values"] for i, x in enumerate(value["lines"])},
+                refresh=True,
+            )
+            changes = [
+                {
+                    "side": side,
+                    "kind": kind,
+                    "previous": origin["sheet_aux"][side][kind],
+                    "current": entry,
+                }
+                for side, entries in current.items()
+                for kind, entry in entries.items()
+                if origin["sheet_aux"][side][kind] != entry
+            ]
+            result = dict(
+                book_id=bid,
+                envelope_id=envelope,
+                draft_id=draft_id,
+                version=draft["version"],
+                changes=changes,
+            )
+            if not changes:
+                if token:
+                    raise AccountingError("本次变更已处理，请刷新", 409)
+                return result
+            if draft["status"] == "approved" and (
+                actor.user_id != value["review_responsibility"]["maker_user_id"]
+                or not (value["posting_preview"] or {}).get("needs_review")
+            ):
+                raise AccountingError("已审核凭证须由原制单人核对后重新独立复核正式分录", 409)
+            result["fingerprint"] = fingerprint(
+                [
+                    actor.firm_id,
+                    actor.user_id,
+                    record["fingerprint"],
+                    origin["aux_revision"],
+                    draft["status"],
+                    value["lines"],
+                    policy["version"],
+                    result,
+                    current,
+                ]
+            )
+            if not token:
+                return result
+            if token != result["fingerprint"]:
+                raise AccountingError("凭证或辅助档案已变化，请重新核对", 409)
+            self.imports._event(
+                conn,
+                envelope,
+                "sheet.aux." + draft_id,
+                actor,
+                dict(result, bindings=current, revision=origin["aux_revision"] + 1),
+            )
+            if draft["status"] == "draft":
+                updated = self.ledger.update_draft_in_transaction(
+                    conn,
+                    actor,
+                    bid,
+                    draft_id,
+                    DraftUpdate(
+                        expected_version=draft["version"],
+                        description=value["description"],
+                        lines=value["lines"],
+                        correction_reason="核对原表辅助档案版本，原科目、档案及金额不变",
+                    ),
+                )
+                result["version"] = updated["version"]
+            elif self.ledger._draft_json(conn, draft, actor)["issues"] != [RECHECK]:
+                raise AccountingError("请核实正式分录的独立复核依据", 409)
+            return dict(result, confirmed=True)
 
     def prepare(self, actor, bid, envelope, accounts, token=""):
         # Read the immutable file before acquiring the enterprise write lock.
@@ -530,6 +690,11 @@ class SheetVouchers:
                     "ids": [x["draft_id"] for x in plan["items"]],
                     "debit": accounts.debit,
                     "credit": accounts.credit,
+                    "auxiliaries": {
+                        str(i): {side: item[side + "_aux"] for side in ("debit", "credit")}
+                        for i, item in enumerate(plan["items"])
+                        if item["debit_aux"] or item["credit_aux"]
+                    },
                 },
             )
             from ..exception_pool.inspections import schedule
@@ -582,11 +747,18 @@ class SheetVouchers:
             raise AccountingError("含退费、冲销或零金额，不可按净额汇总制单，请单独核算", 409)
         if recipe == "property" and len({tuple(g["keys"][1:]) for g in groups}) > 1:
             raise AccountingError("收费项目或收款方式不同，请分开核算，不能套用同一组科目", 409)
-        items = []
+        items, cache = [], {}
         for i, g in enumerate(groups):
+            columns = dict(zip(sheet["dimensions"], g["keys"], strict=True))
             items.append(
                 {
                     **g,
+                    "debit_aux": sheet_auxiliary.resolve_group(
+                        conn, book, chart[choice.debit], columns, choice.debit_sources, cache
+                    ),
+                    "credit_aux": sheet_auxiliary.resolve_group(
+                        conn, book, chart[choice.credit], columns, choice.credit_sources, cache
+                    ),
                     "date": _month_end(book["period"])
                     if recipe in SCHEDULES
                     else max(rows[k]["date"] for k in g["lines"]),
@@ -641,6 +813,16 @@ class SheetVouchers:
             "INSERT INTO draft_lines(draft_id,book_id,ordinal,account_code,debit_cents,credit_cents) VALUES(?,?,?,?,?,?)",
             [(draft, bid, 0, debit, amount, 0), (draft, bid, 1, credit, 0, amount)],
         )
+        if item["debit_aux"] or item["credit_aux"]:
+            from ..accounting.catalog import CatalogService
+
+            CatalogService(self.db).save_auxiliaries_in_transaction(
+                conn,
+                actor,
+                bid,
+                draft,
+                [sheet_auxiliary.values(item[side + "_aux"]) for side in ("debit", "credit")],
+            )
         self.ledger._audit(
             conn,
             actor,

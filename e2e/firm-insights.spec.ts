@@ -1,5 +1,35 @@
 import { expect, test } from '@playwright/test';
 
+test('账套详情返回时点击数据看板，旧账套不会覆盖导航', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.addInitScript(() => {
+    // Hold the real result until the menu click, without changing any API data.
+    const release = new Promise<void>((resolve) =>
+      window.addEventListener('release-book', () => resolve(), { once: true }),
+    );
+    const read = Response.prototype.json;
+    Response.prototype.json = async function () {
+      const value = await read.call(this);
+      if (this.url.includes('/api/books/') && this.url.includes('summaries=true')) {
+        document.documentElement.dataset.pendingBook = '1';
+        await release;
+      }
+      return value;
+    };
+  });
+  await page.goto('/workspace/accounting');
+  await page.waitForFunction(() => document.documentElement.dataset.pendingBook === '1');
+  const menu = page.getByRole('button', { name: '数据看板' });
+  await expect(menu).toBeVisible();
+  await expect(menu).toBeEnabled();
+  await menu.evaluate((button: HTMLButtonElement) => {
+    button.click();
+    window.dispatchEvent(new Event('release-book'));
+  });
+  await expect(page.getByRole('heading', { name: '数据看板', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/workspace\/insights/);
+});
+
 for (const viewport of [
   { width: 1366, height: 900 },
   { width: 390, height: 844 },

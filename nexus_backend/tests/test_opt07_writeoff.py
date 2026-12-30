@@ -85,7 +85,7 @@ def case(tmp_path):
     return make_book(Database(tmp_path / "writeoff.db"))
 
 
-def make_book(db, period=PERIOD, *, carry=False, owner_name=None):
+def make_book(db, period=PERIOD, *, carry=False, owner_name=None, carry_amount="7200.00"):
     directory = DirectoryService(db)
     accounting = AccountingService(db)
     ledgers = LedgersService(db)
@@ -180,14 +180,14 @@ def make_book(db, period=PERIOD, *, carry=False, owner_name=None):
                     account_id=account["id"],
                     account_version=_version(account),
                     year_opening=(
-                        {"1122": "7200.00", "2241": "-7200.00"}.get(code, "0.00")
+                        {"1122": carry_amount, "2241": "-" + carry_amount}.get(code, "0.00")
                         if carry
                         else "0.00"
                     ),
                     ytd_debit="0.00",
                     ytd_credit="0.00",
                     opening=(
-                        {"1122": "7200.00", "2241": "-7200.00"}.get(code, "0.00")
+                        {"1122": carry_amount, "2241": "-" + carry_amount}.get(code, "0.00")
                         if carry
                         else "0.00"
                     ),

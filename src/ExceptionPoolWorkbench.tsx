@@ -1,7 +1,7 @@
 import { bookTitle } from './ledgers-types';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { PoolBook } from './PoolItemLink';
-import { api, errorMessage } from './api';
+import { api, ApiError, errorMessage } from './api';
 import {
   inspectionCaption,
   manualPoolCategories,
@@ -213,6 +213,26 @@ function bankInspection(item: PoolItem, book: PoolBook) {
   );
 }
 
+function continuationKind(item: PoolItem) {
+  if (item.source_type !== 'manual' || item.dedup_key !== item.source_id) return;
+  return /^inspection:(industry|bank|sheetconfirm|sheetprepare):/.exec(item.dedup_key)?.[1];
+}
+
+function nextInspection(items: PoolItem[], current: PoolItem) {
+  const kind = continuationKind(current);
+  const index = items.findIndex((item) => item.id === current.id);
+  if (!kind || index < 0) return;
+  return [...items.slice(index + 1), ...items.slice(0, index)].find(
+    (item) =>
+      item.status !== 'resolved' &&
+      item.id !== current.id &&
+      item.firm_id === current.firm_id &&
+      item.company_id === current.company_id &&
+      item.book_id === current.book_id &&
+      continuationKind(item) === kind,
+  );
+}
+
 /** 业务单据内的异常池 / 自动化指标分区容器：共享当前账套选择，不新增独立路由。 */
 export function ExceptionPoolWorkbench({
   section,
@@ -335,7 +355,36 @@ export function ExceptionPoolPanel({
   const [investigating, setInvestigating] = useState(false);
   const [actionError, setActionError] = useState('');
   const [actionNotice, setActionNotice] = useState('');
+  const [autoContinue, setAutoContinue] = useState(true);
+  const [verifyResult, setVerifyResult] = useState(false);
+  const next =
+    !directId && !listLoading && detail?.permissions.can_resolve
+      ? nextInspection(list?.items ?? [], detail)
+      : undefined;
+  const continuation = useRef<{ target: PoolItem; query: string; revision: number } | null>(null);
+  const actionScope = JSON.stringify([
+    session.scope_key,
+    companyId,
+    book.id,
+    selectedId,
+    detailRevision,
+  ]);
+  const queueScope = JSON.stringify([
+    actionScope,
+    statusFilter,
+    sourceFilter,
+    mineOnly,
+    overdueOnly,
+    appliedKeyword,
+    offset,
+  ]);
+  const activeQueue = useRef(queueScope);
+  activeQueue.current = queueScope;
+  const currentScope = useRef(actionScope);
+  currentScope.current = actionScope;
   const [busy, setBusy] = useState(false);
+  const actionBlocked =
+    busy || detailLoading || verifyResult || (listLoading && detail?.status === 'resolved');
   const [assigneeId, setAssigneeId] = useState('');
   const assignItem =
     detail?.permissions.can_assign &&
@@ -384,7 +433,29 @@ export function ExceptionPoolPanel({
       { signal: controller.signal, force: true },
     )
       .then((data) => {
-        if (!controller.signal.aborted) setList(data);
+        if (controller.signal.aborted) return;
+        setList(data);
+        const pending = continuation.current;
+        if (!pending || revision !== pending.revision) return;
+        continuation.current = null;
+        if (pending.query !== activeQueue.current) return;
+        const target = pending.target;
+        const fresh = data.items.find((item) => item.id === target.id);
+        if (
+          !fresh ||
+          fresh.version !== target.version ||
+          fresh.status === 'resolved' ||
+          fresh.company_id !== companyId ||
+          fresh.book_id !== book.id ||
+          fresh.firm_id !== session.firm_id ||
+          fresh.dedup_key !== target.dedup_key ||
+          fresh.source_id !== target.source_id
+        ) {
+          setActionNotice('已解决当前异常。下一笔已变化，请重新选择。');
+          return;
+        }
+        selectItem(fresh, true);
+        setActionNotice('上一笔异常已解决，已打开下一笔。请核对本笔依据。');
       })
       .catch((failure: unknown) => {
         if (!controller.signal.aborted && !isAbort(failure)) {
@@ -446,20 +517,13 @@ export function ExceptionPoolPanel({
           data.firm_id !== session.firm_id
         )
           throw new Error('来源已变化，请核对单位与账套。');
-        setDetail(data);
+        applyDetail(data);
+        setVerifyResult(false);
         const fromCheck = checkJump.current;
         if (fromCheck) {
           checkJump.current = false;
           detailRef.current?.focus();
           detailRef.current?.scrollIntoView({ block: 'start' });
-        }
-        if (directId || resume || fromCheck) {
-          setAssigneeId(data.assignee_id ?? '');
-          setAssignPriority(
-            (poolPriorities as readonly string[]).includes(data.priority)
-              ? (data.priority as PoolPriority)
-              : 'normal',
-          );
         }
       })
       .catch((failure: unknown) => {
@@ -516,19 +580,28 @@ export function ExceptionPoolPanel({
     }
   }
 
-  function selectItem(item: Pick<PoolItem, 'id'> & Partial<PoolItem>, fromCheck = false) {
+  // 分派字段必须和下一次提交的 expected_version 同源，不能沿用旧列表或冲突前的输入。
+  function applyDetail(item: PoolItemDetail) {
+    setDetail(item);
+    setAssigneeId(item.assignee_id ?? '');
+    setAssignPriority(
+      (poolPriorities as readonly string[]).includes(item.priority)
+        ? (item.priority as PoolPriority)
+        : 'normal',
+    );
+    setAssignDue('');
+  }
+
+  function selectItem(item: Pick<PoolItem, 'id'>, fromCheck = false) {
+    continuation.current = null;
+    setDetail(null);
+    setSource(null);
+    setVerifyResult(false);
     checkJump.current = fromCheck;
     setSelectedId(item.id);
     setInvestigating(false);
     setActionError('');
     setActionNotice('');
-    setAssigneeId(item.assignee_id ?? '');
-    setAssignPriority(
-      item.priority && (poolPriorities as readonly string[]).includes(item.priority)
-        ? (item.priority as PoolPriority)
-        : 'normal',
-    );
-    setAssignDue('');
     setCommentNote('');
     setResolveCode('fixed');
     setResolveNote('');
@@ -546,7 +619,7 @@ export function ExceptionPoolPanel({
     body: Record<string, unknown>,
     success: string,
   ): Promise<boolean> {
-    if (!selectedId) return false;
+    if (!selectedId || !detail || actionBlocked) return false;
     setBusy(true);
     setActionError('');
     setActionNotice('');
@@ -556,11 +629,45 @@ export function ExceptionPoolPanel({
         session,
         { method: 'POST', body },
       );
-      setDetail(result);
+      if (currentScope.current !== actionScope) return false;
+      if (
+        !result ||
+        result.id !== selectedId ||
+        result.book_id !== book.id ||
+        result.company_id !== companyId ||
+        result.firm_id !== session.firm_id ||
+        !result.permissions ||
+        !Array.isArray(result.events) ||
+        !Array.isArray(result.sources) ||
+        !Array.isArray(result.traces) ||
+        (path === 'resolve' &&
+          (result.status !== 'resolved' ||
+            result.version !== detail.version + 1 ||
+            result.dedup_key !== detail.dedup_key ||
+            result.resolution_code !== body.resolution_code ||
+            result.resolution_note !== body.resolution_note))
+      ) {
+        throw new Error('处理回执与当前异常不符，请核实办理结果。');
+      }
+      if (path === 'resolve' && autoContinue && next) {
+        continuation.current = { target: next, query: queueScope, revision: revision + 1 };
+        // 与解除 busy 同次渲染，避免列表回读期间重新打开上一笔却被自动切走。
+        setListLoading(true);
+      }
+      applyDetail(result);
       setActionNotice(success);
       refreshList();
       return true;
     } catch (failure) {
+      if (currentScope.current !== actionScope) return false;
+      if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) {
+        setDetail(null);
+        setSource(null);
+        setDetailError(errorMessage(failure));
+        refreshList();
+        return false;
+      }
+      if (path === 'resolve') setVerifyResult(true);
       setActionError(errorMessage(failure));
       return false;
     } finally {
@@ -688,7 +795,7 @@ export function ExceptionPoolPanel({
           ...(manualDue.trim() ? { due_at: manualDue.trim() } : {}),
         },
       });
-      setDetail(result);
+      applyDetail(result);
       setSelectedId(result.id);
       setActionError('');
       setActionNotice('异常已人工登记并汇聚入池。');
@@ -1160,6 +1267,20 @@ export function ExceptionPoolPanel({
               {actionError ? (
                 <div className="dw-alert" role="alert">
                   {actionError}
+                  {verifyResult && (
+                    <button
+                      type="button"
+                      className="dw-button"
+                      disabled={busy || detailLoading}
+                      onClick={() => {
+                        setActionError('');
+                        setDetailRevision((v) => v + 1);
+                        refreshList();
+                      }}
+                    >
+                      核实当前状态
+                    </button>
+                  )}
                 </div>
               ) : null}
               {actionNotice ? (
@@ -1196,7 +1317,7 @@ export function ExceptionPoolPanel({
                   <button
                     type="button"
                     className="dw-button"
-                    disabled={busy}
+                    disabled={actionBlocked}
                     onClick={() => void claim()}
                   >
                     {detail.assignee_unavailable ? '接手异常' : '认领异常'}
@@ -1206,7 +1327,7 @@ export function ExceptionPoolPanel({
                   <button
                     type="button"
                     className="dw-button"
-                    disabled={busy}
+                    disabled={actionBlocked}
                     onClick={() => void start()}
                   >
                     开始处理
@@ -1226,7 +1347,7 @@ export function ExceptionPoolPanel({
                     <button
                       type="button"
                       className="dw-button"
-                      disabled={busy}
+                      disabled={actionBlocked}
                       onClick={() => void reopen()}
                     >
                       重新打开异常
@@ -1307,7 +1428,7 @@ export function ExceptionPoolPanel({
                   <button
                     type="button"
                     className="dw-button"
-                    disabled={busy || !canAssign}
+                    disabled={actionBlocked || !canAssign}
                     onClick={() => void assign()}
                   >
                     分派异常
@@ -1329,7 +1450,7 @@ export function ExceptionPoolPanel({
                 <button
                   type="button"
                   className="dw-button"
-                  disabled={busy}
+                  disabled={actionBlocked}
                   onClick={() => void comment()}
                 >
                   添加备注
@@ -1338,6 +1459,17 @@ export function ExceptionPoolPanel({
 
               {detail.permissions.can_resolve ? (
                 <div className="ep-actions">
+                  {next && (
+                    <label className="dw-field ep-check">
+                      <input
+                        type="checkbox"
+                        checked={autoContinue}
+                        disabled={busy || detailLoading}
+                        onChange={(event) => setAutoContinue(event.target.checked)}
+                      />
+                      解决后打开下一笔同类异常
+                    </label>
+                  )}
                   <label className="dw-field">
                     <span>解决代码</span>
                     <select
@@ -1364,7 +1496,7 @@ export function ExceptionPoolPanel({
                   <button
                     type="button"
                     className="dw-button dw-primary"
-                    disabled={busy}
+                    disabled={actionBlocked}
                     onClick={() => void resolve()}
                   >
                     解决异常

@@ -334,6 +334,7 @@ export type WriteoffException = {
   created_at: string;
   title: string;
   pool_status: string;
+  pool_version?: number;
   category: string;
   severity: string;
   source_ref: string;
@@ -366,6 +367,13 @@ export function bankImportKinds(caps?: Record<string, boolean>) {
 }
 
 export type WriteoffOverview = {
+  receivable_rollforward?: {
+    carried_cents: number;
+    added_cents: number;
+    settled_cents: number;
+    cancelled_cents: number;
+    remaining_cents: number;
+  };
   book_id: string;
   period: string;
   permissions: Record<string, boolean>;
@@ -413,6 +421,8 @@ export type WriteoffVoucherDraft = {
 };
 
 export type WriteoffProposalAllocation = {
+  overdue_days?: number | null;
+  source_contract?: string | null;
   bridge_id?: string;
   source_item_id?: string;
   item_id: string;

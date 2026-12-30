@@ -1,3 +1,4 @@
+import WriteoffCandidates from './WriteoffCandidates';
 import { PoolItemLink } from './PoolItemLink';
 import type { PoolTrace } from './pool-types';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -36,6 +37,8 @@ import {
   buildCreatePayload,
   buildVoucherSpec,
   defaultBankAccountId,
+  receiptFocus,
+  verifiedReceipt,
   encoded,
   errorMessage,
   formatTime,
@@ -205,14 +208,14 @@ export function WriteoffWorkbench({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const entryTab =
-    batch?.kind === 'bank_statement' || focusIssue?.line_id
-      ? 'statements'
-      : focusIssue?.receipt_id || !focusIssue
-        ? 'receipts'
-        : 'imports';
+  const origin = receiptFocus(focusIssue, bookId);
+  const entryTab = batch?.kind === 'bank_statement' ? 'statements' : (origin?.tab ?? 'receipts');
   const [tab, setTab] = useState<Tab>(entryTab);
   const [focus, setFocus] = useState(!!focusIssue);
+  const poolOrigin =
+    focus && origin && focusIssue?.receipt_id && focusIssue.exception_id && focusIssue.pool_version
+      ? { exception_id: focusIssue.exception_id, version: focusIssue.pool_version }
+      : undefined;
   const [order, setOrder] = useState<WriteoffOrder | null>(null);
   const [proofOpen, setProofOpen] = useState(false);
   const [orderLoading, setOrderLoading] = useState(false);
@@ -233,6 +236,11 @@ export function WriteoffWorkbench({
   const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
 
   const scope = `${session.scope_key}:${bookId}`;
+  const overviewUrl =
+    '/writeoff/overview?book_id=' +
+    encoded(bookId) +
+    (origin && focusIssue?.exception_id ? '&exception_id=' + encoded(focusIssue.exception_id) : '');
+  const [candidateReceipt, chooseReceipt] = useState<WriteoffReceipt | null>(null);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const active = useRef(true);
@@ -266,6 +274,8 @@ export function WriteoffWorkbench({
     setOrder(null);
     setTab(entryTab);
     setFocus(!!focusIssue);
+    setProofOpen(!!origin?.proof);
+    chooseReceipt(null);
     setCreateOpen(false);
     setCreateForm(null);
     setImportOpen(false);
@@ -277,7 +287,7 @@ export function WriteoffWorkbench({
     busyRef.current = false;
     lastInitialOrder.current = '';
     loadedOrderId.current = '';
-  }, [scope, entryTab, focusIssue]);
+  }, [scope, entryTab, focusIssue, origin?.proof]);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -286,7 +296,7 @@ export function WriteoffWorkbench({
       setLoading(true);
       try {
         const [value, accountValue] = await Promise.all([
-          api<WriteoffOverview>(`/writeoff/overview?book_id=${encoded(bookId)}`, session, {
+          api<WriteoffOverview>(overviewUrl, session, {
             signal,
             force: true,
           }),
@@ -303,6 +313,7 @@ export function WriteoffWorkbench({
           stamp !== epoch.current
         )
           return;
+        if (value.book_id !== bookId) throw new Error('账套已变化，请重新打开核销。');
         setOverview(value);
         setProposals([]);
         setAccounts(accountValue.accounts);
@@ -322,7 +333,7 @@ export function WriteoffWorkbench({
           setLoading(false);
       }
     },
-    [bookId, scope, session],
+    [bookId, scope, session, overviewUrl],
   );
 
   useEffect(() => {
@@ -339,14 +350,13 @@ export function WriteoffWorkbench({
   }, [busy, loading, orderLoading, suggesting, createOpen, importOpen, action, onBusyChange]);
 
   async function refreshOverview() {
-    const value = await api<WriteoffOverview>(
-      `/writeoff/overview?book_id=${encoded(bookId)}`,
-      session,
-      {
-        force: true,
-      },
-    );
-    if (active.current) {
+    const captured = scope;
+    const stamp = ++epoch.current;
+    const value = await api<WriteoffOverview>(overviewUrl, session, {
+      force: true,
+    });
+    if (active.current && captured === scopeRef.current && stamp === epoch.current) {
+      if (value.book_id !== bookId) throw new Error('账套已变化，请重新打开核销。');
       setOverview(value);
       setProposals([]);
     }
@@ -402,7 +412,7 @@ export function WriteoffWorkbench({
     }
   }
 
-  const canEdit = overview?.permissions.edit !== false;
+  const canEdit = overview?.permissions.edit === true;
   const canReview = !!overview?.permissions.review;
   const importKinds = bankImportKinds(overview?.permissions);
   const importDisabled = busy || !!overview?.period_locked || !importKinds.length;
@@ -441,17 +451,24 @@ export function WriteoffWorkbench({
   async function loadSuggestions() {
     if (suggesting || busyRef.current) return;
     if (!overview) return;
+    if (focus && (!origin || !focusIssue?.receipt_id)) {
+      setError('当前事项没有可核对的回单，请先查看导入依据。');
+      return;
+    }
     setSuggesting(true);
     setError('');
     const captured = scope;
+    const receiptId = focus && origin ? focusIssue?.receipt_id : undefined;
     try {
       const value = await api<{ proposals: WriteoffProposal[]; note: string }>(
         '/writeoff/suggestions',
         session,
-        { method: 'POST', body: { book_id: bookId } },
+        { method: 'POST', body: { book_id: bookId, receipt_id: receiptId } },
       );
       if (active.current && captured === scopeRef.current) {
-        setProposals(value.proposals);
+        setProposals(
+          receiptId ? value.proposals.filter((p) => p.receipt_id === receiptId) : value.proposals,
+        );
         setNotice(value.note || `已生成 ${value.proposals.length} 条系统匹配建议。`);
       }
     } catch (failure) {
@@ -496,6 +513,26 @@ export function WriteoffWorkbench({
 
   function beginReceipt(receipt: WriteoffReceipt) {
     openCreate(receiptCreateForm({ ...createContext, proposals: [] }, receipt));
+  }
+
+  function pickLine(receipt: WriteoffReceipt, id: string) {
+    chooseReceipt(null);
+    const line = createContext.statementLines.find(
+      (l) => l.id === id && l.book_id === bookId && l.status === 'unmatched',
+    );
+    if (
+      !line ||
+      !receipt.candidates.some((c) => c.line_id === id) ||
+      !createContext.receipts.includes(receipt)
+    ) {
+      setError('流水或回单已变化，请刷新后重新核对。');
+      return;
+    }
+    openCreate({
+      ...receiptCreateForm({ ...createContext, proposals: [] }, receipt),
+      bankLineId: id,
+      bankAccountId: defaultBankAccountId(createContext, line),
+    });
   }
 
   function beginStatement(line: WriteoffStatementLine) {
@@ -625,7 +662,7 @@ export function WriteoffWorkbench({
         session,
         {
           method: 'POST',
-          body: buildCreatePayload(createForm, createContext),
+          body: { ...buildCreatePayload(createForm, createContext), pool_origin: poolOrigin },
         },
       );
       if (!active.current || captured !== scopeRef.current) return;
@@ -845,13 +882,21 @@ export function WriteoffWorkbench({
 
   const Wrapper = embedded ? 'div' : 'main';
   const pending = batch ? pendingFile(overview, bookId, batch.id) : null;
+  const focusedReceipt =
+    focus && overview
+      ? verifiedReceipt(focusIssue, bookId, overview.receipts, overview.exceptions)
+      : null;
   const receipts =
     pending?.receipts ??
-    (overview?.receipts ?? []).filter((r) => !focus || r.id === focusIssue?.receipt_id);
+    (overview?.receipts ?? []).filter(
+      (r) => !focus || (!!origin && r.id === focusIssue?.receipt_id),
+    );
   const pairing = coverage(overview?.receipts ?? []);
   const statementLines =
     pending?.lines ??
-    (overview?.statement_lines ?? []).filter((r) => !focus || r.id === focusIssue?.line_id);
+    (overview?.statement_lines ?? []).filter(
+      (r) => !focus || (!!origin && r.id === focusIssue?.line_id),
+    );
   const orders = (overview?.orders ?? []).filter(
     (o) =>
       !batch ||
@@ -861,7 +906,9 @@ export function WriteoffWorkbench({
       ),
   );
   const exceptions = overview?.exceptions ?? [];
-  const files = (overview?.files ?? []).filter((f) => !focus || f.id === focusIssue?.file_id);
+  const files = (overview?.files ?? []).filter(
+    (f) => !focus || (!!origin && f.id === focusIssue?.file_id),
+  );
   const proposalByReceipt = new Map(proposals.map((item) => [item.receipt_id, item]));
   const createAllocated = createForm ? allocatedCents(createForm, createContext) : 0;
   const createTotal = createForm ? (parseCents(createForm.total) ?? 0) : 0;
@@ -870,6 +917,9 @@ export function WriteoffWorkbench({
     ? (banks.find((item) => item.bank === importForm.bank) ?? null)
     : null;
 
+  if (overview && focus && (!origin || (focusIssue?.receipt_id && !focusedReceipt))) {
+    return <p role="alert">该事项已变更、已处理或当前不可办理。请返回待办刷新后重新打开。</p>;
+  }
   return (
     <Wrapper
       className={'writeoff-workbench' + (embedded ? ' embedded' : '')}
@@ -955,31 +1005,99 @@ export function WriteoffWorkbench({
         <p className="writeoff-loading">尚未读取到当前账套的核销数据。</p>
       )}
 
+      {candidateReceipt &&
+        overview?.book_id === bookId &&
+        receipts.includes(candidateReceipt) &&
+        !order && (
+          <WriteoffCandidates
+            key={candidateReceipt.id}
+            receipt={candidateReceipt}
+            onClose={() => chooseReceipt(null)}
+            onSelect={
+              canEdit && !busy && !loading && !periodLocked
+                ? (id) => pickLine(candidateReceipt, id)
+                : undefined
+            }
+            onCheck={
+              canEdit && !busy && !periodLocked
+                ? () => {
+                    chooseReceipt(null);
+                    openInvestigation(
+                      'bank_unmatched',
+                      candidateReceipt.id,
+                      '银行回单 ' + candidateReceipt.receipt_no,
+                      'receipts',
+                    );
+                  }
+                : undefined
+            }
+          />
+        )}
       {overview && !order && (
         <>
-          {!batch && overview.book_id === bookId && canEdit && (
-            <details open={proofOpen} onToggle={(e) => setProofOpen(e.currentTarget.open)}>
-              <summary>代付核实与补证</summary>
-              {proofOpen && (
-                <Suspense fallback={<p>正在读取代付资料…</p>}>
-                  <ProxyChecks
-                    key={scope}
-                    session={session}
-                    overview={overview}
-                    run={run}
-                    busy={busy}
-                    prepare={(receipt, item) =>
-                      openCreate({
-                        ...receiptCreateForm(createContext, receipt),
-                        counterpartyId: item.counterparty_id,
-                        counterpartyName: item.counterparty_name,
-                        allocations: [{ itemId: item.id, amount: receipt.amount }],
-                        reason: '出纳核实代付款 · ' + receipt.receipt_no,
-                      })
-                    }
-                  />
-                </Suspense>
+          {focusedReceipt && (
+            <div className="wo-roll">
+              <strong>
+                {focusedReceipt.receipt_no} · {focusedReceipt.counterparty_name} ·{' '}
+                {focusedReceipt.amount} 元
+              </strong>
+              {origin?.proof ? (
+                <p>疑似代付。先核实合同人和付款人，再由出纳核实原件。仅凭金额一致不能核销。</p>
+              ) : (
+                <button
+                  type="button"
+                  className="button secondary small"
+                  disabled={busy || loading}
+                  onClick={() => chooseReceipt(focusedReceipt)}
+                >
+                  核对候选流水
+                </button>
               )}
+            </div>
+          )}
+          {!batch &&
+            overview.book_id === bookId &&
+            (canEdit || canReview) &&
+            (!focus || !!origin?.proof) && (
+              <details open={proofOpen} onToggle={(e) => setProofOpen(e.currentTarget.open)}>
+                <summary>代付核实与补证</summary>
+                {proofOpen && (
+                  <Suspense fallback={<p>正在读取代付资料…</p>}>
+                    <ProxyChecks
+                      key={scope + (focus ? (origin?.proof ?? '') : '')}
+                      focusReceipt={focus ? origin?.proof : undefined}
+                      poolOrigin={poolOrigin}
+                      session={session}
+                      overview={overview}
+                      run={run}
+                      busy={busy}
+                      prepare={(receipt, item) => {
+                        setOpenItemSearch((current) => ({ ...current, pinned: [item] }));
+                        openCreate({
+                          ...receiptCreateForm(createContext, receipt),
+                          counterpartyId: item.counterparty_id,
+                          counterpartyName: item.counterparty_name,
+                          allocations: [{ itemId: item.id, amount: receipt.amount }],
+                          reason: '出纳核实代付款 · ' + receipt.receipt_no,
+                        });
+                      }}
+                    />
+                  </Suspense>
+                )}
+              </details>
+            )}
+          {!focus && !batch && overview.receivable_rollforward && (
+            <details className="wo-roll">
+              <summary>
+                本期应收未核销 {yuan(overview.receivable_rollforward.remaining_cents)} 元 · 查看变动
+              </summary>
+              <p>
+                期初带入 {yuan(overview.receivable_rollforward.carried_cents)} 元 · 本期新增{' '}
+                {yuan(overview.receivable_rollforward.added_cents)} 元 · 已核销{' '}
+                {yuan(overview.receivable_rollforward.settled_cents)} 元 · 原单冲销{' '}
+                {yuan(overview.receivable_rollforward.cancelled_cents)} 元
+              </p>
+              <p>按本账套应收记录计算。回单到账或接受建议后，确认核销前余额不变。</p>
             </details>
           )}
           <section className="writeoff-scope" aria-label="当前范围与权限">
@@ -1203,6 +1321,16 @@ export function WriteoffWorkbench({
                             <td>{RECEIPT_STATE_LABELS[receipt.state] ?? receipt.state}</td>
                             <td>
                               <div className="writeoff-row-actions">
+                                {available && !focusedReceipt && (
+                                  <button
+                                    type="button"
+                                    className="button secondary small"
+                                    disabled={busy || loading}
+                                    onClick={() => chooseReceipt(receipt)}
+                                  >
+                                    核对候选流水
+                                  </button>
+                                )}
                                 {available && proposal && proposalAction(proposal)}
                                 {available && (
                                   <button
@@ -1317,6 +1445,10 @@ export function WriteoffWorkbench({
                                         allocation.item_kind}{' '}
                                       · 归属 {allocation.original_date.slice(0, 7)} · 到期{' '}
                                       {allocation.due_date}
+                                      {allocation.source_contract &&
+                                        ' · 合同 ' + allocation.source_contract}
+                                      {!!allocation.overdue_days &&
+                                        ' · 到账时逾期 ' + allocation.overdue_days + ' 天'}
                                       {allocation.bridge_id && allocation.source_item_id && (
                                         <details>
                                           <summary>查看锁期结转依据</summary>

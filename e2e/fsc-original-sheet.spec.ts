@@ -52,12 +52,58 @@ for (const width of [1366, 390]) {
     expect(await panel.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(
       1,
     );
-    await panel.getByRole('button', { name: '登记核对草稿' }).click();
-    await expect(panel.getByText(/已登记|已登记过/).first()).toBeVisible();
+    // Hold the real write until the pending state is observable. The history
+    // button also says “已登记” and must never be taken for a save receipt.
+    const endpoint = '/api/fsc/books/' + book + '/original-sheet';
+    let resume!: () => void;
+    const held = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    await page.route(
+      '**' + endpoint,
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const saved = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === endpoint && response.request().method() === 'POST',
+    );
+    try {
+      await panel.getByRole('button', { name: '登记核对草稿' }).click();
+      await expect(panel.getByRole('status').filter({ hasText: '正在登记草稿' })).toBeVisible();
+      await expect(panel.getByText(/已登记|已登记过/)).toHaveCount(0);
+      await expect(panel.getByRole('button', { name: '登记核对草稿' })).toBeDisabled();
+    } finally {
+      resume();
+    }
+    const response = await saved;
+    expect(response.ok()).toBeTruthy();
+    const receipt = await response.json();
+    expect(receipt).toMatchObject({
+      book_id: book,
+      period: '2026-10',
+      total_cents: 1803,
+      detail_count: 2,
+      registration: { replayed: false, status: 'draft' },
+    });
+    await expect(panel.getByRole('status').filter({ hasText: '已登记核对草稿' })).toBeVisible();
     await page.reload();
     await center.getByRole('button', { name: '原表核对', exact: true }).click();
     await panel.getByLabel('表格类型').selectOption('taxi');
+    const opened = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === endpoint && response.request().method() === 'GET',
+    );
     await panel.getByRole('button', { name: '查看本月已登记原表' }).click();
+    expect(await (await opened).json()).toMatchObject({
+      book_id: book,
+      period: '2026-10',
+      total_cents: 1803,
+      registration: { id: receipt.registration.id },
+    });
     await expect(panel.getByText('川A12345')).toBeVisible();
     await expect(panel.getByRole('button', { name: '确认原表核对结果' })).toHaveCount(0);
     await expect(panel.getByText(/请另一位有复核权限的会计确认/)).toBeVisible();

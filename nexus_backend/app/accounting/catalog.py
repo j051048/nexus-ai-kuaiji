@@ -593,7 +593,14 @@ class CatalogService:
         conn.executemany(
             "INSERT INTO draft_line_auxiliaries(draft_id,book_id,ordinal,values_json) VALUES(?,?,?,?)",
             [
-                (draft_id, book_id, row["ordinal"], json.dumps(values, ensure_ascii=False))
+                # Use the same canonical key order as PostingService. SQLite
+                # checks the frozen JSON including member order at posting.
+                (
+                    draft_id,
+                    book_id,
+                    row["ordinal"],
+                    json.dumps(values, ensure_ascii=False, sort_keys=True),
+                )
                 for row, values in zip(lines, auxiliaries)
                 if values
             ],

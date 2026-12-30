@@ -45,10 +45,11 @@ def build_writeoff_router(actor_dependency):
     @router.get("/overview")
     def overview(
         book_id: str,
+        exception_id: str | None = None,
         current=Depends(actor_dependency),
         writeoff=Depends(service),
     ):
-        return writeoff.overview(current, book_id)
+        return writeoff.overview(current, book_id, exception_id=exception_id)
 
     @router.get("/open-items")
     def open_items(

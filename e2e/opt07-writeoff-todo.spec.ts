@@ -137,6 +137,18 @@ for (const [device, viewport] of [
       }),
       200,
     );
+    await page.goto(
+      `/workspace/writeoff?book=${f.book.id}&company=${f.company.id}&period=${f.book.period}`,
+    );
+    const origin = page.locator(
+      `[data-investigation-row="receipt:${receipt.created.receipts[0]}"]`,
+    );
+    await origin.getByRole('button', { name: '核对候选流水' }).click();
+    const match = page.getByRole('dialog', { name: '核对候选流水' });
+    await expect(match).toContainText(serialNo);
+    await expect(match).toContainText('合同号一致');
+    await expect(match.getByRole('button', { name: '均不匹配' })).toBeVisible();
+    await match.getByRole('button', { name: '关闭弹窗' }).click();
     const created = await checked(
       await request.post('/api/writeoff/orders', {
         headers: f.headers,

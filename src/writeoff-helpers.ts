@@ -1,7 +1,9 @@
+import type { PoolTrace } from './pool-types';
 import type {
   WriteoffBankAccount,
   WriteoffBankMeta,
   WriteoffDirection,
+  WriteoffException,
   WriteoffOpenItem,
   WriteoffOrder,
   WriteoffOrderEvent,
@@ -618,3 +620,61 @@ export const sampleCsv = (
     format.headers.map((header) => escape(SAMPLE_VALUES[header] ?? '')).join(','),
   ].join('\n');
 };
+
+export function receiptFocus(issue: PoolTrace | undefined, bookId: string) {
+  if (
+    !issue?.available ||
+    issue.book_id !== bookId ||
+    issue.trace_type !== 'writeoff' ||
+    !issue.exception_id ||
+    !issue.file_id
+  )
+    return null;
+  if (issue.receipt_id)
+    return {
+      tab: 'receipts' as const,
+      proof: issue.issue_kind === 'proxy_review' ? issue.receipt_id : undefined,
+    };
+  return { tab: issue.line_id ? ('statements' as const) : ('imports' as const), proof: undefined };
+}
+
+export function matchedLines(receipt: WriteoffReceipt, all: boolean) {
+  const lines = receipt.candidates;
+  if (
+    lines.length !== receipt.candidate_count ||
+    lines.some((line) => !line.line_id) ||
+    new Set(lines.map((line) => line.line_id)).size !== lines.length
+  )
+    return null;
+  return all ? lines : lines.slice(0, 3);
+}
+
+export function verifiedReceipt(
+  trace: PoolTrace | undefined,
+  bookId: string,
+  receipts: WriteoffReceipt[],
+  issues: Pick<
+    WriteoffException,
+    'id' | 'book_id' | 'kind' | 'source_id' | 'detail' | 'pool_status' | 'pool_version'
+  >[],
+) {
+  if (!trace?.receipt_id || !receiptFocus(trace, bookId) || !trace.pool_version) return null;
+  const issue = issues.find((x) => x.id === trace.exception_id && x.book_id === bookId);
+  if (
+    !issue ||
+    issue.source_id !== trace.file_id ||
+    issue.kind !== trace.issue_kind ||
+    issue.detail.receipt_id !== trace.receipt_id ||
+    issue.pool_version !== trace.pool_version ||
+    !['open', 'acknowledged', 'in_progress'].includes(issue.pool_status)
+  )
+    return null;
+  return (
+    receipts.find(
+      (r) =>
+        r.id === trace.receipt_id &&
+        r.book_id === bookId &&
+        (r.state === 'unmatched' || r.state === 'ambiguous'),
+    ) ?? null
+  );
+}

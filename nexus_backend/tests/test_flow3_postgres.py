@@ -5,6 +5,10 @@ from app.accounting.database import Database
 from test_flow3_bridge import run_bridge
 
 
+def test_r30a_rejects_different_carried_contract(pg_migrated):
+    run_bridge(Database(APP_URL), "2026-12", "2027-01", wrong_contract=True)
+
+
 def test_locked_carry_and_reviewed_posting(pg_migrated):
     run_bridge(Database(APP_URL), "2026-12", "2027-01")
 
@@ -115,3 +119,7 @@ def test_two_operators_only_one_pending_income(pg_migrated):
     with ThreadPoolExecutor(2) as pool:
         rows = list(pool.map(prepare, [c.manager, c.maker]))
     assert rows[0]["id"] == rows[1]["id"] and rows[0]["status"] == "draft"
+
+
+def test_r30a_partial_collection_across_year_pg(pg_migrated):
+    run_bridge(Database(APP_URL), "2026-12", "2027-01", partial=True)

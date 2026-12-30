@@ -185,6 +185,8 @@ export type PoolTrace = {
   batch_id?: string;
   batch_version?: number;
   receipt_id?: string;
+  issue_kind?: string;
+  pool_version?: number;
   item_key?: string;
   result_label?: string;
   import_id?: string;
@@ -648,7 +650,12 @@ export function poolSourceAction(trace: PoolTrace, bookId: string) {
     case 'connector_record':
       return trace.record_id && trace.import_id ? { text: '查看导入原行', owner } : null;
     case 'writeoff':
-      return trace.file_id && trace.exception_id ? { text: '核对银行记录', owner: '出纳' } : null;
+      if (!trace.file_id || !trace.exception_id || trace.book_id !== bookId) return null;
+      if (trace.receipt_id && trace.issue_kind === 'proxy_review')
+        return { text: '查看代付依据', owner: '出纳' };
+      if (trace.receipt_id && trace.issue_kind === 'ambiguous_receipt')
+        return { text: '核对候选流水', owner: '出纳' };
+      return { text: '核对银行记录', owner: '出纳' };
     case 'automation':
       return trace.suggestion_id
         ? { text: '核对建议依据', owner: trace.task_type === 'bank_match' ? '出纳' : '核算会计' }

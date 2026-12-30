@@ -47,9 +47,11 @@ def source_locator(conn, source, book_id):
             "state": error["state"],
         }
     issue = conn.execute(
-        "SELECT x.id, x.book_id, x.detail_json, f.id file_id, f.filename "
+        "SELECT x.id, x.book_id, x.kind, p.version AS pool_version, x.detail_json, f.id file_id, f.filename "
         "FROM writeoff_exceptions x JOIN writeoff_bank_files f ON f.id=x.source_id "
         "AND f.book_id=x.book_id AND f.company_id=x.company_id AND f.firm_id=x.firm_id "
+        "JOIN exception_pool_items p ON p.id=x.pool_item_id AND p.book_id=x.book_id "
+        "AND p.firm_id=x.firm_id AND p.company_id=x.company_id "
         "WHERE x.firm_id=? AND x.company_id=? AND x.pool_item_id=? "
         "AND (x.source_id=? OR x.id=?)",
         (*scope, source_id),
@@ -62,6 +64,8 @@ def source_locator(conn, source, book_id):
             "available": True,
             "book_id": book_id,
             "exception_id": issue["id"],
+            "issue_kind": issue["kind"],
+            "pool_version": issue["pool_version"],
             "file_id": issue["file_id"],
             "filename": issue["filename"],
             # Dedicated bank importers number data rows starting from 1 (excluding header).

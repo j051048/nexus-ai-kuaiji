@@ -288,10 +288,14 @@ def test_book_analytics_mom_counterparties_accounts_unmatched_and_quick_links(bu
             (10, "上月工资", "全员薪酬户", "200000.00", "expense"),
         ],
     )
-    cur_book = business.ledger.create_book(
-        business.manager,
-        BookCreate(name="宁波澄光2026年12月账套", period="2026-12", company_id=business.company["id"]),
+    from app.ledgers.models import PeriodCreate
+
+    following = business.ledger.ledgers.create_period(
+        business.manager, prev_book["id"],
+        PeriodCreate(name="宁波澄光2026年12月账套", period="2026-12",
+                     source_book_id=prev_book["id"], idempotency_key="financial-analysis-month"),
     )
+    cur_book = business.ledger.get_book(business.manager, following["book_id"])["book"]
     drafts = _seed_book(
         business,
         cur_book["id"],
@@ -452,3 +456,59 @@ def test_followup_group_ranking_and_named_company_focus_with_isolation(business)
     assert business.other["id"] not in acc_pack
     assert "420000.00" not in acc_pack
     assert all(row["key"] != "focused_company" for row in acc_pack_obj["facts"])
+
+
+@pytest.mark.parametrize("scenario", ["other_ledger", "missing_month", "empty", "zero_base", "revoked"])
+def test_r28a_monthly_comparison_requires_same_continuous_ledger(business, scenario):
+    _check_monthly_comparison(business, scenario)
+
+
+def _check_monthly_comparison(business, scenario, worker_db=None):
+    from app.ledgers.models import PeriodCreate
+
+    old_period = "2026-11" if scenario == "missing_month" else "2026-12"
+
+    def create(period):
+        return business.ledger.create_book(
+            business.manager, BookCreate(name="对照账" + period, period=period, company_id=business.company["id"])
+        )["id"]
+
+    prev = create(old_period)
+    if scenario != "empty":
+        direction = "expense" if scenario == "zero_base" else "income"
+        _seed_book(business, prev, old_period, [(1, "上期款项", "甲单位", "18.00", direction)])
+    cur = create("2027-01") if scenario == "other_ledger" else business.ledger.ledgers.create_period(
+        business.manager, prev, PeriodCreate(
+            name="新年核对", source_book_id=prev, period="2027-01", idempotency_key="r28a-next-period"
+        ),
+    )["book_id"]
+    _seed_book(business, cur, "2027-01", [(2, "当期收款", "甲单位", "20.00", "income")])
+    actor = business.manager
+    if scenario == "revoked":
+        actor = business.actors["accountant"]
+        business.directory.grant_book_member(business.manager, cur, actor.user_id, BookMemberGrant(role="reviewer"))
+        business.directory.grant_book_member(business.manager, prev, actor.user_id, BookMemberGrant(role="reviewer"))
+        business.directory.revoke_book_member(business.manager, prev, actor.user_id)
+    c = runtime(business, actor)
+    configure(c, reply([], fact_status="verified", answer="请核对收支口径"))
+    if worker_db is not None:
+        from app.accounting.service import AccountingService
+        from app.assistant.service import AssistantService
+        from app.assistant.worker import AssistantWorker
+        from app.business.service import BusinessService
+
+        worker_service = AssistantService(
+            worker_db, AccountingService(worker_db), BusinessService(worker_db), provider=c.provider
+        )
+        c.worker = AssistantWorker(worker_service, c.provider, c.meter)
+    run(c, thread(c, book_ids=[cur]), "分析本月收支和上期环比")
+    pack = transmitted_pack(c)
+    fact = next(r["value"] for r in pack["facts"] if r["key"] == "book:" + cur)
+    if scenario == "zero_base":
+        assert fact["previous_period"]["period"] == "2026-12"
+        assert fact["previous_period"]["income_change"] == "20.00"
+        assert fact["previous_period"]["income_change_pct"] is None
+    else:
+        assert fact["previous_period"] is None
+        assert "不可比" in fact["comparison_note"]
+        assert prev not in json.dumps(pack)

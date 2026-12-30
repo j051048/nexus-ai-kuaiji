@@ -23,7 +23,23 @@ test('事务所负责人按需查看完整税号并写审计', async ({ page, re
 
   await page.goto('/admin/companies');
   await page.getByPlaceholder('搜索企业名称或税号').fill(name);
-  const card = page.locator('.admin-company-card').filter({ hasText: name }).first();
+  // A company on the first unfiltered page must not make a missing search pass.
+  const search = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/admin/companies' && url.searchParams.get('search') === name;
+  });
+  await page
+    .getByRole('search', { name: '筛选企业' })
+    .getByRole('button', { name: '查询' })
+    .click();
+  const result = await search;
+  expect(result.status()).toBe(200);
+  expect((await result.json()).companies).toEqual([
+    expect.objectContaining({ id: company.id, tax_id: masked.tax_id }),
+  ]);
+  await expect(page.locator('.admin-table-query')).toHaveText(`搜索“${name}”`);
+  const card = page.locator('.admin-company-card').filter({ hasText: name });
+  await expect(card).toHaveCount(1);
   await expect(card).toBeVisible();
   await card.click();
   await expect(page.locator('.admin-tax-value')).toHaveText(masked.tax_id);
@@ -36,4 +52,13 @@ test('事务所负责人按需查看完整税号并写审计', async ({ page, re
   await page.getByRole('button', { name: '隐藏完整税号' }).click();
   await expect(page.locator('.admin-tax-value')).toHaveText(masked.tax_id);
   await page.screenshot({ path: 'tmp_test/opt10-admin-sensitive-1280.png', fullPage: true });
+
+  await page.getByRole('tab', { name: '操作记录' }).click();
+  await page.getByLabel('筛选操作类型').selectOption('security.sensitive.reveal');
+  await page.getByRole('button', { name: '查询', exact: true }).click();
+  const event = page.locator('.admin-audit-event');
+  await expect(event).toHaveCount(1);
+  await event.locator('summary').click();
+  await expect(event).toContainText('查看完整税号');
+  await expect(event).not.toContainText(fullTaxId);
 });

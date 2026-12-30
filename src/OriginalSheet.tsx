@@ -88,7 +88,12 @@ type Result = {
   can_prepare?: boolean;
   can_review?: boolean;
   has_original?: boolean;
-  accounts?: { code: string; name: string; side?: 'debit' | 'credit' }[];
+  accounts?: {
+    code: string;
+    name: string;
+    side?: 'debit' | 'credit';
+    auxiliary_sources?: Record<string, string[]>;
+  }[];
   can_post?: boolean;
   can_correct?: boolean;
   batches?: {
@@ -102,6 +107,7 @@ type Result = {
   needs_opening?: boolean;
   vouchers?: {
     draft_id: string;
+    can_recheck_aux?: boolean;
     status: string;
     group_index: number;
     version: number;
@@ -115,13 +121,43 @@ type Result = {
   reopened?: boolean;
 };
 
+type Side = 'debit' | 'credit';
+const auxNames: Record<string, string> = {
+  department: '部门',
+  project: '项目',
+  counterparty: '往来单位',
+  employee: '员工',
+};
+const sideNames = { debit: '借方', credit: '贷方' };
+const sides: Side[] = ['debit', 'credit'];
+type Archive = { id: string; field: string; raw: string; name: string; code?: string };
+type AuxCheck = {
+  draft_id: string;
+  envelope_id: string;
+  book_id: string;
+  version: number;
+  confirmed?: boolean;
+  fingerprint?: string;
+  changes: {
+    side: Side;
+    kind: string;
+    previous: Archive & { version?: number; account_version: number };
+    current: Archive & { version?: number; account_version: number };
+  }[];
+};
 type Plan = {
   book_id: string;
   envelope_id: string;
   state: string;
   fingerprint: string;
   total_cents: number;
-  items: { date: string; description: string; total_cents: number }[];
+  items: {
+    date: string;
+    description: string;
+    total_cents: number;
+    debit_aux: Record<string, Archive>;
+    credit_aux: Record<string, Archive>;
+  }[];
 };
 
 export default function OriginalSheet({
@@ -181,7 +217,7 @@ export default function OriginalSheet({
       original === 'history'
         ? '正在读取已登记明细…'
         : confirm
-          ? '正在登记草稿…'
+          ? '正在登记草稿，请等待登记结果，暂勿刷新…'
           : '正在核对明细与合计…',
     );
     const path = '/fsc/books/' + encodeURIComponent(book.id) + '/original-sheet';
@@ -227,7 +263,7 @@ export default function OriginalSheet({
     } catch (e) {
       if (!c.signal.aborted) {
         reset();
-        fail(errorMessage(e));
+        fail(errorMessage(e) + (confirm ? ' 请先查看本月已登记原表，核实本批结果后再操作。' : ''));
       }
     } finally {
       if (!c.signal.aborted) {
@@ -258,7 +294,7 @@ export default function OriginalSheet({
         )}
         {!queryOpen && recipe && !recipe.startsWith('hospital') && (
           <button className="rw-btn" disabled={!!busy} onClick={() => void run('history')}>
-            查看本月已登记原表
+            {busy && !result?.registration ? '本月登记记录' : '查看本月已登记原表'}
           </button>
         )}
       </header>
@@ -687,6 +723,23 @@ function SheetHandover({
     encodeURIComponent(receipt.id);
   const [debit, setDebit] = useState('');
   const [credit, setCredit] = useState('');
+  const [sources, selectSources] = useState<Record<Side, Record<string, string>>>({
+    debit: {},
+    credit: {},
+  });
+  const required = (side: Side) =>
+    Object.entries(
+      r.accounts?.find((a) => a.code === (side === 'debit' ? debit : credit))?.auxiliary_sources ??
+        {},
+    );
+  const incomplete = sides.some((side) =>
+    required(side).some(([kind, fields]) => !fields.includes(sources[side][kind])),
+  );
+  function changeSources(side: Side, next: Record<string, string>) {
+    selectSources((old) => ({ ...old, [side]: next }));
+    setPlan(undefined);
+    check(false);
+  }
   const [plan, setPlan] = useState<Plan>();
   const [checked, check] = useState(false);
   const [problem, setProblem] = useState('');
@@ -694,6 +747,10 @@ function SheetHandover({
   const controller = useRef<AbortController>();
   useEffect(() => () => controller.current?.abort(), []);
   const rows = r.vouchers ?? [];
+  const [selectedDraft, selectDraft] = useState('');
+  const [auxCheck, setAuxCheck] = useState<AuxCheck>();
+  const eligible = rows.filter((v) => v.can_recheck_aux);
+  const target = eligible.find((v) => v.draft_id === selectedDraft) ?? eligible[0];
   const waiting = rows.filter((d) => d.status === 'draft').length;
   const frozen = rows.filter((d) => d.status === 'exported').length;
   const pending = postingCandidates(rows);
@@ -707,7 +764,9 @@ function SheetHandover({
     review_period: r.period,
     review_template: 'original_sheet',
   });
-  async function act(task: 'file' | 'confirm' | 'preview' | 'make' | 'post') {
+  async function act(
+    task: 'file' | 'confirm' | 'preview' | 'make' | 'post' | 'inspect' | 'recheck',
+  ) {
     if (controller.current) return;
     const c = new AbortController();
     controller.current = c;
@@ -720,6 +779,8 @@ function SheetHandover({
         preview: '正在生成预览…',
         make: '正在生成凭证草稿…',
         post: '正在记账…',
+        inspect: '正在核对辅助档案…',
+        recheck: '正在更新核对依据…',
       }[task],
     );
     let refresh = false;
@@ -732,6 +793,37 @@ function SheetHandover({
         a.download = receipt.filename;
         a.click();
         window.setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      } else if (task === 'inspect' || task === 'recheck') {
+        if (
+          !target ||
+          (task === 'recheck' && (!auxCheck?.fingerprint || auxCheck.draft_id !== target.draft_id))
+        )
+          return;
+        const reply = await api<AuxCheck>(
+          base + '/drafts/' + encodeURIComponent(target.draft_id) + '/recheck-aux',
+          session,
+          {
+            method: 'POST',
+            signal,
+            body: { confirm_fingerprint: task === 'recheck' ? auxCheck?.fingerprint : '' },
+          },
+        );
+        if (
+          reply.book_id !== r.book_id ||
+          reply.envelope_id !== receipt.id ||
+          reply.draft_id !== target.draft_id ||
+          (task === 'inspect'
+            ? reply.version !== target.version ||
+              !!reply.confirmed ||
+              (reply.changes.length && !reply.fingerprint)
+            : !reply.confirmed ||
+              reply.fingerprint !== auxCheck?.fingerprint ||
+              reply.version < target.version)
+        )
+          throw new Error('档案核对结果与当前凭证不符，请刷新后核实');
+        setAuxCheck(task === 'inspect' ? reply : undefined);
+        check(false);
+        refresh = task === 'recheck';
       } else if (task === 'post') {
         if (!checked || !r.can_post || !pending.length) return;
         for (const [index, v] of pending.entries()) {
@@ -781,7 +873,12 @@ function SheetHandover({
           method: 'POST',
           signal,
           body: {
-            accounts: { debit, credit },
+            accounts: {
+              debit,
+              credit,
+              debit_sources: sources.debit,
+              credit_sources: sources.credit,
+            },
             confirm_fingerprint: task === 'make' ? plan?.fingerprint : '',
           },
         });
@@ -806,6 +903,25 @@ function SheetHandover({
             )
           )
             throw new Error('凭证预览与分组金额不符');
+          for (const [index, item] of result.items.entries()) {
+            for (const side of sides) {
+              const entries = item[side === 'debit' ? 'debit_aux' : 'credit_aux'] ?? {};
+              if (
+                Object.keys(entries).length !== required(side).length ||
+                required(side).some(([kind]) => {
+                  const entry = entries[kind];
+                  const column = sources[side][kind];
+                  return (
+                    !entry?.id ||
+                    !entry.name ||
+                    entry.field !== column ||
+                    entry.raw !== r.groups[index].keys[r.dimensions.indexOf(column)]
+                  );
+                })
+              )
+                throw new Error('辅助档案与原表分组不符，请重新核对');
+            }
+          }
           setPlan(result);
           check(false);
         } else {
@@ -823,11 +939,12 @@ function SheetHandover({
           errorMessage(e) +
             (task === 'post'
               ? ' 已停止后续记账。请先刷新办理进度，核实已记账凭证后续办。'
-              : task === 'make' || task === 'confirm'
+              : task === 'make' || task === 'confirm' || task === 'recheck'
                 ? ' 请先刷新核实结果。'
                 : ''),
         );
         setPlan(undefined);
+        setAuxCheck(undefined);
         check(false);
       }
     } finally {
@@ -855,8 +972,7 @@ function SheetHandover({
         disabled={busy}
         onChange={(event) => {
           set(event.target.value);
-          setPlan(undefined);
-          check(false);
+          changeSources(side, {});
         }}
       >
         <option value="">请选择科目</option>
@@ -923,6 +1039,54 @@ function SheetHandover({
             内部已记账 {posted.length} 张 · 审核后待记账 {pending.length} 张。冻结用于交接，T+
             入账以回执为准。
           </p>
+          {target && (
+            <div className="os-plan">
+              {eligible.length > 1 && (
+                <label>
+                  凭证分组
+                  <select
+                    disabled={busy}
+                    value={target.draft_id}
+                    onChange={(e) => {
+                      selectDraft(e.target.value);
+                      setAuxCheck(undefined);
+                    }}
+                  >
+                    {eligible.map((v) => (
+                      <option key={v.draft_id} value={v.draft_id}>
+                        第 {v.group_index + 1} 组 · {r.groups[v.group_index]?.keys.join(' / ')} ·{' '}
+                        {yuan(v.amount_cents)} 元
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <button disabled={busy} onClick={() => void act('inspect')}>
+                核对第 {target.group_index + 1} 组辅助档案
+              </button>
+              {auxCheck &&
+                auxCheck.draft_id === target.draft_id &&
+                (auxCheck.changes.length === 0 ? (
+                  <p role="status">辅助档案与当前依据一致</p>
+                ) : (
+                  <>
+                    {auxCheck.changes.map(({ kind, side, previous, current }) => (
+                      <p key={side + kind}>
+                        {sideNames[side]}
+                        {auxNames[kind]} · {current.field} {current.raw} · {previous.name} →{' '}
+                        {current.name}（档案版本 {previous.version ?? '—'} →{' '}
+                        {current.version ?? '—'}，科目版本 {previous.account_version} →{' '}
+                        {current.account_version}）
+                      </p>
+                    ))}
+                    <p>只更新核对依据，保留原档案编号、金额和科目。请交另一位会计复核。</p>
+                    <button disabled={busy} onClick={() => void act('recheck')}>
+                      确认档案变更，交独立复核
+                    </button>
+                  </>
+                ))}
+            </div>
+          )}
           {posted.length > 0 && (
             <details>
               <summary>已记账凭证号</summary>
@@ -989,7 +1153,7 @@ function SheetHandover({
             {scheduled(r.recipe)
               ? '每组只按本期确认额生成一张月末草稿。借记预收账款或合同负债，传媒可借记应收账款。贷记业务收入。'
               : '每组生成一张草稿，凭证日期取该组最后业务日。'}
-            仅适用同一借贷科目、无需拆税和辅助核算的业务。
+            仅适用同一借贷科目且无需拆税的业务。使用辅助核算时，请核对每组对应的档案。
           </p>
           {scheduled(r.recipe) && (!choices('debit').length || !choices('credit').length) && (
             <p role="alert">
@@ -1000,9 +1164,38 @@ function SheetHandover({
           <div className="os-pick">
             {picker('debit', '借方科目', debit, setDebit)}
             {picker('credit', '贷方科目', credit, setCredit)}
+            {sides.flatMap((side) =>
+              required(side).map(([kind, fields]) => {
+                const name = sideNames[side] + (auxNames[kind] ?? kind);
+                return fields.length ? (
+                  <label key={name}>
+                    {name}来源
+                    <select
+                      aria-label={name + '来源'}
+                      disabled={busy}
+                      value={sources[side][kind] ?? ''}
+                      onChange={(event) =>
+                        changeSources(side, { ...sources[side], [kind]: event.target.value })
+                      }
+                    >
+                      <option value="">选择原表列</option>
+                      {fields.map((field) => (
+                        <option key={field} value={field}>
+                          {field}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <p key={name} role="alert">
+                    原表缺少{name}对应列，请分开制单。
+                  </p>
+                );
+              }),
+            )}
             <button
               className="rw-btn"
-              disabled={busy || !debit || !credit || debit === credit}
+              disabled={busy || !debit || !credit || debit === credit || incomplete}
               onClick={() => void act('preview')}
             >
               预览汇总凭证
@@ -1019,6 +1212,17 @@ function SheetHandover({
                   <li key={i}>
                     <span>
                       {g.date} · {g.description}
+                      {sides.flatMap((side) =>
+                        Object.entries(g[side === 'debit' ? 'debit_aux' : 'credit_aux'] ?? {}).map(
+                          ([kind, archive]) => (
+                            <span key={side + kind}>
+                              <br />
+                              {sideNames[side]}
+                              {auxNames[kind]} · {archive.code} {archive.name}
+                            </span>
+                          ),
+                        ),
+                      )}
                     </span>
                     <b>{yuan(g.total_cents)}</b>
                   </li>

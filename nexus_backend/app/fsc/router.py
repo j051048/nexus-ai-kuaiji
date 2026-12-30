@@ -16,7 +16,7 @@ from .evidence import EvidenceEvaluate, EvidencePolicyWrite, EvidenceRequest, Po
 from .imports import ImportConfirm, ImportEnvelopeWrite
 from .industry import IndustryDraftWrite
 from .profiles import ProfileConfirm, ProfileWrite
-from .sheet_vouchers import SheetCommand, SheetVouchers
+from .sheet_vouchers import AuxiliaryRecheck, SheetCommand, SheetVouchers
 
 
 def build_fsc_router(actor_dependency):
@@ -234,6 +234,19 @@ def build_fsc_router(actor_dependency):
     ):
         return summaries(request).prepare(
             actor, book_id, envelope_id, payload.accounts, payload.confirm_fingerprint
+        )
+
+    @router.post("/books/{book_id}/original-sheet/{envelope_id}/drafts/{draft_id}/recheck-aux")
+    def recheck_auxiliary(
+        request: Request,
+        book_id: str,
+        envelope_id: str,
+        draft_id: str,
+        payload: AuxiliaryRecheck,
+        actor=Depends(actor_dependency),
+    ):
+        return summaries(request).recheck_aux(
+            actor, book_id, envelope_id, draft_id, payload.confirm_fingerprint
         )
 
     @router.post("/books/{book_id}/imports")

@@ -23,6 +23,10 @@ def verified_bank_account(case, sub, ledger_account_id, opening, closing, rows):
         ),
     )
     sub.storage = AttachmentStore(Path(case.db.path).parent / ("bank-originals-" + uuid4().hex))
+    return verify_statement(case, sub, bank, opening, closing, rows, admin(case))
+
+
+def verify_statement(case, sub, bank, opening, closing, rows, reviewer):
     wizard = ImportWizardService(case.db, sub.storage)
     text = "日期,摘要,金额,方向,编号\n"
     for number, (date, amount) in enumerate(rows):
@@ -57,7 +61,7 @@ def verified_bank_account(case, sub, ledger_account_id, opening, closing, rows):
         ),
     )
     sub.review_bank_coverage(
-        admin(case),
+        reviewer,
         row["id"],
         BankCoverageReview(
             expected_version=1, decision="verified", reason="独立核对真实原件及期初期末"

@@ -13,6 +13,7 @@ PostingService / ManualReviewService，核销复用 SubledgerService。
 
 from __future__ import annotations
 
+from datetime import date
 import hashlib
 import json
 from uuid import uuid4
@@ -781,6 +782,28 @@ class WriteoffService:
         return conn.execute(query + (" LIMIT 300" if preview else ""), (book_id,)).fetchall()
 
     @staticmethod
+    def _receivable_rollforward(conn, book_id):
+        # Sum current-book residuals only. A reversed income document isn't a receipt.
+        totals = dict(
+            carried_cents=0, added_cents=0, cancelled_cents=0, settled_cents=0, remaining_cents=0
+        )
+        for row in conn.execute(
+            "SELECT i.source_kind,i.amount_cents,r.cents,ar.reversed_on "
+            "FROM subledger_items i JOIN c01_item_residuals r ON r.book_id=i.book_id AND r.id=i.id "
+            "LEFT JOIN c01_income_receivables ar ON ar.book_id=i.book_id AND ar.item_id=i.id "
+            "WHERE i.book_id=? AND i.kind='receivable'",
+            (book_id,),
+        ):
+            amount, remaining = int(row["amount_cents"]), int(row["cents"])
+            totals["carried_cents" if row["source_kind"] == "opening" else "added_cents"] += amount
+            totals["remaining_cents"] += remaining
+            if row["reversed_on"]:
+                totals["cancelled_cents"] += amount
+            else:
+                totals["settled_cents"] += amount - remaining
+        return totals
+
+    @staticmethod
     def _open_items_count(conn, book_id):
         row = conn.execute(
             "SELECT COUNT(*) FROM subledger_items i "
@@ -984,7 +1007,7 @@ class WriteoffService:
             "updated_at": row["updated_at"],
         }
 
-    def overview(self, actor, book_id):
+    def overview(self, actor, book_id, *, exception_id=None):
         from .intake import _may_register
 
         with self.db.transaction(actor=actor) as conn:
@@ -1011,11 +1034,13 @@ class WriteoffService:
                 (book_id,),
             ).fetchall()
             exception_rows = conn.execute(
-                "SELECT x.*, p.title, p.status AS pool_status, p.category, p.severity, "
+                "SELECT x.*, p.title, p.status AS pool_status, p.version AS pool_version, p.category, p.severity, "
                 "p.source_ref, p.assignee_id "
                 "FROM writeoff_exceptions x JOIN exception_pool_items p ON p.id=x.pool_item_id "
-                "WHERE x.book_id=? ORDER BY x.created_at DESC, x.id DESC LIMIT 100",
-                (book_id,),
+                "AND p.book_id=x.book_id AND p.company_id=x.company_id AND p.firm_id=x.firm_id "
+                "WHERE x.book_id=? ORDER BY CASE WHEN x.id=? THEN 0 ELSE 1 END, "
+                "x.created_at DESC, x.id DESC LIMIT 100",
+                (book_id, exception_id or ""),
             ).fetchall()
             exceptions = []
             for row in exception_rows:
@@ -1084,6 +1109,7 @@ class WriteoffService:
                 "receipts": receipt_views,
                 "statement_lines": statement_views,
                 "open_items": item_views,
+                "receivable_rollforward": self._receivable_rollforward(conn, book_id),
                 "orders": [self._order_summary(r) for r in order_rows],
                 "exceptions": exceptions,
                 "files": [self._file_view(r) for r in file_rows],
@@ -1143,7 +1169,7 @@ class WriteoffService:
             }
 
     @staticmethod
-    def _source_contracts(conn, book_id):
+    def _local_contracts(conn, book_id):
         # Only authoritative connector links for this book. Never infer a contract from a name.
         rows = conn.execute(
             "SELECT l.entity_id,r.record_json FROM connector_record_links l "
@@ -1153,7 +1179,70 @@ class WriteoffService:
             "AND l.entity_type='subledger_item' AND l.status='linked'",
             (book_id,),
         ).fetchall()
-        return {r["entity_id"]: json.loads(r["record_json"]).get("contract_no") for r in rows}
+        contracts = {}
+        for row in rows:
+            key = row["entity_id"]
+            value = json.loads(row["record_json"]).get("contract_no") or None
+            contracts[key] = value if contracts.get(key, value) == value else None
+        return contracts
+
+    def _source_contracts(self, conn, actor, book_id, items):
+        """Follow only confirmed, readable monthly bridges. None blocks a broken chain."""
+        from ..monthly.service import previous_period
+
+        contracts = self._local_contracts(conn, book_id)
+        pending = {
+            item["id"]: item["id"] for item in items if item["original_date"][:7] != item["period"]
+        }
+        # A bridge is shared by all carried items. Read each period once.
+        while pending:
+            bridge = conn.execute(
+                "SELECT b.id,b.source_book_id,src.period AS prior,dst.period AS current_period_text "
+                "FROM subledger_period_bridges b "
+                "JOIN subledger_bridge_completions done ON done.bridge_id=b.id AND done.book_id=b.book_id "
+                "JOIN internal_period_locks l ON l.id=b.source_lock_id AND l.book_id=b.source_book_id "
+                "JOIN ledger_periods src ON src.book_id=b.source_book_id AND src.ledger_id=b.ledger_id "
+                "JOIN ledger_periods dst ON dst.book_id=b.book_id AND dst.ledger_id=b.ledger_id "
+                "WHERE b.book_id=? AND b.firm_id=? AND src.company_id=b.company_id "
+                "AND dst.company_id=b.company_id AND src.firm_id=b.firm_id AND dst.firm_id=b.firm_id",
+                (book_id, actor.firm_id),
+            ).fetchone()
+            if (
+                not bridge
+                or previous_period(bridge["current_period_text"]) != bridge["prior"]
+                or not self.access.readable_books(
+                    conn, actor, [bridge["source_book_id"]], tag=False
+                )
+            ):
+                contracts.update(dict.fromkeys(pending.values()))
+                break
+            book_id = bridge["source_book_id"]
+            prior_contracts = self._local_contracts(conn, book_id)
+            origins = {}
+            for row in conn.execute(
+                "SELECT m.target_item_id,i.id,i.original_date,i.period FROM subledger_bridge_items m "
+                "JOIN subledger_items t ON t.id=m.target_item_id AND t.book_id=m.book_id "
+                "AND t.source_kind='opening' AND t.source_id=m.bridge_id AND t.amount_cents=m.remaining_cents "
+                "JOIN subledger_items i ON i.id=m.source_item_id AND i.book_id=? "
+                "AND i.company_id=t.company_id AND i.firm_id=t.firm_id AND i.kind=t.kind "
+                "AND i.counterparty_id=t.counterparty_id AND i.control_account_id=t.control_account_id "
+                "AND i.original_date=t.original_date AND COALESCE(i.due_date,'')=COALESCE(t.due_date,'') "
+                "JOIN c01_item_residuals r ON r.id=i.id AND r.book_id=i.book_id AND r.cents=m.remaining_cents "
+                "WHERE m.bridge_id=? AND m.firm_id=t.firm_id AND m.company_id=t.company_id",
+                (book_id, bridge["id"]),
+            ):
+                current = row["target_item_id"]
+                if current not in pending:
+                    continue
+                root = pending.pop(current)
+                if row["id"] in prior_contracts:
+                    code = prior_contracts[row["id"]]
+                    contracts[root] = code if contracts.get(root, code) == code else None
+                if row["original_date"][:7] != row["period"]:
+                    origins[row["id"]] = root
+            contracts.update(dict.fromkeys(pending.values()))
+            pending = origins
+        return contracts
 
     def suggestions(self, actor, query: WriteoffSuggestionQuery):
         from .recheck import proxy_hint
@@ -1171,7 +1260,7 @@ class WriteoffService:
             item_rows = self._open_items(conn, query.book_id)
             proposals = []
             item_by_id = {item["id"]: item for item in item_rows}
-            contracts = self._source_contracts(conn, query.book_id)
+            contracts = self._source_contracts(conn, actor, query.book_id, item_rows)
             for receipt in receipts:
                 if query.contract_no and receipt["contract_no"] != query.contract_no.strip():
                     continue
@@ -1193,6 +1282,7 @@ class WriteoffService:
                 ]
                 if len({(i["counterparty_id"], i["control_account_id"]) for i in relevant}) > 1:
                     relevant = []
+                contract_problem = False
                 if proxy:
                     relevant = []
                 elif any(item["id"] in contracts for item in relevant):
@@ -1202,6 +1292,7 @@ class WriteoffService:
                         for item in relevant
                         if contract and contracts.get(item["id"]) == contract
                     ]
+                    contract_problem = not relevant
                 running = int(receipt["amount_cents"])
                 allocations = []
                 for item in relevant:
@@ -1224,6 +1315,16 @@ class WriteoffService:
                             "origin_period": item["original_date"][:7],
                             **trace,
                             "due_date": item["due_date"],
+                            "overdue_days": max(
+                                0,
+                                (
+                                    date.fromisoformat(receipt["trade_date"])
+                                    - date.fromisoformat(item["due_date"])
+                                ).days,
+                            )
+                            if item["due_date"]
+                            else None,
+                            "source_contract": contracts.get(item["id"]),
                             "remaining_before_cents": view["remaining_cents"],
                             "remaining_before": view["remaining"],
                             "amount_cents": take,
@@ -1250,6 +1351,8 @@ class WriteoffService:
                     if running or match_state != "unique"
                     else "回单已分配，核对后可生成凭证草稿。"
                 )
+                if contract_problem:
+                    hint = "合同不匹配或结转依据不可核实，请先核对原应收与合同。"
                 if outstanding:
                     hint += f" 本次分摊后所选往来尚欠 {_money(outstanding)} 元。"
                 proposals.append(
@@ -1461,6 +1564,33 @@ class WriteoffService:
             raise AccountingError("凭证存在多条金额相同的现金/银行分录，无法唯一关联银行流水", 409)
         return available[0]
 
+    def require_pool_origin(self, conn, actor, book, origin, receipt_id):
+        if origin is None:
+            return
+        from ..exception_pool.service import ExceptionPoolService
+
+        issue = conn.execute(
+            "SELECT pool_item_id,detail_json FROM writeoff_exceptions "
+            "WHERE id=? AND book_id=? AND firm_id=? AND company_id=?",
+            (origin.exception_id, book["id"], actor.firm_id, book["company_id"]),
+        ).fetchone()
+        if (
+            not issue
+            or not receipt_id
+            or json.loads(issue["detail_json"]).get("receipt_id") != receipt_id
+        ):
+            raise AccountingError("待办与回单不一致，请重新打开", 409)
+        current = ExceptionPoolService(self.db)._require_visible_item(
+            conn, actor, issue["pool_item_id"], for_update=True
+        )
+        if (
+            current["book_id"] != book["id"]
+            or current["merged_into"]
+            or current["version"] != origin.version
+            or current["status"] not in {"open", "acknowledged", "in_progress"}
+        ):
+            raise AccountingError("待办已变化，请返回待办列表刷新后重新打开", 409)
+
     def create_order(self, actor, payload: WriteoffOrderCreate):
         with self.db.transaction(actor=actor) as conn:
             book = self.access.book(conn, actor, payload.book_id, "edit")
@@ -1471,7 +1601,8 @@ class WriteoffService:
             book = self.access.book(conn, actor, payload.book_id, "edit")
             self._require_open_period(conn, book)
             self._ledger_id(conn, book["id"])
-            fingerprint = _fp(payload.model_dump(exclude={"idempotency_key"}))
+            # Queue navigation is not a business field. Preserve existing replay keys.
+            fingerprint = _fp(payload.model_dump(exclude={"idempotency_key", "pool_origin"}))
             prior = conn.execute(
                 "SELECT * FROM writeoff_orders WHERE firm_id=? AND idempotency_key=?",
                 (actor.firm_id, payload.idempotency_key),
@@ -1489,6 +1620,7 @@ class WriteoffService:
                     ),
                     "replay": True,
                 }
+            self.require_pool_origin(conn, actor, book, payload.pool_origin, payload.receipt_id)
             total = money_to_cents(payload.total)
             receipt = None
             line_row = None
@@ -1590,7 +1722,7 @@ class WriteoffService:
                 ):
                     raise AccountingError("核销单交易对象与未结事项交易对象不一致", 422)
                 self._check_contract(
-                    conn, book["id"], item_rows, receipt, line_meta, payload.contract_no
+                    conn, actor, book["id"], item_rows, receipt, line_meta, payload.contract_no
                 )
             allocated_total = 0
             for part, item in zip(payload.allocations, item_rows):
@@ -2119,7 +2251,7 @@ class WriteoffService:
             if row["suggestion_status"] != "pending" or row["writeoff_status"] != "open":
                 raise AccountingError("核销建议已处理或核销单已开始办理", 409)
             if json.loads(row["suggestion_json"] or "{}").get("proxy_check"):
-                self._live_parts(conn, row, actor_id=actor.user_id)
+                self._live_parts(conn, row, actor=actor)
             at = now()
             cur = conn.execute(
                 "UPDATE writeoff_orders SET suggestion_status='accepted',accepted_by=?,"
@@ -2175,8 +2307,8 @@ class WriteoffService:
             fresh = conn.execute("SELECT * FROM writeoff_orders WHERE id=?", (order_id,)).fetchone()
             return self._order_view(conn, actor, book, fresh)
 
-    def _check_contract(self, conn, book_id, items, receipt, line, declared):
-        contracts = self._source_contracts(conn, book_id)
+    def _check_contract(self, conn, actor, book_id, items, receipt, line, declared):
+        contracts = self._source_contracts(conn, actor, book_id, items)
         bank = {r["contract_no"] for r in (receipt, line) if r and r["contract_no"]}
         if declared:
             bank.add(declared.strip())
@@ -2238,7 +2370,7 @@ class WriteoffService:
 
         return checked
 
-    def _live_parts(self, conn, order, *, lock=True, actor_id=None):
+    def _live_parts(self, conn, order, *, actor, lock=True):
         allocation_rows = conn.execute(
             "SELECT * FROM writeoff_allocations WHERE order_id=? AND status='planned' ORDER BY created_at, id",
             (order["id"],),
@@ -2283,6 +2415,7 @@ class WriteoffService:
         statement = self._line_meta(conn, order["bank_line_id"]) if order["bank_line_id"] else None
         self._check_contract(
             conn,
+            actor,
             order["book_id"],
             [p["item"] for p in parts],
             source,
@@ -2300,7 +2433,7 @@ class WriteoffService:
             statement=statement,
         )
         if checked != json.loads(order["suggestion_json"] or "{}").get("proxy_check") or (
-            checked and checked["confirmed_by"] == actor_id
+            checked and checked["confirmed_by"] == actor.user_id
         ):
             raise AccountingError("代付依据已变更或核实人不能兼办核销，请重新核对", 409)
         if sum(p["amount_cents"] for p in parts) != int(order["allocated_cents"]):
@@ -2424,7 +2557,7 @@ class WriteoffService:
                 problem = self._pair_problem(receipt, line, self._line_meta(conn, line["id"]))
                 if problem:
                     raise AccountingError(problem, 409)
-            parts = self._live_parts(conn, row, actor_id=actor.user_id)
+            parts = self._live_parts(conn, row, actor=actor)
             self._refresh_planned_balances(conn, row["id"], parts, now())
             self._refresh_suggestion_snapshot(conn, row, parts, now())
             at = now()
@@ -2574,7 +2707,7 @@ class WriteoffService:
             if row["voucher_status"] != "pending_review" or not row["voucher_review_request_id"]:
                 raise AccountingError("当前凭证状态不能复核", 409)
             if row["receipt_id"] or row["bank_line_id"]:
-                self._live_parts(conn, row, actor_id=actor.user_id)
+                self._live_parts(conn, row, actor=actor)
             req = conn.execute(
                 "SELECT * FROM manual_review_requests WHERE id=?",
                 (row["voucher_review_request_id"],),
@@ -2645,7 +2778,7 @@ class WriteoffService:
                 line = self._statement_line(conn, row["book_id"], row["bank_line_id"])
                 if line["status"] != "unmatched":
                     raise AccountingError("银行流水已被匹配或排除，不能重复核销", 409)
-            parts = self._live_parts(conn, row, actor_id=actor.user_id)
+            parts = self._live_parts(conn, row, actor=actor)
             at = now()
             result = self.reviews.post_in_transaction(
                 conn,

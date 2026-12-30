@@ -806,31 +806,25 @@ class AssistantService:
         max_accounts = max(4, min(10, 20 // book_count))
         max_unmatched = max(2, min(5, 10 // book_count))
 
-        # 1. 上期环比对比（仅查同企业已授权历史账套）
-        company_ids = sorted({books_map[bid]["company_id"] for bid in book_ids})
+        # Scope both periods to the same ledger, purpose and authorised legal entity.
+        from ..monthly.service import previous_period
+
         b_scope, b_params = book_read_scope(actor, "b")
-        c_marks = ",".join("?" for _ in company_ids)
-        history_by_company = {}
-        for row in conn.execute(
-            "SELECT b.id,b.company_id,b.name,b.period FROM books b "
-            f"WHERE b.company_id IN ({c_marks}) AND {b_scope} "
-            "ORDER BY b.company_id,b.period DESC,b.id",
-            [*company_ids, *b_params],
-        ):
-            history_by_company.setdefault(row["company_id"], []).append(dict(row))
-
         prev_book_for = {}
-        prev_ids = set()
-        for bid in book_ids:
-            current = books_map[bid]
-            candidates = history_by_company.get(current["company_id"], [])
-            prev_row = next(
-                (item for item in candidates if item["period"] < current["period"]), None
-            )
-            if prev_row:
-                prev_book_for[bid] = prev_row
-                prev_ids.add(prev_row["id"])
-
+        for row in conn.execute(
+            "SELECT cur.id AS anchor_id,cur.period AS anchor_period,b.id,b.name,b.period "
+            "FROM books cur JOIN ledger_periods a ON a.book_id=cur.id AND a.period=cur.period "
+            "AND a.company_id=cur.company_id AND a.firm_id=cur.firm_id "
+            "JOIN ledger_periods p ON p.ledger_id=a.ledger_id AND p.firm_id=a.firm_id "
+            "AND p.company_id=a.company_id AND p.period<cur.period "
+            "JOIN books b ON b.id=p.book_id AND b.period=p.period AND b.company_id=p.company_id "
+            "AND b.firm_id=p.firm_id AND b.purpose=cur.purpose "
+            f"WHERE cur.id IN ({placeholders}) AND {b_scope}",
+            [*book_ids, *b_params],
+        ):
+            if row["period"] == previous_period(row["anchor_period"]):
+                prev_book_for[row["anchor_id"]] = row
+        prev_ids = {row["id"] for row in prev_book_for.values()}
         prev_totals = {}
         if prev_ids:
             p_list = sorted(prev_ids)
@@ -948,12 +942,18 @@ class AssistantService:
             cur_exp = int(cur_src["expense_cents"] or 0)
             cur_net = cur_inc - cur_exp
             prev_payload = None
-            if bid in prev_book_for:
+            if (
+                bid in prev_book_for
+                and bid in source_totals
+                and cur_src["active_count"]
+                and prev_book_for[bid]["id"] in prev_totals
+                and prev_totals[prev_book_for[bid]["id"]]["active_count"]
+            ):
                 prev_meta = prev_book_for[bid]
-                p_src = prev_totals.get(prev_meta["id"])
-                p_active = int(p_src["active_count"] or 0) if p_src else 0
-                p_inc = int(p_src["income_cents"] or 0) if p_src else 0
-                p_exp = int(p_src["expense_cents"] or 0) if p_src else 0
+                p_src = prev_totals[prev_meta["id"]]
+                p_active = int(p_src["active_count"] or 0)
+                p_inc = int(p_src["income_cents"] or 0)
+                p_exp = int(p_src["expense_cents"] or 0)
                 p_net = p_inc - p_exp
                 prev_payload = {
                     "book_id": prev_meta["id"],
@@ -982,6 +982,11 @@ class AssistantService:
             }
             result[bid] = {
                 "previous_period": prev_payload,
+                **(
+                    {"comparison_note": "不可比：缺少同账套相邻月份可核对的收支资料，不按零计算"}
+                    if prev_payload is None
+                    else {}
+                ),
                 "top_counterparties": cp_exp.get(bid, []) + cp_inc.get(bid, []),
                 "account_summary": {
                     "scope": "approved_and_exported_only",

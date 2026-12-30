@@ -15,6 +15,12 @@ import {
   type WorkspaceRoute,
 } from './workspace-route';
 
+// BrowserRouter commits history before React's transition updates useLocation.
+// A late book response in the old render must not replace the user's new entry.
+function isCurrentEntry(key: string) {
+  return (window.history.state?.key ?? 'default') === key;
+}
+
 export function useWorkspaceRoute({
   scope,
   value,
@@ -71,7 +77,7 @@ export function useWorkspaceRoute({
   const key = workspaceRouteKey(value);
 
   useEffect(() => {
-    if (!scope) return;
+    if (!scope || !isCurrentEntry(location.key)) return;
     if (activeScope.current !== scope) {
       activeScope.current = scope;
       const target = firstScope.current
@@ -99,7 +105,7 @@ export function useWorkspaceRoute({
   }, [scope, location.key, location.pathname, location.search, navigationType]);
 
   useEffect(() => {
-    if (!scope || activeScope.current !== scope) return;
+    if (!scope || activeScope.current !== scope || !isCurrentEntry(location.key)) return;
     if (restoring.current !== null) {
       if (restoring.current !== key) return;
       restoring.current = null;
@@ -127,6 +133,7 @@ export function useWorkspaceRoute({
     key,
     metadata?.companyId,
     metadata?.period,
+    location.key,
     location.pathname,
     location.search,
     value,

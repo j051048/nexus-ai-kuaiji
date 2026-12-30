@@ -41,12 +41,16 @@ type Checks = {
 };
 export default function ProxyChecks({
   overview,
+  focusReceipt,
+  poolOrigin,
   session,
   prepare,
   busy,
   run,
 }: {
   overview: WriteoffOverview;
+  focusReceipt?: string;
+  poolOrigin?: { exception_id: string; version: number };
   session: Session;
   prepare: (r: WriteoffReceipt, i: WriteoffOpenItem) => void;
   busy: boolean;
@@ -57,7 +61,7 @@ export default function ProxyChecks({
     (signal) => api<Checks>(url, session, { signal, force: true }),
     session.scope_key + url,
   );
-  const [receipt, setReceipt] = useState('');
+  const [receipt, setReceipt] = useState(focusReceipt ?? '');
   const [item, setItem] = useState('');
   const [attachment, setAttachment] = useState('');
   const [reason, setReason] = useState('');
@@ -70,14 +74,41 @@ export default function ProxyChecks({
     };
   }, []);
   const eligible = overview.receipts.filter(
-    (r) => r.direction === 'in' && ['unmatched', 'ambiguous'].includes(r.state) && r.contract_no,
+    (r) =>
+      (!focusReceipt || r.id === focusReceipt) &&
+      r.direction === 'in' &&
+      ['unmatched', 'ambiguous'].includes(r.state) &&
+      r.contract_no,
   );
   const receivables = overview.open_items.filter((i) => i.kind === 'receivable');
   const row = eligible.find((r) => r.id === receipt);
-  const debt = receivables.find((i) => i.id === item);
-  const proof = data?.proofs.find((p) => p.attachment_id === attachment);
-  const check = data?.confirmed.find((c) => c.receipt_id === receipt);
   const association = data?.links?.find((c) => c.receipt_id === receipt);
+  const linked = data?.can_confirm ? association : undefined;
+  const selectedItem = linked?.item_id ?? item;
+  const selectedAttachment = linked?.attachment_id ?? attachment;
+  const check = data?.confirmed.find((c) => c.receipt_id === receipt);
+  const bound = (check?.active ? check.item_id : linked?.item_id) ?? '';
+  const missingId = bound && !receivables.some((i) => i.id === bound) ? bound : '';
+  const pinned = useScopedQuery(
+    async (signal) => {
+      if (!missingId) return null;
+      const params = new URLSearchParams({
+        book_id: overview.book_id,
+        ids: missingId,
+        kind: 'receivable',
+      });
+      const response = await api<{ items: WriteoffOpenItem[] }>(
+        '/writeoff/open-items?' + params.toString(),
+        session,
+        { signal, force: true },
+      );
+      return response.items.find((i) => i.id === missingId && i.kind === 'receivable') ?? null;
+    },
+    session.scope_key + url + ':' + missingId,
+  );
+  if (missingId && pinned.data?.id === missingId) receivables.push(pinned.data);
+  const debt = receivables.find((i) => i.id === (check?.active ? bound : selectedItem));
+  const proof = data?.proofs.find((p) => p.attachment_id === selectedAttachment);
   const ready =
     !!row &&
     !!debt &&
@@ -90,8 +121,8 @@ export default function ProxyChecks({
     proof.total_amount_cents === debt.amount_cents &&
     (!data?.can_confirm ||
       (!!association &&
-        item === association.item_id &&
-        attachment === association.attachment_id &&
+        selectedItem === association.item_id &&
+        selectedAttachment === association.attachment_id &&
         proof.version === association.version &&
         proof.document_id === association.document_id));
   function clear() {
@@ -114,8 +145,9 @@ export default function ProxyChecks({
           method: 'POST',
           body: {
             receipt_id: receipt,
-            item_id: item,
-            attachment_id: attachment,
+            pool_origin: poolOrigin,
+            item_id: selectedItem,
+            attachment_id: selectedAttachment,
             document_id: proof.document_id,
             version: proof.version,
             reason: reason.trim(),
@@ -177,22 +209,34 @@ export default function ProxyChecks({
           >
             刷新核实记录
           </button>
+          {row && debt && (
+            <p>
+              应收客户 {debt.counterparty_name} · 原应收 {debt.amount} 元 · 未核销 {debt.remaining}{' '}
+              元 · 回单 {row.amount} 元。
+              {debt.remaining_cents < row.amount_cents
+                ? '回单超出余额，请核对分摊。'
+                : '本次核销后预计剩余 ' + yuan(debt.remaining_cents - row.amount_cents) + ' 元。'}
+            </p>
+          )}
+          {missingId && !pinned.loading && !pinned.data && (
+            <p role="alert">暂时无法核实关联应收，请刷新核实记录。</p>
+          )}
           {!eligible.length ? (
-            <p>暂无带合同号的未匹配收款回单。</p>
+            <p>
+              {focusReceipt
+                ? '这张回单缺少合同号或已处理，请核对原回单和待办状态。'
+                : '暂无带合同号的未匹配收款回单。'}
+            </p>
           ) : (
             <fieldset disabled={busy || overview.period_locked}>
               <label>
                 收款回单
                 <select
                   value={receipt}
+                  disabled={!!focusReceipt}
                   onChange={(e) => {
                     clear();
                     setReceipt(e.target.value);
-                    const link = data.links?.find((c) => c.receipt_id === e.target.value);
-                    if (link && data.can_confirm) {
-                      setItem(link.item_id);
-                      setAttachment(link.attachment_id);
-                    }
                   }}
                 >
                   <option value="">请选择</option>
@@ -203,17 +247,22 @@ export default function ProxyChecks({
                   ))}
                 </select>
               </label>
+              {linked &&
+                !pinned.loading &&
+                (!debt || !proof || proof.version !== linked.version) && (
+                  <p role="alert">关联应收或原件已变化，请刷新并联系复核会计重新核对。</p>
+                )}
               {row && check?.active ? (
                 <>
                   <p>
                     {check.document_no} v{check.version} · 核实人 {check.confirmed_by} ·{' '}
                     {check.reason}
                   </p>
-                  {!data.can_confirm && (
+                  {!data.can_confirm && overview.permissions.edit && (
                     <button
                       type="button"
                       className="rw-btn"
-                      disabled={!receivables.some((i) => i.id === check.item_id)}
+                      disabled={!debt || debt.remaining_cents < row.amount_cents}
                       onClick={() => {
                         const i = receivables.find((v) => v.id === check.item_id);
                         if (i) prepare(row, i);
@@ -238,7 +287,7 @@ export default function ProxyChecks({
                   <label>
                     对应应收
                     <select
-                      value={item}
+                      value={selectedItem}
                       disabled={data.can_confirm && !!association}
                       onChange={(e) => {
                         setItem(e.target.value);
@@ -264,7 +313,7 @@ export default function ProxyChecks({
                   <label>
                     已审核的代付依据
                     <select
-                      value={attachment}
+                      value={selectedAttachment}
                       disabled={data.can_confirm && !!association}
                       onChange={(e) => {
                         setAttachment(e.target.value);

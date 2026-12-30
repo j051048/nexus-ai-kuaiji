@@ -546,9 +546,7 @@ class AccountingService:
                         ).fetchone()
                     ):
                         raise AccountingError("已内部锁期，不能复核原表凭证", 409)
-                    validate_sheet_lines(conn, origin, source, lines)
-                    if any(auxiliary_values.values()):
-                        raise AccountingError("原表汇总分录不支持附加辅助核算", 409)
+                    validate_sheet_lines(conn, origin, source, lines, auxiliary_values)
                     if origin["confirmed_by"] == responsibility["maker_user_id"]:
                         raise AccountingError("原表确认人不能兼任本批制单人", 409)
                     if responsibility["reviewer_user_id"] in (

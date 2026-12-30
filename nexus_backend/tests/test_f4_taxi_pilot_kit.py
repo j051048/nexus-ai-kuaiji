@@ -1372,3 +1372,52 @@ def test_f4_docs_and_acceptance_record_blockers_and_templates():
     assert "阻塞" in acceptance
     assert "TEST-FIXTURE" not in doc
     assert "TEST-FIXTURE" not in acceptance
+
+
+def test_r25a_human_minutes_merge_same_person_across_raw_samples():
+    script = _load_script()
+    data = _fixture(script)
+    # The fixture has twenty different samples timed concurrently by one account.
+    result = _evaluate(script, data)
+    group = result["metrics_summary"]["groups"][0]
+    baseline = group["baseline_labor"]
+    assert baseline["raw_count"] == 20
+    assert baseline["minutes_per_100"] == 50
+    assert baseline["overlap_seconds"] == 19 * 600
+    current = group["breakdown"]["2026-11"]["labor"]
+    assert current["minutes_per_100"] == 15
+    assert current["paired_comparison_ready"] is False
+    assert "TEST-OP" not in str(current)
+
+
+def test_r25a_parallel_people_and_offline_overlap():
+    script = _load_script()
+    base = datetime.fromisoformat("2026-11-01T09:00:00+08:00")
+    end = base + timedelta(seconds=60)
+    intervals = {"one": {"labor_segments": [
+        ("cashier", base, end, "work"), ("cashier", base, end, "offline"),
+        ("reviewer", base, end, "mandatory_review"),
+    ]}}
+    labor = script._labor_summary([{"sample_id": "one"}], intervals)
+    assert labor["minutes_per_100"] == 200
+    assert labor["offline_added_seconds"] == 0
+    assert labor["operators"] == 2
+    assert script._labor_summary([{"sample_id": "missing"}], intervals)["minutes_per_100"] is None
+
+
+def test_r25a_collect_baseline_before_pilot_without_authorizing_expansion():
+    script = _load_script()
+    data = _fixture(script, pilot_periods=())
+    result = _evaluate(script, data)
+    assert result["status"] == "blocked"
+    assert not result.get("decision")
+    assert len(result["baseline_observations"]) == 1
+    summary = result["baseline_observations"][0]
+    assert summary["period"] == "2026-10"
+    assert summary["labor"]["raw_count"] == 20
+    assert summary["labor"]["minutes_per_100"] == 50
+    assert summary["labor"]["complete"]
+    data["worktime"] = []
+    result = _evaluate(script, data)
+    assert not result["baseline_observations"][0]["labor"]["complete"]
+    assert result["baseline_observations"][0]["labor"]["minutes_per_100"] is None

@@ -115,10 +115,12 @@ export function validSheetEvidence(value: SheetEvidence, item: Item) {
 function EvidenceDialog({
   session,
   item,
+  groupNavigation,
   onClose,
 }: {
   session: Session;
   item: Item;
+  groupNavigation: React.ReactNode;
   onClose: () => void;
 }) {
   const [offset, setOffset] = useState(0);
@@ -155,6 +157,7 @@ function EvidenceDialog({
             <p>
               {data.sheet || '原表'} · 第 {data.group_index + 1} 组
             </p>
+            {groupNavigation}
             <table aria-label="原表分组明细">
               <thead>
                 <tr>
@@ -219,25 +222,77 @@ function EvidenceDialog({
   );
 }
 
-export function SheetEvidenceButton({ session, item }: { session: Session; item: Item }) {
-  const [open, setOpen] = useState(false);
+export function SheetEvidenceButton({
+  session,
+  item,
+  items = [item],
+}: {
+  session: Session;
+  item: Item;
+  items?: readonly Item[];
+}) {
+  const [open, setOpen] = useState<Item | null>(null);
   if (item.template !== 'original_sheet' || !item.original_sheet) return null;
+  // Only the current authorised page (or preview) of this exact source is navigable.
+  const groups = open
+    ? items
+        .filter(
+          (row) =>
+            row.template === 'original_sheet' &&
+            row.company_id === item.company_id &&
+            row.book_id === item.book_id &&
+            row.period === item.period &&
+            row.original_sheet?.envelope_id === item.original_sheet?.envelope_id,
+        )
+        .sort((a, b) => a.original_sheet!.group_index - b.original_sheet!.group_index)
+    : [];
+  const index = groups.findIndex(
+    (row) =>
+      row.draft_id === open?.draft_id &&
+      row.expected_version === open.expected_version &&
+      row.original_sheet?.group_index === open.original_sheet?.group_index,
+  );
+  const current = groups[index];
   return (
     <>
-      <button type="button" className="text-button review-sheet-open" onClick={() => setOpen(true)}>
+      <button type="button" className="text-button review-sheet-open" onClick={() => setOpen(item)}>
         查看原表明细 · 第 {item.original_sheet.group_index + 1} 组
       </button>
-      {open && (
+      {open && !current && <span role="alert">原表凭证已更新，请重新核对。</span>}
+      {current && (
         <EvidenceDialog
           key={JSON.stringify([
             session.scope_key,
-            item.book_id,
-            item.draft_id,
-            item.expected_version,
+            current.book_id,
+            current.draft_id,
+            current.expected_version,
           ])}
           session={session}
-          item={item}
-          onClose={() => setOpen(false)}
+          item={current}
+          onClose={() => setOpen(null)}
+          groupNavigation={
+            groups.length > 1 && (
+              <nav aria-label="同批凭证原表核对" className="business-pagination">
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={index === 0}
+                  onClick={() => setOpen(groups[index - 1])}
+                >
+                  上一组
+                </button>
+                本页同批 {index + 1} / {groups.length}
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={index === groups.length - 1}
+                  onClick={() => setOpen(groups[index + 1])}
+                >
+                  下一组
+                </button>
+              </nav>
+            )
+          }
         />
       )}
     </>

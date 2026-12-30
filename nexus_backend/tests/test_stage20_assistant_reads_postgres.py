@@ -48,3 +48,14 @@ def test_pg_batched_refs_cannot_cross_company_or_survive_revocation(pg_ai):
         with pytest.raises(AccountingError) as denied:
             read(c.actors["accountant"], thread["id"])
         assert denied.value.status == 404
+
+
+@pytest.mark.parametrize("scenario", ["other_ledger", "missing_month", "empty", "zero_base", "revoked"])
+def test_r28a_authorised_periods_under_rls(pg_ai, scenario):
+    from app.accounting.database import Database
+    from test_assistant_financial_analysis import _check_monthly_comparison
+    from test_stage15_conversations_postgres import WORKER_URL
+
+    assert WORKER_URL and WORKER_URL != APP_URL
+    pg_ai.service = pg_ai.business
+    _check_monthly_comparison(pg_ai, scenario, Database(WORKER_URL))

@@ -341,7 +341,10 @@ def verify_worker(case, worker_db):
         )
 
 
-def test_proxy_purpose_requires_manual_attention_even_after_matching(case):
+@pytest.mark.parametrize("line_first", [False, True])
+def test_proxy_purpose_requires_manual_attention_even_after_matching(case, line_first):
+    if line_first:
+        line = _statement(case, "LS-108")
     proof = _import_receipt(
         case,
         "chengdu_bank",
@@ -351,7 +354,8 @@ def test_proxy_purpose_requires_manual_attention_even_after_matching(case):
         ],
         key="t60-receipt-proxy-108",
     )
-    _statement(case, "LS-108")
+    if not line_first:
+        _statement(case, "LS-108")
     result = _recheck(case, _job(case, proof["file"]["id"]), case.maker)
     assert result["manual"] == 1 and not result["matched"]
     review = case.writeoff.overview(case.manager, case.book["id"])
@@ -359,6 +363,37 @@ def test_proxy_purpose_requires_manual_attention_even_after_matching(case):
     assert review["exceptions"][0]["detail"]["receipt_id"] == proof["created"]["receipts"][0]
     assert not review["orders"]
     assert review["receipts"][0]["match_state"] != "unique"
+    from app.exception_pool.service import ExceptionPoolService
+
+    with case.db.transaction(actor=case.manager) as conn:
+        issue = conn.execute(
+            "SELECT pool_item_id FROM writeoff_exceptions WHERE book_id=? AND kind='proxy_review'",
+            (case.book["id"],),
+        ).fetchone()
+    trace = ExceptionPoolService(case.db).get(case.manager, issue["pool_item_id"])["traces"][0]
+    assert trace["issue_kind"] == "proxy_review"
+    focused = case.writeoff.overview(case.manager, case.book["id"], exception_id=trace["exception_id"])
+    assert focused["exceptions"][0]["pool_version"] == trace["pool_version"] == 1
+    assert focused["exceptions"][0]["id"] == trace["exception_id"]
+    assert trace["receipt_id"] == proof["created"]["receipts"][0]
+    assert trace["line_id"] == (line["created"]["statement_lines"][0] if line_first else None)
+    from app.accounting.domain import AccountingError
+    from app.exception_pool.models import PoolAssign
+    from app.writeoff.proxy import Check, Checks
+
+    # A modal opened before a handoff must not authorize a new action.
+    ExceptionPoolService(case.db).assign(
+        case.manager, issue["pool_item_id"], PoolAssign(expected_version=1, assignee_id=case.maker.user_id)
+    )
+    payload = Check(
+        receipt_id=trace["receipt_id"], item_id="not-submitted", attachment_id="not-submitted",
+        document_id="not-submitted", version=1, reason="已改派的代付核对",
+        pool_origin={"exception_id":trace["exception_id"], "version":trace["pool_version"]},
+    )
+    with pytest.raises(AccountingError, match="待办已变化") as stopped:
+        Checks(case.writeoff).link(case.reviewer, case.book["id"], payload)
+    assert stopped.value.status == 409
+    assert not case.writeoff.overview(case.manager, case.book["id"])["orders"]
 
 
 def test_incomplete_counterparty_registration_stays_manual(case):

@@ -30,6 +30,7 @@ import { clearReviewSession, readReviewWorkspace, saveReviewWorkspace } from './
 import { pendingBatch } from './review-batch';
 import { PendingBatchPanel, PreviewBatchPanel } from './review-batch-panels';
 import { SheetEvidenceButton } from './review-sheet-evidence';
+import { auxiliaryLabels } from './catalog-helpers';
 import { SheetHandoff } from './review-sheet-handoff';
 import type { Draft, Session } from './types';
 import './review.css';
@@ -677,7 +678,9 @@ export function ReviewWorkbench({
                     <span>
                       {item.source_date} · 版本 {item.expected_version}
                     </span>
-                    {item.original_sheet && <SheetEvidenceButton item={item} session={session} />}
+                    {item.original_sheet && (
+                      <SheetEvidenceButton item={item} session={session} items={list.items} />
+                    )}
                   </div>
                   <span className="review-amount-cell" role="cell">
                     ¥{item.source_amount}
@@ -809,7 +812,10 @@ export function ReviewWorkbench({
                             <td>
                               {line.account_code}
                               {Object.entries(line.auxiliary_values ?? {}).map(([key, value]) => (
-                                <small key={key}>{value}</small>
+                                <small key={key}>
+                                  {auxiliaryLabels[key as keyof typeof auxiliaryLabels] ?? key}{' '}
+                                  {value}
+                                </small>
                               ))}
                             </td>
                             <td>{line.debit}</td>
@@ -819,7 +825,9 @@ export function ReviewWorkbench({
                       </tbody>
                     </table>
                     <p className="batch-evidence-ref">证据：{item.evidence_ref || '尚未补充'}</p>
-                    {item.original_sheet && <SheetEvidenceButton item={item} session={session} />}
+                    {item.original_sheet && (
+                      <SheetEvidenceButton item={item} session={session} items={preview.items} />
+                    )}
                     {item.issues.length > 0 && (
                       <ul className="batch-preview-issues">
                         {item.issues.map((issue) => (

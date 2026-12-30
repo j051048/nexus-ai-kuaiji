@@ -9,9 +9,11 @@ from ..accounting.domain import AccountingError
 from ..accounting.models import InputModel
 from ..accounting.service import now
 from ..documents.fleet import evidence
+from .models import WriteoffPoolOrigin
 
 
 class Check(InputModel):
+    pool_origin: WriteoffPoolOrigin | None = None
     receipt_id: StrictStr
     item_id: StrictStr
     document_id: StrictStr
@@ -230,6 +232,7 @@ class Checks:
             self.service._require_open_period(conn, book)
             if grant(conn, bid, actor.user_id):
                 raise AccountingError("出纳不能审核代付关联", 403)
+            self.service.require_pool_origin(conn, actor, book, p.pool_origin, p.receipt_id)
             r = self.service._receipt(conn, bid, p.receipt_id)
             item = conn.execute(
                 "SELECT * FROM subledger_items WHERE id=? AND book_id=? AND kind='receivable' AND status IN ('open','partial')",
@@ -286,6 +289,7 @@ class Checks:
             at = grant(conn, bid, actor.user_id)
             if not at:
                 raise AccountingError("仅本账套出纳可以核实代付", 403)
+            self.service.require_pool_origin(conn, actor, book, p.pool_origin, p.receipt_id)
             r = self.service._receipt(conn, bid, p.receipt_id)
             item = conn.execute(
                 "SELECT * FROM subledger_items WHERE id=? AND book_id=? AND kind='receivable' AND status IN ('open','partial')",

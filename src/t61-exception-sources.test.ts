@@ -1,10 +1,32 @@
 import { describe, it, expect } from 'vitest';
+import { receiptFocus, matchedLines, verifiedReceipt } from './writeoff-helpers';
+import type { WriteoffReceipt } from './writeoff-types';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ConnectorCorrectionFields, ConnectorSourceFields } from './ConnectorsWorkbench';
 import { poolSourceAction, poolTraceSummary, type PoolTrace } from './pool-types';
 
 describe('异常来源定位', () => {
+  it('代付同时有流水和回单时按异常回单核对，不能跳错单位', () => {
+    const issue = {
+      trace_type: 'writeoff',
+      issue_kind: 'proxy_review',
+      file_id: 'f',
+      exception_id: 'x',
+      receipt_id: 'r',
+      line_id: 'l',
+      label: '',
+      available: true,
+      book_id: 'b',
+    } as const;
+    expect(receiptFocus(issue, 'b')).toEqual({ tab: 'receipts', proof: 'r' });
+    expect(receiptFocus(issue, 'other')).toBeNull();
+    expect(poolSourceAction(issue, 'b')?.text).toBe('查看代付依据');
+    expect(poolSourceAction(issue, 'other')).toBeNull();
+    expect(poolSourceAction({ ...issue, issue_kind: 'ambiguous_receipt' }, 'b')?.text).toBe(
+      '核对候选流水',
+    );
+  });
   it('renders the original import row under Chinese headings instead of raw transport fields', () => {
     const html = renderToStaticMarkup(
       createElement(ConnectorSourceFields, {
@@ -104,4 +126,53 @@ describe('异常来源定位', () => {
       expect(poolSourceAction(t, 'other')).toBeNull();
     }
   });
+});
+
+it('只展开前三项，资料冲突时停办，不能隐藏其余候选或自动选中', () => {
+  const candidates = [1, 2, 3, 4].map((n) => ({ line_id: String(n) }));
+  const receipt = { candidates, candidate_count: 4 } as WriteoffReceipt;
+  expect(matchedLines(receipt, false)).toEqual(candidates.slice(0, 3));
+  expect(matchedLines(receipt, true)).toEqual(candidates);
+  expect(matchedLines({ ...receipt, candidate_count: 5 }, true)).toBeNull();
+  expect(
+    matchedLines(
+      { ...receipt, candidates: [...receipt.candidates.slice(1), receipt.candidates[1]] },
+      true,
+    ),
+  ).toBeNull();
+  expect(matchedLines({ ...receipt, candidate_count: 0, candidates: [] }, false)).toEqual([]);
+});
+
+it('待办核对必须匹配服务端最新回单、异常类型及原始文件，已办理时停止', () => {
+  const source = {
+    trace_type: 'writeoff',
+    label: '',
+    available: true,
+    book_id: 'b',
+    exception_id: 'x',
+    receipt_id: 'r',
+    issue_kind: 'ambiguous_receipt',
+    pool_version: 2,
+    file_id: 'f',
+  } as const;
+  const row = { id: 'r', book_id: 'b', state: 'ambiguous' } as WriteoffReceipt;
+  const issue = {
+    id: 'x',
+    book_id: 'b',
+    source_id: 'f',
+    pool_version: 2,
+    pool_status: 'open',
+    kind: 'ambiguous_receipt',
+    detail: { receipt_id: 'r' },
+  };
+  expect(verifiedReceipt(source, 'b', [row], [issue])).toBe(row);
+  expect(verifiedReceipt(source, 'b', [{ ...row, state: 'matched' }], [issue])).toBeNull();
+  expect(
+    verifiedReceipt(source, 'b', [row], [{ ...issue, detail: { receipt_id: 'r2' } }]),
+  ).toBeNull();
+  expect(verifiedReceipt(source, 'b', [row], [{ ...issue, kind: 'proxy_review' }])).toBeNull();
+  expect(verifiedReceipt(source, 'b', [row], [{ ...issue, source_id: 'other' }])).toBeNull();
+  expect(verifiedReceipt(source, 'b', [row], [{ ...issue, pool_version: 3 }])).toBeNull();
+  expect(verifiedReceipt(source, 'b', [row], [{ ...issue, pool_status: 'resolved' }])).toBeNull();
+  expect(verifiedReceipt(source, 'other', [row], [issue])).toBeNull();
 });

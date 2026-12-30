@@ -817,3 +817,28 @@
   width: 100%;
   padding: 7px;
 }
+
+.wo-roll {
+  padding: 8px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.wo-roll summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.wo-choices {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+.wo-choices ol {
+  margin: 0;
+  padding-inline-start: 1.5rem;
+}
+.wo-choices li {
+  border-top: 1px solid var(--border, #d6e0ec);
+  padding-block: 10px;
+}
+.wo-choices button {
+  margin: 6px 6px 0 0;
+}

@@ -131,7 +131,7 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 BOOL_TRUE = "是"
 BOOL_FALSE = "否"
 SOURCE_KINDS = {"system", "manual"}
-EFFECTIVE_CATEGORIES = {"work", "rework", "temp_support", "mandatory_review"}
+EFFECTIVE_CATEGORIES = {"offline", "work", "rework", "temp_support", "mandatory_review"}
 WAIT_CATEGORIES = (
     "wait_queue",
     "wait_customer",
@@ -1040,6 +1040,7 @@ def _estimate_task(
     waiting_by_category: dict[str, float] = {}
     idle_excluded = 0.0
     active_segments: list[tuple[datetime, datetime]] = []
+    labor_segments = []
     for current, following in zip(sorted_events, sorted_events[1:]):
         delta = (following["event_time"] - current["event_time"]).total_seconds()
         if delta < 0:
@@ -1050,7 +1051,7 @@ def _estimate_task(
             if category not in EFFECTIVE_CATEGORIES:
                 errors.append(
                     f"工时任务 {task_label} 的 {current['event_type']} 事件类别必须为有效工作类别"
-                    f"（work/rework/temp_support/mandatory_review），实际为 {category!r}"
+                    f"（offline/work/rework/temp_support/mandatory_review），实际为 {category!r}"
                 )
                 return None
         elif current["event_type"] == "pause":
@@ -1072,6 +1073,7 @@ def _estimate_task(
                     active_segments.append(
                         (current["event_time"], current["event_time"] + timedelta(seconds=capped))
                     )
+                    labor_segments.append((*active_segments[-1], category))
         else:
             waiting_by_category[category] = waiting_by_category.get(category, 0.0) + delta
     effective_seconds = sum(active_by_category.values())
@@ -1081,6 +1083,7 @@ def _estimate_task(
         "waiting_by_category": waiting_by_category,
         "idle_excluded_seconds": idle_excluded,
         "active_segments": active_segments,
+        "labor_segments": labor_segments,
     }
 
 
@@ -1184,13 +1187,13 @@ def _parse_worktime(
         if result is not None:
             task_results[task_key] = result
     worktime_by_sample: dict[str, dict[str, Any]] = {}
-    sample_ids_with_tasks: set[str] = set()
-    for (sample_id, _operator, _task), result in task_results.items():
-        sample_ids_with_tasks.add(sample_id)
+    tasks_by_sample = {}
+    for (sid, operator, _task), result in task_results.items():
+        tasks_by_sample.setdefault(sid, []).append((operator, result))
+    sample_ids_with_tasks = set(tasks_by_sample)
     for sample_id, sample in samples.items():
-        sample_tasks = [
-            result for (sid, _o, _t), result in task_results.items() if sid == sample_id
-        ]
+        tasks_for_sample = tasks_by_sample.get(sample_id, [])
+        sample_tasks = [task for _, task in tasks_for_sample]
         if not sample_tasks:
             continue
         all_segments: list[tuple[datetime, datetime]] = []
@@ -1210,7 +1213,12 @@ def _parse_worktime(
         parallel_overlap = max(0.0, effective_sum - union_seconds)
         worktime_by_sample[sample_id] = {
             "sample_id": sample_id,
-            "task_count": len({(o, t) for (sid, o, t) in task_results if sid == sample_id}),
+            "task_count": len(sample_tasks),
+            "labor_segments": [
+                (operator, *segment)
+                for operator, task in tasks_for_sample
+                for segment in task["labor_segments"]
+            ],
             "effective_seconds": union_seconds,
             "effective_minutes": union_seconds / 60.0,
             "process_elapsed_seconds": sample["process_elapsed_seconds"],
@@ -1225,6 +1233,33 @@ def _parse_worktime(
 
 def _group_label(company_id: str, book_id: str, process_version: str) -> str:
     return f"{company_id}/{book_id}/{process_version}"
+
+
+def _labor_summary(samples, worktime):
+    """One clock per operator across raw documents, separate from F4 per-document elapsed time."""
+    by_operator = {}
+    raw_seconds = 0.0
+    complete = bool(samples)
+    for sample in samples:
+        row = worktime.get(sample["sample_id"])
+        if not row or not row["labor_segments"]:
+            complete = False
+            continue
+        for operator, start, end, category in row["labor_segments"]:
+            online, offline = by_operator.setdefault(operator, ([], []))
+            (offline if category == "offline" else online).append((start, end))
+            raw_seconds += (end - start).total_seconds()
+    online_seconds = sum(_merge_segments(online) for online, _ in by_operator.values())
+    total = sum(_merge_segments(online + offline) for online, offline in by_operator.values())
+    return {
+        "raw_count": len(samples),
+        "operators": len(by_operator),
+        "online_seconds": online_seconds,
+        "offline_added_seconds": total - online_seconds,
+        "overlap_seconds": max(0, raw_seconds - total),
+        "minutes_per_100": round(total * 100 / (60 * len(samples)), 4) if complete else None,
+        "complete": complete,
+    }
 
 
 def _sample_stats(
@@ -1572,6 +1607,27 @@ def evaluate_pilot(
         )
         return base
 
+    # Collect a baseline before the first trial, without granting a decision or
+    # assuming missing work logs mean zero labor. Never echo individual activity.
+    baseline_groups = {}
+    for sample in samples.values():
+        if sample["phase"] == "baseline":
+            key = tuple(
+                sample[k]
+                for k in ("company_id", "book_id", "process_version", "period", "document_type")
+            )
+            baseline_groups.setdefault(key, []).append(sample)
+    base["baseline_observations"] = [
+        {
+            "company_id": company,
+            "book_id": book,
+            "process_version": version,
+            "period": month,
+            "document_type": kind,
+            "labor": _labor_summary(rows, worktime),
+        }
+        for (company, book, version, month, kind), rows in sorted(baseline_groups.items())
+    ]
     blocked_reasons: list[str] = []
     if missing_inputs:
         blocked_reasons.append(
@@ -1692,6 +1748,7 @@ def evaluate_pilot(
             and s["process_version"] == process_version
         ]
         baseline_stats = _sample_stats(baseline_samples, worktime)
+        baseline_labor = _labor_summary(baseline_samples, worktime)
         if baseline_stats["denominator"] == 0:
             reconciliation_errors.append(f"分组 {label} 基线样本分母为空")
             continue
@@ -1817,7 +1874,17 @@ def evaluate_pilot(
                 "updated_at": manual_record["updated_at"],
             }
             group_period_metrics[period] = period_metrics
+            labor = _labor_summary(pilot_samples, worktime)
+            labor["paired_comparison_ready"] = (
+                baseline_labor["complete"]
+                and labor["complete"]
+                and not baseline_labor["overlap_seconds"]
+                and not labor["overlap_seconds"]
+                and {s["document_type"] for s in pilot_samples}
+                == {s["document_type"] for s in baseline_samples}
+            )
             group_period_breakdown[period] = {
+                "labor": labor,
                 "denominator": denominator,
                 "counts": stats["counts"],
                 "breakdown_rates": {
@@ -1866,6 +1933,7 @@ def evaluate_pilot(
                 "book_id": book_id,
                 "process_version": process_version,
                 "baseline_period": group_baseline_period,
+                "baseline_labor": baseline_labor,
                 "baseline_manual_minutes_per_document": {
                     "value": baseline_minutes,
                     "numerator": baseline_record["numerator"],

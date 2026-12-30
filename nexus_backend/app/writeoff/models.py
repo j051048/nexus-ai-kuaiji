@@ -101,7 +101,13 @@ class WriteoffVoucherSpec(InputModel):
         return self
 
 
+class WriteoffPoolOrigin(InputModel):
+    exception_id: StrictStr = Field(min_length=1, max_length=100)
+    version: int = Field(strict=True, ge=1)
+
+
 class WriteoffOrderCreate(InputModel):
+    pool_origin: WriteoffPoolOrigin | None = None
     book_id: StrictStr = Field(min_length=1, max_length=100)
     scenario: Scenario = "other"
     counterparty_name: StrictStr = Field(min_length=1, max_length=200)

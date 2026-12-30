@@ -30,7 +30,9 @@ for (const [device, viewport] of [
     await row.getByRole('button', { name: '准备月度交付包', exact: true }).click();
     const panel = page.getByRole('region', { name: '交付待办办理', exact: true });
     await panel.getByLabel('交付报表版本').selectOption(f.report.report.id);
-    await panel.getByLabel('交付或签收说明', { exact: true }).fill('虚构企业复核完成后准备本月交付');
+    await panel
+      .getByLabel('交付或签收说明', { exact: true })
+      .fill('虚构企业复核完成后准备本月交付');
     await panel.getByLabel('我已核对本企业、本月份及本次版本').check();
     await panel.getByRole('button', { name: '生成本月交付包', exact: true }).click();
     await expect(panel.getByText('已冻结月度交付包 V1', { exact: false })).toBeVisible();
@@ -46,7 +48,11 @@ for (const [device, viewport] of [
     test.setTimeout(90_000);
     await page.setViewportSize(viewport);
     await page.goto('/workspace/inbox');
-    await page.getByRole('tab', { name: /^阻塞/ }).click();
+    const blocked = page.getByRole('tab', { name: /^阻塞/ });
+    const readBlocked = () =>
+      page.waitForResponse((r) => r.url().includes('/firm/inbox?bucket=blocked') && r.ok());
+    await Promise.all([readBlocked(), blocked.click()]);
+    await expect(blocked).toHaveAttribute('aria-selected', 'true');
     const row = page
       .locator('.firm-inbox-delivery-row')
       .filter({ has: page.getByRole('button', { name: '去处理月结阻断', exact: true }) })
@@ -55,14 +61,15 @@ for (const [device, viewport] of [
     await row.getByRole('button', { name: '去处理月结阻断', exact: true }).click();
     const panel = page.getByRole('region', { name: '交付待办办理' });
     await expect(panel).toBeVisible();
-    const read = page.waitForResponse(
-      (r) => r.url().includes('/firm/inbox?bucket=blocked') && r.ok(),
-    );
     await panel.getByRole('button', { name: '去处理月结阻断', exact: true }).click();
     await expect(page).toHaveURL(/workspace\/closing/);
-    await page.getByRole('button', { name: '返回事务所待办', exact: true }).click();
-    await read;
-    await expect(page.getByRole('tab', { name: /^阻塞/ })).toHaveAttribute('aria-selected', 'true');
+    // Only a successful re-read after leaving the inbox can satisfy this check.
+    await Promise.all([
+      readBlocked(),
+      page.getByRole('button', { name: '返回事务所待办', exact: true }).click(),
+    ]);
+    await expect(page).toHaveURL(/workspace\/inbox/);
+    await expect(blocked).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('.firm-inbox-delivery-row').first()).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

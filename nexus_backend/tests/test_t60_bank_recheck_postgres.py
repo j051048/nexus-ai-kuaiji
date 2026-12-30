@@ -56,3 +56,10 @@ def test_mapped_proxy(bank_case):
     from test_t60_bank_recheck import verify_mapped_proxy
 
     verify_mapped_proxy(bank_case)
+
+
+@pytest.mark.parametrize("line_first", [False, True])
+def test_r27a_focus_requires_current_assignment(bank_case, line_first):
+    from test_t60_bank_recheck import test_proxy_purpose_requires_manual_attention_even_after_matching as check
+
+    check(bank_case, line_first)

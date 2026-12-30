@@ -15,6 +15,7 @@ from .industry_period import (
     period_summary,
 )
 from .privacy import find_patient_privacy
+from .sheet_preamble import CNY_UNITS, reject_cell, validate_preamble
 
 VERSION = "industry-sheet-v1"
 DIMENSIONS = {
@@ -50,6 +51,7 @@ HEADINGS = {label: key for key, aliases in FIELDS.items() for label in (key, *al
 WIDTH = str.maketrans("０１２３４５６７８９（）．，：－＋", "0123456789().,:-+")
 SUB = {"小计", "本页小计"}
 TOTAL = {"合计", "总计", "本月合计"}
+GROSS = {"收入合计", "支出合计"}
 PLATE = re.compile(
     r"(?<![A-Z0-9])[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][·. ]?[A-Z0-9]{5,6}(?![A-Z0-9])"
 )
@@ -83,10 +85,11 @@ def _fail(line, reason):
     raise AccountingError(f"第 {line} 行{reason}，请核对原表后重新上传")
 
 
-def _header(rows, positions, recipe, company):
+def _header(rows, positions, recipe, company, period, sheet):
     for i, row in enumerate(rows[:10]):
         fields = [HEADINGS.get(value, value) for value in row]
         if "金额" in fields and "日期" in fields:
+            validate_preamble(rows[:i], positions[:i], sheet, recipe, company, period, VERSION)
             if recipe == "management" and {"实收金额", "收款金额", "收入金额"}.intersection(row):
                 _fail(positions[i], "不能用收入或收款列登记管理费用，请上传费用明细")
             if recipe in COLUMNS and any(
@@ -112,25 +115,6 @@ def _header(rows, positions, recipe, company):
                 if key not in fields and not (recipe == "taxi" and "摘要" in fields):
                     _fail(positions[i], f"缺少{key}列")
             return i, fields
-        nonempty = [v for v in row if v]
-        if len(nonempty) != 1:
-            _fail(positions[i], "表头前存在无法核实的内容")
-        title = nonempty[0]
-        owner = re.fullmatch(r"(?:单位名称|公司名称|核算单位|单位|公司)\s*:\s*(.*)", title)
-        if owner:
-            if owner[1] != company:
-                _fail(positions[i], "单位与当前账套不符")
-        elif not re.fullmatch(r"[\u4e00-\u9fffA-Za-z0-9 ()/年月至.-]{1,68}(?:表|清单|明细)", title):
-            _fail(positions[i], "表头前内容无法确认")
-        else:
-            # An explicit owner on a title line remains binding even when the
-            # subsequent rows have no company column. Do not guess short names.
-            label = re.sub(r"\s+", "", title)
-            name = re.sub(r"\s+", "", company)
-            if not label.startswith(name):
-                label = re.sub(r"^\d{4}年(?:\d{1,2}月)?", "", label)
-            if re.search(r"公司|医院|集团|企业|事务所", label.removeprefix(name)):
-                _fail(positions[i], "标题中的单位与当前账套不符或无法确认")
     raise AccountingError("前 10 行未找到日期和金额列，请检查表格类型与原表表头")
 
 
@@ -157,11 +141,11 @@ def _dimensions(recipe, row, line):
     return tuple(row[key] for key in keys)
 
 
-def _amount(row, line, recipe):
+def _amount(row, line, recipe, sheet, column):
     try:
         cents = import_money_cents(row["金额"], allow_grouping=True, signed=True)
     except ValueError:
-        _fail(line, "金额格式无效，须精确到分")
+        reject_cell(sheet, line, column, "金额格式无效，须精确到分")
     direction = row.get("方向", "")
     if recipe == "management" and direction in {"支出", "付款"}:
         # The expense amount is the debit, not a signed bank movement.
@@ -173,17 +157,17 @@ def _amount(row, line, recipe):
     return cents
 
 
-def _date(row, period, line, excel):
+def _date(row, period, line, excel, sheet, column):
     value = row["日期"]
     if re.fullmatch(r"\d{8}", value):
         value = f"{value[:4]}-{value[4:6]}-{value[6:]}"
     mode = "excel_serial" if excel and re.fullmatch(r"\d{5}(?:\.0+)?", value) else "ymd"
     try:
         day = convert_date(value, mode)
-    except ValueError:
-        _fail(line, "日期无效")
+    except (ValueError, OverflowError):
+        reject_cell(sheet, line, column, "日期无效")
     if day[:7] != period:
-        _fail(line, "日期不在所选账套期间内")
+        reject_cell(sheet, line, column, "日期不在所选账套期间内", day)
     return day
 
 
@@ -219,7 +203,9 @@ def check_sheet(recipe, period, company, filename, media_type, data):
         if any(v.startswith(("=", "@")) or re.search(r"[\x00-\x1f]", v) for v in values):
             _fail(line, "含公式标记或控制字符")
     company = company.translate(WIDTH).strip()
-    start, fields = _header(rows, positions, recipe, company)
+    start, fields = _header(rows, positions, recipe, company, period, sheet)
+    columns = {key: index for index, key in enumerate(fields, 1)}
+    display = "科室汇总" if recipe in HOSPITAL_KINDS else sheet
     known = {"日期", "金额", "单据号", "单位名称", "币种", "方向", "摘要", *DIMENSIONS[recipe]}
     known.update(COLUMNS.get(recipe, ()))
     identities = set()
@@ -230,6 +216,8 @@ def check_sheet(recipe, period, company, filename, media_type, data):
     ):
         raise AccountingError("表头或明细存在合并区域，无法确定每行归属")
     details, checks, groups, seen = [], [], {}, set()
+    gross_checks = set()
+    inflow = outflow = 0
     unnumbered = {}
     total = segment = segment_count = 0
     checked = False
@@ -240,34 +228,51 @@ def check_sheet(recipe, period, company, filename, media_type, data):
             _fail(line, "列数与表头不符")
         row = dict(zip(fields, values + [""] * (len(fields) - len(values))))
         if row.get("单位名称") and row["单位名称"] != company:
-            _fail(line, "单位与当前账套不符")
-        if row.get("币种", "") not in ("", "人民币", "人民币元", "RMB", "CNY", "元"):
-            _fail(line, "币种不符，仅支持人民币元")
-        markers = [v for v in values if v in SUB | TOTAL]
+            reject_cell(display, line, columns["单位名称"], "单位与当前账套不符")
+        if row.get("币种") and row["币种"] not in CNY_UNITS:
+            reject_cell(display, line, columns["币种"], "币种不符，仅支持人民币元")
+        markers = [v for v in values if v in SUB | TOTAL | GROSS]
+        if gross_checks and not (set(markers) & (GROSS | TOTAL)):
+            _fail(line, "收支合计之后不应再有明细或小计")
         if markers:
             if len(markers) != 1 or [v for k, v in row.items() if v and k != "金额"] != markers:
                 _fail(line, "汇总标记与明细字段混用")
-            part = markers[0] in SUB
+            label = markers[0]
+            part = label in SUB
             if not (segment_count if part else details):
                 _fail(line, "汇总行缺少对应明细")
-            cents = _amount(row, line, recipe)
-            delta = cents - (segment if part else total)
+            cents = _amount(row, line, recipe, display, columns["金额"])
+            if label in GROSS:
+                # Only cash collections have an unambiguous signed flow. A
+                # contract value, expense debit or receivable is not cash.
+                if recipe not in {"taxi", "property"}:
+                    _fail(line, "本表不适用收支合计")
+                if label in gross_checks:
+                    _fail(line, f"{label}重复")
+                gross_checks.add(label)
+                expected = inflow if label == "收入合计" else outflow
+            else:
+                expected = segment if part else total
+            delta = cents - expected
             if delta:
-                _fail(line, f"{markers[0]}与明细差额 {delta:+d} 分")
-            checks.append({"line": line, "label": markers[0], "total_cents": cents})
+                reject_cell(
+                    display, line, columns["金额"], f"{label}与明细差额 {delta:+d} 分", row["金额"]
+                )
+            checks.append({"line": line, "label": label, "total_cents": cents})
             segment = segment_count = 0
-            checked = not part
+            checked = label in TOTAL
             continue
         for key in ("单位名称", "币种", "方向", "单据号"):
             if key in fields and not row[key]:
                 _fail(line, f"{key}为空")
-        day = _date(row, period, line, encoding == "XLSX")
+        day = _date(row, period, line, encoding == "XLSX", display, columns["日期"])
         external = row.get("单据号", f"row-{line}")
-        if external in seen or len(external) > 100 or external.startswith(("+", "-")):
-            _fail(line, "单据号重复或格式错误")
-        seen.add(external)
+        # Use the same case-insensitive identity as the cross-batch check.
+        if external.casefold() in seen or len(external) > 100 or external.startswith(("+", "-")):
+            reject_cell(display, line, columns["单据号"], "单据号重复或格式错误")
+        seen.add(external.casefold())
         keys = _dimensions(recipe, row, line)
-        cents = _amount(row, line, recipe)
+        cents = _amount(row, line, recipe, display, columns["金额"])
         if recipe == "taxi" and "单据号" not in fields:
             first = unnumbered.setdefault((day, keys, cents), line)
             if first != line:
@@ -313,8 +318,12 @@ def check_sheet(recipe, period, company, filename, media_type, data):
         total += cents
         segment += cents
         segment_count += 1
-        if max(abs(total), abs(segment)) > MAX_CENTS:
+        inflow += max(cents, 0)
+        outflow += max(-cents, 0)
+        if max(abs(total), abs(segment), inflow, outflow) > MAX_CENTS:
             _fail(line, "汇总金额超出范围")
+    if gross_checks and gross_checks != GROSS:
+        _fail(checks[-1]["line"], f"缺少{next(iter(GROSS - gross_checks))}")
     if not details or len(details) > 5000:
         raise AccountingError("每次核对须有 1 至 5,000 行明细")
     if recipe in {"property", "property_prepaid"} and len({key[1:] for key in groups}) > 1:
