@@ -236,3 +236,75 @@ for (const width of [1366, 390]) {
     await expect(main.getByLabel('结账进度清单')).toBeVisible();
   });
 }
+
+for (const width of [1600, 3840])
+  test('汇报只在个人页取单位明细，投屏重读最小汇总，退出再验权 ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: (width * 9) / 16 });
+    await pinPersona(page, 'accountant');
+    await page.goto('/workspace/insights?period=2026-10');
+    const main = page.locator('main[aria-label="数据看板"]');
+    await main.getByRole('button', { name: '集团汇报', exact: true }).click();
+    const board = main.getByLabel('财务快报');
+    await expect(board).toContainText('账面资金余额');
+    await expect(board).toContainText('已发布并经 T+ 核对');
+    const requests: string[] = [];
+    page.on('request', (r) => {
+      if (/\/api\/(firm\/observability|efficiency|reports)\//.test(r.url())) requests.push(r.url());
+    });
+    await main.getByRole('button', { name: '全屏展示', exact: true }).click();
+    const wall = main.getByLabel('集团汇报数据');
+    await expect(wall).toContainText('账面资金余额');
+    await expect(wall).toContainText('待处理差异');
+    await expect(main).not.toContainText('当前会计期间没有可显示');
+    const number = wall.locator('.gs-counters dd').first();
+    expect(
+      await number.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
+    ).toBeGreaterThanOrEqual(width * 0.018);
+    {
+      await expect
+        .poll(() =>
+          wall.evaluate(
+            (el) =>
+              el.getBoundingClientRect().bottom <= innerHeight + 1 &&
+              el.scrollWidth <= el.clientWidth + 1,
+          ),
+        )
+        .toBe(true);
+      await page.screenshot({ path: 'tmp_test/financial-projection-' + width + '.png' });
+    }
+    await main.getByRole('tab', { name: /切换到第 2/ }).click();
+    await expect(wall).toContainText('同比');
+    await expect(wall).toContainText('预算');
+    await expect(wall.getByRole('button')).toHaveCount(0);
+    await expect
+      .poll(() =>
+        wall.evaluate(
+          (el) =>
+            el.getBoundingClientRect().bottom <= innerHeight + 1 &&
+            el.scrollWidth <= el.clientWidth + 1,
+        ),
+      )
+      .toBe(true);
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.every((url) => url.endsWith('/group-snapshot?period=2026-10'))).toBe(true);
+    const reloaded = page.waitForResponse(
+      (r) => r.url().includes('/insights/companies?period=2026-10') && r.ok(),
+    );
+    await main.getByRole('button', { name: '退出大屏' }).click();
+    await reloaded;
+    await expect(board).toContainText('账面资金余额');
+  });
+
+test('切换月中凭证截止日后，投屏和返回均保留原日期', async ({ page }) => {
+  await pinPersona(page, 'accountant');
+  await page.goto('/workspace/insights?period=2026-10');
+  const main = page.locator('main[aria-label="数据看板"]');
+  await main.getByRole('button', { name: '集团汇报', exact: true }).click();
+  const calendar = main.getByLabel('凭证日期截至');
+  await calendar.fill('2026-10-15');
+  await expect(main.getByLabel('财务快报')).toContainText('2026-10-15');
+  await main.getByRole('button', { name: '全屏展示', exact: true }).click();
+  await expect(main.getByLabel('财务快报')).toContainText('账面截至 2026-10-15');
+  await main.getByRole('button', { name: '退出大屏' }).click();
+  await expect(calendar).toHaveValue('2026-10-15');
+});

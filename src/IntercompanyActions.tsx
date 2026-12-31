@@ -27,6 +27,7 @@ type Check = Pair & {
   difference_cents: number | null;
   other_months: string[];
   entries: Entry[];
+  adjacent_entries?: (Entry & { period: string })[];
   decision?: Decision;
 };
 export type CheckSheet = {
@@ -449,7 +450,7 @@ export default function IntercompanyActions({
           <div>
             <strong className={r.status === 'exact' ? '' : 'ic-checks-note'}>{r.label}</strong>
             {r.difference_cents !== null && <>差额 {money(r.difference_cents)}</>}
-            {r.other_months.join('、')}
+            {r.other_months.length > 0 && <p>相邻月份 {r.other_months.join('、')} · 不计入本月</p>}
             {r.status !== 'exact' && <p>{instructions[r.status] || '请先核对双方往来依据。'}</p>}
             <details>
               <summary>查看凭证（{r.entries.length}）</summary>
@@ -465,6 +466,19 @@ export default function IntercompanyActions({
                   </div>
                 ))}
             </details>
+            {r.adjacent_entries
+              ?.filter(
+                (e) =>
+                  (e.company_id === r.company_id || e.company_id === r.counterparty_company_id) &&
+                  r.other_months.includes(e.period) &&
+                  e.period !== period,
+              )
+              .map((e, n) => (
+                <div key={JSON.stringify([session.scope_key, period, e, n])}>
+                  {e.period} · {names.get(e.company_id)} · {e.voucher_no} · {money(e.amount_cents)}
+                  <EntryPreview session={session} period={e.period} entry={e} />
+                </div>
+              ))}
           </div>
           <div>
             {r.decision ? (

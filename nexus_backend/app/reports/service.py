@@ -182,7 +182,7 @@ class ReportService:
             )
         return self._template_for_standard(conn, standard)
 
-    def _activity(self, conn, book):
+    def _activity(self, conn, book, *, through=None):
         closing_vouchers = [
             row[0]
             for row in conn.execute(
@@ -197,6 +197,9 @@ class ReportService:
             "WHERE v.book_id=? AND v.voucher_date LIKE ? "
         )
         params = [book["id"], book["period"] + "%"]
+        if through:
+            sql += "AND v.voucher_date<=? "
+            params.append(through)
         if closing_vouchers:
             sql += "AND v.id NOT IN (" + ",".join("?" * len(closing_vouchers)) + ") "
             params.extend(closing_vouchers)

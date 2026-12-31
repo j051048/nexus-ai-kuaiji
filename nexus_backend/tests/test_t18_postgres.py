@@ -36,6 +36,23 @@ def test_pg_external_delivery_requires_current_match(package_case):
     # This PG fixture is a genuinely inactive month. A six-sheet match
     # must not be mistaken for a receipt, nor release an old internal package.
     six(c)
+    from app.observability.group_snapshot import GroupSnapshot
+    board = GroupSnapshot(c.db)
+    assert board.read(c.manager, c.book["period"])["official_companies"] == 0
+    from app.accounting.domain import Actor
+    other = board.read(c.foreign, c.book["period"], detail=True)
+    # The foreign owner has a real book of their own. Neither of this firm's
+    # clients may appear anywhere, including in a comparison or a report.
+    assert other["companies"] == other["books"] == 1
+    assert [r["company_id"] for r in other["units"]] == [c.foreign_book["company_id"]]
+    assert other["units"][0]["reports"] == []
+    assert other["official"] is None and other["posted"] is None
+    for private_book in (c.book, c.other_book):
+        assert private_book["company_id"] not in repr(other)
+        assert private_book["id"] not in repr(other)
+    with pytest.raises(AccountingError) as denied:
+        board.read(Actor(c.foreign.user_id, c.manager.firm_id), c.book["period"], detail=True)
+    assert denied.value.status == 403
     readiness = c.monthly.readiness(c.reviewer, b)
     assert "tplus_receipt_missing" in {x["code"] for x in readiness["blockers"]}
     assert "tplus_readback_missing" not in {x["code"] for x in readiness["blockers"]}

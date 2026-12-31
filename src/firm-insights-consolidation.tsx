@@ -260,6 +260,7 @@ function IntercompanyChecks({ sheet }: { sheet: WorksheetSheet }) {
               <option value="">全部核对结果</option>
               <option value="difference">双方金额不一致</option>
               <option value="one_sided">仅一方有记录</option>
+              <option value="pending_detail">合计相同，逐笔待核查</option>
               <option value="excluded">准则待核</option>
               <option value="balanced">双方金额一致</option>
             </select>
@@ -286,8 +287,14 @@ function IntercompanyChecks({ sheet }: { sheet: WorksheetSheet }) {
                 </div>
                 <div>
                   <strong className={matched && !row.reason ? undefined : 'ic-checks-note'}>
-                    {single ? '仅一方有记录' : matched ? '双方金额一致' : '双方金额不一致'} · 差额{' '}
-                    {row.difference} 元
+                    {single
+                      ? '仅一方有记录'
+                      : matched
+                        ? '双方金额一致'
+                        : row.status === 'pending_detail'
+                          ? '合计相同，逐笔待核查'
+                          : '双方金额不一致'}{' '}
+                    · 差额 {row.difference} 元
                   </strong>
                   {row.reason && (
                     <span>

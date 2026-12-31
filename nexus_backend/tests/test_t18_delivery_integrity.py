@@ -170,16 +170,26 @@ def test_different_report_cannot_bypass_cent(ready_case, bridge):
 
 def test_replaced_readback_prevents_after_freeze_release(ready_case):
     c = ready_case
+    from app.observability.group_snapshot import GroupSnapshot
+    def snapshot():
+        board = GroupSnapshot(c.db).read(c.manager, c.book["period"], detail=True)
+        return next(r for r in board["units"] if r["company_id"] == c.book["company_id"])
+    assert snapshot()["official"] is None
     primary(c)
     v._matched_receipt(c)
+    assert snapshot()["official"] is None
     with pytest.raises(AccountingError, match="六表"):
         freeze(c)
     six(c)
+    row = snapshot()
+    assert row["official"] and row["official"] == row["posted"]
+    assert row["reports"][0]["report_id"] == c.report["report"]["id"]
     p = freeze(c)
     target = c.actors["finance"]
     b = c.book["id"]
     assert c.packages.download(target, b, p["id"])
     six(c, discrepancy=True, revision=3)
+    assert snapshot()["official"] is None
     with pytest.raises(AccountingError, match="六表"):
         c.packages.download(target, b, p["id"])
     with pytest.raises(AccountingError, match="六表"):

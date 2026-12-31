@@ -62,14 +62,13 @@ def reconcile(rows, period, standards):
             continue
         left = [r for r in current if r["left"]]
         right = [r for r in current if not r["left"]]
-        other_months = sorted(
-            {
-                r["period"]
-                for r in all_rows
-                if r["period"] != period
-                and ((r["left"] and not left) or (not r["left"] and not right))
-            }
+        # A repeated reference next month is evidence, not another way to
+        # balance this month. Do not include adjacent amounts in this pair.
+        adjacent = sorted(
+            (r for r in all_rows if r["period"] != period and r["period"] in months(period)),
+            key=lambda r: (r["period"], r["line_id"]),
         )
+        other_months = sorted({r["period"] for r in adjacent})
         amount_a = sum(r["amount"] for r in left)
         amount_b = sum(r["amount"] for r in right)
         if not ref:
@@ -79,9 +78,12 @@ def reconcile(rows, period, standards):
         elif len(left) > 1 or len(right) > 1:
             status = "multiple"
         elif not left or not right:
-            status = "wrong_period" if other_months else "one_sided"
+            opposite = any(r["left"] != bool(left) for r in adjacent)
+            status = "wrong_period" if opposite else "one_sided"
         elif amount_a != amount_b:
             status = "difference"
+        elif adjacent:
+            status = "multiple"
         elif (
             standards.get(a) not in {"enterprise", "small_enterprise"}
             or standards.get(a) != standards.get(b)
@@ -104,19 +106,8 @@ def reconcile(rows, period, standards):
                 "right_cents": amount_b if right else None,
                 "difference_cents": amount_a - amount_b if left and right else None,
                 "other_months": other_months,
-                "entries": [
-                    {
-                        "company_id": r["company_id"],
-                        "voucher_no": r["voucher_no"],
-                        "amount_cents": r["amount"],
-                        **{
-                            key: r["evidence"][key]
-                            for key in ("voucher_id", "fingerprint", "book_id")
-                            if r.get("evidence")
-                        },
-                    }
-                    for r in current
-                ],
+                "entries": [_entry(r) for r in current],
+                "adjacent_entries": [dict(_entry(r), period=r["period"]) for r in adjacent],
                 "match_id": _fingerprint(
                     [
                         standards[a],
@@ -128,6 +119,36 @@ def reconcile(rows, period, standards):
             }
         )
     return result
+
+
+def _entry(row):
+    data = {
+        "company_id": row["company_id"],
+        "voucher_no": row["voucher_no"],
+        "amount_cents": row["amount"],
+    }
+    if row.get("evidence"):
+        data.update({k: row["evidence"][k] for k in ("voucher_id", "fingerprint", "book_id")})
+    return data
+
+
+def qualify_pairs(pairs, checks):
+    """Gross totals may agree even with completely unrelated business references."""
+    exact = defaultdict(int)
+    unresolved = set()
+    for r in checks:
+        key = r["company_id"], r["counterparty_company_id"], r["kind"]
+        if r["match_id"]:
+            exact[key] += r["left_cents"]
+        else:
+            unresolved.add(key)
+    for pair in pairs:
+        a, b, kind = pair["company_id"], pair["counterparty_company_id"], pair["kind"]
+        key = (a, b, kind) if kind in LEFT else (b, a, COUNTERPARTS[kind])
+        amount = exact[key]
+        if pair["status"] == "balanced" and (key in unresolved or amount != pair["left_cents"]):
+            pair["status"] = "pending_detail"
+        pair.update(matched_cents=amount, matched=money(amount))
 
 
 def live_match(rows, a, b, match_id):

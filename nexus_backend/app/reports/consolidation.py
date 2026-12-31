@@ -780,7 +780,7 @@ class ConsolidationService:
 
     def worksheet(self, actor, period, company_ids):
         """Read-only: never opens a write transaction and never touches a ledger."""
-        from .intercompany import reconcile, current_eliminations
+        from .intercompany import reconcile, current_eliminations, qualify_pairs
 
         self._check_period(period)
         company_ids = [cid for cid in dict.fromkeys(company_ids or []) if cid]
@@ -821,6 +821,7 @@ class ConsolidationService:
 
         balances, skipped = classify_lines(rows)
         pairs = pair_up(balances)
+        qualify_pairs(pairs, matches)
         sheet = build_worksheet(
             requested=company_ids,
             companies=companies,

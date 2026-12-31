@@ -825,9 +825,10 @@ def test_answer_cites_rule_then_retires_expires_and_revokes_permission(business)
         {"object_type": "rule", "object_id": rule["id"], "version": "1"}
     ]
 
-    created = store.investigate(case.manager, payload)
+    created = store.investigate(case.manager, payload, now=NOW)
     assert created["visible"] is True and created["reused"] is False
-    fresh = store.read(case.manager, created["answer_id"])
+    # 生成与回看使用同一业务时点，不能让运行测试当天决定规则是否仍有效。
+    fresh = store.read(case.manager, created["answer_id"], now=NOW)
     assert fresh["visible"] is True and fresh["verification"] == "fresh"
     assert fresh["invalid_reason"] == ""
     assert fresh["answer"]["sections"]
@@ -836,7 +837,7 @@ def test_answer_cites_rule_then_retires_expires_and_revokes_permission(business)
     memory.retire_rule(
         case.manager, rule["id"], "月结口径调整", db=case.db, now=LATER
     )
-    stale = store.read(case.manager, created["answer_id"])
+    stale = store.read(case.manager, created["answer_id"], now=LATER)
     assert stale["visible"] is False and stale["verification"] == "stale"
     assert "依据已变化" in stale["invalid_reason"]
     assert "企业规则" in stale["invalid_reason"]
@@ -852,7 +853,7 @@ def test_answer_cites_rule_then_retires_expires_and_revokes_permission(business)
             (created["answer_id"],),
         ).fetchone()
     assert row["status"] == "invalid" and "依据已变化" in row["invalid_reason"]
-    second = store.read(case.manager, created["answer_id"])
+    second = store.read(case.manager, created["answer_id"], now=LATER)
     assert second["visible"] is False
 
     # 过期规则同样立即失效（不修改数据库，只改变核验时间）。
@@ -864,8 +865,18 @@ def test_answer_cites_rule_then_retires_expires_and_revokes_permission(business)
         book_id=case.book["id"],
         expires_at="2026-12-01T00:00:00+00:00",
     )
-    created_expiring = store.investigate(case.manager, payload)
+    created_expiring = store.investigate(case.manager, payload, now=NOW)
     assert created_expiring["visible"] is True
+    before = store.read(
+        case.manager, created_expiring["answer_id"], now="2026-11-30T23:59:59+00:00"
+    )
+    assert before["visible"] is True and before["verification"] == "fresh"
+    at_expiry = store.read(
+        case.manager, created_expiring["answer_id"], now="2026-12-01T00:00:00+00:00"
+    )
+    assert at_expiry["visible"] is False and at_expiry["verification"] == "stale"
+    assert "已过期" in at_expiry["invalid_reason"]
+    assert at_expiry["answer"]["sections"] == []
     expired = store.read(
         case.manager,
         created_expiring["answer_id"],
@@ -900,13 +911,13 @@ def test_answer_cites_rule_then_retires_expires_and_revokes_permission(business)
         payload={"priority": 9},
         book_id=case.book["id"],
     )
-    created_by_reader = store.investigate(case.manager, payload)
+    created_by_reader = store.investigate(case.manager, payload, now=NOW)
     assert created_by_reader["visible"] is True
-    readable = store.read(reader, created_by_reader["answer_id"])
+    readable = store.read(reader, created_by_reader["answer_id"], now=LATER)
     assert readable["visible"] is True
     case.directory.revoke_book_member(case.manager, case.book["id"], "reader")
     with pytest.raises(AccountingError) as failure:
-        store.read(reader, created_by_reader["answer_id"])
+        store.read(reader, created_by_reader["answer_id"], now=LATER)
     assert failure.value.status in (403, 404)
     assert "无权" in failure.value.detail
     assert "结论" not in failure.value.detail
@@ -953,14 +964,14 @@ def test_group_grant_citation_invalidates_answer_after_revoke(business):
     assert [
         item for item in preview["dependencies"] if item["object_type"] == "rule"
     ] == [{"object_type": "rule", "object_id": policy["id"], "version": "1"}]
-    created = store.investigate(other_actor, payload)
+    created = store.investigate(other_actor, payload, now=NOW)
     assert created["visible"] is True
-    assert store.read(other_actor, created["answer_id"])["visible"] is True
+    assert store.read(other_actor, created["answer_id"], now=NOW)["visible"] is True
 
     memory.revoke_group_policy(
         case.manager, grant["id"], "授权到期前提前撤回", db=case.db, now=LATER
     )
-    stale = store.read(other_actor, created["answer_id"])
+    stale = store.read(other_actor, created["answer_id"], now=LATER)
     assert stale["visible"] is False and stale["verification"] == "stale"
     assert "集团政策授权已撤销" in stale["invalid_reason"]
     assert "集团统一核对提示" not in json.dumps(

@@ -32,6 +32,20 @@ def build_observability_router(actor_dependency):
     ):
         return request.app.state.firm_insights.overview(current, period)
 
+    @router.get("/group-snapshot")
+    def group_snapshot(
+        request: Request,
+        period: str = Query(min_length=7, max_length=7),
+        through: str | None = Query(None, min_length=10, max_length=10),
+        detail: bool = False,
+        current=Depends(actor_dependency),
+    ):
+        from .group_snapshot import GroupSnapshot
+
+        return GroupSnapshot(request.app.state.firm_insights.db).read(
+            current, period, through=through, detail=detail
+        )
+
     @router.get("/insights/company")
     def insight_company(
         request: Request,

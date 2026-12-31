@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import { api } from './api';
+import GroupSnapshot from './GroupSnapshot';
 import { Modal } from './AppPrimitives';
 import { durationLabel } from './efficiency-helpers';
 import { parseGroupWorkload, ratioText, type WorkloadCompany } from './efficiency-workload';
@@ -46,6 +47,8 @@ type Props = {
   session: Session;
   unavailable?: boolean;
   onInspect?: (bookId: string) => void;
+  through?: string;
+  onDay?: (value: string) => void;
 };
 
 export function WorkSummary({ items }: { items: WorkloadCompany[] }) {
@@ -127,7 +130,15 @@ function Workload({ session, data, onInspect }: Pick<Props, 'session' | 'data' |
   );
 }
 
-export default function GroupBriefing({ data, rows, unavailable, onInspect, session }: Props) {
+export default function GroupBriefing({
+  data,
+  rows,
+  unavailable,
+  onInspect,
+  session,
+  through,
+  onDay,
+}: Props) {
   const { financial, kpis, period } = data;
   const { lines, total } = briefingData(data, unavailable ? [] : rows);
   const [trace, setTrace] = useState<{ metric: Measure; book?: string } | null>(null);
@@ -160,7 +171,30 @@ export default function GroupBriefing({ data, rows, unavailable, onInspect, sess
           数据日期 {data.generated_on} · 授权范围内 {kpis.companies} 家 · 单位 元
         </span>
       </header>
+      {onInspect && (
+        <GroupSnapshot
+          key={JSON.stringify([session.scope_key, period])}
+          period={period}
+          session={session}
+          through={through}
+          onDay={onDay}
+          canTrace={(company, report) =>
+            reports.some(
+              (r) =>
+                hasTrace(r) &&
+                r.company_id === company &&
+                r.book_id === report.book_id &&
+                r.report_id === report.report_id &&
+                r.report_version === report.version &&
+                r.report_status === 'published' &&
+                amountFor(r, 'cash_closing_cents') === report.amounts.cash_cents,
+            )
+          }
+          onReport={(book) => setTrace({ metric: 'cash_closing_cents', book })}
+        />
+      )}
       <div className="gb-finance">
+        <h3>内部复核报表 · 含尚未完成 T+ 核对的版本</h3>
         <dl>
           {measures.map(([key, label]) => {
             const amount = total(key);

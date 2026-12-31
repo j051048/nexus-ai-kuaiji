@@ -42,7 +42,6 @@ import {
   StandardBreakdown,
 } from './firm-insights-coverage';
 import { buildSubsidiaryCards } from './firm-insights-subsidiaries';
-import { briefingData } from './group-briefing-data';
 import { FirmCloseMatrix, type CloseMatrixRow } from './FirmCloseMatrix';
 import './firm-insights.css';
 import './firm-insights-executive.css';
@@ -198,6 +197,7 @@ const STAGE_COLORS = ['#246b4f', '#3c8568', '#68a48c', '#98c3b3', '#c1dad0', '#d
 
 import { FinanceBoard, emptyBoard, type BoardSelection } from './FinanceBoard';
 const EfficiencyWorkload = lazy(() => import('./EfficiencyWorkload'));
+const GroupSnapshot = lazy(() => import('./GroupSnapshot'));
 const GroupBriefing = lazy(() => import('./GroupBriefing'));
 const GroupQuery = lazy(() => import('./GroupQuery'));
 
@@ -225,6 +225,8 @@ export default function ManagementBoard({
     if (initialCompanyId === undefined || initialCompanyId === selection.company) return;
     if (initialCompanyId) {
       setView((current) => (current === 'briefing' || current === 'query' ? 'overview' : current));
+      clearApiReadCache();
+      setRevision((v) => v + 1);
       setWallMode(false);
     }
     setBookId('');
@@ -248,6 +250,9 @@ export default function ManagementBoard({
     rememberBoard({ entry, scope: session.scope_key, period, selection: next, money: finance });
   }
   const [ready, setReady] = useState(Boolean(initialPeriod));
+  const [charts, setCharts] = useState(false);
+  const [chosenDay, setChosenDay] = useState('');
+  const through = chosenDay.slice(0, 7) === period ? chosenDay : '';
   const [showWorkload, setShowWorkload] = useState(false);
   const [snapshot, setData] = useState<Insights | null>(null);
   const [comparison, setCompanyRows] = useState<ComparisonRow[]>([]);
@@ -356,7 +361,7 @@ export default function ManagementBoard({
   }, [session, period]);
 
   useEffect(() => {
-    if (!period) return undefined;
+    if (!period || wallMode) return undefined;
     const controller = new AbortController();
     setLoading(true);
     setDrilldown(null);
@@ -402,12 +407,17 @@ export default function ManagementBoard({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [period, revision, session, requestKey]);
+  }, [period, revision, session, requestKey, wallMode]);
 
   const enterWallMode = useCallback(() => {
     setDrilldown(null);
     setAutoRotate(false);
     setWallSlide(0);
+    clearApiReadCache();
+    setLoaded('');
+    setData(null);
+    setCompanyRows([]);
+    setError('');
     setWallMode(true);
     const el = rootRef.current;
     if (el && typeof el.requestFullscreen === 'function') {
@@ -457,9 +467,8 @@ export default function ManagementBoard({
     [subsidiaryCards],
   );
 
-  // 投屏只轮播汇总，退出后才可打开单位依据。
-  const wallReady = wallMode && data && briefingData(data, companyRows).wallReady;
-  const wallTotalSlides = 2 + (wallReady ? knownSubsidiaries.length : 0);
+  // 投屏只请求无单位标识的汇总。退出时重新核验个人授权。
+  const wallTotalSlides = 2;
 
   useEffect(() => {
     if (!wallMode || !autoRotate || wallTotalSlides <= 1) return undefined;
@@ -598,6 +607,7 @@ export default function ManagementBoard({
     setCompanyRows([]);
     setDrilldown(null);
     setSelection(boardPeriodSelection);
+    setChosenDay('');
     setPeriod(next);
     onPeriodChange?.(next);
   };
@@ -866,15 +876,7 @@ export default function ManagementBoard({
     </section>
   ) : null;
 
-  const wallFocusedSubsidiary =
-    wallReady && wallSlide >= 2 ? (knownSubsidiaries[wallSlide - 2] ?? null) : null;
-
-  const wallSlideTitle =
-    wallSlide === 0
-      ? '第 1 屏 · 集团汇报'
-      : wallSlide === 1
-        ? '第 2 屏 · 收支与结账趋势'
-        : `第 ${wallSlide + 1} 屏 · ${wallFocusedSubsidiary?.companyName ?? '子公司'} 财务明细`;
+  const wallSlideTitle = wallSlide === 0 ? '第 1 屏 · 集团汇报' : '第 2 屏 · 收入变动';
 
   return (
     <main
@@ -889,7 +891,7 @@ export default function ManagementBoard({
             <div>
               <h1>{session.firm_name || '集团共享财务中心'} · 数据看板</h1>
               <span>
-                {period} 账期 · {wallSlideTitle} · 数据日期 {data?.generated_on || '待读取'}
+                {period} 账期 · {wallSlideTitle}
               </span>
             </div>
           </div>
@@ -1062,7 +1064,7 @@ export default function ManagementBoard({
         </>
       )}
 
-      {loading || !ready ? (
+      {!wallMode && (loading || !ready) ? (
         <div className="firm-insights-state">
           <Spinner />
           <span>正在读取集团经营数据…</span>
@@ -1079,104 +1081,32 @@ export default function ManagementBoard({
           <GroupQuery key={requestKey} session={session} period={period} />
         </Suspense>
       )}
-      {data && !selection.company && (wallMode || view === 'briefing') && (
-        <div hidden={wallMode && wallSlide !== 0}>
+      {data && !wallMode && !selection.company && view === 'briefing' && (
+        <Suspense fallback={<p role="status">正在读取集团汇报…</p>}>
+          <GroupBriefing
+            key={requestKey}
+            data={data}
+            session={session}
+            rows={companyRows}
+            through={through}
+            onDay={setChosenDay}
+            unavailable={!!companiesError}
+            onInspect={(id) => openDrilldownById('book:' + id)}
+          />
+        </Suspense>
+      )}
+      {wallMode ? (
+        <section className="group-briefing" aria-label="集团汇报数据">
           <Suspense fallback={<p role="status">正在读取集团汇报…</p>}>
-            <GroupBriefing
-              key={JSON.stringify([requestKey, wallMode])}
-              data={data}
+            <GroupSnapshot
+              key={requestKey}
               session={session}
-              rows={companyRows}
-              unavailable={!!companiesError}
-              onInspect={wallMode ? undefined : (id) => openDrilldownById('book:' + id)}
+              period={period}
+              slide={wallSlide}
+              through={view === 'briefing' ? through : ''}
             />
           </Suspense>
-        </div>
-      )}
-      {wallMode && data ? (
-        <>
-          {wallSlide === 1 && wallReady && (
-            <>
-              {data.financial.known_books ? heroKpis : <p>本期暂无已复核报表</p>}
-              {chartsBlock}
-            </>
-          )}
-          {wallSlide === 1 && !wallReady && (
-            <section className="firm-insights-card">
-              <h2>月结阶段分布</h2>
-              <p>报表未齐、准则不同或金额待核对时，仅列示结账进度。</p>
-              <div className="firm-insights-stages">
-                {data.stages.map((stage, index) => (
-                  <span key={stage.code}>
-                    <i style={{ background: palette[index % palette.length] }} />
-                    {stage.label}
-                    <strong>{stage.count}</strong>
-                  </span>
-                ))}
-              </div>
-            </section>
-          )}
-          {wallFocusedSubsidiary && (
-            <section className="wall-focus-company" aria-label="大屏子公司巡检专屏">
-              <div className="wall-focus-header">
-                <div>
-                  <h2>{wallFocusedSubsidiary.displayLabel}</h2>
-                  <p>
-                    {period} 已复核财务明细 ·{' '}
-                    {wallFocusedSubsidiary.profitCents < 0
-                      ? '本期亏损'
-                      : wallFocusedSubsidiary.profitCents === 0
-                        ? '本期盈亏平衡'
-                        : '本期盈利'}
-                  </p>
-                </div>
-              </div>
-              <section className="firm-insights-hero-kpis">
-                <article className="firm-insights-hero-card">
-                  <div className="firm-insights-hero-top">
-                    <span>本月总收入</span>
-                  </div>
-                  <strong>{cny(wallFocusedSubsidiary.revenueCents)}</strong>
-                  <small>
-                    {wallFocusedSubsidiary.revenueDeltaCents !== null
-                      ? `较上期变动 ${cny(wallFocusedSubsidiary.revenueDeltaCents)}`
-                      : '已复核口径'}
-                  </small>
-                </article>
-                <article className="firm-insights-hero-card">
-                  <div className="firm-insights-hero-top">
-                    <span>本月总支出</span>
-                  </div>
-                  <strong>{cny(wallFocusedSubsidiary.expensesCents)}</strong>
-                  <small>全部费用与成本汇总</small>
-                </article>
-                <article
-                  className={
-                    'firm-insights-hero-card accent' +
-                    (wallFocusedSubsidiary.profitCents < 0 ? ' loss' : '')
-                  }
-                >
-                  <div className="firm-insights-hero-top">
-                    <span>本月净结余 / 利润</span>
-                  </div>
-                  <strong>{cny(wallFocusedSubsidiary.profitCents)}</strong>
-                  <small>
-                    {wallFocusedSubsidiary.profitDeltaCents !== null
-                      ? `较上期变动 ${cny(wallFocusedSubsidiary.profitDeltaCents)}`
-                      : '已复核净利润'}
-                  </small>
-                </article>
-                <article className="firm-insights-hero-card">
-                  <div className="firm-insights-hero-top">
-                    <span>期末资金余额</span>
-                  </div>
-                  <strong>{cny(wallFocusedSubsidiary.cashCents)}</strong>
-                  <small>货币资金期末余额</small>
-                </article>
-              </section>
-            </section>
-          )}
-        </>
+        </section>
       ) : view === 'overview' && data ? (
         <>
           <FinanceBoard
@@ -1189,6 +1119,24 @@ export default function ManagementBoard({
               setView('company');
             }}
           />
+          {!selection.company && (
+            <details
+              className="fb-advanced"
+              open={charts}
+              onToggle={(event) => setCharts(event.currentTarget.open)}
+            >
+              <summary>查看已复核报表趋势与单位对比</summary>
+              {charts && (
+                <>
+                  {data.financial.complete &&
+                    !data.financial.mixed_standards &&
+                    data.financial.known_books > 0 &&
+                    heroKpis}
+                  {chartsBlock}
+                </>
+              )}
+            </details>
+          )}
           <details
             className="fb-advanced"
             open={showWorkload}
@@ -1526,7 +1474,7 @@ export default function ManagementBoard({
           />
         </div>
       ) : null}
-      {!loading && !data && !error ? (
+      {!wallMode && !loading && !data && !error ? (
         <p className="firm-insights-empty">当前会计期间没有可显示的经营数据。</p>
       ) : null}
 

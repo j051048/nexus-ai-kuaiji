@@ -154,6 +154,17 @@ def exercise_pair(case):
     def create():
         return service.propose_match(manager, P, *ids, row["match_id"])
 
+    from app.observability.group_snapshot import GroupSnapshot
+    board = GroupSnapshot(case.db)
+    early = board.read(manager, P, through="2026-10-11", detail=True)
+    after = board.read(manager, P, through="2026-10-12", detail=True)
+    def cash(page):
+        return {r["company_id"]: r["posted"]["cash_cents"] for r in page["units"] if r["company_id"] in ids}
+    assert cash(after)[ids[0]] == cash(early)[ids[0]] - 10103
+    assert cash(after)[ids[1]] == cash(early)[ids[1]] + 10103
+    assert after["pending"] == 0 and after["checked"] == 1
+    assert after["official"] is None and after["official_companies"] == 0
+    assert "units" not in board.read(manager, P)
     first = create()
     assert first["status"] == "pending" and first["amount_cents"] == 10103
     with pytest.raises(AccountingError) as duplicate:
@@ -163,6 +174,7 @@ def exercise_pair(case):
         service.review_elimination(manager, first["id"], True)
     assert self_review.value.status == 403
     service.save_party(manager, ids[1], key, "合成关联方", ids[0], status="inactive")
+    assert board.read(manager, P)["pending"] > 0
     with pytest.raises(AccountingError) as stale:
         service.review_elimination(reviewer, first["id"], True)
     assert stale.value.status == 409
@@ -254,3 +266,48 @@ def test_side_by_side_evidence_does_not_change_stored_match_id():
     updated=reconcile(rows,P,standards)[0]
     assert updated["entries"][0]["voucher_id"]=="voucher1"
     assert updated["match_id"]==original["match_id"]
+
+
+def test_r28b_adjacent_evidence_is_separate_and_cannot_clear_two_months():
+    from app.reports.intercompany import reconcile, months
+
+    assert months("2027-01") == ["2026-12", "2027-01", "2027-02"]
+    pair = {"A":"enterprise", "B":"enterprise"}
+    adjacent = line(False, period="2026-09", credit_cents=100, line_id="old", voucher_no="记-0018",
+                    evidence={"book_id":"prev","voucher_id":"v18","fingerprint":"hash","private":"hidden"})
+    row = reconcile([line(True), adjacent], P, pair)[0]
+    assert row["status"] == "wrong_period" and row["match_id"] is None
+    assert row["right_cents"] is None and row["difference_cents"] is None
+    assert row["adjacent_entries"] == [dict(company_id="B", period="2026-09", voucher_no="记-0018",
+        amount_cents=100, book_id="prev",voucher_id="v18",fingerprint="hash")]
+    collision = reconcile([line(True), line(False), adjacent], P, pair)[0]
+    assert collision["status"] == "multiple" and collision["match_id"] is None
+    assert collision["left_cents"] == collision["right_cents"] == 101
+    assert len(collision["entries"]) == 2
+
+
+def test_r28b_net_zero_is_not_a_reconciliation():
+    from app.reports.intercompany import reconcile, qualify_pairs
+    from app.reports.consolidation import pair_up, classify_lines
+
+    rows = [line(True), line(False,reference="else")]
+    checks = reconcile(rows, P, {"A":"enterprise", "B":"enterprise"})
+    pairs = pair_up(classify_lines(rows)[0])
+    qualify_pairs(pairs, checks)
+    assert pairs[0]["status"] == "pending_detail" and pairs[0]["difference_cents"] == 0
+    assert pairs[0]["matched_cents"] == 0
+
+
+def test_r29a_rechecks_scope_before_returning_numbers(business, monkeypatch):
+    from app.observability.group_snapshot import GroupSnapshot
+
+    board = GroupSnapshot(business.db)
+    original = board._values
+    def withdraw(*args):
+        result = original(*args)
+        monkeypatch.setattr(board.access, "firm_role", lambda *a: None)
+        return result
+    monkeypatch.setattr(board, "_values", withdraw)
+    with pytest.raises(AccountingError) as denied:
+        board.read(business.manager, P, detail=True)
+    assert denied.value.status == 403

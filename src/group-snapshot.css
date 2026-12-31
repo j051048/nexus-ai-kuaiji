@@ -1,0 +1,204 @@
+.group-briefing .group-snapshot {
+  display: grid;
+  gap: 1em;
+  border-top: 3px solid var(--gb-action);
+  padding: 1.2em;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.group-snapshot :is(header, .gs-unit, .gs-rest, .gs-compare h3) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.45em 1em;
+}
+.group-snapshot small {
+  display: block;
+  font-size: max(13px, 0.9em);
+}
+.group-snapshot h3 {
+  margin: 0;
+}
+.group-snapshot label {
+  display: flex;
+  gap: 0.5em;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.group-snapshot input {
+  min-width: 0;
+  font-size: inherit;
+}
+.group-snapshot .gs-counters,
+.gs-moves {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.8em;
+}
+.gs-counters > div,
+.gs-compare {
+  background: var(--gb-tint);
+  border-radius: 6px;
+  padding: 1em;
+}
+.group-briefing .gs-counters dd {
+  font-size: 1.38em;
+  line-height: 1.55;
+  font-weight: 650;
+  margin: 0.2em 0;
+}
+.gs-grid > div {
+  display: grid;
+  grid-template-columns: 1.3fr repeat(3, minmax(0, 1fr));
+  text-align: right;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.65em 1em;
+  border-bottom: 1px solid var(--gb-border);
+}
+.gs-grid span:first-child {
+  text-align: left;
+}
+.gs-head {
+  background: var(--gb-tint);
+  color: var(--gb-muted);
+}
+.gs-grid strong {
+  font-size: 1.1em;
+}
+.gs-moves {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.gs-compare h3 strong {
+  font-size: 1.2em;
+}
+.gs-compare ol {
+  padding: 0;
+  list-style: none;
+  margin: 0.65em 0;
+}
+.gs-compare li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) 1fr minmax(0, 1fr);
+  align-items: center;
+  gap: 0.45em;
+  padding: 0.35em 0;
+}
+.gs-compare b {
+  text-align: right;
+}
+.gs-track {
+  height: 0.42em;
+  background: var(--gb-border);
+  border-radius: 4px;
+}
+.gs-track i {
+  display: block;
+  background: var(--gb-action);
+  height: 100%;
+  border-radius: inherit;
+}
+.gs-track .negative {
+  background: var(--gb-warn);
+}
+.gs-rest,
+.gs-unit {
+  border-top: 1px solid var(--gb-border);
+  padding: 0.65em 0;
+}
+.group-snapshot summary {
+  color: var(--gb-action);
+  cursor: pointer;
+}
+.is-presentation-wall .group-briefing .group-snapshot {
+  font-size: clamp(16px, min(1.52vw, 2.7vh), 60px);
+  padding: 1.25em;
+  gap: 1.2em;
+}
+.is-presentation-wall .gs-compare {
+  min-height: 12em;
+}
+.is-presentation-wall .group-snapshot h3 {
+  font-size: 1.22em;
+}
+.is-presentation-wall .gs-counters dd {
+  font-size: 1.48em;
+}
+@container (max-width:900px) {
+  .group-snapshot .gs-counters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gs-moves {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width:580px) {
+  .group-briefing .group-snapshot {
+    padding: 0.75em;
+  }
+  .gs-grid > div {
+    padding: 0.5em 0;
+    gap: 5px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    font-size: 13px;
+  }
+  .gs-grid span:first-child {
+    grid-column: 1/-1;
+    display: flex;
+    gap: 0.4em;
+  }
+  .gs-head span:first-child {
+    display: none;
+  }
+  .gs-counters > div,
+  .gs-compare {
+    padding: 0.6em;
+  }
+  .group-briefing .gs-counters dd {
+    font-size: 1.14em;
+  }
+}
+
+/* The shared financial tables lay out each term and value horizontally.
+   Keep these four counters stacked, including inside the full screen layer. */
+.firm-insights .group-briefing .group-snapshot .gs-counters > div {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  padding: 0.85em;
+  min-width: 0;
+  font-size: inherit;
+  color: inherit;
+  gap: 0.1em;
+}
+.firm-insights .group-briefing .group-snapshot .gs-counters > div dd {
+  font-size: 1.32em;
+  color: inherit;
+  text-align: left;
+  margin: 0.1em 0;
+}
+.firm-insights .group-briefing .group-snapshot .gs-counters > div dd.gb-warning {
+  color: var(--gb-warn);
+}
+.firm-insights .group-briefing .group-snapshot .gs-counters > div dt,
+.firm-insights .group-briefing .group-snapshot .gs-counters > div small {
+  font-size: max(0.87em, 13px);
+  color: var(--gb-muted);
+}
+.firm-insights.is-presentation-wall .group-briefing .group-snapshot .gs-counters > div dd {
+  font-size: 1.42em;
+}
+@media (min-width: 2200px) {
+  .firm-insights.is-presentation-wall .wall-command-bar {
+    padding: 0.7vw 1vw;
+    margin-bottom: 0.85vw;
+  }
+  .firm-insights.is-presentation-wall .wall-command-bar h1 {
+    font-size: 1.15vw;
+  }
+  .firm-insights.is-presentation-wall .wall-brand-block span,
+  .firm-insights.is-presentation-wall .wall-ctrl-btn {
+    font-size: 0.8vw;
+  }
+}

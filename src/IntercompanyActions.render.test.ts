@@ -82,3 +82,20 @@ it('内部往来差一分只核对双方凭证；对方退出后不显示依据�
   expect(render(row)).not.toContain('生成抵销草稿');
   expect(render(row, ['a'])).not.toContain('记-0088');
 });
+
+it('相邻月凭证单列核查，不纳入本月金额，也不展示范围外编号', () => {
+  const row = {
+    status: 'wrong_period',
+    match_id: null,
+    other_months: ['2026-10'],
+    adjacent_entries: [
+      { company_id: 'b', period: '2026-10', voucher_no: '记-0066', amount_cents: 99 },
+      { company_id: 'unknown', period: '2026-10', voucher_no: '私人', amount_cents: 99 },
+    ],
+  };
+  const html = render(row);
+  expect(html).toContain('记-0066');
+  expect(html).toContain('不计入本月');
+  expect(html).not.toContain('私人');
+  expect(html).not.toContain('生成抵销草稿');
+});
