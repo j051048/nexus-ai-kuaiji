@@ -316,6 +316,7 @@ function ServicePlanEditor({
   const [templateName, setTemplateName] = useState('');
   const [templateLines, setTemplateLines] = useState('');
   const [templateAssignee, setTemplateAssignee] = useState('');
+  const [sourceKey, setSourceKey] = useState('');
   const [templateDay, setTemplateDay] = useState('10');
   const [templateMonthOffset, setTemplateMonthOffset] = useState('1');
   const [templateReason, setTemplateReason] = useState('');
@@ -565,10 +566,14 @@ function ServicePlanEditor({
                   setError('请输入 1–20 项资料，每行一项且不超过 120 字。');
                   return;
                 }
+                if (sourceKey && titles.length !== 1) {
+                  setError('指定来源时请每份模板只登记一项，以便逐表核对。');
+                  return;
+                }
                 void onTemplate({
                   name: templateName.trim(),
                   items: titles.map((title) => ({
-                    key: crypto.randomUUID(),
+                    key: sourceKey || crypto.randomUUID(),
                     title,
                     description: '',
                     required: true,
@@ -591,6 +596,24 @@ function ServicePlanEditor({
                   onChange={(event) => setTemplateName(event.target.value)}
                   placeholder="例如：服务业企业月度资料"
                 />
+              </label>
+              <label>
+                资料来源
+                <select
+                  value={sourceKey}
+                  disabled={busy}
+                  onChange={(e) => setSourceKey(e.target.value)}
+                >
+                  <option value="">普通资料清单</option>
+                  <option value="sheet_taxi">出租车收款原表</option>
+                  <option value="sheet_taxi_ledger">单车收支与欠费</option>
+                  <option value="sheet_management">管理费用原表</option>
+                  <option value="sheet_property">物业收费原表</option>
+                  <option value="sheet_media">传媒项目原表</option>
+                  <option value="bank_import">银行流水</option>
+                  <option value="bank_intake">银行回单</option>
+                  <option value="invoice">发票清单</option>
+                </select>
               </label>
               <label>
                 资料项目（每行一项）

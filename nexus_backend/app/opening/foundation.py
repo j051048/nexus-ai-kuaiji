@@ -373,6 +373,8 @@ class Foundation:
     def overview(self, actor, book_id):
         with self.db.transaction(actor=actor) as conn:
             book = self._scope(conn, actor, book_id)
+            from ..accounting.decision_history import policy_basis
+
             facts = _facts(conn, book_id)
             archives = archives_for(conn, actor, book)
             event = _latest(conn, book_id)
@@ -403,6 +405,7 @@ class Foundation:
             ]
             return {
                 **facts,
+                "decision_basis": policy_basis(conn, book),
                 "impact": _impact(conn, facts),
                 "mapping_impact": mapping_impact(conn, self.db.dialect, book_id),
                 "archives": archives,

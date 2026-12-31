@@ -19,3 +19,9 @@ def test_pg_manager_scope_and_pending_drafts(case):
     with pytest.raises(AccountingError) as denied:
         service.workload(case.reviewer, "2026-10", company_id=case.company)
     assert denied.value.status == 403
+
+    summary = service.workload_summary(case.actor, "2026-10")
+    assert case.company in {r["company_id"] for r in summary["items"]}
+    with pytest.raises(AccountingError) as denied_summary:
+        service.workload_summary(case.reviewer, "2026-10")
+    assert denied_summary.value.status == 403

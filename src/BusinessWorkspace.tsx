@@ -162,6 +162,9 @@ export function BusinessWorkspace({
   const [notice, setNotice] = useState('');
   const [completedEvent, setCompletedEvent] = useState('');
   const syncedSelection = useRef('');
+  const direct = useRef<{ id: string; epoch: number; response: Promise<BusinessEvent> } | null>(
+    null,
+  );
   const [editEvent, setEditEvent] = useState<BusinessEvent | null>(null);
   const [intakeOpen, setIntakeOpen] = useState(false);
   const defaultScopeSet = useRef(false);
@@ -221,6 +224,7 @@ export function BusinessWorkspace({
       listEpoch.current += 1;
       setSelected(null);
       setRevokedPreview(true);
+      direct.current = null;
       setEvents([]);
       setTotal(null);
       setCompanyBooks({ target: '', books: [], pagination: null });
@@ -315,9 +319,35 @@ export function BusinessWorkspace({
     setLoading(true);
     setError('');
     setListHint(null);
+    // The event endpoint checks its own authorization. Do not render a prefetched
+    // response until the matching session context succeeds.
+    if (initialEventId && !context) {
+      const response = api<BusinessEvent>(`/business/events/${encoded(initialEventId)}`, session, {
+        signal: controller.signal,
+      });
+      direct.current = { id: initialEventId, epoch: selectionEpoch.current, response };
+      void response.catch(() => undefined); // openEvent owns the error display
+    }
     void api<BusinessContext>('/business/context', session, { signal: controller.signal })
       .then((data) => {
-        if (!controller.signal.aborted) setContext(data);
+        if (!controller.signal.aborted) {
+          if (!defaultScopeSet.current) {
+            defaultScopeSet.current = true;
+            const next =
+              initialIntakeId || initialNew ? 'own' : initialBusinessScope(data, initialCompanyId);
+            setScope(next);
+            setStatus(
+              initialCompanyId || initialEventId
+                ? ''
+                : next === 'company'
+                  ? 'department_approved'
+                  : next === 'department'
+                    ? 'submitted'
+                    : '',
+            );
+          }
+          setContext(data);
+        }
       })
       .catch((failure) => {
         if (!controller.signal.aborted) {
@@ -328,22 +358,6 @@ export function BusinessWorkspace({
       });
     return () => controller.abort();
   }, [session, contextAttempt]);
-  useEffect(() => {
-    if (!context || defaultScopeSet.current) return;
-    defaultScopeSet.current = true;
-    if (initialEventId) return;
-    const next = initialBusinessScope(context, initialCompanyId);
-    setScope(next);
-    setStatus(
-      initialCompanyId
-        ? ''
-        : next === 'company'
-          ? 'department_approved'
-          : next === 'department'
-            ? 'submitted'
-            : '',
-    );
-  }, [context, initialEventId, initialCompanyId]);
   useEffect(() => {
     if (context && (initialIntakeId || initialNew)) {
       setScope('own');
@@ -407,7 +421,15 @@ export function BusinessWorkspace({
       return;
     }
     setScope(initialBusinessScope(context, initialCompanyId));
-    void openEvent(initialEventId);
+    const prefetched = direct.current;
+    direct.current = null;
+    void openEvent(
+      initialEventId,
+      undefined,
+      prefetched?.id === initialEventId && prefetched.epoch === selectionEpoch.current
+        ? prefetched.response
+        : undefined,
+    );
   }, [initialEventId, context, initialCompanyId]);
 
   function changeScope(next: BusinessScope) {
@@ -444,7 +466,7 @@ export function BusinessWorkspace({
       setRestoredPeriod('');
     } else setStatus(value);
   }
-  async function openEvent(id: string, resume?: TaskMemory) {
+  async function openEvent(id: string, resume?: TaskMemory, prefetched?: Promise<BusinessEvent>) {
     if (busy) return;
     const epoch = ++selectionEpoch.current;
     setSelected(null);
@@ -457,7 +479,8 @@ export function BusinessWorkspace({
     setReturnReason('');
     setHandoffBookId('');
     try {
-      const result = await api<BusinessEvent>(`/business/events/${encoded(id)}`, session);
+      const result = await (prefetched ??
+        api<BusinessEvent>(`/business/events/${encoded(id)}`, session));
       if (active.current && epoch === selectionEpoch.current) {
         const listed = events.find((event) => event.id === id);
         setSelected(

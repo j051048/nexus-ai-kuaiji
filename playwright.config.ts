@@ -1,4 +1,4 @@
-import { defineConfig } from '@playwright/test';
+import type { PlaywrightTestConfig } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { e2ePython, resolveE2ERuntime } from './scripts/e2e_runtime';
 
@@ -16,7 +16,8 @@ const manifest: { cases: { file: string; title: string }[] } = JSON.parse(
   ).replace(/^\uFEFF/, ''),
 );
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-export const config = defineConfig({
+// Loading this single config must not boot the browser runner for readers of the runtime contract.
+export const config = {
   testDir: './e2e',
   // P02 runs against explicit PostgreSQL + real isolated GoTrue fixtures through
   // playwright.p02.config.ts; the standard harness owns a fresh SQLite database.
@@ -62,6 +63,6 @@ export const config = defineConfig({
       timeout: 120_000,
     },
   ],
-});
+} satisfies PlaywrightTestConfig;
 
 export default config;

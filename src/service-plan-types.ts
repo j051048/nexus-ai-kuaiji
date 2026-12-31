@@ -175,3 +175,20 @@ export function servicePlanAssignmentIssue(
     return '独立复核人的当前账套权限已变更，请重新选择。';
   return '';
 }
+
+export function validMaterialReceipt(
+  value: unknown,
+  request: Pick<MaterialRequest, 'id' | 'company_id' | 'book_id' | 'period' | 'version'>,
+  action: 'accept' | 'return' | 'submit',
+): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Partial<MaterialRequest>;
+  return (
+    row.id === request.id &&
+    row.company_id === request.company_id &&
+    row.book_id === request.book_id &&
+    row.period === request.period &&
+    row.version === request.version + 1 &&
+    row.state === ({ submit: 'submitted', accept: 'accepted', return: 'returned' } as const)[action]
+  );
+}

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BusinessEvent } from './business-types';
 import {
   eligibleMaterialEvent,
+  validMaterialReceipt,
   materialAttachmentIssue,
   materialSubmissionIssue,
   servicePlanAssignmentIssue,
@@ -73,4 +74,22 @@ describe('周期资料的范围与独立验收提示', () => {
     expect(servicePlanAssignmentIssue('a', 'b', candidates)).toBe('');
     expect(servicePlanAssignmentIssue('', '', candidates)).toBe('');
   });
+});
+
+it('异常同屏处理核实回执的单位、账套、月份、资料、版本和动作', () => {
+  const current = { ...material, book_id: 'b', id: 'r', version: 2 };
+  const receipt = { ...current, version: 3, state: 'returned' };
+  expect(validMaterialReceipt(receipt, current, 'return')).toBe(true);
+  expect(validMaterialReceipt(receipt, current, 'accept')).toBe(false);
+  for (const change of [
+    { id: 'x' },
+    { period: '2026-09' },
+    { book_id: 'x' },
+    { company_id: 'x' },
+    { version: 2 },
+    { version: 4 },
+    { state: 'submitted' },
+  ])
+    expect(validMaterialReceipt({ ...receipt, ...change }, current, 'return')).toBe(false);
+  expect(validMaterialReceipt(null, current, 'return')).toBe(false);
 });

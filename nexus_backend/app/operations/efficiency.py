@@ -364,7 +364,20 @@ class EfficiencyService:
             actor, period, company_id=company_id, limit=limit, offset=offset, with_workload=True
         )
 
-    def portfolio(self, actor, period, *, company_id=None, limit=20, offset=0, with_workload=False):
+    def workload_summary(self, actor, period):
+        return self.portfolio(actor, period, with_workload=True, complete=True)
+
+    def portfolio(
+        self,
+        actor,
+        period,
+        *,
+        company_id=None,
+        limit=20,
+        offset=0,
+        with_workload=False,
+        complete=False,
+    ):
         """Paged enterprise/month samples, restricted before count or aggregation.
 
         Only current review-capable books participate. Employee entry sessions
@@ -411,6 +424,10 @@ class EfficiencyService:
                 args.append(company_id)
             base = " FROM books b JOIN companies c ON c.id=b.company_id WHERE " + scope
             total = conn.execute("SELECT COUNT(DISTINCT c.id)" + base, args).fetchone()[0]
+            if complete:
+                if not with_workload or company_id or offset:
+                    raise AccountingError("完整汇总不能指定单个单位或页码", 422)
+                limit = max(total, 1)
             companies = conn.execute(
                 "SELECT DISTINCT c.id,c.name" + base + " ORDER BY c.name,c.id LIMIT ? OFFSET ?",
                 [*args, limit, offset],
@@ -465,6 +482,8 @@ class EfficiencyService:
                         }
                     )
                 for company in companies:
+                    if company["id"] not in by_company:
+                        raise AccountingError("账套范围已变化，请刷新后核对", 403)
                     entries = by_company[company["id"]]
                     count = sum(book["session_count"] for book in entries)
                     items.append(
@@ -493,6 +512,32 @@ class EfficiencyService:
 
                 enrich_workload(conn, actor, period, items)
                 extras["role_measurement"] = role_measurement(conn, actor.firm_id, items)
+            if complete:
+                self.access.require_user(conn, actor.user_id)
+                final = {
+                    (r["company_id"], r["id"])
+                    for r in conn.execute("SELECT b.company_id,b.id" + base, args)
+                }
+                sampled = {
+                    (item["company_id"], b["book_id"]) for item in items for b in item["books"]
+                }
+                if (
+                    final != sampled
+                    or total != len(items)
+                    or (allowed is None and self.access.firm_role(conn, actor) not in FIRM_MANAGERS)
+                ):
+                    raise AccountingError("汇总范围已变化，请刷新后核对", 403)
+                submitted = sum(item["automation"]["submitted"] for item in items)
+                automated = sum(item["automation"]["automated_handling"] for item in items)
+                extras["totals"] = dict(
+                    books=len(final),
+                    companies=total,
+                    submitted=submitted,
+                    automated=automated,
+                    measured_books=extras["role_measurement"]["total"]["sample_books"]
+                    if items
+                    else 0,
+                )
             if allowed is not None and allowed != supervised_books(
                 conn, actor, self.access, period
             ):

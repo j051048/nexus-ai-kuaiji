@@ -99,13 +99,15 @@ def _secure(path: Path) -> None:
         )
     result = subprocess.run(
         ["icacls", str(path.resolve()), "/inheritance:r", "/grant:r", f"{user}:F"],
-        capture_output=True,
-        text=True,
+        capture_output=True,  # icacls uses a Windows code page even in Python UTF-8 mode.
     )
     if result.returncode != 0:
+        message = result.stderr.decode(
+            "mbcs" if sys.platform == "win32" else "utf-8", errors="replace"
+        )
         raise HarnessError(
             "acl_unavailable",
-            f"cannot protect {path.name}: {result.stderr.strip()[:200]}",
+            f"cannot protect {path.name}: {message.strip()[:200]}",
             "verify the filesystem supports NTFS ACLs",
         )
 

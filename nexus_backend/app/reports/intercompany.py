@@ -109,10 +109,22 @@ def reconcile(rows, period, standards):
                         "company_id": r["company_id"],
                         "voucher_no": r["voucher_no"],
                         "amount_cents": r["amount"],
+                        **{
+                            key: r["evidence"][key]
+                            for key in ("voucher_id", "fingerprint", "book_id")
+                            if r.get("evidence")
+                        },
                     }
                     for r in current
                 ],
-                "match_id": _fingerprint([standards[a], current]) if status == "exact" else None,
+                "match_id": _fingerprint(
+                    [
+                        standards[a],
+                        [{k: v for k, v in r.items() if k != "evidence"} for r in current],
+                    ]
+                )
+                if status == "exact"
+                else None,
             }
         )
     return result

@@ -1,3 +1,4 @@
+import { DecisionBasis, type Basis } from './DecisionBasis';
 import { lazy, Suspense, useRef, useState, type FormEvent } from 'react';
 import { ChevronRight, Folder, FileText, Plus, Pencil, CheckCircle2 } from 'lucide-react';
 import { api, errorMessage } from './api';
@@ -42,6 +43,7 @@ type Snapshot = {
   impact: Record<string, { opening_cents: number | null; drafts: number; vouchers: number }>;
   archives: Archive[];
   mappings: { book_account_code: string; account_id: string; account_version: number }[];
+  decision_basis?: Basis;
   policy: null | {
     standard_kind: string;
     taxpayer_kind: string;
@@ -744,6 +746,7 @@ function Setup({
           onBusyChange={setBusy}
         />
       )}
+      <DecisionBasis basis={data.decision_basis} bookId={book.id} period={book.period} />
       {policy && (
         <p>
           {policy.standard_kind === 'enterprise' ? '企业会计准则' : '小企业会计准则'}　

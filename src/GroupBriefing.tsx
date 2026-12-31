@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { api } from './api';
 import { Modal } from './AppPrimitives';
 import { durationLabel } from './efficiency-helpers';
-import { parseWorkload, ratioText, type WorkloadCompany } from './efficiency-workload';
+import { parseGroupWorkload, ratioText, type WorkloadCompany } from './efficiency-workload';
 import { boardAmount, closed } from './finance-board-data';
 import { amountFor, type ComparisonRow } from './firm-comparison';
 import type { Insights } from './FirmInsights';
@@ -90,38 +90,31 @@ export function WorkSummary({ items }: { items: WorkloadCompany[] }) {
 function Workload({ session, data, onInspect }: Pick<Props, 'session' | 'data' | 'onInspect'>) {
   const query = useScopedQuery(
     async (signal) => {
-      const params = new URLSearchParams({ period: data.period, limit: '5', offset: '0' });
-      const raw = await api<unknown>('/efficiency/workload?' + params, session, {
-        signal,
-        force: true,
-      });
-      const page = parseWorkload(raw, data.period, '', 0);
-      const permitted = (data.close_matrix ?? []).filter(
-        (row) => row.period === data.period && row.book_id,
+      const raw = await api<unknown>(
+        '/efficiency/workload?period=' + encodeURIComponent(data.period) + '&summary=true',
+        session,
+        { signal, force: true },
       );
-      const books = page.items.flatMap((item) =>
-        item.books.map((book) => ({
-          book: book.book_id,
-          company: item.company_id,
-        })),
+      return parseGroupWorkload(
+        raw,
+        data.period,
+        (data.close_matrix ?? []).filter((row) => row.period === data.period && row.book_id),
       );
-      if (
-        page.pagination.has_more ||
-        books.length !== permitted.length ||
-        !books.every(({ book, company }) =>
-          permitted.some((row) => row.book_id === book && row.company_id === company),
-        )
-      ) {
-        return null;
-      }
-      return page;
     },
-    JSON.stringify([session.scope_key, data.period]),
+    JSON.stringify([
+      session.scope_key,
+      data.period,
+      data.close_matrix?.map((row) => [row.company_id, row.book_id, row.period]),
+    ]),
   );
   if (query.loading) return <p role="status">正在读取工时…</p>;
   if (query.error || !query.data) return <p>工时范围不完整或未获授权，暂不汇总。</p>;
   return query.data.items.length ? (
     <>
+      <p>
+        授权范围 {query.data.totals.companies} 家 · 已采集工时 {query.data.totals.measured_books}/
+        {query.data.totals.books} 套，未采集不计为零。
+      </p>
       <WorkSummary items={query.data.items} />
       {onInspect && (
         <Suspense fallback={<p role="status">正在读取岗位汇总…</p>}>

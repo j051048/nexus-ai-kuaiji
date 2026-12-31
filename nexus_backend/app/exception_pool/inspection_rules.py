@@ -202,23 +202,18 @@ def _invoice(conn, book):
     return result
 
 
-def _materials(conn, book):
+def _materials(conn, book, receipts):
+    from .receipts import CLOSED
+
     result = Check(
         "materials", "必需资料未验收", "核算会计", "在月度资料清单核对缺件、退回及待验收项目"
     )
-    if not book["permissions"]["edit"]:
+    if receipts is None:
         result.unexamined = "当前岗位无权核对月度资料"
         return result
-    for row in conn.execute(
-        "SELECT r.id, (SELECT a.state FROM material_request_actions a "
-        "WHERE a.request_id=r.id AND a.book_id=r.book_id ORDER BY a.version DESC LIMIT 1) AS state "
-        "FROM material_requests r WHERE r.book_id=? AND r.period=? AND r.required=1 ORDER BY r.id",
-        (book["id"], book["period"]),
-    ):
+    for row in receipts["items"]:
         result.checked += 1
-        if row["state"] != "accepted":
-            # Never persist a customer-provided title in the general-purpose pool,
-            # audit log or merged item. The authorized detail resolves the request.
+        if row["state"] not in CLOSED:
             result.findings["inspection:materials:" + row["id"]] = (
                 "本期月度资料清单 · 必需资料尚未验收",
                 None,
@@ -368,13 +363,17 @@ def _followups(conn, book):
     return list(groups.values())
 
 
-def collect(conn, db, book, day):
+def collect(conn, db, book, day, *, receipts=None):
+    if receipts is None and book["permissions"]["edit"]:
+        from .receipts import schedule_summary
+
+        receipts = schedule_summary(conn, book, day)
     from .sheet_checks import sheet_checks
 
     return [
         _bank(conn, db, book),
         _invoice(conn, book),
-        _materials(conn, book),
+        _materials(conn, book, receipts),
         _close(conn, db, book, day),
         _tplus(conn, book),
         *_followups(conn, book),

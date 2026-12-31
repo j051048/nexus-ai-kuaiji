@@ -1,3 +1,4 @@
+import { DecisionBasis, type Basis } from './DecisionBasis';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { FileSpreadsheet, UploadCloud } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -54,6 +55,7 @@ export function postingCandidates<
   );
 }
 type Result = {
+  decision_basis?: Basis;
   industry?: IndustrySummary;
   book_id: string;
   company_id: string;
@@ -596,6 +598,9 @@ function SheetResults({
         </span>
         <strong>合计 {yuan(r.total_cents)} 元</strong>
       </div>
+      {r.decision_basis && (
+        <DecisionBasis basis={r.decision_basis} period={book.period} bookId={book.id} />
+      )}
       {r.voucher_blocker && (
         <p role="alert">
           {r.voucher_blocker}，不可汇总制单。
@@ -661,6 +666,17 @@ function SheetResults({
                   <strong>{yuan(group.total_cents)}</strong>
                 </span>
               </summary>
+              {r.vouchers
+                ?.filter((v) => r.groups[v.group_index] === group)
+                .map((v) => (
+                  <p key={v.draft_id}>
+                    对应凭证　
+                    {v.voucher_no
+                      ? `${v.voucher_type}-${v.voucher_no}`
+                      : '草稿 ' + v.draft_id.slice(-8)}{' '}
+                    · 第 {v.version} 版 {v.reversal_id ? '已冲销' : ''}
+                  </p>
+                ))}
               <OriginalLines lines={group.lines} rows={rows} />
             </details>
           ))}

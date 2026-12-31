@@ -1,3 +1,4 @@
+import { DecisionBasis, type Basis } from './DecisionBasis';
 import { useState } from 'react';
 import { api } from './api';
 import { Modal } from './AppPrimitives';
@@ -8,6 +9,7 @@ import { useScopedQuery } from './useScopedQuery';
 
 type Item = ReviewPending | ReviewSnapshot;
 type SheetEvidence = {
+  basis?: Basis | null;
   book_id: string;
   draft_id: string;
   envelope_id: string;
@@ -157,6 +159,12 @@ function EvidenceDialog({
             <p>
               {data.sheet || '原表'} · 第 {data.group_index + 1} 组
             </p>
+            <DecisionBasis
+              historical
+              basis={data.basis}
+              bookId={item.book_id}
+              period={item.period}
+            />
             {groupNavigation}
             <table aria-label="原表分组明细">
               <thead>

@@ -302,6 +302,10 @@ export function ExceptionPoolWorkbench({
   );
 }
 
+const PoolMaterials = lazy(() =>
+  import('./ServicePlanMaterials').then((m) => ({ default: m.ServicePlanMaterials })),
+);
+
 export function ExceptionPoolPanel({
   session,
   book,
@@ -319,6 +323,7 @@ export function ExceptionPoolPanel({
   onOpenWriteoff?: () => void;
   onOpenDocument?: (documentId: string, fleet: boolean, position: PoolPosition) => void;
 }) {
+  const [activeRequest, setActiveRequest] = useState('');
   const [source, setSource] = useState<PoolTrace | null>(null);
   const noteInput = useRef<HTMLInputElement>(null);
   const restored = useRef(false);
@@ -1195,6 +1200,41 @@ export function ExceptionPoolPanel({
                           sheet={trace.sheet}
                         />
                       )}
+                      {trace.available &&
+                        trace.material_id &&
+                        detail.dedup_key === 'inspection:materials:' + trace.material_id &&
+                        !detail.merged_into &&
+                        detail.status !== 'resolved' &&
+                        (!detail.assignee_id || detail.assignee_id === session.user_id) &&
+                        !verifyResult &&
+                        !detailLoading && (
+                          <details
+                            key={detail.id + ':' + detail.version}
+                            onToggle={(e) =>
+                              setActiveRequest(
+                                e.currentTarget.open ? actionScope + trace.material_id : '',
+                              )
+                            }
+                          >
+                            <summary>核对原件、验收或退回补件</summary>
+                            {activeRequest === actionScope + trace.material_id && (
+                              <Suspense fallback={<p>读取资料中…</p>}>
+                                <PoolMaterials
+                                  key={actionScope + ':' + detail.version}
+                                  session={session}
+                                  bookId={book.id}
+                                  initialRequestId={trace.material_id}
+                                  pool={{ id: detail.id, version: detail.version }}
+                                  onChanged={() => {
+                                    setDetailRevision((v) => v + 1);
+                                    setRevision((v) => v + 1);
+                                    setInspectionRevision((v) => v + 1);
+                                  }}
+                                />
+                              </Suspense>
+                            )}
+                          </details>
+                        )}
                       {trace.invoice_rows && (
                         <CompareInvoices
                           key={detail.id + ':' + index}

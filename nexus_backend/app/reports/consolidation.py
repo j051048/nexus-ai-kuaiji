@@ -937,7 +937,7 @@ class ConsolidationService:
 
         marks = ",".join("?" for _ in company_ids)
         rows = conn.execute(
-            "SELECT v.company_id,v.book_id,v.ledger_id,v.period,l.code_snapshot AS code,"
+            "SELECT v.id AS voucher_id,v.content_fingerprint,v.company_id,v.book_id,v.ledger_id,v.period,l.code_snapshot AS code,"
             "v.voucher_type,v.voucher_no,l.id AS line_id,l.source_ref,s.external_id,s.evidence_ref,"
             "(v.reversal_of IS NOT NULL OR EXISTS(SELECT 1 FROM vouchers rv WHERE "
             "rv.reversal_of=v.id AND rv.firm_id=v.firm_id AND rv.company_id=v.company_id)) AS reversed,"
@@ -976,6 +976,11 @@ class ConsolidationService:
                     "book_id": row["book_id"],
                     "ledger_id": row["ledger_id"],
                     "line_id": row["line_id"],
+                    "evidence": {
+                        "voucher_id": row["voucher_id"],
+                        "fingerprint": row["content_fingerprint"],
+                        "book_id": row["book_id"],
+                    },
                     "voucher_no": f"{row['voucher_type']}-{row['voucher_no']:04d}",
                     "reference": reference(
                         row["source_ref"], row["external_id"], row["evidence_ref"]

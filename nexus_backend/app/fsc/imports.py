@@ -182,6 +182,16 @@ class FscImportService:
             actions.update(can_prepare=False, accounts=[])
             if data["recipe"] == "property_prepaid":
                 actions["can_confirm"] = False
+        if data["recipe"] in {"taxi", "taxi_ledger"}:
+            from ..accounting.decision_history import policy_basis
+
+            topics = ["出租车收入"]
+            for key, name in (("third_party", "代付"), ("due", "欠费")):
+                if any(
+                    row.get("industry", {}).get("values", {}).get(key) for row in data["details"]
+                ):
+                    topics.append(name)
+            data["decision_basis"] = policy_basis(conn, book, topics)
         return {**data, **actions}
 
     @staticmethod

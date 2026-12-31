@@ -103,7 +103,13 @@ export function useServicePlanData<T>(session: Session, path: string, revision =
       window.removeEventListener('accounting:unauthorized', revoke);
     };
   }, [session.scope_key, clear]);
-  async function mutate(writePath: string, body: unknown, message: string, method = 'POST') {
+  async function mutate(
+    writePath: string,
+    body: unknown,
+    message: string,
+    method = 'POST',
+    verify?: (receipt: unknown) => boolean,
+  ) {
     if (locked.current || revoked) return false;
     locked.current = true;
     setBusy(true);
@@ -114,8 +120,14 @@ export function useServicePlanData<T>(session: Session, path: string, revision =
     const same = () =>
       active.current && current.current === started && authority.current === permission;
     try {
-      await api(writePath, session, { method, body });
+      const receipt = await api(writePath, session, { method, body });
       if (!same()) return false;
+      if (verify && !verify(receipt)) {
+        clear();
+        setRevoked(true);
+        setError('资料处理回执与本次操作不符，结果待核实。请重新读取，勿重复提交。');
+        return false;
+      }
       setReset((value) => value + 1);
       const loaded = await load();
       if (same()) setNotice(loaded ? message : `${message} 请重新读取核对当前状态。`);

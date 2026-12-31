@@ -244,3 +244,13 @@ def test_mixed_standards_do_not_create_a_proposal():
 
     row = reconcile([line(True), line(False)], P, {"A": "small_enterprise", "B": "enterprise"})[0]
     assert row["status"] == "policy" and not row["match_id"]
+
+
+def test_side_by_side_evidence_does_not_change_stored_match_id():
+    from app.reports.intercompany import reconcile
+    standards={"A":"enterprise","B":"enterprise"}
+    original=reconcile([line(True),line(False)],P,standards)[0]
+    rows=[line(True,evidence={"voucher_id":"voucher1","book_id":"True","fingerprint":"a"*64}),line(False)]
+    updated=reconcile(rows,P,standards)[0]
+    assert updated["entries"][0]["voucher_id"]=="voucher1"
+    assert updated["match_id"]==original["match_id"]

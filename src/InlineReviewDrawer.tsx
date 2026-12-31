@@ -1,3 +1,4 @@
+import { DecisionHistory } from './DecisionBasis';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -980,6 +981,15 @@ export function InlineReviewDrawer({
                   <summary>查看建议依据</summary>
                   <p>{draft.explanation || '请根据原始资料核对会计处理。'}</p>
                 </details>
+                {!dirty && (
+                  <DecisionHistory
+                    key={scope + ':' + draft.version}
+                    session={session}
+                    bookId={bookId}
+                    draftId={draft.id}
+                    version={draft.version}
+                  />
+                )}
                 {draft.issues.length > 0 && (
                   <section className="issues-box" aria-label="同屏待处理问题">
                     <h3>

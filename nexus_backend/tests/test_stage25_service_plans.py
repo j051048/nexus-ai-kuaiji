@@ -492,3 +492,71 @@ def test_pg_native_rls_employee_has_no_book_or_other_material_directory(plans):
             ).fetchone()[0]
             == 1
         )
+
+
+def test_fsc_due_review_and_receipt_state_are_separate(plans, monkeypatch):
+    import importlib
+
+    monkeypatch.setattr(
+        importlib.import_module("app.exception_pool.inspections"),
+        "now",
+        lambda: "2026-11-11T01:00:00+00:00",
+    )
+    from app.exception_pool.inspections import inspections
+
+    c = plans
+    _, row = generated(c)
+
+    def read():
+        report = inspections(c.db, c.owner, c.book, refresh=True)
+        return report["receipts"], next(r for r in report["checks"] if r["code"] == "materials")
+
+    first, initial = read()
+    assert first["items"][0]["state"] == "missing" and first["items"][0]["last_received"] is None
+    assert first["items"][0]["due_on"] == row["due_on"]
+    c.plans.submit(c.employee, row["id"], no_activity())
+    pending, check = read()
+    item = pending["items"][0]
+    assert item["state"] == "review" and item["mode"] == "no_activity" and item["last_received"]
+    assert check["pool_ids"] == initial["pool_ids"]
+    c.plans.review(c.reviewer, row["id"], review())
+    finished, check = read()
+    assert finished["items"][0]["state"] == "zero" and finished["remaining"] == 0
+    assert check["count"] == 0
+    c.plans.review(c.reviewer, row["id"], review(3, "return"))
+    reopened, check = read()
+    assert reopened["items"][0]["state"] == "returned"
+    assert reopened["resolved"] == 0 and reopened["remaining"] == 1
+    assert check["pool_ids"] == initial["pool_ids"]
+
+
+def test_inline_request_stale_pool_version_cannot_accept(plans, monkeypatch):
+    import importlib
+
+    monkeypatch.setattr(
+        importlib.import_module("app.exception_pool.inspections"),
+        "now",
+        lambda: "2026-11-11T01:00:00+00:00",
+    )
+    from app.exception_pool.inspections import inspections
+
+    c = plans
+    _, row = generated(c)
+    checks = inspections(c.db, c.owner, c.book, refresh=True)["checks"]
+    (item,) = next(r["pool_ids"] for r in checks if r["code"] == "materials")
+    sent = MaterialSubmit(
+        **no_activity().model_dump(exclude_none=True), pool={"id": item, "version": 2}
+    )
+    with pytest.raises(AccountingError):
+        c.plans.submit(c.employee, row["id"], sent)
+    c.plans.submit(c.employee, row["id"], no_activity())
+
+    def confirm(version):
+        request = MaterialReview(
+            **review().model_dump(exclude_none=True), pool={"id": item, "version": version}
+        )
+        return c.plans.review(c.owner, row["id"], request)
+
+    with pytest.raises(AccountingError, match="异常"):
+        confirm(2)
+    assert confirm(1)["state"] == "accepted"

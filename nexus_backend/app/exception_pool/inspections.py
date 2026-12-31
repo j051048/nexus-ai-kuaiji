@@ -317,9 +317,12 @@ def _report(db, conn, actor, book, at, *, refresh):
             for row in rows:
                 if row["dedup_key"] in replaced and _unattended(conn, row):
                     _transition(pool, conn, actor, row, at, successor=replaced[row["dedup_key"]])
+    from .receipts import schedule_summary
+
+    receipts = schedule_summary(conn, book, day)
     results = [
         _project(pool, conn, actor, book, check, at, refresh)
-        for check in collect(conn, db, book, day)
+        for check in collect(conn, db, book, day, receipts=receipts)
     ]
     watch = _watch(conn, book)
     return {
@@ -327,6 +330,7 @@ def _report(db, conn, actor, book, at, *, refresh):
         "period": book["period"],
         "checked_at": at,
         "checks": results,
+        **({"receipts": receipts} if receipts and receipts["items"] else {}),
         "background_state": watch["state"] if watch else "not_registered",
         "last_background_at": watch["last_background_at"] if watch else None,
         "next_background_at": watch["next_at"] if watch and watch["state"] == "scheduled" else None,

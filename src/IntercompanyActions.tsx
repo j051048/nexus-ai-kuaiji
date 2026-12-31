@@ -1,3 +1,5 @@
+import { parseFormalVoucher, formatFormalCents } from './formal-books-types';
+import { useScopedQuery } from './useScopedQuery';
 import { useState } from 'react';
 import { api, errorMessage } from './api';
 import type { Session } from './types';
@@ -6,7 +8,14 @@ import { parseYuanToCents, formatCents } from './money';
 type Company = { company_id: string; name?: string; company_name?: string };
 type Pair = { company_id: string; counterparty_company_id: string };
 type Decision = { id: string; status: 'approved' | 'pending'; own: boolean };
-type Entry = { company_id: string; voucher_no: string; amount_cents: number };
+type Entry = {
+  book_id?: string;
+  voucher_id?: string;
+  fingerprint?: string;
+  company_id: string;
+  voucher_no: string;
+  amount_cents: number;
+};
 type Check = Pair & {
   kind_label: string;
   reference: string;
@@ -180,6 +189,82 @@ function ExpenseTrial({
         </div>
       )}
     </form>
+  );
+}
+
+const instructions: Record<string, string> = {
+  difference: '核对双方原单金额及拆分收付，差额未清不能抵销。',
+  wrong_period: '核对双方入账日期，先查相邻月份。',
+  multiple: '核对每笔收付和原始单号，不能按合计认定一致。',
+  one_sided: '请对方核实缺失的往来凭证。',
+  policy: '请双方核定期间和会计准则。',
+  refund: '核对退款、冲销和原凭证。',
+  missing: '请补充双方共同业务编号。',
+};
+
+function PairVoucher({
+  session,
+  period,
+  entry,
+}: {
+  session: Session;
+  period: string;
+  entry: Entry;
+}) {
+  const { data, error } = useScopedQuery(
+    async (signal) => {
+      if (!entry.book_id || !entry.voucher_id || !entry.fingerprint)
+        throw Error('缺少双方凭证依据');
+      const raw = await api<unknown>(
+        `/posting/vouchers/${encodeURIComponent(entry.voucher_id)}`,
+        session,
+        { signal, force: true },
+      );
+      const parsed = parseFormalVoucher(
+        raw,
+        { firmId: session.firm_id, companyId: entry.company_id, bookId: entry.book_id, period },
+        entry.voucher_id,
+      );
+      if (
+        (raw as { voucher: { content_fingerprint?: string } }).voucher.content_fingerprint !==
+          entry.fingerprint ||
+        parsed.voucher.voucher_date.slice(0, 7) !== period
+      )
+        throw Error('双方核对依据已变化，请刷新后查看。');
+      return parsed;
+    },
+    JSON.stringify([session.scope_key, period, entry]),
+  );
+  if (!data) return <p role={error ? 'alert' : 'status'}>{error || '正在核对原凭证…'}</p>;
+  return (
+    <div>
+      <p>{data.voucher.description}</p>
+      {data.lines.map((l) => (
+        <p key={l.line_no}>
+          {l.code_snapshot} {l.name_snapshot} · 借 {formatFormalCents(l.debit_cents)} / 贷{' '}
+          {formatFormalCents(l.credit_cents)}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function EntryPreview({
+  entry,
+  session,
+  period,
+}: {
+  entry: Entry;
+  session: Session;
+  period: string;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!entry.voucher_id || !entry.book_id || !entry.fingerprint) return null;
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>核对原凭证</summary>
+      {open && <PairVoucher session={session} period={period} entry={entry} />}
+    </details>
   );
 }
 
@@ -365,14 +450,19 @@ export default function IntercompanyActions({
             <strong className={r.status === 'exact' ? '' : 'ic-checks-note'}>{r.label}</strong>
             {r.difference_cents !== null && <>差额 {money(r.difference_cents)}</>}
             {r.other_months.join('、')}
+            {r.status !== 'exact' && <p>{instructions[r.status] || '请先核对双方往来依据。'}</p>}
             <details>
               <summary>查看凭证（{r.entries.length}）</summary>
               {r.entries
-                .filter((e) => names.has(e.company_id))
+                .filter(
+                  (e) =>
+                    e.company_id === r.company_id || e.company_id === r.counterparty_company_id,
+                )
                 .map((e, n) => (
-                  <p key={n}>
+                  <div key={JSON.stringify([session.scope_key, period, e, n])}>
                     {names.get(e.company_id)} · {e.voucher_no} · {money(e.amount_cents)}
-                  </p>
+                    <EntryPreview session={session} period={period} entry={e} />
+                  </div>
                 ))}
             </details>
           </div>

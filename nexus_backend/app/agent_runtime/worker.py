@@ -1,6 +1,6 @@
 """One atomic batch per lease. Dispatcher credentials cannot read business results."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 import time
 from ..accounting.domain import Actor, AccountingError
@@ -62,17 +62,20 @@ class KernelWorker:
 
     def _read_batch(self, actor, job, row, items, tool, start):
         """Production executes one authorized read per claim."""
-        scope, selection = scope_of(row), row["input_id"]
-        args = {"package_id": selection} if tool == "delivery.status" else {}
         with self.db.transaction(actor=actor) as conn:
             fresh = self.rt.row(conn, actor, job["id"])
-            if not self._live(fresh, job):
-                return None
-            item = (
-                cases.observe(self.db, conn, actor, scope, row, selection)
-                if row["goal"] != cases.DELIVERY
-                else read(self.db, conn, actor, scope, tool, args)
-            )
+            return self._read_authorized(conn, actor, job, fresh, tool)
+
+    def _read_authorized(self, conn, actor, job, row, tool):
+        if not self._live(row, job):
+            return None
+        scope, selection = scope_of(row), row["input_id"]
+        args = {"package_id": selection} if tool == "delivery.status" else {}
+        item = (
+            cases.observe(self.db, conn, actor, scope, row, selection)
+            if row["goal"] != cases.DELIVERY
+            else read(self.db, conn, actor, scope, tool, args)
+        )
         return [item], [], None
 
     def _lock_run(self, conn, run_id):
@@ -168,7 +171,8 @@ class KernelWorker:
         actor = Actor(job["actor_id"], job["firm_id"])
         start = time.monotonic()
         try:
-            with self.db.transaction(actor=actor) as conn:
+            with ExitStack() as snapshot:
+                conn = snapshot.enter_context(self.db.transaction(actor=actor))
                 if permitted_epoch(self.db, conn) != job["restore_epoch"]:
                     return False
                 row = self.rt.row(conn, actor, job["id"])
@@ -190,58 +194,68 @@ class KernelWorker:
                 mode = row["mode"] == "planner"
                 prior = usage(self.db, conn, job["id"]) if mode else []
                 options = choices(items) if mode and not selection else []
-            if any(c["state"] in {"reserved", "sent", "uncertain"} for c in prior):
-                state = "needs_reconciliation"
-            elif availability.queue_expired(job, self.clock()):
-                self._stop(job, "failed", "queue_timeout")
-                return False
-            elif (
-                not current_notice
-                or job["state"] == "waiting_input"
-                or row["policy_version"] != policy(row["goal"])
-            ):
-                state = "stale"
-            elif row["active_ms"] >= 45000 or (tool and row["reads"] >= 6):
-                state = "partial"
-            else:
-                decision = "rules"
-                if options and self.rt.planner:
-                    decision = self.rt.planner.select(
-                        self.rt,
-                        job,
-                        actor,
-                        row,
-                        items,
-                        options,
-                        start + min(10, (45000 - row["active_ms"]) / 1000),
-                    )
-                if decision == "unknown":
+                # Local deterministic reads can share the authorized snapshot. Release
+                # before a planner, concurrent readers, dispatch or any write.
+                local = not mode and type(self)._read_batch is KernelWorker._read_batch
+                if not local:
+                    snapshot.close()
+                if any(c["state"] in {"reserved", "sent", "uncertain"} for c in prior):
                     state = "needs_reconciliation"
-                elif decision == "handoff":
-                    state = "needs_review"
-                elif decision == "ask" or (
-                    not selection and items and "delivery_batch" in items[-1].missing
+                elif availability.queue_expired(job, self.clock()):
+                    snapshot.close()
+                    self._stop(job, "failed", "queue_timeout")
+                    return False
+                elif (
+                    not current_notice
+                    or job["state"] == "waiting_input"
+                    or row["policy_version"] != policy(row["goal"])
                 ):
-                    state = "waiting_input"
-                elif not tool:
-                    state = "completed"  # provisional until deterministic verification below
+                    state = "stale"
+                elif row["active_ms"] >= 45000 or (tool and row["reads"] >= 6):
+                    state = "partial"
                 else:
-                    # A premature finish can never skip an outstanding read.
-                    if decision not in {"rules", "finish"}:
-                        if decision not in {c[1] for c in options if c[0] == "read"}:
-                            raise AccountingError("非法候选", 409)
-                        tool = decision
-                    result = self._read_batch(actor, job, row, items, tool, start)
-                    if result is None:
-                        return False
-                    batch, durations, guard = result
-                    if any(
-                        "delivery_batch" in item.missing or "source_choice" in item.missing
-                        for item in batch
+                    decision = "rules"
+                    if options and self.rt.planner:
+                        decision = self.rt.planner.select(
+                            self.rt,
+                            job,
+                            actor,
+                            row,
+                            items,
+                            options,
+                            start + min(10, (45000 - row["active_ms"]) / 1000),
+                        )
+                    if decision == "unknown":
+                        state = "needs_reconciliation"
+                    elif decision == "handoff":
+                        state = "needs_review"
+                    elif decision == "ask" or (
+                        not selection and items and "delivery_batch" in items[-1].missing
                     ):
-                        state = "queued" if mode else "waiting_input"
+                        state = "waiting_input"
+                    elif not tool:
+                        state = "completed"  # provisional until deterministic verification below
                     else:
-                        state = "queued" if choose(items + batch, selection) else "verifying"
+                        # A premature finish can never skip an outstanding read.
+                        if decision not in {"rules", "finish"}:
+                            if decision not in {c[1] for c in options if c[0] == "read"}:
+                                raise AccountingError("非法候选", 409)
+                            tool = decision
+                        result = (
+                            self._read_authorized(conn, actor, job, row, tool)
+                            if local
+                            else self._read_batch(actor, job, row, items, tool, start)
+                        )
+                        if result is None:
+                            return False
+                        batch, durations, guard = result
+                        if any(
+                            "delivery_batch" in item.missing or "source_choice" in item.missing
+                            for item in batch
+                        ):
+                            state = "queued" if mode else "waiting_input"
+                        else:
+                            state = "queued" if choose(items + batch, selection) else "verifying"
             if mode and self.rt.planner:
                 self.rt.planner.checkpoint("publishing")
             if not self.heartbeat(job):

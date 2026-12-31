@@ -721,6 +721,23 @@ class ServicePlansService:
         # The database appends the canonical scoped audit in the same transaction.
         # Employees can submit assigned materials without receiving book access.
 
+    def _check_pool(self, conn, actor, ref, row):
+        if not ref:
+            return
+        from ..exception_pool.service import ExceptionPoolService
+
+        queue = ExceptionPoolService(self.db)
+        item = queue._require_visible_item(conn, actor, ref.id, for_update=True)
+        if (
+            item["book_id"] != row["book_id"]
+            or item["dedup_key"] != "inspection:materials:" + row["id"]
+            or item["assignee_id"] not in (None, actor.user_id)
+            or item["merged_into"]
+            or item["status"] == "resolved"
+            or item["version"] != ref.version
+        ):
+            raise AccountingError("异常已改派或版本已变化，请重新读取", 409)
+
     def submit(self, actor, request_id, request):
         if request.attachment_ids and not self.attachments:
             raise AccountingError("独立资料原件存储尚未配置", 409)
@@ -734,6 +751,7 @@ class ServicePlansService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             row = self._request(conn, actor, request_id, submit=True)
+            self._check_pool(conn, actor, request.pool, row)
             prior = self._public(conn, actor, row)
             if prior["version"] != request.expected_version:
                 raise AccountingError("资料请求已更新，请刷新后重试", 409)
@@ -786,6 +804,7 @@ class ServicePlansService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             row = self._request(conn, actor, request_id, review=True)
+            self._check_pool(conn, actor, request.pool, row)
             prior = self._public(conn, actor, row)
             if prior["version"] != request.expected_version:
                 raise AccountingError("资料请求已更新，请刷新后重试", 409)

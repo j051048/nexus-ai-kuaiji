@@ -1243,6 +1243,12 @@ def create_app(
     def get_draft(book_id: str, draft_id: str, current=Depends(book_actor), svc=Depends(service)):
         return svc.get_draft(current, book_id, draft_id)
 
+    @app.get("/api/books/{book_id}/drafts/{draft_id}/decision-history")
+    def decision_history(
+        book_id: str, draft_id: str, version: int, current=Depends(book_actor), svc=Depends(service)
+    ):
+        return svc.decision_history(current, book_id, draft_id, version)
+
     def import_scope(book_id: str, current=Depends(actor), svc=Depends(service)):
         return current, svc.require_access(current, book_id)
 

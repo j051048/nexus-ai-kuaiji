@@ -126,14 +126,17 @@ async function pagedTask(page: Page, fixture: Awaited<ReturnType<typeof handedOf
     overdue: false,
   };
   await page.route(/\/api\/workspace\/tasks\?/, async (route) => {
+    // Reserve the request's position before fetching. A superseded filter can
+    // finish last. Keep the latest slot empty until that exact read succeeds.
+    const index = reads.push('') - 1;
     const response = await route.fetch();
     if (!response.ok()) return route.fulfill({ response });
     const url = new URL(route.request().url());
-    reads.push(url.pathname + url.search);
+    reads[index] = url.pathname + url.search;
     const bucket = url.searchParams.get('bucket') ?? 'action';
     const offset = Number(url.searchParams.get('offset') ?? 0);
     const rows =
-      bucket !== 'waiting'
+      bucket !== 'waiting' || url.searchParams.get('q') !== fixture.tag
         ? []
         : offset === 20
           ? [task]
@@ -256,6 +259,38 @@ for (const [device, viewport] of [
       path: `${output}/same-url-dirty-discard-${device}.png`,
       fullPage: false,
     });
+  });
+
+  test(`${device} 事项直达在列表权限读取期间并行取详情，权限返回前不显示`, async ({
+    page,
+    request,
+  }) => {
+    const fixture = await handedOffFixture(request);
+    await page.setViewportSize(viewport);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/api/business/context', async (route) => {
+      await held;
+      await route.continue();
+    });
+    const response = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === `/api/business/events/${fixture.event.id}`,
+      { timeout: 5000 },
+    );
+    const panel = page.getByRole('complementary', { name: '业务事项详情', exact: true });
+    try {
+      await page.goto(
+        `/workspace/business?book=${fixture.book.id}&company=${fixture.company.id}&period=2026-10&event=${fixture.event.id}`,
+        { waitUntil: 'domcontentloaded' },
+      );
+      expect((await response).status()).toBe(200);
+      await expect(page.locator('body')).not.toContainText(fixture.tag);
+    } finally {
+      release();
+    }
+    await expect(panel).toContainText(fixture.tag);
   });
 
   test(`${device} V09 带账套的事项修订经过后退前进后返回真实URL保留原账套`, async ({
@@ -459,9 +494,7 @@ for (const [device, viewport] of [
     await expect(nav.getByRole('button', { name: '报税与月结', exact: true })).toBeVisible();
     const settings = nav.locator('details[aria-label="设置"]');
     await settings.locator('summary').click();
-    await expect(
-      settings.getByRole('button', { name: '子公司与人员', exact: true }),
-    ).toBeVisible();
+    await expect(settings.getByRole('button', { name: '子公司与人员', exact: true })).toBeVisible();
     await expect(
       settings.getByRole('button', { name: '人员分工与权限', exact: true }),
     ).toBeVisible();

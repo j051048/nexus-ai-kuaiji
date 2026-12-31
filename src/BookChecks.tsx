@@ -42,7 +42,62 @@ const scheduling = {
   pending: '等待后台检查',
   attention: '后台暂停，请核对权限后复查',
 };
+const receiptLabels = {
+  missing: '应到未到',
+  zero: '已确认无发生',
+  review: '已收待核',
+  failed: '导入或核对失败',
+  accepted: '已验收',
+  not_applicable: '已确认不适用',
+  returned: '已退回补件',
+  waiting: '未到截止日',
+};
+type Receipts = {
+  checked_on: string;
+  resolved: number;
+  until: string;
+  due_soon: number;
+  remaining: number;
+  open_at_end: number | null;
+  in_month: number;
+  items: {
+    id: string;
+    source: string;
+    due_on: string;
+    mode: string | null;
+    last_received: string | null;
+    state: keyof typeof receiptLabels;
+    overdue: boolean;
+    version: number;
+  }[];
+};
+export function ReceiptSummary({ report: r }: { report: Receipts }) {
+  return (
+    <details>
+      <summary>
+        资料到齐情况 · {r.checked_on} · 待核对 {r.remaining} 项
+      </summary>
+      <p>
+        截至 {r.until} 应办 {r.due_soon} 项 · 已验收 {r.resolved} 项（本月办结且未重开 {r.in_month}{' '}
+        项） · 月底未验收 {r.open_at_end ?? '尚未到期'}
+      </p>
+      {r.items.map((item) => (
+        <p key={item.id}>
+          <strong>
+            {item.source} · {receiptLabels[item.state]}
+          </strong>
+          {item.state === 'review' && item.mode === 'no_activity' ? '（已报无发生，待验收）' : ''}
+          {item.overdue ? ' · 已逾期' : ''} · 截止 {item.due_on} · 上次收到{' '}
+          {item.last_received ? poolTimeText(item.last_received) : '暂无记录'} · 第 {item.version}{' '}
+          版
+        </p>
+      ))}
+    </details>
+  );
+}
+
 type Inspection = {
+  receipts?: Receipts;
   book_id: string;
   period: string;
   checked_at: string;
@@ -162,6 +217,7 @@ export function BookChecks({
           {error}
         </p>
       )}
+      {data?.receipts && canEdit && <ReceiptSummary report={data.receipts} />}
       {data && (
         <ul>
           {data.checks.map((check) => (

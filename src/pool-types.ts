@@ -115,6 +115,7 @@ export type PoolItem = {
   status_label?: string;
   priority: PoolPriority | string;
   priority_label?: string;
+  merged_into?: string | null;
   assignee_id: string | null;
   assignee_name?: string | null;
   due_at: string | null;
@@ -228,6 +229,7 @@ export type PoolTrace = {
   event_description?: string;
   event_created_at?: string | null;
   source_ref?: string;
+  material_id?: string;
   invoice_rows?: { batch_id: string; line: number; duplicate: boolean }[];
   sheet?: { recipe: string; id: string; fingerprint: string };
   detail?: string;

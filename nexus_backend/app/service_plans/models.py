@@ -73,7 +73,13 @@ class Generate(Command):
     reason: Reason
 
 
+class PoolReference(Command):
+    id: UserId
+    version: Annotated[StrictInt, Field(ge=1)]
+
+
 class MaterialSubmit(Command):
+    pool: PoolReference | None = None
     expected_version: Annotated[StrictInt, Field(ge=1)]
     mode: Literal["provided", "no_activity", "not_applicable"]
     note: Reason
@@ -92,6 +98,7 @@ class MaterialSubmit(Command):
 
 
 class MaterialReview(Command):
+    pool: PoolReference | None = None
     expected_version: Annotated[StrictInt, Field(ge=1)]
     action: Literal["accept", "return"]
     reason: Reason

@@ -7,6 +7,7 @@ from uuid import uuid4
 from pydantic import Field, StrictStr
 
 from ..accounting.domain import AccountingError
+from ..accounting.decision_history import policy_basis
 from ..accounting.models import InputModel, money_to_cents
 from ..accounting.review_policy import ReviewPolicyService
 from ..accounting.service import fingerprint, now
@@ -465,6 +466,7 @@ class SheetVouchers:
                 "group_index": index,
                 "group": group,
                 "details": [d for d in sheet["details"] if d["line"] in selected],
+                "basis": _issuance(conn, source)[1].get("decision_basis"),
                 "sha256": row["sha256"],
                 "sheet": sheet["sheet"],
             }
@@ -635,6 +637,8 @@ class SheetVouchers:
                 raise AccountingError("原表汇总须启用独立复核", 409)
             sheet = posting_basis(sheet)
             plan = self._plan(conn, current, sheet, accounts)
+            topics = ("出租车收入",) if recipe == "taxi" else (LABELS[recipe],)
+            basis = sheet.get("decision_basis") or policy_basis(conn, current, topics)
             signature = fingerprint(
                 [
                     actor.firm_id,
@@ -644,6 +648,7 @@ class SheetVouchers:
                     record["fingerprint"],
                     record["confirmed_by"],
                     policy["version"],
+                    basis,
                     plan,
                 ]
             )
@@ -688,6 +693,8 @@ class SheetVouchers:
                 {
                     "fingerprint": signature,
                     "ids": [x["draft_id"] for x in plan["items"]],
+                    "decision_basis": basis,
+                    "source_lines": {str(i): item["lines"] for i, item in enumerate(plan["items"])},
                     "debit": accounts.debit,
                     "credit": accounts.credit,
                     "auxiliaries": {

@@ -9,6 +9,7 @@ import type { BusinessContext, BusinessEvent } from './business-types';
 import type { Session } from './types';
 import { useServicePlanData } from './service-plan-data';
 import {
+  validMaterialReceipt,
   eligibleMaterialEvent,
   materialModeLabels,
   materialStateLabels,
@@ -30,6 +31,7 @@ export interface ServicePlanMaterialsProps {
   period?: string;
   bookId?: string;
   initialRequestId?: string;
+  pool?: { id: string; version: number };
   revision?: number;
   onChanged?: () => void;
   onBusyChange?: (busy: boolean) => void;
@@ -43,11 +45,13 @@ export function ServicePlanMaterials({
   period = '',
   bookId = '',
   initialRequestId = '',
+  pool,
   revision = 0,
   onChanged,
   onBusyChange,
   onDirtyChange,
 }: ServicePlanMaterialsProps) {
+  const [uncertain, halt] = useState(false);
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState('');
   const [dirty, setDirty] = useState(false);
@@ -211,7 +215,10 @@ export function ServicePlanMaterials({
           />
         </>
       )}
-      {current && (
+      {pool && uncertain && (
+        <p role="alert">处理结果或任务归属需核实。请重新打开异常，核对最新资料后再办理。</p>
+      )}
+      {current && !uncertain && (
         <MaterialRequestEditor
           key={`${scope}:${current.id}:${current.version}:${resource.reset}`}
           session={session}
@@ -225,21 +232,31 @@ export function ServicePlanMaterials({
             const started = scope;
             const saved = await resource.mutate(
               `/material-requests/${encodeURIComponent(current.id)}/submit`,
-              { expected_version: current.version, ...body },
+              { expected_version: current.version, ...body, ...(pool ? { pool } : {}) },
               '资料已提交，等待独立验收；尚未视为资料齐全。',
+              'POST',
+              pool ? (receipt) => validMaterialReceipt(receipt, current, 'submit') : undefined,
             );
-            if (saved && currentScope.current === started) onChanged?.();
+            if (currentScope.current === started) {
+              if (saved) onChanged?.();
+              else if (pool) halt(true);
+            }
           }}
           onReview={async (action, reason) => {
             const started = scope;
             const saved = await resource.mutate(
               `/material-requests/${encodeURIComponent(current.id)}/review`,
-              { expected_version: current.version, action, reason },
+              { expected_version: current.version, action, reason, ...(pool ? { pool } : {}) },
               action === 'accept'
                 ? '资料验收已记录；凭证仍须经过会计复核后导出。'
                 : '资料已退回，等待责任人补充并重新提交。',
+              'POST',
+              pool ? (receipt) => validMaterialReceipt(receipt, current, action) : undefined,
             );
-            if (saved && currentScope.current === started) onChanged?.();
+            if (currentScope.current === started) {
+              if (saved) onChanged?.();
+              else if (pool) halt(true);
+            }
           }}
         />
       )}

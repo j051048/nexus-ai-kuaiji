@@ -149,6 +149,16 @@ class AccountingService:
             raise AccountingError("该会计期间已关闭，不可写入", 403)
 
     def _audit(self, conn, actor, book_id, action, object_id, details, created_at=None):
+        if action in {
+            "draft.suggest",
+            "draft.sheet",
+            "draft.company_rule.apply",
+            "draft.template.apply",
+            "intelligence.proposal.apply",
+        }:
+            from .decision_history import snapshot
+
+            details = {**details, "decision_snapshot": snapshot(conn, self.db, book_id, object_id)}
         conn.execute(
             "INSERT INTO audit_events(firm_id,book_id,user_id,action,object_id,details,created_at) VALUES(?,?,?,?,?,?,?)",
             (
@@ -1022,6 +1032,12 @@ class AccountingService:
             if not draft:
                 raise AccountingError("凭证不存在或无权访问", 404)
             return {**self._draft_json(conn, draft, actor), "detail_loaded": True}
+
+    def decision_history(self, actor, book_id, draft_id, version):
+        from .decision_history import history
+
+        with self.db.transaction(actor=actor) as conn:
+            return history(conn, self.db, actor, book_id, draft_id, version)
 
     def draft_versions(self, actor, book_id, draft_ids):
         """Return only the read-only version facts a review screen needs.

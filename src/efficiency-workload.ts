@@ -105,8 +105,14 @@ function verifyMeasurements(page: Page, fail: () => never) {
   }
 }
 
-export function parseWorkload(raw: unknown, period: string, company: string, offset: number): Page {
-  parseEfficiencyPortfolio(raw, { period, offset, limit: 5 });
+export function parseWorkload(
+  raw: unknown,
+  period: string,
+  company: string,
+  offset: number,
+  limit = 5,
+): Page {
+  parseEfficiencyPortfolio(raw, { period, offset, limit });
   const page = raw as Page;
   const fail = () => {
     throw new Error('工作量的范围或统计不一致，请刷新看板。');
@@ -136,6 +142,46 @@ export function parseWorkload(raw: unknown, period: string, company: string, off
   }
   verifyMeasurements(page, fail);
   return page;
+}
+
+export function parseGroupWorkload(
+  raw: unknown,
+  period: string,
+  scope: { company_id: string; book_id?: string | null }[],
+) {
+  const fail = (): never => {
+    throw new Error('工时范围不完整，请刷新核对。');
+  };
+  const totals = (
+    raw as {
+      totals?: {
+        books: number;
+        companies: number;
+        submitted: number;
+        automated: number;
+        measured_books: number;
+      };
+    }
+  )?.totals;
+  if (!totals || !Number.isSafeInteger(totals.companies) || totals.companies < 0) return fail();
+  const page = parseWorkload(raw, period, '', 0, Math.max(1, totals.companies));
+  const units = page.items;
+  const allowed = new Map(scope.map((row) => [row.book_id, row.company_id]));
+  if (
+    page.pagination.has_more ||
+    page.pagination.total !== units.length ||
+    totals.companies !== units.length ||
+    allowed.size !== scope.length ||
+    totals.books !== allowed.size ||
+    units.reduce((n, u) => n + u.books.length, 0) !== allowed.size ||
+    units.some((u) => u.books.some((b) => allowed.get(b.book_id) !== u.company_id)) ||
+    (units.length && !page.role_measurement) ||
+    totals.measured_books !== (page.role_measurement?.total.sample_books ?? 0) ||
+    totals.submitted !== units.reduce((n, u) => n + u.automation.submitted, 0) ||
+    totals.automated !== units.reduce((n, u) => n + u.automation.automated_handling, 0)
+  )
+    return fail();
+  return { ...page, totals };
 }
 
 export function ratioText(part: number, total: number) {

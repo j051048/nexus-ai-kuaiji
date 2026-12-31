@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseWorkload, roleKeys } from './efficiency-workload';
+import { parseGroupWorkload, parseWorkload, roleKeys } from './efficiency-workload';
 
 function sample() {
   const stats = {
@@ -69,4 +69,39 @@ describe('五岗实测工时', () => {
       expect(() => read(raw)).toThrow();
     }
   });
+});
+
+it('六家、二十一家须核对完整范围，按人去重且分母取总提交', () => {
+  for (const n of [6, 21]) {
+    const raw = sample();
+    raw.items = Array.from({ length: n }, (_, i) => {
+      const unit = sample().items[0];
+      unit.company_id = 'c' + i;
+      unit.books[0].book_id = 'b' + i;
+      unit.automation.submitted = i + 1;
+      unit.automation.automated_handling = 1;
+      return unit;
+    });
+    raw.pagination = { limit: n, total: n, offset: 0, has_more: false };
+    for (const k of [raw.role_measurement.total, raw.role_measurement.supervisor]) {
+      k.sample_books = n;
+      k.credited_seconds = 37 * n;
+    }
+    const packet = {
+      ...raw,
+      totals: {
+        companies: n,
+        books: n,
+        automated: n,
+        submitted: (n * (n + 1)) / 2,
+        measured_books: n,
+      },
+    };
+    const scope = raw.items.map((i) => ({ company_id: i.company_id, book_id: i.books[0].book_id }));
+    expect(parseGroupWorkload(packet, raw.period, scope).role_measurement?.total.operators).toBe(1);
+    for (const bad of [scope.slice(1), [...scope, scope[0]], [scope[1], ...scope.slice(1)]])
+      expect(() => parseGroupWorkload(packet, raw.period, bad)).toThrow();
+    packet.totals.submitted--;
+    expect(() => parseGroupWorkload(packet, raw.period, scope)).toThrow();
+  }
 });

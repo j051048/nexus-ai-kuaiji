@@ -1,6 +1,6 @@
 """Coalesce industry warnings by original. No raw customer fields enter the shared pool."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 from ..accounting.domain import AccountingError
 from ..fsc.imports import FscImportService
@@ -30,7 +30,7 @@ def source_sheet(conn, item):
     return None
 
 
-def _observation(kind, rows, meta, has_file):
+def _observation(kind, rows, meta, has_file, day, period):
     # Information-only sheets always carry a voucher blocker. It is not a risk.
     reasons = []
     flagged = []
@@ -49,8 +49,15 @@ def _observation(kind, rows, meta, has_file):
                 issues.append("代付须核实")
             if values.get("overpaid"):
                 issues.append("实收超过应收")
-            if values.get("due") and detail.get("days"):
-                issues.append("月末逾期")
+            if values.get("due"):
+                if day.strftime("%Y-%m") > period:
+                    issues.append(f"原表截至 {period} 月末，当前余额未知，请补送新资料核实")
+                elif not detail.get("due_date"):
+                    issues.append("缺到期日，须核实")
+                else:
+                    days = (day - date.fromisoformat(detail["due_date"])).days
+                    if days > 0:
+                        issues.append(f"逾期 {days} 天")
         elif kind == "utilities" and values.get("unremitted"):
             issues.append("解缴超过实收净额" if values["unremitted"] < 0 else "仍有待解缴款项")
         elif kind == "media_schedule" and values.get("profit", 0) < 0:
@@ -97,7 +104,17 @@ def sheet_checks(conn, book, day):
             continue
         risk.checked += 1
         has_file = bool(_file(conn, record))
-        note = _observation(kind, rows, meta, has_file)
+        note = _observation(kind, rows, meta, has_file, day, book["period"])
+        if kind == "taxi_ledger" and day.strftime("%Y-%m") > book["period"]:
+            # Preserve the verified file's month-end age separately from today's
+            # observation. Neither extrapolate arrears nor disclose individual rows.
+            history = (r["raw"].get("industry", {}) for r in rows)
+            age = max(
+                (entry.get("days", 0) for entry in history if entry.get("values", {}).get("due")),
+                default=0,
+            )
+            if age:
+                note += f" · 原表月末最久逾期 {age} 天"
         if note:
             risk.finding(bid, key, f"{label} · {note}")
         if not ending or not has_file:

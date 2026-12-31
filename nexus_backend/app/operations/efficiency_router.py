@@ -26,10 +26,17 @@ def build_efficiency_router(actor_dependency):
         period: str = Query(pattern=r"^20[0-9]{2}-(?:0[1-9]|1[0-2])$"),
         company_id: str | None = Query(None, min_length=1, max_length=100),
         limit: int = Query(5, ge=1, le=20),
+        summary: bool = False,
         offset: int = Query(0, ge=0, le=1_000_000),
         current=Depends(actor_dependency),
         efficiency=Depends(service),
     ):
+        if summary:
+            if company_id or offset:
+                from ..accounting.domain import AccountingError
+
+                raise AccountingError("完整汇总不能指定单个单位或页码", 422)
+            return efficiency.workload_summary(current, period)
         return efficiency.workload(
             current, period, company_id=company_id, limit=limit, offset=offset
         )

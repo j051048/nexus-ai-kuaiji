@@ -59,3 +59,26 @@ it('抵销草稿必须独立核准', () => {
   expect(html).not.toContain('核准抵销');
   expect(html).not.toContain('退回草稿');
 });
+
+it('内部往来差一分只核对双方凭证；对方退出后不显示依据和操作', () => {
+  const row = {
+    status: 'difference',
+    label: '金额不符',
+    right_cents: 99,
+    difference_cents: 1,
+    entries: [
+      {
+        company_id: 'a',
+        voucher_no: '记-0088',
+        amount_cents: 100,
+        book_id: 'a1',
+        voucher_id: 'v1',
+        fingerprint: 'a'.repeat(64),
+      },
+    ],
+  };
+  expect(render(row)).toContain('核对原凭证');
+  expect(render(row)).toContain('核对双方原单金额');
+  expect(render(row)).not.toContain('生成抵销草稿');
+  expect(render(row, ['a'])).not.toContain('记-0088');
+});

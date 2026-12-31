@@ -39,3 +39,15 @@ def test_pg_media_account_constraint_survives_edit(pg, tmp_path):
 
 def test_pg_frozen_file_verification(pg, tmp_path):
     exercise_damaged(prepare(pg, tmp_path))
+
+
+def test_pg_same_business_revision_retains_basis(pg, tmp_path):
+    from test_fsc_r01_r02 import issue, update
+    f = prepare(pg, tmp_path)
+    draft = issue(f)
+    basis = f.flow.evidence(f.E, f.bid, draft)["basis"]
+    version = update(f, f.B, draft, credit="6001")["version"]
+    result = f.ledger.decision_history(f.E, f.bid, draft, version)
+    assert result["basis"] == basis and basis["scope"] == f.bid
+    assert [r["channel"] for r in result["revisions"]] == ["sheet", "manual"]
+    assert result["revisions"][0]["difference"] == ["科目"]
