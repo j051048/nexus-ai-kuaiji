@@ -92,6 +92,63 @@ def test_settlement_detail_partial_reverse_and_stale_version(business):
         )
 
 
+def test_aging_replacement_uses_voucher_date_across_year(business):
+    c = business
+    sub, item, voucher = settlement_case(c)
+    book = c.book["id"]
+
+    def detail():
+        return sub.item_workspace(c.manager, book, item["id"])
+
+    def aged(on):
+        result = sub.aging(c.manager, book, on)
+        assert len(result["items"]) == 1
+        assert result["items"][0]["id"] == item["id"]
+        assert sum(result["by_kind"]["payable"].values()) == result["items"][0]["remaining_cents"]
+        return result["items"][0]["remaining_cents"]
+
+    original = allocate(c, sub, item, voucher, detail()["fingerprint"])
+    assert aged("2026-10-19") == 1_000_000
+    assert aged("2026-10-20") == 700_000
+    # Audit stamps cross New Year, but both allocations use the same posted voucher.
+    with pytest.MonkeyPatch.context() as clock:
+        clock.setattr("app.subledger.service.now", lambda: "2027-01-02T01:00:00+00:00")
+        sub.reverse_allocation(
+            c.manager,
+            original["allocations"][0]["id"],
+            AllocationReverse(
+                idempotency_key=uuid4().hex,
+                reason="跨年核对后撤销错配",
+                expected_fingerprint=detail()["fingerprint"],
+            ),
+        )
+        after_undo = aged("2026-12-31")
+        sub.allocate(
+            c.manager,
+            AllocationCreate(
+                book_id=book,
+                voucher_id=voucher["voucher"]["id"],
+                parts=[AllocationPart(item_id=item["id"], amount="2000.00")],
+                expected_fingerprint=detail()["fingerprint"],
+                idempotency_key=uuid4().hex,
+                reason="按原凭证重新分配",
+            ),
+        )
+    assert detail()["item"]["remaining_cents"] == 800_000
+    assert len(detail()["allocations"]) == 2
+    assert sum(bool(a["reversal_id"]) for a in detail()["allocations"]) == 1
+    assert aged("2026-12-31") == 800_000
+    assert after_undo == 1_000_000
+    assert aged("2026-10-19") == 1_000_000
+    assert aged("2026-10-20") == aged("2027-01-02") == 800_000
+    control = sub.control_reconciliation(c.manager, book, "2026-10-31")
+    (payable,) = [row for row in control["rows"] if row["kind"] == "payable"]
+    assert payable["subledger_cents"] == 800_000
+    assert payable["book_cents"] == -700_000
+    assert payable["difference_cents"] == 100_000
+    assert not payable["passed"] and not control["passed"]
+
+
 def test_settlement_detail_never_crosses_scope_or_grants_employee_access(business):
     c = business
     sub, item, _ = settlement_case(c)

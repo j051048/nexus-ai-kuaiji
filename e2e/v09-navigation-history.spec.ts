@@ -57,7 +57,13 @@ async function handedOffFixture(request: APIRequestContext) {
   event = await upload.json();
   const bookResponse = await request.post('/api/books', {
     headers: owner,
-    data: { name: `${tag}-账套`, company_id: company.id, period: '2026-10' },
+    // Book choices have their own permission check. Never put the private event
+    // marker in a book label that can legitimately load before business/context.
+    data: {
+      name: `V09导航账套-${crypto.randomUUID().slice(0, 8)}`,
+      company_id: company.id,
+      period: '2026-10',
+    },
   });
   expect(bookResponse.status()).toBe(201);
   const book = await bookResponse.json();
@@ -285,7 +291,15 @@ for (const [device, viewport] of [
         `/workspace/business?book=${fixture.book.id}&company=${fixture.company.id}&period=2026-10&event=${fixture.event.id}`,
         { waitUntil: 'domcontentloaded' },
       );
-      expect((await response).status()).toBe(200);
+      const detail = await response;
+      expect(detail.status()).toBe(200);
+      expect((await detail.json()).payload.description).toBe(fixture.tag);
+      // Verify the waiting state with the authorized book list already in the DOM.
+      // A fast detail response alone could let an empty shell pass the negative check.
+      await expect(page.locator('body')).toContainText(fixture.book.name);
+      await expect(page.locator('body')).toContainText('正在载入业务事项…');
+      // On mobile the placeholder is mounted but hidden until selection.
+      await expect(page.locator('aside[aria-label="业务事项详情"]')).toBeAttached();
       await expect(page.locator('body')).not.toContainText(fixture.tag);
     } finally {
       release();

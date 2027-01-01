@@ -45,16 +45,16 @@ class SubledgerService:
     def _settlements(conn, item_id, as_of=None):
         # A red voucher cancels the receivable. It must never be reported as
         # cash collected. Use the same mapping as the period bridge.
+        # Aging and control reconciliation use the corrected allocation on the
+        # voucher date. A reversal voids a link, not the payment. Its created_at
+        # is audit time: using it as a cutoff would count both the voided link
+        # and a later correction to the same voucher in earlier periods.
         query = (
             "SELECT COALESCE((SELECT SUM(a.amount_cents) FROM subledger_allocations a "
             "WHERE a.item_id=i.id AND NOT EXISTS(SELECT 1 FROM subledger_allocation_reversals r "
-            "WHERE r.allocation_id=a.id"
+            "WHERE r.allocation_id=a.id)"
         )
         params = []
-        if as_of:
-            query += " AND SUBSTR(r.created_at,1,10)<=?"
-            params.append(as_of)
-        query += ")"
         if as_of:
             query += " AND a.allocated_on<=?"
             params.append(as_of)

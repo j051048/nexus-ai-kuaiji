@@ -17,6 +17,7 @@ pytestmark = pytest.mark.skipif(not ADMIN_URL or not APP_URL, reason="需显式�
     "case",
     [
         flows.test_settlement_detail_partial_reverse_and_stale_version,
+        flows.test_aging_replacement_uses_voucher_date_across_year,
         flows.test_settlement_detail_never_crosses_scope_or_grants_employee_access,
         flows.test_settlement_preview_fingerprint_changes_on_other_allocation,
         flows.test_asset_keeps_identity_across_year_and_blocks_unfinished_prior,
@@ -27,6 +28,7 @@ pytestmark = pytest.mark.skipif(not ADMIN_URL or not APP_URL, reason="需显式�
     ],
     ids=[
         "partial_reverse",
+        "aging_replacement_across_year",
         "scope",
         "fingerprint",
         "asset_carry",
