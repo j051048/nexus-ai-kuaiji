@@ -26,6 +26,7 @@ from ..accounting.access import (
     FIRM_MANAGERS,
     FIRM_REVIEWERS,
     AccessControl,
+    delegation_time,
 )
 from ..accounting.database import Database
 from ..accounting.domain import AccountingError, Actor
@@ -225,7 +226,7 @@ class DutyRoleService:
         separation = self.access.separation_required(conn, firm_id)
         archive_managed = self.access.archive_managed(conn, book_id)
         users = []
-        now = _now()
+        now = delegation_time(conn, _now)
         policy_row = conn.execute(
             "SELECT mode FROM book_funding_policies WHERE book_id=? AND firm_id=?",
             (book_id, firm_id),
@@ -286,6 +287,7 @@ class DutyRoleService:
                 payment_roles,
                 voucher_roles,
                 funding_roles,
+                company_role=company_role,
             )
             conflicts = self._conflicts(
                 firm_role,
@@ -751,7 +753,7 @@ def effective_conflicts(
         (firm_id,),
     ).fetchone()
     separation = bool(sep_row and sep_row[0])
-    now = datetime.now(timezone.utc).isoformat()
+    now = delegation_time(conn, _now)
     delegated = False
     if force_delegated:
         delegated = True

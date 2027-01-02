@@ -71,6 +71,33 @@ function selectableSheet(row: ReviewPending) {
   );
 }
 
+const priorities = [
+  ['conflict', '暂停办理', '复核主管', /重复|冲突|撤权|关闭|锁期|申请人|本人|制单人|复核权/],
+  ['invoice', '补齐发票', '核算会计', /发票|补件|附件缺|缺少附件/],
+  ['payer', '核实代付', '出纳', /代付|付款人|收款人/],
+  ['amount', '核对差额', '核算会计', /金额|差额|不平|借贷/],
+  ['account', '确认科目', '核算会计', /科目|辅助核算/],
+  ['other', '其他异常', '复核主管', /.*/],
+] as const;
+
+function byException(items: readonly ReviewPending[]) {
+  const groups = new Map<
+    string,
+    { key: string; code: string; label: string; owner: string; rank: number; rows: ReviewPending[] }
+  >();
+  for (const item of items) {
+    if (item.risk !== 'high' && !item.issue_count) continue;
+    const reasons = item.risk_reasons.join(' ');
+    const rank = priorities.findIndex(([, , , pattern]) => pattern.test(reasons));
+    const [code, label, owner] = priorities[rank];
+    const key = JSON.stringify([item.company_id, item.book_id, item.period, code]);
+    const group = groups.get(key) ?? { key, code, label, rank, owner, rows: [] as ReviewPending[] };
+    group.rows.push(item);
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) => a.rank - b.rank);
+}
+
 export function pendingBatch(items: readonly ReviewPending[]) {
   const counts = { high: 0, medium: 0, low: 0 };
   for (const item of items) counts[item.risk] += 1;
@@ -92,7 +119,13 @@ export function pendingBatch(items: readonly ReviewPending[]) {
       picks,
     };
   });
-  return { counts, groups, quickIds, samples: samples.sort(byDraft) };
+  return {
+    counts,
+    groups,
+    exceptions: byException(items),
+    quickIds,
+    samples: samples.sort(byDraft),
+  };
 }
 
 export function previewGroups(items: readonly ReviewSnapshot[]) {

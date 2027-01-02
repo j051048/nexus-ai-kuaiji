@@ -119,3 +119,23 @@
     text-align: right;
   }
 }
+
+.gq-panel form.gq-ask {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.gq-panel .gq-ask label:first-child,
+.gq-panel .gq-ask button[type='submit'] {
+  grid-column: auto;
+}
+.gq-panel .gq-unit {
+  max-width: 340px;
+  margin: 8px 0;
+}
+.gq-panel .gq-result {
+  padding: 12px;
+  margin: 10px 0;
+  background: #f1f6ff;
+  line-height: 1.7;
+  border-left: 3px solid #215897;
+  font-variant-numeric: tabular-nums;
+}

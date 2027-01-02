@@ -240,3 +240,370 @@ def test_repeated_project_or_daily_aggregate_is_rejected():
 
 def test_period_drafts_to_authorized_export(business, tmp_path):
     exercise_period(business.db, business.manager, business.book["id"], tmp_path)
+
+
+def test_r46_parts_and_deposit_are_not_income():
+    raw = FLEET.replace("保险,折旧", "保险,折旧,配件").replace(",8,9", ",8,9,6.01") + ","
+    result = read("taxi_ledger", raw)
+    v = result["industry"]["totals"]
+    assert (v["parts"], v["cost"], v["operating_profit"], v["due"]) == (601, 3001, 6999, 4500)
+    assert result["voucher_blocker"]
+    with pytest.raises(AccountingError, match="配件"):
+        read("taxi_ledger", raw.replace("6.01", "-1"))
+
+
+def test_r30_prospective_change_reconciles_without_rewriting_the_past():
+    from app.fsc.industry_period import posting_basis
+
+    s = (
+        PREPAID.replace("金额,退款", "金额,退款,期初已确认,变更依据").replace(
+            "100.00,0", "100.00,6,33.33,退款协议01"
+        )
+        + ",,"
+    )
+    result = read("property_prepaid", s)
+    assert "voucher_blocker" not in result
+    v = result["industry"]["totals"]
+    assert (v["prior"], v["refund"], v["current"], v["remaining"]) == (3333, 600, 3033, 3034)
+    assert posting_basis(result)["total_cents"] == 3033
+    with pytest.raises(AccountingError):
+        read("property_prepaid", s.replace("33.33", "96.01"))
+    assert read("property_prepaid", s.replace("退款协议01", ""))["voucher_blocker"]
+    m = MEDIA.splitlines()
+    raw = "\n".join(
+        [
+            m[0] + ",期初已确认,变更依据,补开发票",
+            m[1].replace("2026-10,100", "2026-11,100") + ",66.66,改期协议01,5.01",
+            "合计,,,,,,100.00,,,,,,",
+        ]
+    )
+    media = read("media_schedule", raw)
+    t = media["industry"]["totals"]
+    assert (t["current"], t["profit"], t["invoiced"], t["supplement"]) == (1667, 667, 9501, 501)
+    assert posting_basis(media)["total_cents"] == 1667
+
+
+def test_r30b_thousand_contracts_same_project_one_group(business, tmp_path):
+    from app.fsc.industry_period import posting_basis
+
+    raw = "\n".join(
+        [PREPAID.splitlines()[0] + ",期初已确认,变更依据"]
+        + [
+            f"2026-10-05,S{i},西区,物业费,转账,C{i},2026-10,2026-12,100.00,3.00,0,协议{i:03d}"
+            for i in range(3000)
+        ]
+        + ["合计,,,,,,,,300000.00,,,"]
+    )
+    result = posting_basis(read("property_prepaid", raw))
+    assert len(result["groups"]) == 1 and result["groups"][0]["count"] == 3000
+    assert result["total_cents"] == 3000 * 3233
+    db, owner, bid = business.db, business.manager, business.book["id"]
+    CatalogService(db).create_account(
+        owner,
+        bid,
+        AccountDefinition(
+            code="2203", name="预收账款", category="liability", normal_balance="credit"
+        ),
+    )
+    roles = team(db, owner, bid)
+    svc = FscImportService(db, storage=AttachmentStore(tmp_path))
+    args = roles["D"], bid, "property_prepaid", "合成.csv", "text/csv", raw.encode()
+    eid = svc.original_sheet(*args, svc.original_sheet(*args)["fingerprint"])["registration"]["id"]
+    svc.confirm(roles["E"], eid, 1)
+    flow = SheetVouchers(svc, AccountingService(db))
+    prep = roles["B"], bid, eid, SheetSelection(debit="2203", credit="6001")
+    issued = flow.prepare(*prep, flow.prepare(*prep)["fingerprint"])
+    (one,) = issued["items"]
+    assert one["lines"] == list(range(2, 3002))
+    assert one["total_cents"] == 3000 * 3233
+    assert len(flow.evidence(roles["E"], bid, one["draft_id"])["details"]) == 3000
+
+
+def exercise_subledger(db, owner, bid, tmp_path):
+    roles = team(db, owner, bid)
+    service = FscImportService(db, storage=AttachmentStore(tmp_path / "ops"))
+
+    def save(kind, raw, append=False):
+        args = roles["D"], bid, kind, "合成.csv", "text/csv", raw.encode()
+        token = service.original_sheet(*args, append=append)["fingerprint"]
+        return service.original_sheet(*args, token, append=append)["registration"]
+
+    for kind, text in [
+        ("taxi_ledger", FLEET),
+        ("property_prepaid", PREPAID),
+        ("media_schedule", MEDIA),
+    ]:
+        row = save(kind, text)
+        service.confirm(roles["E"], row["id"], 1)
+
+    def view(kind):
+        return service.industry_ledger(roles["B"], bid, kind)["items"]
+
+    (trip,) = view("taxi_ledger")
+    from app.observability.management import fleet
+    with db.transaction(actor=roles["B"]) as conn:
+        b=dict(conn.execute("SELECT * FROM books WHERE id=?", (bid,)).fetchone())
+        cars=fleet(conn,db,roles["B"],b,b["period"]+"-31")
+        assert cars["vehicles"]==cars["attention"]==1
+        assert cars["profit_cents"] is None and cars["due_cents"]==4500
+        assert not any(k in cars for k in ("driver","history","key"))
+
+    assert (trip["key"], trip["driver"], trip["contract"], trip["due"], trip["deposit"]) == (
+        "川A12345",
+        "D01",
+        "C1",
+        4500,
+        2000,
+    )
+    assert trip["operating_profit"] is None and trip["missing_parts"]
+    assert trip["history"][0]["assignment"] == "未核实"
+    from app.ledgers.service import LedgersService
+    from app.ledgers.models import TransportAssignmentCreate, TransportSubjectCreate
+
+    transport = LedgersService(db)
+    vehicle, driver = [
+        transport.create_transport_subject(
+            owner, bid, TransportSubjectCreate(kind=k, external_id=v, display_name=v)
+        )
+        for k, v in [("vehicle", "川A12345"), ("driver", "D01")]
+    ]
+    transport.create_transport_assignment(
+        owner,
+        bid,
+        TransportAssignmentCreate(
+            vehicle_id=vehicle["id"],
+            driver_id=driver["id"],
+            shift="full",
+            contract_external_id="C1",
+            valid_from="2026-10-01",
+            valid_to="2026-10-16",
+        ),
+    )
+    assert view("taxi_ledger")[0]["history"][0]["assignment"] == "已核对"
+    save(
+        "taxi_ledger",
+        FLEET.replace("T01", "T02").replace("08-01", "09-01").replace("D01", "D02"),
+        True,
+    )
+    (plate,) = view("taxi_ledger")
+    assert plate["deposit"] == 2000 and plate["due"] == 9000 and plate["attention"]
+    assert {t["assignment"] for t in plate["history"]} == {"已核对", "合同或驾驶员不符"}
+    (prop,) = view("property_prepaid")
+    assert prop["missing"] == ["2026-09"] and prop["posted"] is None
+    assert prop["current"] == 3333 and prop["remaining"] == 3334
+    project = view("media_schedule")[0]
+    assert (
+        project["key"] == "PRJ001"
+        and project["invoice_gap"] == 1000
+        and project["receipt_gap"] == 5000
+    )
+    assert project["profit"] == 2334 and project["posted"] is None
+    with pytest.raises(AccountingError):
+        service.industry_ledger(roles["A"], bid, "media_schedule")
+    with pytest.raises(AccountingError, match="重复"):
+        save("media_schedule", MEDIA.replace("AD1", "M01").replace("AD2", "M02"), True)
+    with pytest.raises(AccountingError, match="历史"):
+        bad = (
+            PREPAID.replace("C001", "C002")
+            .replace("S1", "S2")
+            .replace("金额,退款", "金额,退款,期初已确认,变更依据")
+            .replace("100.00,0", "100.00,6,33.33,退款协议01")
+            + ",,"
+        )
+        save("property_prepaid", bad, True)
+
+
+def test_r46_r30_subledger(business, tmp_path):
+    exercise_subledger(business.db, business.manager, business.book["id"], tmp_path)
+
+
+def test_r30b_posted_history_and_amendment(business, tmp_path):
+    exercise_posted(business, tmp_path)
+
+
+def exercise_posted(business, tmp_path):
+    from test_b04_pilot import setup_b03
+    from app.opening.models import AccountCreate, MappingCreate
+    from app.opening.service import OpeningService
+    from app.posting.models import PostDraft
+    from app.ledgers.models import PeriodCreate
+    from app.ledgers.service import LedgersService
+
+    c = business
+    db, owner, bid = c.db, c.manager, c.book["id"]
+    CatalogService(db).create_account(
+        owner,
+        bid,
+        AccountDefinition(
+            code="2203", name="预收账款", category="liability", normal_balance="credit"
+        ),
+    )
+    opening, posting = setup_b03(c)
+    service = OpeningService(db)
+    for code, name, category in [
+        ("2203", "预收账款", "liability"),
+        ("6001", "主营业务收入", "income"),
+    ]:
+        acc = service.create_account(
+            owner,
+            AccountCreate(
+                ledger_id=opening["ledger_id"],
+                code=code,
+                name=name,
+                category=category,
+                normal_balance="credit",
+                effective_from="2026-01",
+                effective_to="2026-12",
+                reason="核对已摊收入",
+            ),
+        )
+        service.create_mapping(
+            owner,
+            MappingCreate(
+                book_id=bid,
+                book_account_code=code,
+                account_id=acc["id"],
+                account_version=1,
+                reason="核对已摊收入",
+            ),
+        )
+    roles = team(db, owner, bid)
+    svc = FscImportService(db, storage=AttachmentStore(tmp_path))
+    ledger = posting.accounting
+    ledger.sheet_storage = svc.storage
+    flow = SheetVouchers(svc, ledger)
+    kind = "property_prepaid"
+    raw = PREPAID.replace("2026-09,2026-11", "2026-10,2026-12")
+    args = roles["D"], bid, kind, "首期.csv", "text/csv", raw.encode()
+    r = svc.original_sheet(*args, svc.original_sheet(*args)["fingerprint"])["registration"]
+    svc.confirm(roles["E"], r["id"], 1)
+    prepare = roles["B"], bid, r["id"], SheetSelection(debit="2203", credit="6001")
+    draft = flow.prepare(*prepare, flow.prepare(*prepare)["fingerprint"])["items"][0]["draft_id"]
+    review = ReviewService(db, ledger)
+    e = roles["E"]
+    preview = review.preview(
+        e, ReviewPreviewRequest(items=[dict(book_id=bid, draft_id=draft, expected_version=1)])
+    )
+    assert (
+        review.confirm(e, preview["id"], ReviewConfirmRequest(idempotency_key="r30-review-first"))[
+            "approved_count"
+        ]
+        == 1
+    )
+    assert svc.industry_ledger(owner, bid, kind)["items"][0]["posted"] is None
+    posting.post_draft(
+        e,
+        bid,
+        draft,
+        PostDraft(
+            command_key="r30-" + draft,
+            expected_version=ledger.get_draft(e, bid, draft)["version"],
+            voucher_date="2026-10-31",
+        ),
+    )
+    assert svc.industry_ledger(owner, bid, kind)["items"][0]["posted"] == 3333
+    target = LedgersService(db).create_period(
+        owner,
+        bid,
+        PeriodCreate(
+            period="2026-11", name="续期", source_book_id=bid, idempotency_key="r30b-next-month"
+        ),
+    )["book_id"]
+    (pending,) = svc.industry_ledger(owner, target, kind)["items"]
+    assert pending["missing_source"] and pending["expected"] == 3333 and pending["posted"] is None
+    raw = (
+        raw.replace("10-05", "11-02")
+        .replace("金额,退款", "金额,退款,期初已确认,变更依据")
+        .replace("100.00,0", "100.00,6,33.33,退款协议01")
+        + ",,"
+    )
+    for script in (raw.replace("33.33", "33.32"), raw):
+        args = owner, target, kind, "续期.csv", "text/csv", script.encode()
+        token = svc.original_sheet(*args)["fingerprint"]
+        if script != raw:
+            with pytest.raises(AccountingError, match="历史"):
+                svc.original_sheet(*args, token)
+        else:
+            svc.original_sheet(*args, token)
+    (current,) = svc.industry_ledger(owner, target, kind)["items"]
+    assert not current["missing"] and current["current"] == 3033 and current["remaining"] == 3034
+    assert current["posted_total"] == 3333 and current["posted"] is None
+
+    # The same accounting periods must also keep project costs and receipt activity separate.
+    import test_posting_service
+
+    follow_reviewer = test_posting_service.admin(c)
+    media = MEDIA.splitlines()[0] + ",补开发票"
+    for book_id, month, line in [(bid, 10, "11,32,5,0"), (target, 11, "9,10,25,7")]:
+        raw = f"{media}\n2026-{month}-01,Z{month},P01,甲公司,2026-10,2026-12,100,{line}\n合计,,,,,,100,,,,"
+        args = owner, book_id, "media_schedule", "演练.csv", "text/csv", raw.encode()
+        source = svc.original_sheet(*args, svc.original_sheet(*args)["fingerprint"])
+        svc.confirm(follow_reviewer, source["registration"]["id"], 1)
+    (report,) = svc.industry_ledger(owner, target, "media_schedule")["items"]
+    assert report["missing"] == ["2026-10"]
+    later = LedgersService(db).create_period(
+        owner,
+        bid,
+        PeriodCreate(
+            period="2027-01", name="结项跟踪", source_book_id=bid, idempotency_key="r30c-after-end"
+        ),
+    )["book_id"]
+    follow = "日期,单号,项目编号,客户,金额,补开发票,本期回款\n2027-01-05,H1,P01,甲公司,100,51,70\n合计,,,,100,,"
+
+    def register(text):
+        args = owner, later, "media_followup", "结项.csv", "text/csv", text.encode()
+        p = svc.original_sheet(*args)
+        assert p["voucher_blocker"]
+        return svc.original_sheet(*args, p["fingerprint"])["registration"]["id"]
+
+    with pytest.raises(AccountingError, match="项目"):
+        register(follow.replace("P01", "P02"))
+    eid = register(follow)
+    (pending,) = svc.industry_ledger(owner, later, "media_schedule")["items"]
+    assert pending["receipt_gap"] == 7000 and pending["pending_followups"] == 1
+    svc.confirm(follow_reviewer, eid, 1)
+    (ended,) = svc.industry_ledger(owner, later, "media_schedule")["items"]
+    assert ended["posted"] is None and ended["invoice_gap"] == ended["receipt_gap"] == 0
+    assert ended["profit"] == 4666 and ended["history"][-1]["followup"]
+    assert ended["missing"] == ["2026-10", "2026-11", "2026-12"]
+    assert (report["cost"], report["profit"], report["supplement"]) == (2000, 4666, 700)
+    assert (report["invoiced"], report["invoice_gap"], report["receipt_gap"]) == (4900, 5100, 7000)
+
+
+def test_r30b_resolved_refund_is_not_reported_as_unresolved():
+    from app.exception_pool.sheet_checks import _observation
+    from datetime import date
+
+    raw = (
+        PREPAID.replace("金额,退款", "金额,退款,期初已确认,变更依据").replace(
+            "100.00,0", "100.00,6,33.33,退款协议01"
+        )
+        + ",,"
+    )
+
+    def warning(csv):
+        result = read("property_prepaid", csv)
+        raw = {"industry": result["details"][0]["industry"], "source_line": 2}
+        return _observation(
+            "property_prepaid", [{"raw": raw}], result, True, date(2026, 10, 30), "2026-10"
+        )
+
+    assert "退款" in warning(raw.replace("退款协议01", ""))
+    assert not warning(raw)
+
+
+def test_r30b_pending_refund_does_not_forecast_a_stale_month():
+    from app.fsc.industry_ledger import _schedule_item
+
+    common = dict(contract="A", keys=["小区", "服务费", "转账"], posted=None)
+    ledger = _schedule_item(
+        [
+            dict(common, period="2026-10", start="2026-10", end="2026-12", monthly=33, last=34),
+            dict(common, period="2026-11", refund=50, issue="退款未核实"),
+        ],
+        "2026-12",
+        "property_prepaid",
+        [],
+    )
+    assert ledger["attention"] and ledger["missing_source"]
+    assert not ledger.get("expected") and ledger["posted"] is None

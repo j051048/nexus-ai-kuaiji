@@ -9,6 +9,7 @@ from uuid import uuid4
 from ..accounting.domain import AccountingError
 from ..accounting.service import fingerprint
 from ..security.quotas import QuotaService
+from . import IMMEDIATE_AT
 from ..intelligence.provider import EXTRACTION_PROMPT_VERSION, ProviderError, effective_settings
 
 ACTIVE = {"queued", "running", "retry_wait"}
@@ -163,7 +164,7 @@ class QueueService:
                     actor.user_id,
                     actor.user_id,
                     stamp,
-                    stamp,
+                    IMMEDIATE_AT,
                     stamp,
                 ),
             )
@@ -269,6 +270,8 @@ class QueueService:
                 "available_at",
             )
         }
+        if value["available_at"] == IMMEDIATE_AT:
+            value["available_at"] = value["created_at"]
         value.update(
             filename=attachment["filename"] if attachment else "附件不可用",
             event_description=json.loads(event["payload"])["description"],
@@ -501,7 +504,7 @@ class QueueService:
                 self.configuration_fingerprint(attachment["media_type"]),
                 actor.user_id,
                 min(job["attempt_count"] + 3, 30),
-                stamp,
+                IMMEDIATE_AT,
                 stamp,
                 job["id"],
                 job["status"],

@@ -323,6 +323,28 @@ def costs(c, identifier):
         ]
 
 
+def test_pg_assistant_immediate_handoff_survives_clock_step(pg_delivery, monkeypatch):
+    from datetime import datetime, timedelta
+
+    c = pg_delivery
+    original = c.chat_service._timestamp
+
+    def before_step(conn):
+        return (datetime.fromisoformat(original(conn)) + timedelta(seconds=30)).isoformat()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(c.chat_service, "_timestamp", before_step)
+        _, _, turn = enqueue(c)
+    queued = raw(c, turn["id"])
+    assert queued["status"] == "queued" and queued["attempt_count"] == 0
+    assert c.chat_worker.run_once() == turn["id"]
+    completed = raw(c, turn["id"])
+    assert completed["status"] == "succeeded" and completed["attempt_count"] == 1
+    assert completed["created_at"] == queued["created_at"]
+    assert c.chat_worker.run_once() is None
+    assert len(c.calls) == 1
+
+
 @pytest.mark.parametrize("role,steps", [("accountant", 3), ("finance", 1)])
 def test_pg_bounded_read_trace_and_handoff_remain_single_attempt(pg_delivery, role, steps):
     from app.assistant.delivery_context import validate_projection

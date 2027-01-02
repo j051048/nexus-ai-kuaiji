@@ -16,19 +16,27 @@ pytestmark = pytest.mark.skipif(
 
 def test_source_import_is_scoped_and_versioned_on_postgres(case):
     adapter = TaxSourceAdapter(case.db)
+    original = xlsx({"运输明细": ROWS})
     first = adapter.import_source(
-        case.maker, case.book["id"], filename="运输台账.xlsx", data=xlsx({"运输明细": ROWS}),
+        case.maker, case.book["id"], filename="运输台账.xlsx", data=original,
         source_system="客户运输台账", external_id="PG-S1", version=1,
         sheet_name="运输明细", column_map=COLUMNS, rule_version="tax-source-v1",
     )
     assert first["amount_total_cents"] == 3000
     assert first["quantity_milli"] == 3500
     replay = adapter.import_source(
-        case.maker, case.book["id"], filename="运输台账.xlsx", data=xlsx({"运输明细": ROWS}),
+        case.maker, case.book["id"], filename="运输台账.xlsx", data=original,
         source_system="客户运输台账", external_id="PG-S1", version=1,
         sheet_name="运输明细", column_map=COLUMNS, rule_version="tax-source-v1",
     )
     assert replay["id"] == first["id"] and replay["replayed"] is True
+    with pytest.raises(AccountingError) as changed:
+        adapter.import_source(
+            case.maker, case.book["id"], filename="运输台账.xlsx", data=xlsx({"运输明细": ROWS[:2]}),
+            source_system="客户运输台账", external_id="PG-S1", version=1,
+            sheet_name="运输明细", column_map=COLUMNS, rule_version="tax-source-v1",
+        )
+    assert changed.value.status == 409
     newer = adapter.import_source(
         case.maker, case.book["id"], filename="运输台账.xlsx", data=xlsx({"运输明细": ROWS}),
         source_system="客户运输台账", external_id="PG-S1", version=2,

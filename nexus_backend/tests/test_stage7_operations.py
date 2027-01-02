@@ -38,6 +38,33 @@ def open_codes(value):
     return {alert["code"] for alert in value["alerts"] if alert["state"] == "open"}
 
 
+@pytest.mark.parametrize("fixture", ["ops_case", "pg_ops"])
+def test_immediate_handoff_survives_backward_clock_step(request, fixture, monkeypatch):
+    from datetime import datetime, timedelta
+
+    if fixture == "pg_ops" and not (ADMIN_URL and APP_URL and WORKER_URL):
+        pytest.skip("Requires isolated PostgreSQL roles")
+    case = request.getfixturevalue(fixture)
+    event = create_event(case)
+    extract(case, event)
+    case.provider.settings = replace(case.provider.settings, journal_model="")
+    with case.db.transaction(actor=case.manager) as conn:
+        origin = datetime.fromisoformat(case.queue.database_timestamp(conn))
+    # Hand-off is immediate even if the clock steps back before dispatch.
+    # Exaggerate the observed 556ms skew so slower runners cannot mask the race.
+    future = (origin + timedelta(seconds=30)).isoformat()
+    with monkeypatch.context() as clock:
+        clock.setattr(case.queue, "database_timestamp", lambda _: future)
+        result = handoff(case, event)
+    with case.db.transaction(actor=case.manager) as conn:
+        row = conn.execute("SELECT created_at FROM proposal_jobs WHERE id=?",
+                           (result["automatic_job"]["id"],)).fetchone()
+        assert row[0] == future
+    assert case.worker.run_once()
+    assert task(case, result)["status"] == "needs_attention"
+    assert not case.worker.run_once()
+
+
 def alert(value, code):
     return next(item for item in value["alerts"] if item["code"] == code)
 

@@ -12,6 +12,8 @@ from .models import SHANGHAI
 from .service import ExceptionPoolService
 
 
+from .practice_checks import DESKS, prefix, payment_risks, gaps
+
 logger = logging.getLogger(__name__)
 AUTO_CLEAR = "自动复查已通过，仅撤下系统提醒，未办理原业务"
 
@@ -150,8 +152,14 @@ def _project(pool, conn, actor, book, check, at, refresh):
                     "SELECT SUM(CASE WHEN status='resolved' THEN 0 ELSE 1 END) "
                     "FROM exception_pool_items WHERE book_id=? AND firm_id=? AND company_id=? "
                     "AND source_type='manual' AND dedup_key LIKE ? "
-                    "AND source_id=dedup_key",
-                    (bid, actor.firm_id, book["company_id"], "inspection:materials:%"),
+                    "AND source_id=dedup_key AND dedup_key NOT LIKE ?",
+                    (
+                        bid,
+                        actor.firm_id,
+                        book["company_id"],
+                        "inspection:materials:%",
+                        prefix("carrygap") + "%",
+                    ),
                 ).fetchone()[0]
         return {
             "code": check.code,
@@ -176,7 +184,12 @@ def _project(pool, conn, actor, book, check, at, refresh):
             "AND s.source_id<>p.source_id) AS other_sources,"
             "EXISTS(SELECT 1 FROM exception_pool_items m WHERE m.merged_into=p.id) AS has_merges "
             "FROM exception_pool_items p WHERE p.book_id=? AND p.firm_id=? AND p.company_id=? AND p.dedup_key LIKE ?",
-            (bid, book["firm_id"], book["company_id"], f"inspection:{check.code}:%"),
+            (bid, book["firm_id"], book["company_id"], prefix(check.code) + "%"),
+        )
+        if not any(
+            r["dedup_key"].startswith(prefix(k))
+            for k, parent in DESKS.items()
+            if parent == check.code
         )
     }
     links = {}
@@ -195,7 +208,7 @@ def _project(pool, conn, actor, book, check, at, refresh):
     new = 0
     evidence_by_key = {}
     for key, (evidence, linked) in check.findings.items():
-        if check.code in {"industry", "sheetconfirm", "sheetprepare"}:
+        if check.code in DESKS or check.code in {"industry", "sheetconfirm", "sheetprepare"}:
             evidence_by_key[key] = {"text": evidence, "id": None}
         current = prior.get(key)
         item = links.get(linked) if linked else current
@@ -322,7 +335,11 @@ def _report(db, conn, actor, book, at, *, refresh):
     receipts = schedule_summary(conn, book, day)
     results = [
         _project(pool, conn, actor, book, check, at, refresh)
-        for check in collect(conn, db, book, day, receipts=receipts)
+        for check in [
+            *collect(conn, db, book, day, receipts=receipts),
+            *payment_risks(conn, db, book),
+            *gaps(conn, db, actor, book, day),
+        ]
     ]
     watch = _watch(conn, book)
     return {

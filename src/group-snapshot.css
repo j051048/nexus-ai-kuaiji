@@ -202,3 +202,98 @@
     font-size: 0.8vw;
   }
 }
+
+.gs-tools {
+  margin-block: 12px;
+}
+.gs-analysis {
+  color: #19324b;
+  background: white;
+  border: 1px solid #dce4ef;
+  padding: 12px;
+  margin-block: 8px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.gs-analysis .gs-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gs-analysis h3 {
+  font-size: 15px;
+  margin: 8px auto 8px 0;
+}
+.gs-analysis button {
+  color: #35526d;
+  border: 1px solid #d7e1eb;
+  background: white;
+  border-radius: 5px;
+  min-height: 34px;
+  padding: 4px 12px;
+}
+.gs-analysis button[aria-pressed='true'] {
+  color: #1348ae;
+  background: #ebf3ff;
+  border-color: #9dbff4;
+}
+.gs-analysis p {
+  color: #4b6377;
+  font-size: 13px;
+  margin: 7px 0;
+  line-height: 1.65;
+}
+.gs-analysis textarea {
+  display: block;
+  box-sizing: border-box;
+  border: 1px solid #dce4ef;
+  background: #f7faff;
+  width: 100%;
+  margin: 8px 0 14px;
+  line-height: 1.65;
+  font-size: 14px;
+  color: inherit;
+  padding: 10px;
+  resize: vertical;
+}
+.gs-analysis details {
+  border-top: 1px solid #e6edf5;
+  padding: 9px 0;
+}
+.gs-analysis summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.gs-analysis .gs-table {
+  overflow: auto;
+  max-height: 330px;
+}
+.gs-analysis table {
+  border-collapse: collapse;
+  width: 100%;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.gs-analysis :is(th, td) {
+  border-bottom: 1px solid #e6edf5;
+  padding: 7px;
+  text-align: right;
+}
+.gs-analysis thead th {
+  position: sticky;
+  top: 0;
+  background: #eff5fc;
+}
+.gs-analysis tr > :first-child {
+  text-align: left;
+}
+@media (max-width: 650px) {
+  .gs-analysis {
+    padding: 8px;
+  }
+  .gs-analysis button {
+    min-height: 44px;
+  }
+}

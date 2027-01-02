@@ -37,6 +37,11 @@ class LearningService:
     def __init__(self, db):
         self.db, self.access, self.catalog = db, AccessControl(), CatalogService(db)
 
+    def practice(self, actor, book_id, term=""):
+        from .practice import recall
+
+        return recall(self, actor, book_id, term)
+
     def _book(self, conn, actor, book_id, write=False):
         book = self.access.book(conn, actor, book_id, "review" if write else "read")
         if write and book["period_status"] != "open":

@@ -415,6 +415,20 @@ export function LearningWorkbench({
                 本页样例和规则限定当前企业、账套及期间。会计修正保存为待发布建议，停用或修订可立即暂停后续使用。
               </p>
             </section>
+            {overview.book_id === bookId && !loading && (
+              <Practice
+                key={target}
+                session={session}
+                path={path}
+                bookId={bookId}
+                disabled={busy || !!editor || !!command}
+                adopt={(rule, sampleIds) => {
+                  setReason('');
+                  setEditor({ rule, definition: rule.definition, sampleIds });
+                }}
+                detail={(id) => void openSample(id)}
+              />
+            )}
             <MemoryGovernancePanel
               session={session}
               companyId={overview.company_id}
@@ -1306,5 +1320,176 @@ function LearningCommandDialog({
         </button>
       </div>
     </dialog>
+  );
+}
+
+type PracticeItem = {
+  party: string;
+  direction: string;
+  summary: string;
+  period: string;
+  count: number;
+  corrections: number;
+  conflict: boolean;
+  lines: string[];
+  evidence: { book_id: string; id: string; version: number; source: string; period: string }[];
+  candidate: { rule: LearningRule; sample_ids: string[] } | null;
+};
+type PracticeReport = {
+  book_id: string;
+  items: PracticeItem[];
+  truncated: boolean;
+  limit: number;
+  excluded: number;
+};
+
+function Practice({
+  session,
+  bookId,
+  path,
+  disabled,
+  detail,
+  adopt,
+}: {
+  session: Session;
+  bookId: string;
+  path: string;
+  disabled: boolean;
+  detail: (id: string) => void;
+  adopt: (rule: LearningRule, ids: string[]) => void;
+}) {
+  const [party, setParty] = useState('');
+  const [report, setReport] = useState<PracticeReport>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const request = useRef<AbortController | undefined>(undefined);
+  const [limit, more] = useState(6);
+  useEffect(() => () => request.current?.abort(), []);
+  function clear() {
+    request.current?.abort();
+    setReport(undefined);
+    setLoading(false);
+    setError('');
+    more(6);
+  }
+  async function read(selected?: PracticeItem) {
+    clear();
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    try {
+      const data = await api<PracticeReport>(path + '/practice', session, {
+        method: 'POST',
+        body: { party: party.trim() },
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+      if (data.book_id !== bookId) throw Error('账套已变化，请重新查询。');
+      setReport(data);
+      if (selected) {
+        const current = data.items.find(
+          (x) => x.candidate && JSON.stringify(x) === JSON.stringify(selected),
+        )?.candidate;
+        if (!current) throw Error('更正依据已变化，请重新核对。');
+        adopt(current.rule, current.sample_ids);
+      }
+    } catch (e) {
+      if (!controller.signal.aborted) setError(message(e));
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }
+  return (
+    <section className="learning-practice" aria-label="企业处理经验">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void read();
+        }}
+      >
+        <strong>企业处理经验</strong>
+        <input
+          type="search"
+          aria-label="按往来方全称查历史经验"
+          value={party}
+          autoComplete="off"
+          placeholder="往来方全称（可选）"
+          maxLength={200}
+          onChange={(e) => {
+            clear();
+            setParty(e.target.value);
+          }}
+        />
+        <button className="button secondary small" disabled={disabled || loading} type="submit">
+          {loading ? '正在核对…' : '查看历史经验'}
+        </button>
+        {report && (
+          <button className="button small" type="button" onClick={clear}>
+            收起
+          </button>
+        )}
+      </form>
+      {error && <p role="alert">{error}</p>}
+      {report && (
+        <>
+          <p>
+            仅作参考 · 同一长期账套有权查看的近 120
+            个月，按独立复核结果归类。只可采用本期重复更正作为待评估样例。
+          </p>
+          {report.truncated && (
+            <p role="alert">只显示最近 {report.limit} 条，已暂停推荐，请按往来方缩小范围。</p>
+          )}
+          {report.excluded > 0 && <p>有 {report.excluded} 条不适合作为普通规则依据，已排除。</p>}
+          {!report.items.length && <p>暂无可核对的历史经验。</p>}
+          {report.items.slice(0, limit).map((row) => (
+            <article key={row.evidence[0].id}>
+              <strong>
+                {row.party} · {row.direction === 'expense' ? '支出' : '收入'}
+              </strong>
+              <span>
+                {row.count} 次独立复核 · 更正 {row.corrections} 次
+              </span>
+              <div>
+                最近一次 {row.period} · {row.summary} · {row.lines.join(' / ')}
+              </div>
+              {row.conflict && <strong>科目处理不一致，请逐笔核对，暂不推荐</strong>}
+              {row.candidate && (
+                <button
+                  type="button"
+                  className="button secondary small"
+                  disabled={disabled || loading}
+                  onClick={() => void read(row)}
+                >
+                  用本期 {row.candidate.sample_ids.length} 条更正完善草案
+                </button>
+              )}
+              <details>
+                <summary>查看处理依据</summary>
+                {row.evidence.map((e) => (
+                  <div key={e.id}>
+                    {e.period} · 第 {e.version} 版 · 依据编号 {e.source.slice(0, 12)}
+                    {e.book_id === bookId && (
+                      <button
+                        type="button"
+                        disabled={disabled || loading}
+                        className="button small"
+                        onClick={() => detail(e.id)}
+                      >
+                        核对本期样例
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </details>
+            </article>
+          ))}
+          {report.items.length > limit && (
+            <button type="button" className="button small" onClick={() => more(limit + 10)}>
+              再看 10 组
+            </button>
+          )}
+        </>
+      )}
+    </section>
   );
 }

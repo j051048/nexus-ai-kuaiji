@@ -2,7 +2,8 @@
 """PLT01-D: reproducible, read-only OPT acceptance ledger.
 
 The script never writes to the application database and never edits a source
-file.  It writes only its own report directory under tmp_test/pilot/PLT01-D/.
+file. Reports remain under tmp_test/pilot/PLT01-D/ by default. Each invocation
+owns an independent workspace for temporary test databases.
 Commands are the curated OPT acceptance probes maintained in this table; PG
 tests are skipped by their own fixtures when no isolated DSN is present and are
 reported as skipped, never as passed.
@@ -27,16 +28,18 @@ PY = sys.executable
 BASELINE = "767f7cdf7c717c98d3516a0e31b53bd8cd9ae1a9"
 
 
-def _run(argv: list[str], *, cwd: Path = ROOT, timeout: int = 600) -> tuple[int, str, float]:
+def _run(
+    argv: list[str], *, scratch: Path, cwd: Path = ROOT, timeout: int = 600
+) -> tuple[int, str, float]:
     started = time.monotonic()
     env = os.environ.copy()
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     # Windows %TEMP% on this host denies mkdir for some tools (EPERM from
     # vite-node), so every child process gets a repo-local scratch directory.
-    scratch = ROOT / "tmp_test/build-tmp"
-    scratch.mkdir(parents=True, exist_ok=True)
-    env["TMP"] = str(scratch)
-    env["TEMP"] = str(scratch)
+    temp = scratch / uuid4().hex[:12]
+    temp.mkdir()
+    for key in ("TEMP", "TMP", "TMPDIR", "SQLITE_TMPDIR", "PYTEST_DEBUG_TEMPROOT"):
+        env[key] = str(temp)
     try:
         proc = subprocess.run(
             argv,
@@ -480,11 +483,21 @@ def main() -> int:
         help="release mode: missing or skipped isolated PostgreSQL checks fail the run",
     )
     args = parser.parse_args()
+    if __package__:
+        from . import test_storage
+    else:
+        import test_storage
+    return test_storage.run(ROOT, "opt-acceptance", True, lambda folder: _accept(args, folder))
+
+
+def _accept(args: argparse.Namespace, folder: Path) -> int:
+    print(f"OPT test environment: {folder}", flush=True)
+    scratch = folder / "scratch"
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid4().hex[:8]
     out = Path(args.out) if args.out else ROOT / "tmp_test/pilot/PLT01-D" / run_id
     out.mkdir(parents=True, exist_ok=False)
 
-    env_code, env_output, _ = _run([PY, "scripts/check_test_env.py"], timeout=180)
+    env_code, env_output, _ = _run([PY, "scripts/check_test_env.py"], timeout=180, scratch=scratch)
     if env_code != 0:
         print(env_output)
         print(
@@ -529,7 +542,9 @@ def main() -> int:
 
     results = []
     for entry in _commands():
-        code, output, seconds = _run(entry["argv"], cwd=entry["cwd"], timeout=args.timeout)
+        code, output, seconds = _run(
+            entry["argv"], cwd=entry["cwd"], timeout=args.timeout, scratch=scratch
+        )
         match = re.search(r"(\d+)\s+skipped", output)
         results.append(
             {
@@ -561,7 +576,9 @@ def main() -> int:
                 }
             )
             continue
-        code, output, seconds = _run(entry["argv"], cwd=entry["cwd"], timeout=args.timeout)
+        code, output, seconds = _run(
+            entry["argv"], cwd=entry["cwd"], timeout=args.timeout, scratch=scratch
+        )
         match = re.search(r"(\d+)\s+skipped", output)
         results.append(
             {
@@ -583,7 +600,9 @@ def main() -> int:
             audit = {"status": "failed", "reason": f"SQLite database not found: {local_db}"}
         else:
             code, output, seconds = _run(
-                [PY, "scripts/verify_audit_chain.py", "--sqlite", str(local_db)], timeout=120
+                [PY, "scripts/verify_audit_chain.py", "--sqlite", str(local_db)],
+                timeout=120,
+                scratch=scratch,
             )
             audit = {
                 "status": _classify(code, output),

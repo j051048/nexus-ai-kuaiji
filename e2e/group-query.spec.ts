@@ -32,6 +32,9 @@ for (const width of [1366, 390]) {
       await page.goto('/workspace/insights?period=2026-10');
       await page.getByRole('button', { name: '跨单位查数', exact: true }).click();
       const panel = page.getByRole('region', { name: '跨单位查数' });
+      await panel.getByRole('button', { name: '最近办理' }).click();
+      await expect(panel.getByRole('button', { name: /合同原额/ }).first()).toBeVisible();
+      await expect(panel).toContainText('仅列本人');
       const keyword = panel.getByPlaceholder(/供应商/);
       await keyword.fill(f.tag);
       await panel.getByLabel('最低金额').fill('100.01');
@@ -62,6 +65,26 @@ for (const width of [1366, 390]) {
       await expect(schedule).toContainText('100.00');
       await schedule.click();
       await expect(panel).toContainText('本期分摊 33.34 元');
+      expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      const question = panel.getByLabel('中文问数', { exact: true });
+      await question.fill('本月项目' + key + '有哪些原表？');
+      await panel.getByRole('button', { name: '查一下', exact: true }).click();
+      await expect(panel.getByRole('region', { name: '问数结果' })).toContainText('1 条');
+      await expect(schedule).toContainText('100.00');
+      await schedule.click();
+      await expect(panel).toContainText('本期分摊 33.34 元');
+      await question.fill('帮我过账');
+      await expect(schedule).toHaveCount(0);
+      await panel.getByRole('button', { name: '查一下', exact: true }).click();
+      await expect(panel.getByRole('alert')).toContainText('只支持');
+      await question.blur();
+      await page.keyboard.press('Control+k');
+      const palette = page
+        .getByRole('dialog')
+        .filter({ has: page.getByLabel('查找企业或工作入口') });
+      await palette.getByRole('button', { name: '查凭证、合同与最近办理' }).click();
+      await expect(palette.getByRole('button', { name: '最近办理' })).toBeVisible();
+      await palette.getByRole('button', { name: '关闭查找' }).click();
       expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       if (width < 600) await page.getByRole('button', { name: '打开工作空间导航' }).click();
       const picker = page.getByRole('combobox', { name: '选择单位、账套和月份' });

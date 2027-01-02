@@ -13,6 +13,7 @@ import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from ..accounting.book_permissions import permissions_view
 from ..accounting.access import AccessControl
 from ..accounting.domain import AccountingError, Actor
 from ..accounting.service import now
@@ -1274,7 +1275,82 @@ class ExceptionPoolService:
         }
 
     # ------------------------------------------------------------ manual item
+    def review_followup(self, actor, review, item, reason):
+        """Project existing blockers to an audited task. Never change the draft."""
+        from hashlib import sha256
+        from .models import PoolManualCreate
+
+        reasons = {
+            "invoice": ("补齐发票", "approval_missing", "accounting_operator"),
+            "payer": ("核实代付", "other", "funds_operator"),
+            "amount": ("核对差额", "amount_mismatch", "accounting_operator"),
+            "account": ("确认科目", "amount_mismatch", "accounting_operator"),
+        }
+        if reason not in reasons:
+            raise AccountingError("此异常需逐项判断", 409)
+        with self.db.transaction(actor=actor) as conn:
+            company = self.access.book(conn, actor, item.book_id, "review")["company_id"]
+        label, category, role = reasons[reason]
+        identity = sha256(
+            json.dumps([item.book_id, item.draft_id, item.expected_version, reason]).encode()
+        ).hexdigest()
+        payload = PoolManualCreate(
+            company_id=company,
+            book_id=item.book_id,
+            title="凭证复核 · " + label,
+            category=category,
+            severity="blocking",
+            priority="high",
+            source_ref=f"凭证草稿 {item.draft_id} · 版本 {item.expected_version}",
+            detail="请核对原件并在原业务中更正，异常登记不代替凭证审核。",
+            idempotency_key="rv-" + identity,
+        )
+
+        def validate(conn):
+            import re
+
+            book = self.access.book(conn, actor, item.book_id, "review")
+            if book["company_id"] != company or book["period_status"] != "open":
+                raise AccountingError("账套已变化或期间已关闭", 409)
+            draft = review.accounting._editable_draft(
+                conn, item.book_id, item.draft_id, item.expected_version
+            )
+            data = review.accounting._draft_json(conn, draft, actor)
+            responsibility = data["review_responsibility"]
+            issues = " ".join(map(str, data["issues"]))
+            if not responsibility["can_review"]:
+                issues += " " + str(responsibility["blocked_reason"])
+            priority = (
+                ("conflict", "重复|冲突|撤权|关闭|锁期|申请人|本人|制单人|复核权"),
+                ("invoice", "发票|补件|附件缺|缺少附件"),
+                ("payer", "代付|付款人|收款人"),
+                ("amount", "金额|差额|不平|借贷"),
+                ("account", "科目|辅助核算"),
+            )
+            current = next((code for code, pattern in priority if re.search(pattern, issues)), None)
+            if current != reason:
+                raise AccountingError("异常原因已变化或需要主管判断，请重新核对", 409)
+            # Other members' direct grants are hidden by the reviewer's RLS
+            # scope. Read the effective permission view for this authorized book
+            # only. Both dialects filter inactive users, clients and companies.
+            people = conn.execute(
+                f"SELECT DISTINCT d.user_id FROM book_duty_roles d JOIN {permissions_view(conn)} p "
+                "ON p.book_id=d.book_id AND p.user_id=d.user_id "
+                "JOIN books b ON b.id=d.book_id AND b.firm_id=d.firm_id "
+                "WHERE b.firm_id=? AND b.company_id=? AND d.book_id=? AND d.role=? AND d.state='active' "
+                "AND p.can_edit AND NOT p.can_review AND d.user_id<>?",
+                (actor.firm_id, company, item.book_id, role, actor.user_id),
+            ).fetchall()
+            if len(people) == 1:
+                return payload.model_copy(update={"assignee_id": people[0]["user_id"]})
+            return payload
+
+        return self._create_manual(actor, payload, validate=validate)
+
     def create_manual(self, actor, payload):
+        return self._create_manual(actor, payload, validate=None)
+
+    def _create_manual(self, actor, payload, *, validate):
         at = now()
         with self.db.transaction(
             write=True, actor=actor, company_id=payload.company_id, write_scope="company"
@@ -1287,7 +1363,11 @@ class ExceptionPoolService:
                 book = self.access.book(conn, actor, book_id, "read")
                 if book["company_id"] != payload.company_id:
                     raise AccountingError("账套不属于该企业", 422)
-            if payload.assignee_id and not self._assignee_allowed(
+            if validate is not None:
+                payload = validate(conn)
+            elif payload.idempotency_key and payload.idempotency_key.startswith("rv-"):
+                raise AccountingError("请从凭证复核转交", 422)
+            elif payload.assignee_id and not self._assignee_allowed(
                 conn,
                 actor,
                 payload.company_id,

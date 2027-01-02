@@ -40,6 +40,19 @@ test('导入去重、补证、修改复核、冻结和真实 CSV 下载', async 
   await page.getByRole('button', { name: '补充', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('凭据引用已补充');
 
+  await page.getByRole('button', { name: '粘贴分录', exact: true }).click();
+  const area = page.getByLabel('粘贴分录内容');
+  await area.fill('6602.02\t268.10\t\n1002\t\t268.11');
+  await expect(page.getByRole('alert').filter({ hasText: '借贷合计不平' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /确认替换/ })).toHaveCount(0);
+  await area.fill('6602.02\t168.10\t\n6602.02\t100.00\t\n1002\t\t268.10');
+  await expect(page.getByRole('table', { name: '待替换分录' })).toContainText('168.10');
+  await expect(page.getByLabel('第 1 行借方金额', { exact: true })).toHaveValue('268.10');
+  await page.getByRole('button', { name: '确认替换 3 行' }).click();
+  await expect(page.getByLabel('第 1 行借方金额', { exact: true })).toHaveValue('168.10');
+  await page.getByRole('button', { name: '粘贴分录', exact: true }).click();
+  await area.fill('6602.02\t268.10\t\n1002\t\t268.10');
+  await page.getByRole('button', { name: '确认替换 2 行' }).click();
   await page.getByLabel('凭证摘要', { exact: true }).fill('办公用品采购（已核对）');
   await expect(page.getByRole('button', { name: '确认审核', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: '保存草稿', exact: true }).click();
@@ -100,6 +113,7 @@ test('统一待办直接打开异常凭证，回到账套清空搜索后可以�
     .click();
   const drawer = page.getByRole('dialog', { name: '原件与凭证，一起核对', exact: true });
   await expect(drawer.getByLabel('同屏待处理问题')).toBeVisible();
+  await expect(drawer.getByLabel('原件金额对照')).toBeVisible();
   await drawer.getByRole('button', { name: '关闭同屏复核', exact: true }).click();
   await openAccounting(page);
   await page.getByLabel('搜索企业名称').fill('不存在的企业 QA');

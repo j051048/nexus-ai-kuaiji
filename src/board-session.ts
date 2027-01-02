@@ -24,7 +24,7 @@ export type BoardProps = {
   session: Session;
   initialPeriod?: string;
   onPeriodChange?: (period: string) => void;
-  onOpenBook?: (id: string) => void;
+  onOpenBook?: (id: string, row?: import('./FirmCloseMatrix').CloseMatrixRow) => void;
   restricted?: boolean;
 };
 export function rememberBoard(value: NonNullable<typeof lastBoard>) {

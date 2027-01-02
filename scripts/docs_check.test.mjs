@@ -11,6 +11,17 @@ const status = '> 迁移审批　`pending_human_review`';
 const current = [inventory, status, '', '## 本地验证', '', '尚未发布。'].join('\n');
 const history = '\n## 历史记录\n\n当时为 `pending_postgres_apply`，包含未提交工作区改动。';
 
+test('两份现行索引不能标注不同轮次，也不能把待审批写成已放行', (t) => {
+  const { root, index } = fixture(t);
+  const title = '> 文档状态：现行 · FSC-R39–R42 · 未放行发布\n';
+  for (const name of indexes) index(name, title + current);
+  assert.deepEqual(check(root), []);
+  index(indexes[1], title.replace('R39–R42', 'R01–R10') + current);
+  assert.match(check(root).join('\n'), /轮次/);
+  for (const name of indexes) index(name, title.replace('未放行发布', '已放行发布') + current);
+  assert.match(check(root).join('\n'), /未放行发布/);
+});
+
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'docs-guard-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

@@ -10,6 +10,7 @@ from app.accounting.invariants import signed_cents_to_money
 from app.accounting.models import cents_to_money, money_to_cents
 from app.accounting.queries import inactive_source_sql, page_bounds
 from app.accounting.service import fingerprint, now
+from app.jobs import IMMEDIATE_AT
 from app.jobs.visibility import event_scope
 from .models import ConversationCreate, TurnCreate
 from .scope import book_read_scope, conversation_scope
@@ -1974,7 +1975,7 @@ class AssistantService:
                     info["model_fingerprint"],
                     encode(context),
                     encode(history),
-                    stamp,
+                    IMMEDIATE_AT,
                     body.idempotency_key,
                     request_fp,
                     stamp,

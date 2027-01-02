@@ -12,6 +12,14 @@ import { IndustryPanel, type IndustrySummary, type PeriodDetail } from './indust
 import type { BookChoice, Session } from './types';
 import './original-sheet.css';
 
+const IndustryLedger = lazy(() => import('./IndustryLedger'));
+const ledgerTitles: Record<string, string> = {
+  taxi_ledger: '单车经营台账',
+  property_prepaid: '合同分摊台账',
+  media_schedule: '项目核算台账',
+  media_followup: '项目核算台账',
+};
+const SheetIntakeBatch = lazy(() => import('./SheetIntakeBatch'));
 const GroupQuery = lazy(() => import('./GroupQuery'));
 
 const templates = {
@@ -30,6 +38,10 @@ const templates = {
   media_schedule: [
     '传媒排期与毛利',
     '单号、项目编号、客户、开始月份、结束月份、本期成本、本期开票、本期回款',
+  ],
+  media_followup: [
+    '传媒结项补票与回款',
+    '单号、项目编号、客户、补开发票、本期回款。金额填原合同额，每个项目按月汇总一行，仅核对已到期项目',
   ],
   management: ['管理费用', '部门、关联方'],
   hospital: ['医院科室汇总', '科室、就诊类型、结算类型。只核对脱敏汇总，不收患者明细，暂不登记'],
@@ -180,12 +192,18 @@ export default function OriginalSheet({
     setReason('');
     setReplacing('');
   }
+  const [intake, setIntake] = useState(false);
   const [searching, setSearching] = useState(false);
   const canSearch =
     !!session.role &&
     ['owner', 'admin', 'operator', 'reviewer'].includes(session.role) &&
     (book.permissions.edit || book.permissions.review);
   const queryOpen = searching && canSearch;
+  const [ledger, setLedger] = useState('');
+  const title = ledgerTitles[recipe];
+  const showLedger =
+    title && (book.permissions.edit || book.permissions.review) && !queryOpen && !intake;
+  const ledgerKey = JSON.stringify([session.scope_key, book.id, book.period, recipe]);
   const file = useRef<File | undefined>(undefined);
   const active = useRef<AbortController | undefined>(undefined);
   const [result, show] = useState<Result>();
@@ -203,8 +221,13 @@ export default function OriginalSheet({
     show(undefined);
     fail('');
   }
-  async function run(original: File | 'history' | undefined, confirm?: string, selected = '') {
-    if (!original || recipe === '' || active.current) return;
+  async function run(
+    original: File | 'history' | undefined,
+    confirm?: string,
+    selected = '',
+    chosen = recipe,
+  ) {
+    if (!original || chosen === '' || active.current) return;
     if (original === 'history') resetBatch();
     if (!confirm) reset();
     if (original !== 'history' && (!original.size || original.size > 10 * 1024 * 1024)) {
@@ -230,7 +253,7 @@ export default function OriginalSheet({
       body.set('replace_id', replacing);
       body.set('reason', reason.trim());
     }
-    body.set('recipe', recipe);
+    body.set('recipe', chosen);
     if (confirm) body.set('confirm_fingerprint', confirm);
     try {
       const next =
@@ -238,7 +261,7 @@ export default function OriginalSheet({
           ? await api<Result>(
               path +
                 '?recipe=' +
-                encodeURIComponent(recipe) +
+                encodeURIComponent(chosen) +
                 (selected ? '&envelope_id=' + encodeURIComponent(selected) : ''),
               session,
               {
@@ -251,7 +274,7 @@ export default function OriginalSheet({
         next.book_id !== book.id ||
         next.period !== book.period ||
         next.company_id !== book.company_id ||
-        next.recipe !== recipe ||
+        next.recipe !== chosen ||
         (selected && next.registration?.id !== selected) ||
         (confirm && (next.fingerprint !== confirm || !next.registration))
       )
@@ -283,6 +306,17 @@ export default function OriginalSheet({
           行业原表核对
         </h2>
         {!queryOpen && <span>核对明细 → 独立确认 → 汇总制单 → 凭证审核</span>}
+        {!queryOpen && (book.permissions.edit || book.permissions.review) && (
+          <button
+            className="rw-btn"
+            type="button"
+            aria-expanded={intake}
+            disabled={!!busy}
+            onClick={() => setIntake(!intake)}
+          >
+            {intake ? '收起多表接收' : '多表接收与接续'}
+          </button>
+        )}
         {canSearch && (
           <button
             type="button"
@@ -299,7 +333,44 @@ export default function OriginalSheet({
             {busy && !result?.registration ? '本月登记记录' : '查看本月已登记原表'}
           </button>
         )}
+        {showLedger && (
+          <button
+            type="button"
+            disabled={!!busy}
+            className="rw-btn"
+            aria-expanded={ledger === ledgerKey}
+            onClick={() => setLedger(ledger === ledgerKey ? '' : ledgerKey)}
+          >
+            {ledger === ledgerKey ? '收起' : '查看'}
+            {title}
+          </button>
+        )}
       </header>
+      {showLedger && ledger === ledgerKey && (
+        <Suspense fallback={<p role="status">正在读取台账…</p>}>
+          <IndustryLedger
+            key={
+              ledgerKey + JSON.stringify([result?.registration?.id, result?.registration?.status])
+            }
+            session={session}
+            book={book}
+            recipe={recipe === 'media_followup' ? 'media_schedule' : recipe}
+            title={title}
+            busy={!!busy}
+            openBatch={(id, followup) => {
+              resetBatch();
+              setLedger('');
+              const kind = followup
+                ? 'media_followup'
+                : recipe === 'media_followup'
+                  ? 'media_schedule'
+                  : recipe;
+              choose(kind);
+              void run('history', undefined, id, kind);
+            }}
+          />
+        </Suspense>
+      )}
       {queryOpen && (
         <Suspense fallback={<p role="status">正在打开跨单位查数…</p>}>
           <p>查询范围为已授权单位。收起后继续核对当前原表，不切换账套。</p>
@@ -307,181 +378,217 @@ export default function OriginalSheet({
         </Suspense>
       )}
       <div hidden={queryOpen}>
-        <div className="os-input">
-          <div>
-            <label>
-              表格类型
-              <select
-                value={recipe}
-                disabled={!!busy}
-                onChange={(e) => {
-                  reset();
-                  resetBatch();
-                  choose(e.target.value as Recipe);
-                }}
-              >
-                <option value="">选择原系统导出的表</option>
-                {Object.entries(templates).map(([key, [label]]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p>
-              {recipe === ''
-                ? '先选表格类型，再上传未经改动的明细表。'
-                : '需要日期、金额（元）、' + templates[recipe][1] + '。'}
-            </p>
-            {scheduled(recipe) && (
-              <p>
-                日期填本期台账日期，金额填不含税合同总额。月份按年-月填写。每月上传当月有效合同，确认未重复入账。
-              </p>
-            )}
-            <small>
-              小计按段核对，合计核对全表金额列。
-              {recipe.startsWith('hospital')
-                ? '禁止上传患者信息。'
-                : '保留原表，发现差额请回原系统检查。'}
-            </small>
-            {recipe && !recipe.startsWith('hospital') && book.permissions.edit && (
-              <div>
-                {mode === 'correct' ? (
-                  <>
-                    <label>
-                      更正批次 {replacing.slice(0, 8)} 的原因
-                      <input
-                        value={reason}
-                        disabled={!!busy}
-                        maxLength={200}
-                        onChange={(e) => {
-                          reset();
-                          setReason(e.target.value);
-                        }}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="rw-btn"
-                      disabled={!!busy}
-                      onClick={() => {
-                        resetBatch();
-                        reset();
-                      }}
-                    >
-                      取消更正
-                    </button>
-                    <small>上传完整更正表。原件保留，须重新确认后才能制单。</small>
-                  </>
-                ) : (
-                  <label>
-                    <input
-                      type="checkbox"
-                      disabled={!!busy}
-                      checked={mode === 'append'}
-                      onChange={(e) => {
-                        reset();
-                        setMode(e.target.checked ? 'append' : 'new');
-                      }}
-                    />
-                    同月追加不同批次（分别制单）
-                  </label>
-                )}
-              </div>
-            )}
-          </div>
-          <label
-            className="os-drop"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              if (recipe === '' || busy) return;
-              if (e.dataTransfer.files.length !== 1) {
-                reset();
-                fail('一次只能上传一份原表。');
-                return;
-              }
-              void run(e.dataTransfer.files[0]);
-            }}
-          >
-            <UploadCloud aria-hidden="true" size={22} />
-            {busy || '点击上传或拖入原表'}
-            <small>CSV 或单页 XLSX · 最大 10 MB</small>
-            <input
-              disabled={!!busy || recipe === ''}
-              aria-label="上传原表"
-              type="file"
-              accept=".csv,.xlsx"
-              onChange={(e) => {
-                void run(e.target.files?.[0]);
-                e.target.value = '';
+        {intake && (
+          <Suspense fallback={<p>正在读取批次…</p>}>
+            <SheetIntakeBatch
+              key={JSON.stringify([session.scope_key, book.id, book.period, book.company_id])}
+              session={session}
+              book={book}
+              labels={templates}
+              disabled={!!busy}
+              onBusy={(v) => {
+                progress(v ? '正在办理批次…' : '');
+                onBusy(v);
+              }}
+              onOpen={(kind, id) => {
+                if (!Object.prototype.hasOwnProperty.call(templates, kind)) return;
+                const type = kind as Recipe;
+                choose(type);
+                resetBatch();
+                setIntake(false);
+                void run('history', undefined, id, type);
               }}
             />
-          </label>
-        </div>
-        {busy && <p role="status">{busy}</p>}
-        {error && <p role="alert">{error}</p>}
-        {result && (
-          <SheetResults
-            key={result.fingerprint}
-            result={result}
-            book={book}
-            busy={!!busy}
-            onSave={() => void run(file.current, result.fingerprint)}
-          />
+          </Suspense>
         )}
-        {result?.registration && result.reopened && (
-          <div className="os-summary">
-            {result.batches && result.batches.length > 1 && (
+        <fieldset
+          disabled={!!busy && intake}
+          style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
+          hidden={intake}
+        >
+          <div className="os-input">
+            <div>
               <label>
-                本月登记批次
+                表格类型
                 <select
-                  value={result.registration.id}
+                  value={recipe}
                   disabled={!!busy}
-                  onChange={(e) => void run('history', undefined, e.target.value)}
+                  onChange={(e) => {
+                    reset();
+                    resetBatch();
+                    choose(e.target.value as Recipe);
+                  }}
                 >
-                  {result.batches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.id.slice(0, 8)} · 第{b.source_version}版 · {b.row_count}行 ·{' '}
-                      {yuan(b.total_cents)}元 · {b.status === 'confirmed' ? '已确认' : '待确认'}
+                  <option value="">选择原系统导出的表</option>
+                  {Object.entries(templates).map(([key, [label]]) => (
+                    <option key={key} value={key}>
+                      {label}
                     </option>
                   ))}
                 </select>
               </label>
-            )}
-            {result.revisions?.map((v) => (
-              <span key={v.version}>
-                第{v.version}版更正自 {v.previous_id.slice(0, 8)} · {v.reason}
-              </span>
-            ))}
-            {result.can_correct && (
-              <button
-                className="rw-btn"
-                type="button"
-                disabled={!!busy}
-                onClick={() => {
-                  setReplacing(result.registration!.id);
-                  setMode('correct');
+              <p>
+                {recipe === ''
+                  ? '先选表格类型，再上传未经改动的明细表。'
+                  : '需要日期、金额（元）、' + templates[recipe][1] + '。'}
+              </p>
+              {recipe === 'taxi_ledger' && (
+                <small>可加“配件”列。维修费请剔除单列配件，押金填合同余额。无配件消耗填 0。</small>
+              )}
+              {scheduled(recipe) && (
+                <p>
+                  日期填本期台账日期，金额填不含税合同总额。月份按年-月填写。每月上传当月有效合同，确认未重复入账。
+                  变更时加“期初已确认”和“变更依据”列，已确认金额须与历史入账一致。
+                  {recipe === 'property_prepaid'
+                    ? '退款填截至本期累计退款，已变更合同后续月份继续填写依据。'
+                    : '可加“补开发票”列，金额与本期开票分开填写。改期后继续填写依据。'}
+                </p>
+              )}
+              <small>
+                小计按段核对，合计核对全表金额列。
+                {recipe.startsWith('hospital')
+                  ? '禁止上传患者信息。'
+                  : '保留原表，发现差额请回原系统检查。'}
+              </small>
+              {recipe && !recipe.startsWith('hospital') && book.permissions.edit && (
+                <div>
+                  {mode === 'correct' ? (
+                    <>
+                      <label>
+                        更正批次 {replacing.slice(0, 8)} 的原因
+                        <input
+                          value={reason}
+                          disabled={!!busy}
+                          maxLength={200}
+                          onChange={(e) => {
+                            reset();
+                            setReason(e.target.value);
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="rw-btn"
+                        disabled={!!busy}
+                        onClick={() => {
+                          resetBatch();
+                          reset();
+                        }}
+                      >
+                        取消更正
+                      </button>
+                      <small>上传完整更正表。原件保留，须重新确认后才能制单。</small>
+                    </>
+                  ) : (
+                    <label>
+                      <input
+                        type="checkbox"
+                        disabled={!!busy}
+                        checked={mode === 'append'}
+                        onChange={(e) => {
+                          reset();
+                          setMode(e.target.checked ? 'append' : 'new');
+                        }}
+                      />
+                      同月追加不同批次（分别制单）
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+            <label
+              className="os-drop"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (recipe === '' || busy) return;
+                if (e.dataTransfer.files.length !== 1) {
                   reset();
+                  fail('一次只能上传一份原表。');
+                  return;
+                }
+                void run(e.dataTransfer.files[0]);
+              }}
+            >
+              <UploadCloud aria-hidden="true" size={22} />
+              {busy || '点击上传或拖入原表'}
+              <small>CSV 或单页 XLSX · 最大 10 MB</small>
+              <input
+                disabled={!!busy || recipe === ''}
+                aria-label="上传原表"
+                type="file"
+                accept=".csv,.xlsx"
+                onChange={(e) => {
+                  void run(e.target.files?.[0]);
+                  e.target.value = '';
                 }}
-              >
-                更正本批原表
-              </button>
-            )}
+              />
+            </label>
           </div>
-        )}
-        {result?.registration && (
-          <SheetHandover
-            key={result.registration.id + result.registration.status}
-            data={result}
-            session={session}
-            onRefresh={() => void run('history', undefined, result.registration?.id)}
-            onProgress={(label) => {
-              progress(label);
-              onBusy(!!label);
-            }}
-          />
-        )}
+          {busy && <p role="status">{busy}</p>}
+          {error && <p role="alert">{error}</p>}
+          {result && (
+            <SheetResults
+              key={result.fingerprint}
+              result={result}
+              book={book}
+              busy={!!busy}
+              onSave={() => void run(file.current, result.fingerprint)}
+            />
+          )}
+          {result?.registration && result.reopened && (
+            <div className="os-summary">
+              {result.batches && result.batches.length > 1 && (
+                <label>
+                  本月登记批次
+                  <select
+                    value={result.registration.id}
+                    disabled={!!busy}
+                    onChange={(e) => void run('history', undefined, e.target.value)}
+                  >
+                    {result.batches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.id.slice(0, 8)} · 第{b.source_version}版 · {b.row_count}行 ·{' '}
+                        {yuan(b.total_cents)}元 · {b.status === 'confirmed' ? '已确认' : '待确认'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {result.revisions?.map((v) => (
+                <span key={v.version}>
+                  第{v.version}版更正自 {v.previous_id.slice(0, 8)} · {v.reason}
+                </span>
+              ))}
+              {result.can_correct && (
+                <button
+                  className="rw-btn"
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => {
+                    setReplacing(result.registration!.id);
+                    setMode('correct');
+                    reset();
+                  }}
+                >
+                  更正本批原表
+                </button>
+              )}
+            </div>
+          )}
+          {result?.registration && (
+            <SheetHandover
+              key={result.registration.id + result.registration.status}
+              data={result}
+              session={session}
+              onRefresh={() => void run('history', undefined, result.registration?.id)}
+              onProgress={(label) => {
+                progress(label);
+                onBusy(!!label);
+              }}
+            />
+          )}
+        </fieldset>
       </div>
     </section>
   );

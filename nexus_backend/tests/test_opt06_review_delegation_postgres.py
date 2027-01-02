@@ -33,7 +33,7 @@ def pg():
     yield psycopg
 
 
-def test_active_delegation_allows_review_and_expiry_revokes_it(pg):
+def test_active_delegation_allows_review_and_expiry_revokes_it(pg, monkeypatch):
     psycopg = pg
     from app.accounting.database import Database
     from app.accounting.domain import Actor
@@ -108,6 +108,11 @@ def test_active_delegation_allows_review_and_expiry_revokes_it(pg):
                 ]
                 is True
             )
+        from app.accounting.access import AccessControl
+
+        access = AccessControl()
+        with db.transaction(actor=delegate) as conn:
+            assert access.active_review_delegation(conn, delegate, book["id"])
         with psycopg.connect(ADMIN_URL) as conn:
             conn.execute(
                 "UPDATE accounting.book_review_delegations SET ends_at=%s WHERE id=%s",
@@ -126,5 +131,15 @@ def test_active_delegation_allows_review_and_expiry_revokes_it(pg):
                 ]
                 is False
             )
+        # Simulate a lagging API host. Neither permission surface can revive a DB-expired lease.
+        monkeypatch.setattr("app.accounting.access._now", lambda: (now - timedelta(minutes=5)).isoformat())
+        with db.transaction(actor=delegate) as conn:
+            assert access.active_review_delegation(conn, delegate, book["id"]) is None
+            assert book["id"] not in access.review_books(conn, delegate, [book["id"]])
+            from app.assistant.snapshot_reads import AssistantSnapshotReads
+
+            reads = AssistantSnapshotReads(conn)
+            assert access.active_review_delegation(reads, delegate, book["id"]) is None
+            assert book["id"] not in access.review_books(reads, delegate, [book["id"]])
     finally:
         db.close()

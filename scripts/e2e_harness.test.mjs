@@ -131,6 +131,12 @@ test('isolated proxy recovers only before connecting and never repeats a POST', 
     await assert.rejects(post('/reset'), { code: 'ECONNRESET' });
     assert.equal(calls.mock.callCount(), 6);
     assert.deepEqual(deliveries, ['/once', '/reset']);
+    for (const code of ['ENOBUFS', 'EADDRNOTAVAIL']) {
+      errors = [code];
+      await post('/' + code);
+    }
+    assert.deepEqual(deliveries, ['/once', '/reset', '/ENOBUFS', '/EADDRNOTAVAIL']);
+    assert.equal(file.config.server.hmr, false);
   } finally {
     agent?.destroy();
     api.close();

@@ -425,3 +425,38 @@
 .rule-memory li {
   overflow-wrap: anywhere;
 }
+
+.learning-practice {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #dce4ef;
+  background: white;
+  border-radius: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.learning-practice form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.learning-practice input {
+  max-width: 100%;
+  min-height: 36px;
+  min-width: 0;
+  padding: 6px 10px;
+}
+.learning-practice article {
+  border-top: 1px solid #dce4ef;
+  padding: 10px 0;
+  line-height: 1.75;
+}
+.learning-practice span {
+  margin-left: 10px;
+  color: #53647b;
+}
+.learning-practice summary {
+  color: #215897;
+  cursor: pointer;
+}

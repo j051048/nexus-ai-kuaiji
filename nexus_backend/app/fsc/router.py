@@ -167,6 +167,28 @@ def build_fsc_router(actor_dependency):
     ):
         return imports(request).list(actor, book_id, period)
 
+    @router.get("/books/{book_id}/industry-ledger")
+    def industry_ledger(
+        request: Request, book_id: str, recipe: str, actor=Depends(actor_dependency)
+    ):
+        return imports(request).industry_ledger(actor, book_id, recipe)
+
+    @router.get("/books/{book_id}/original-sheet/queue")
+    def sheet_intake(request: Request, book_id: str, actor=Depends(actor_dependency)):
+        return {"book_id": book_id, "items": imports(request).intake_queue(actor, book_id)}
+
+    @router.post("/books/{book_id}/original-sheet/{envelope_id}/continue")
+    def sheet_continue(
+        request: Request,
+        book_id: str,
+        envelope_id: str,
+        payload: AuxiliaryRecheck,
+        actor=Depends(actor_dependency),
+    ):
+        return summaries(request).continue_authorized(
+            actor, book_id, envelope_id, payload.confirm_fingerprint
+        )
+
     @router.get("/books/{book_id}/original-sheet")
     def registered_sheet(
         request: Request,

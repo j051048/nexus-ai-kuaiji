@@ -8,6 +8,8 @@ Native capabilities, clocks, locks and SELECTs without FROM remain uncached.
 
 import re
 
+from ..accounting.database import PostgresConnection
+
 # SQL syntax that uses parentheses plus the deterministic scalar/aggregate
 # functions currently used by the domain readers. Unknown functions execute
 # normally, even if a future helper introduces an unqualified volatile call.
@@ -72,13 +74,14 @@ class _Rows:
 class AssistantSnapshotReads:
     def __init__(self, conn):
         self._conn, self._rows = conn, {}
+        self.postgres_clock = isinstance(conn, PostgresConnection)
 
     def execute(self, sql, args=()):
         if not sql.lstrip().upper().startswith("SELECT ") or ";" in sql:
             raise RuntimeError("助手只读快照不允许写操作或多条语句")
         # Only plain table SELECTs emitted by these existing domain guards.
         # Functions (including SECURITY DEFINER capabilities) always execute.
-        # Delegated book access uses a bound clock, not a SQL clock function.
+        # Delegated book access uses the DB clock on PostgreSQL and a bound time on SQLite.
         # Two calls on the same clock tick must still run both authorization reads.
         cacheable = (
             not re.search(r"\bbook_review_delegations\b", sql, re.I)

@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from pydantic import Field, StrictStr
 
-from .access import AccessControl
+from .access import AccessControl, delegation_time
 from .domain import Actor, AccountingError
 from .models import InputModel
 from .service import now
@@ -65,11 +65,8 @@ class ReviewDelegationService:
     def create(self, actor: Actor, book_id: str, request: ReviewDelegationWrite):
         company_id = self._company_for_book(actor, book_id, "review")
         starts, ends = _parse(request.starts_at), _parse(request.ends_at)
-        current = datetime.now(timezone.utc)
         if ends <= starts:
             raise AccountingError("替补结束时间必须晚于开始时间", 422)
-        if ends <= current:
-            raise AccountingError("替补结束时间必须晚于当前时间", 422)
         if ends - starts > timedelta(days=31):
             raise AccountingError("替补有效期不能超过 31 天", 422)
         if request.to_user_id == actor.user_id:
@@ -78,6 +75,10 @@ class ReviewDelegationService:
             write=True, actor=actor, company_id=company_id, write_scope="company"
         ) as conn:
             book = self.access.book(conn, actor, book_id, "review")
+            if ends <= _parse(delegation_time(conn, now)):
+                raise AccountingError("替补结束时间必须晚于当前时间", 422)
+            if self.access.separation_required(conn, actor.firm_id):
+                raise AccountingError("当前复核政策不允许替补，请核对岗位安排", 409)
             target = conn.execute(
                 "SELECT u.id,u.active,m.role AS firm_role,cm.role AS company_role "
                 "FROM users u LEFT JOIN memberships m ON m.user_id=u.id AND m.firm_id=? "
@@ -160,6 +161,61 @@ class ReviewDelegationService:
                 ).fetchone()
             )
 
+    @staticmethod
+    def _eligible_member(conn, firm_id, company_id, user_id):
+        return (
+            conn.execute(
+                "SELECT 1 FROM users u LEFT JOIN memberships m ON m.user_id=u.id AND m.firm_id=? "
+                "LEFT JOIN company_memberships cm ON cm.user_id=u.id AND cm.company_id=? "
+                "WHERE u.id=? AND u.active=1 AND (m.role IN ('reviewer','operator','viewer') "
+                "OR (m.role IS NULL AND cm.role IN ('employee','finance')))",
+                (firm_id, company_id, user_id),
+            ).fetchone()
+            is not None
+        )
+
+    def _check_pending(self, conn, actor, book, row):
+        # Recheck the original grant only before approval. A properly approved
+        # reserve must still be able to work when the requester goes on leave.
+        book_id, company_id = book["id"], book["company_id"]
+        if self.access.separation_required(conn, actor.firm_id):
+            raise AccountingError("当前复核政策不允许替补，请核对岗位安排", 409)
+        requester = Actor(row["requested_by"], actor.firm_id)
+        if row["from_user_id"] != requester.user_id or book_id not in self.access.review_books(
+            conn, requester, [book_id], allow_delegation=False
+        ):
+            raise AccountingError("发起人已无本账套独立复核权限，请重新安排", 409)
+        if not self._eligible_member(conn, actor.firm_id, company_id, row["to_user_id"]):
+            raise AccountingError("替补人身份已变化，请重新核对", 409)
+        from .duty_roles import effective_conflicts
+
+        before_conflicts = set(
+            effective_conflicts(
+                conn,
+                firm_id=row["firm_id"],
+                company_id=row["company_id"],
+                book_id=book_id,
+                user_id=row["to_user_id"],
+            )
+        )
+        after_conflicts = effective_conflicts(
+            conn,
+            firm_id=row["firm_id"],
+            company_id=row["company_id"],
+            book_id=book_id,
+            user_id=row["to_user_id"],
+            force_delegated=True,
+        )
+        added = [item for item in after_conflicts if item not in before_conflicts]
+        if added:
+            raise AccountingError(
+                "复核替补生效后该账号在账套内形成职责冲突（" + "；".join(added) + "），不能批准",
+                409,
+            )
+        if self.access.archive_managed(conn, book_id):
+            if row["to_user_id"] not in {r["user_id"] for r in self._candidates(conn, actor, book)}:
+                raise AccountingError("替补候选人的岗位已变化，不能批准", 409)
+
     def approve(self, actor: Actor, book_id: str, delegation_id: str):
         company_id = self._company_for_book(actor, book_id, "review")
         with self.db.transaction(
@@ -176,53 +232,18 @@ class ReviewDelegationService:
                 raise AccountingError("发起人不能批准自己的替补授权", 403)
             if row["status"] != "pending":
                 raise AccountingError("替补授权不在待批准状态", 409)
-            if not conn.execute(
-                "SELECT 1 FROM users u LEFT JOIN memberships m ON m.user_id=u.id AND m.firm_id=? "
-                "LEFT JOIN company_memberships cm ON cm.user_id=u.id AND cm.company_id=? "
-                "WHERE u.id=? AND u.active=1 AND (m.role IN ('reviewer','operator','viewer') "
-                "OR (m.role IS NULL AND cm.role IN ('employee','finance')))",
-                (actor.firm_id, company_id, row["to_user_id"]),
-            ).fetchone():
-                raise AccountingError("替补人身份已变化，请重新核对", 409)
-            if _parse(row["ends_at"]) <= datetime.now(timezone.utc):
+            book = self.access.book(conn, actor, book_id, "review")
+            self._check_pending(conn, actor, book, row)
+            stamp = delegation_time(conn, now)
+            if _parse(row["ends_at"]) <= _parse(stamp):
                 raise AccountingError("替补授权已过期", 409)
-            from .duty_roles import effective_conflicts
-
-            before_conflicts = set(
-                effective_conflicts(
-                    conn,
-                    firm_id=row["firm_id"],
-                    company_id=row["company_id"],
-                    book_id=book_id,
-                    user_id=row["to_user_id"],
-                )
+            changed = conn.execute(
+                "UPDATE book_review_delegations SET status='active',approved_by=?,approved_at=? "
+                "WHERE id=? AND book_id=? AND firm_id=? AND status='pending' AND ends_at>?",
+                (actor.user_id, stamp, delegation_id, book_id, actor.firm_id, stamp),
             )
-            after_conflicts = effective_conflicts(
-                conn,
-                firm_id=row["firm_id"],
-                company_id=row["company_id"],
-                book_id=book_id,
-                user_id=row["to_user_id"],
-                force_delegated=True,
-            )
-            added = [item for item in after_conflicts if item not in before_conflicts]
-            if added:
-                raise AccountingError(
-                    "复核替补生效后该账号在账套内形成职责冲突（"
-                    + "；".join(added)
-                    + "），不能批准",
-                    409,
-                )
-            if self.access.archive_managed(conn, book_id):
-                book = self.access.book(conn, actor, book_id, "review")
-                if row["to_user_id"] not in {
-                    r["user_id"] for r in self._candidates(conn, actor, book)
-                }:
-                    raise AccountingError("替补候选人的岗位已变化，不能批准", 409)
-            conn.execute(
-                "UPDATE book_review_delegations SET status='active',approved_by=?,approved_at=? WHERE id=?",
-                (actor.user_id, now(), delegation_id),
-            )
+            if changed.rowcount != 1:
+                raise AccountingError("替补申请状态已变化，请重新读取", 409)
             self._audit(
                 conn,
                 actor,
@@ -274,8 +295,8 @@ class ReviewDelegationService:
 
     def expire_due(self, actor: Actor, *, at: str | None = None):
         """Mark due rows expired and leave one audit event per row."""
-        stamp = at or now()
         with self.db.transaction(write=True, actor=actor, write_scope="global") as conn:
+            stamp = at or delegation_time(conn, now)
             rows = conn.execute(
                 "SELECT * FROM book_review_delegations WHERE status IN ('pending','active') AND ends_at<=?",
                 (stamp,),
@@ -336,20 +357,58 @@ class ReviewDelegationService:
                 "SELECT * FROM book_review_delegations WHERE firm_id=? AND book_id=? ORDER BY created_at DESC",
                 (actor.firm_id, book_id),
             ).fetchall()
+            manager = self.access.firm_role(conn, actor) in {"admin", "owner"}
+            current = _parse(delegation_time(conn, now))
+            separated = self.access.separation_required(conn, actor.firm_id)
+            managed = self.access.archive_managed(conn, book_id)
+            reserves = {r["user_id"] for r in candidates}
+            if (
+                managed
+                and not separated
+                and self.access.active_review_delegation(conn, actor, book_id)
+            ):
+                reserves = {r["user_id"] for r in self.eligible_reserves(conn, actor, book_id)}
+            items = []
+            for row in rows:
+                pending = row["status"] == "pending"
+                live = (pending or row["status"] == "active") and current < _parse(row["ends_at"])
+                reason = ""
+                if live:
+                    if separated:
+                        reason = "复核政策已变化，请重新安排"
+                    elif managed and row["to_user_id"] not in reserves:
+                        reason = "替补岗位或账套权限已变化，请重新安排"
+                    elif pending:
+                        if row["requested_by"] == actor.user_id:
+                            reason = "须由另一名有权限的管理员批准，未批准前不能替补"
+                        elif manager:
+                            try:
+                                self._check_pending(conn, actor, book, row)
+                            except AccountingError as error:
+                                reason = error.detail
+                    elif not managed and manager:
+                        target = Actor(row["to_user_id"], actor.firm_id)
+                        if not self._eligible_member(
+                            conn, actor.firm_id, book["company_id"], target.user_id
+                        ) or book_id not in self.access.review_books(conn, target, [book_id]):
+                            reason = "替补资格已变化，请重新安排"
+                items.append(
+                    dict(
+                        self._view(row),
+                        effective=live
+                        and not pending
+                        and not reason
+                        and _parse(row["starts_at"]) <= current,
+                        can_approve=manager and pending and live and not reason,
+                        approval_blocker=reason,
+                    )
+                )
             return {
                 "book_id": book_id,
                 "candidates": candidates,
-                "can_approve": self.access.firm_role(conn, actor) in {"admin", "owner"},
-                "items": [
-                    dict(
-                        self._view(row),
-                        effective=row["status"] == "active"
-                        and _parse(row["starts_at"])
-                        <= datetime.now(timezone.utc)
-                        < _parse(row["ends_at"]),
-                    )
-                    for row in rows
-                ],
+                "can_approve": manager,
+                "as_of": current.isoformat(),
+                "items": items,
             }
 
     @staticmethod

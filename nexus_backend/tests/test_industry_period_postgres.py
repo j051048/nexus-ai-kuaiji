@@ -20,3 +20,10 @@ def test_period_income_pg(pg, tmp_path):
         owner, BookCreate(name="模拟传媒公司" + uid[:6], period="2026-10")
     )["id"]
     exercise_period(db, owner, bid, tmp_path)
+
+    from test_industry_period import exercise_subledger
+
+    extra = AccountingService(db).create_book(
+        owner, BookCreate(name="核对台账" + uid[:6], period="2026-10")
+    )
+    exercise_subledger(db, owner, extra["id"], tmp_path)

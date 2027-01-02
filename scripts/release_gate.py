@@ -12,6 +12,8 @@ is running the candidate: that requires the separate runtime probe.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import tarfile
 from datetime import datetime, timezone
 import unicodedata
 import json
@@ -270,9 +272,18 @@ def verify_build(receipt: dict | None, commit: str, local: dict) -> dict:
     _require(isinstance(receipt, dict), "build receipt is required")
     _require(receipt.get("schema") == "release-build-v1", "build receipt schema")
     _require(receipt.get("commit") == commit, "build receipt belongs to another commit")
-    _require(
-        receipt.get("source_sha256") == local.get("source_sha256"), "build receipt source changed"
-    )
+    for field in ("source_sha256", "migration_sha256"):
+        _require(
+            _digest(receipt.get(field)) and receipt[field] == local.get(field),
+            f"build receipt {field} changed",
+        )
+    _require(receipt.get("version") == _project_version(), "build receipt version changed")
+    if receipt.get("artifact_type") == "git-commit":
+        _require(
+            receipt.get("artifact_sha256") == local["source_sha256"]
+            and receipt.get("artifact_name") == "git-commit:" + commit,
+            "build source artifact mismatch",
+        )
     _require(_digest(receipt.get("artifact_sha256")), "build artifact digest")
     _require(
         isinstance(receipt.get("artifact_name"), str) and receipt["artifact_name"].strip(),
@@ -287,6 +298,61 @@ def verify_build(receipt: dict | None, commit: str, local: dict) -> dict:
         "artifact_name": receipt["artifact_name"],
         "artifact_sha256": receipt["artifact_sha256"],
     }
+
+
+def web_identity(candidate: dict, version: str) -> dict:
+    _require(version == _project_version(), "web build version changed")
+    _require(bool(COMMIT.fullmatch(candidate.get("head") or "")), "web build commit")
+    _require(
+        _digest(candidate.get("source_sha256")) and _digest(candidate.get("migration_sha256")),
+        "web build fingerprints",
+    )
+    return {
+        "schema": "web-build-identity-v1",
+        "version": version,
+        "commit": candidate["head"],
+        "source_sha256": candidate["source_sha256"],
+        "migration_sha256": candidate["migration_sha256"],
+    }
+
+
+def verify_web_archive(path: Path, receipt: dict, candidate: dict, version: str) -> None:
+    expected = web_identity(candidate, version)
+    verify_build(receipt, expected["commit"], candidate)
+    _require(
+        receipt["artifact_type"] == "web-dist" and receipt["artifact_name"] == path.name,
+        "web build artifact name or type mismatch",
+    )
+    try:
+        with path.open("rb") as raw:
+            _require(
+                hashlib.file_digest(raw, "sha256").hexdigest() == receipt["artifact_sha256"],
+                "web build artifact digest changed",
+            )
+            raw.seek(0)
+            with tarfile.open(fileobj=raw, mode="r:gz") as bundle:
+                found = False
+                for member in bundle:
+                    parts = Path(member.name)
+                    _require(
+                        not parts.is_absolute()
+                        and ".." not in parts.parts
+                        and (member.isfile() or member.isdir()),
+                        "unexpected web build entry",
+                    )
+                    if parts != Path("build.json"):
+                        continue
+                    _require(
+                        not found and member.isfile() and 0 < member.size <= MAX_JSON,
+                        "duplicate or invalid web build identity",
+                    )
+                    with bundle.extractfile(member) as identity:
+                        value = json.loads(identity.read(), object_pairs_hook=_no_duplicates)
+                    _require(value == expected, "web build identity mismatch")
+                    found = True
+                _require(found, "missing web build identity")
+    except (OSError, EOFError, tarfile.TarError, json.JSONDecodeError, UnicodeError) as error:
+        raise GateError("unreadable web build artifact") from error
 
 
 def verify_recovery(
@@ -416,12 +482,14 @@ def verify_recovery(
 
 
 def derive_build(local: dict, kind: str = "git-commit") -> dict:
-    _require(kind in {"git-commit", "web-dist"}, "unsupported derived build kind")
+    _require(kind == "git-commit", "a web build needs the actual archive")
     name = f"{kind}:{local['head']}"
     return {
         "schema": "release-build-v1",
         "commit": local["head"],
         "source_sha256": local["source_sha256"],
+        "migration_sha256": local["migration_sha256"],
+        "version": _project_version(),
         "artifact_type": kind,
         "artifact_name": name,
         "artifact_sha256": local["source_sha256"],
@@ -639,10 +707,19 @@ def resolve_live(
 
 
 def _project_version() -> str:
-    try:
-        return str(json.loads(Path("package.json").read_text(encoding="utf-8"))["version"])
-    except (OSError, KeyError, json.JSONDecodeError):
-        return "unknown"
+    root = Path(__file__).resolve().parents[1]
+    version = read_json(root / "package.json").get("version")
+    _require(
+        isinstance(version, str)
+        and bool(re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?", version)),
+        "invalid project version",
+    )
+    lock = read_json(root / "package-lock.json")
+    _require(
+        version == lock.get("version") == lock.get("packages", {}).get("", {}).get("version"),
+        "build version differs from package lock",
+    )
+    return version
 
 
 def _append_github_output(path: str, values: dict) -> None:
@@ -691,7 +768,12 @@ def _cmd_verify(args) -> int:
     _require(p01_run.get("conclusion") == "success", "Resolved P01 run did not succeed")
     local = _local_fingerprint(args.root)
     _require(local["head"] == commit, "Checked-out commit is not the resolved candidate")
+    _require(resolved.get("version") == _project_version(), "Resolved build version changed")
     build = read_json(args.build) if args.build else derive_build(local, args.derive_build)
+    if build.get("artifact_type") == "web-dist":
+        verify_web_archive(
+            Path(args.build).with_name("dist.tar.gz"), build, local, resolved["version"]
+        )
     recovery = read_json(args.recovery)
     rehash_recovery(recovery, args.recovery_reports, commit=commit, candidate=local)
     verify_recovery(recovery, commit, expected_run_id=p01_run.get("id"), candidate=local)
@@ -738,7 +820,7 @@ def main(argv: list[str] | None = None) -> int:
     verify.add_argument("--build")
     verify.add_argument("--recovery", required=True)
     verify.add_argument("--recovery-reports", required=True)
-    verify.add_argument("--derive-build", choices=("git-commit", "web-dist"), default="git-commit")
+    verify.add_argument("--derive-build", choices=("git-commit",), default="git-commit")
     verify.add_argument("--root", default=".")
     verify.add_argument("--out", required=True)
     verify.set_defaults(handler=_cmd_verify)

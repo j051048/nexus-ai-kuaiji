@@ -122,3 +122,51 @@ for (const width of [1366, 390]) {
     await expect(panel.getByText('登记核对草稿')).toHaveCount(0);
   });
 }
+
+for (const width of [1366, 390]) {
+  test('多表接收 · 只补失败文件并接续当前账套 ' + width, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 768 });
+    const book = await freshInspectionBook(request, '多表接收');
+    await pinPersona(page, 'accountant');
+    await page.goto('/workspace/workbench?desk=import&book=' + book);
+    await page
+      .getByRole('region', { name: '资料导入中心' })
+      .getByRole('button', { name: '原表核对', exact: true })
+      .click();
+    await page.getByRole('button', { name: '多表接收与接续' }).click();
+    const panel = page.getByRole('region', { name: '批次接收进度' });
+    const sheet = (name: string, data: string) => ({
+      name,
+      mimeType: 'text/csv',
+      buffer: Buffer.from(data),
+    });
+    const uploads: string[] = [];
+    page.on('request', (req) => {
+      if (req.method() === 'POST' && req.url().endsWith('/original-sheet')) uploads.push(req.url());
+    });
+    const fixed = sheet(
+      '费用.csv',
+      '日期,部门,关联方,金额\n2026-10-04,财务部,乙单位,12.04\n合计,,,12.04',
+    );
+    await panel
+      .getByLabel('同时选择多份原表')
+      .setInputFiles([
+        sheet('车辆.csv', '日期,单号,车牌号,金额\n2026-10-02,1,川A12345,10.01\n合计,,,10.01'),
+        sheet('费用.csv', '日期,部门,关联方,金额\n2026-10-04,财务部,乙单位,12.04\n合计,,,12.05'),
+      ]);
+    await expect(panel.getByText(/待处理 1 份/)).toBeVisible();
+    await expect(panel.getByText(/第 3 行/)).toBeVisible();
+    await panel.getByLabel('更换费用.csv').setInputFiles(fixed);
+    await expect(panel.getByText(/核对相符 2 笔/)).toBeVisible();
+    expect(uploads).toHaveLength(3);
+    await expect(panel.getByText(/管理费用/).first()).toBeVisible();
+    await panel.getByRole('checkbox', { name: /确认资料属于/ }).check();
+    await panel.getByRole('button', { name: '登记已核对原表（2）' }).click();
+    await expect(panel.getByText(/待确认原表/).first()).toBeVisible();
+    await expect(panel.getByRole('button', { name: /打开核对/ })).toHaveCount(2);
+    expect(uploads).toHaveLength(5);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+    ).toBeTruthy();
+  });
+}

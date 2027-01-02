@@ -20,7 +20,10 @@ class TrialWorker(KernelWorker):
         self.parallelism = parallelism
 
     def pair_enabled(self):
-        return self.parallelism() == 2
+        return self.parallelism() == 2 and self.rt.planner is None
+
+    def _needs_branches(self, row, items, tool):
+        return self.pair_enabled() and bool(plan(row, items, tool))
 
     def _read_batch(self, actor, job, row, items, tool, start):
         children = plan(row, items, tool) if self.pair_enabled() else ()

@@ -311,3 +311,70 @@ def test_r29a_rechecks_scope_before_returning_numbers(business, monkeypatch):
     with pytest.raises(AccountingError) as denied:
         board.read(business.manager, P, detail=True)
     assert denied.value.status == 403
+
+
+def exercise_allocation(case, reviewer, tmp_path):
+    from app.business.storage import AttachmentStore
+    from app.fsc.imports import FscImportService
+    from app.reports.consolidation import ConsolidationService
+
+    svc = ConsolidationService(case.db)
+    initiator = case.manager
+    a, b = case.company["id"], case.other["id"]
+    originals = FscImportService(case.db, storage=AttachmentStore(tmp_path))
+    raw = "日期,单号,部门,关联方,金额\n2026-10-01,GL001,财务部,总部,1.01\n合计,,,,1.01"
+    args = initiator, case.book["id"], "management", "费用.csv", "text/csv", raw.encode()
+    eid = originals.original_sheet(*args, originals.original_sheet(*args)["fingerprint"])[
+        "registration"
+    ]["id"]
+    before = svc.eliminations(initiator, P, [a, b])
+    inputs = (initiator, P, a, eid, [(a, 1), (b, 2)])
+    with pytest.raises(AccountingError):
+        svc.send_allocation(*inputs, 101)
+    originals.confirm(reviewer, eid, 1)
+    with pytest.raises(AccountingError):
+        svc.send_allocation(*inputs, 102)
+    result = svc.send_allocation(*inputs, 101)
+    assert result["state"] == "pending" and result["items"][1 if a < b else 0]["amount_cents"] == 67
+    assert svc.send_allocation(*inputs, 101)["fingerprint"] == result["fingerprint"]
+    with pytest.raises(AccountingError):
+        svc.send_allocation(*inputs[:-1], [(b, 1)], 101)
+    respond = (P, a, eid, b, result["fingerprint"], True, "双方一致")
+    with pytest.raises(AccountingError):
+        svc.answer_allocation(initiator, *respond)
+    with pytest.raises(AccountingError):
+        svc.answer_allocation(reviewer, P, a, eid, b, "0" * 64, True, "已核对")
+    done = svc.answer_allocation(reviewer, *respond)
+    assert done["state"] == "agreed" and done["unconfirmed_cents"] == 0
+    assert svc.answer_allocation(reviewer, *respond)["state"] == "agreed"
+    with pytest.raises(AccountingError):
+        svc.answer_allocation(reviewer, *respond[:-2], False, "不同意")
+    assert svc.allocation_sheets(initiator, P, a)[0]["state"] == "agreed"
+    assert svc.eliminations(initiator, P, [a, b]) == before
+    assert before["period"] == P and before["items"] == []
+    more = raw.replace("GL001", "GL002")
+    second = (*args[:-1], more.encode())
+    other = originals.original_sheet(
+        *second, originals.original_sheet(*second, append=True)["fingerprint"], append=True
+    )["registration"]["id"]
+    originals.confirm(reviewer, other, 1)
+    sent = svc.send_allocation(initiator, P, a, other, [(b, 1)], 101)
+    rejected = svc.answer_allocation(
+        reviewer, P, a, other, b, sent["fingerprint"], False, "权重不符"
+    )
+    assert rejected["state"] == "disputed" and rejected["unconfirmed_cents"] == 101
+    newer = svc.send_allocation(initiator, P, a, other, inputs[-1], 101, sent["fingerprint"])
+    assert newer["history"][0]["items"][0]["note"] == "权重不符"
+    with pytest.raises(AccountingError):
+        svc.answer_allocation(reviewer, P, a, other, b, sent["fingerprint"], True, "原方案")
+    with pytest.raises(AccountingError):
+        svc.answer_allocation(initiator, *respond)
+    assert svc.eliminations(initiator, P, [a, b]) == before
+
+
+def test_r47_independent_allocation(business, tmp_path):
+    exercise_allocation(business, test_posting_service.admin(business), tmp_path)
+    with pytest.raises(AccountingError):
+        ConsolidationService(business.db).allocation_sheets(
+            business.actors["accountant"], P, business.company["id"]
+        )

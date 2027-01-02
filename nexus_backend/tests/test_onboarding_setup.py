@@ -52,6 +52,22 @@ def test_setup_lists_the_seven_steps_and_starts_incomplete(tmp_path):
             "first",
         ]
         assert body["ready"] is False
+        guide = body["rollout"]
+        assert not guide["ready"]
+        assert [s["id"] for s in guide["steps"]] == [
+            "book",
+            "policy",
+            "directory",
+            "mapping",
+            "opening",
+            "rules",
+            "team",
+            "reserve",
+            "sample",
+            "comparison",
+        ]
+        assert [s["id"] for s in guide["steps"] if s["complete"]] == ["book"]
+        assert guide["steps"][6]["missing"]
         assert body["score"] == {"completed": 1, "required": 7, "percent": 14, "blocking": 6}
         assert [row["id"] for row in body["blockers"]] == [
             "template",
@@ -145,3 +161,37 @@ def test_setup_steps_flip_only_when_the_underlying_record_exists(tmp_path):
         # acceptance, so here we assert the step stays incomplete without one.
         assert "bank" not in done
         assert partial["ready"] is False
+
+
+def test_suggestions_only_for_unique_active_current_leaf_with_same_dimensions():
+    from app.onboarding.rollout import suggestions
+
+    account = dict(
+        id="1",
+        code="1002",
+        name="银行存款",
+        category="asset",
+        normal_balance="debit",
+        auxiliary_requirements=[],
+        current_version=2,
+        is_leaf=True,
+        status="active",
+        effective_from="2026-01",
+        effective_to=None,
+    )
+    source = dict(account, code="102", auxiliary_requirements="[]")
+
+    def choose(*candidates):
+        return suggestions([source], list(candidates), [], "2026-10")
+
+    assert choose(account)[0]["account_id"] == "1"
+    assert not choose(account, dict(account, id="2"))
+    for patch in (
+        dict(is_leaf=False),
+        dict(status="inactive"),
+        dict(effective_from="2026-11"),
+        dict(normal_balance="credit"),
+        dict(auxiliary_requirements=["project"]),
+    ):
+        assert not choose(dict(account, **patch))
+    assert not suggestions([source], [account], [dict(book_account_code="102")], "2026-10")

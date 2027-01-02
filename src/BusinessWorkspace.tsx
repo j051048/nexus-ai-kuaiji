@@ -725,10 +725,11 @@ export function BusinessWorkspace({
     const result = await api<BusinessContext>('/business/context', session);
     if (active.current) setContext(result);
   }
-  async function refreshSelected() {
+  async function refreshSelected(fresh?: BusinessEvent) {
     if (!selected) return;
     const epoch = selectionEpoch.current;
-    const result = await api<BusinessEvent>(`/business/events/${encoded(selected.id)}`, session);
+    const result =
+      fresh ?? (await api<BusinessEvent>(`/business/events/${encoded(selected.id)}`, session));
     if (active.current && epoch === selectionEpoch.current) {
       setSelected(
         assertBusinessSelection(result, {

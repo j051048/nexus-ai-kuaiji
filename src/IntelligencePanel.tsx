@@ -1,4 +1,5 @@
 import { PoolSourceLink } from './PoolItemLink';
+import { assertBusinessSelection } from './business-selection';
 import './queue-panels.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -137,7 +138,7 @@ export function IntelligencePanel({
   accounts?: { code: string; name: string }[];
   externalBusy?: boolean;
   onBusyChange?: (busy: boolean) => void;
-  onChanged?: () => Promise<void>;
+  onChanged?: (fresh: BusinessEvent) => Promise<void>;
   onDismiss?: () => void;
   onOpenBatch?: (batchId: string) => void;
   disableProposal?: boolean;
@@ -164,6 +165,10 @@ export function IntelligencePanel({
   const targetRef = useRef(target);
   targetRef.current = target;
   const loadedTarget = useRef<string | null>(null);
+  const suppliedCompany = suppliedEvent?.company_id;
+  const suppliedVersion = useRef(suppliedEvent?.version);
+  suppliedVersion.current = suppliedEvent?.version;
+  const published = useRef<BusinessEvent | null>(null);
   useEffect(() => {
     active.current = true;
     return () => {
@@ -195,7 +200,7 @@ export function IntelligencePanel({
     if (suppliedEvent) setEvent(suppliedEvent);
   }, [suppliedEvent]);
   const load = useCallback(
-    async (signal?: AbortSignal) => {
+    async (signal?: AbortSignal, changed = false) => {
       const version = ++epoch.current;
       const [nextDetail, nextConfig, nextEvent] = await Promise.all([
         api<IntelligenceDetail>(`/business/events/${encoded(eventId)}/intelligence`, session, {
@@ -205,13 +210,28 @@ export function IntelligencePanel({
         api<BusinessEvent>(`/business/events/${encoded(eventId)}`, session, { signal }),
       ]);
       if (!active.current || signal?.aborted || version !== epoch.current) return;
+      assertBusinessSelection(nextEvent, {
+        id: eventId,
+        firmId: session.firm_id,
+        companyId: suppliedCompany,
+        version: suppliedVersion.current,
+      });
+      // Parent and panel consume the same fresh response. Start refreshing the
+      // list immediately, without delaying display of the resolved finding.
+      if (changed) published.current = nextEvent;
+      const refresh = changed ? callbacks.current.onChanged?.(nextEvent) : undefined;
       setDetail(nextDetail);
       setConfig(nextConfig);
       setEvent(nextEvent);
+      await refresh;
     },
-    [eventId, session, suppliedEvent],
+    [eventId, session, suppliedCompany],
   );
   useEffect(() => {
+    if (suppliedEvent && suppliedEvent === published.current && loadedTarget.current === target) {
+      published.current = null;
+      return;
+    }
     const controller = new AbortController();
     if (loadedTarget.current !== target) {
       loadedTarget.current = target;
@@ -233,7 +253,7 @@ export function IntelligencePanel({
         if (!controller.signal.aborted && active.current) setLoading(false);
       });
     return () => controller.abort();
-  }, [load]);
+  }, [load, suppliedEvent, target]);
   useEffect(() => {
     if (!detail?.runs.some((run) => run.status === 'running')) return;
     const timer = window.setInterval(() => setCurrentTime(Date.now()), 1000);
@@ -241,7 +261,7 @@ export function IntelligencePanel({
   }, [detail]);
 
   useEffect(() => {
-    if (!detail?.queue_jobs?.some(jobActive)) return;
+    if (busy || !detail?.queue_jobs?.some(jobActive)) return;
     const controller = new AbortController();
     let timer: number | undefined;
     const poll = async () => {
@@ -257,7 +277,7 @@ export function IntelligencePanel({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [load, detail?.queue_jobs?.some(jobActive)]);
+  }, [load, busy, detail?.queue_jobs?.some(jobActive)]);
 
   async function act(
     name: string,
@@ -276,9 +296,7 @@ export function IntelligencePanel({
       const result = await action();
       if (!current()) return;
       const run = result as IntelligenceRun | null;
-      if (changed) await callbacks.current.onChanged?.();
-      if (!current()) return;
-      await load();
+      await load(undefined, changed);
       if (!current()) return;
       if (run && 'status' in run && run.status === 'failed')
         setError(run.error_detail || '模型处理失败，请核对配置或附件后重新处理。');
@@ -290,12 +308,12 @@ export function IntelligencePanel({
       let message = errorMessage(failure);
       // A network failure does not prove whether the persisted job completed. Read it before a retry.
       try {
-        if (shouldReadAfterFailure(failure) && name !== 'refresh') {
-          await callbacks.current.onChanged?.();
+        const reread = shouldReadAfterFailure(failure) && name !== 'refresh';
+        await load(undefined, reread);
+        if (reread) {
           if (!current()) return;
           message += ' 已重新读取最新版本与处理状态，请核对后操作。';
         }
-        await load();
       } catch {
         message += ' 最新状态暂未读取成功，请刷新后核对。';
       }

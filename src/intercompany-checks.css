@@ -84,3 +84,18 @@
     grid-column: 1 / -1;
   }
 }
+
+.ic-approval {
+  border-top: 1px solid #d6e1ef;
+  margin-top: 10px;
+  padding-top: 8px;
+  overflow-wrap: anywhere;
+}
+.ic-approval :is(input, select) {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.ic-approval button {
+  margin: 4px 4px 4px 0;
+}

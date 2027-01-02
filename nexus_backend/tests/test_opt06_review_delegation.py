@@ -123,6 +123,52 @@ def test_delegate_cannot_review_own_draft(business):
         )
 
 
+def test_requester_loses_review_before_approval(business):
+    from app.accounting.models import BookMemberGrant
+
+    svc = ReviewDelegationService(business.db)
+    bid = business.book["id"]
+    row = request(business)
+    business.directory.grant_book_member(
+        business.manager, bid, business.actors["accountant"].user_id, BookMemberGrant(role="viewer")
+    )
+    with pytest.raises(AccountingError, match="发起人"):
+        svc.approve(business.manager, bid, row["id"])
+    state = svc.list(business.manager, bid)["items"][0]
+    assert state["status"] == "pending" and not state["effective"]
+    assert state["approval_blocker"] and not state["can_approve"]
+
+
+def test_only_manager_cannot_count_as_own_approval_backup(business):
+    svc = ReviewDelegationService(business.db)
+    bid = business.book["id"]
+    row = svc.create(
+        business.manager, bid, ReviewDelegationWrite(
+            to_user_id=business.actors["finance"].user_id,
+            starts_at=stamp(-1), ends_at=stamp(1), reason="唯一管理员请假期间的替补申请"
+        )
+    )
+    state = svc.list(business.manager, bid)["items"][0]
+    assert state["id"] == row["id"] and state["status"] == "pending"
+    assert not state["can_approve"] and "另一名" in state["approval_blocker"]
+    assert not state["effective"]
+
+
+def test_delegation_list_rechecks_eligibility_not_just_dates(business):
+    from app.accounting.models import FirmMemberGrant
+
+    row = activated(business)
+    svc = ReviewDelegationService(business.db)
+    bid = business.book["id"]
+    assert svc.list(business.manager, bid)["items"][0]["effective"]
+    business.directory.grant_firm_member(
+        business.manager, FirmMemberGrant(email="finance@example.test", role="admin")
+    )
+    item = svc.list(business.manager, bid)["items"][0]
+    assert item["id"] == row["id"] and item["status"] == "active"
+    assert not item["effective"] and item["approval_blocker"]
+
+
 def test_requester_cannot_approve_and_revoke_is_audited(business):
     svc = ReviewDelegationService(business.db)
     row = svc.create(

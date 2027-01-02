@@ -55,6 +55,14 @@ def _pending(record, postings):
     ):
         return "缺少独立确认"
     data = FscImportService.sheet_data(record)
+    if (
+        data["recipe"] == "media_followup"
+        and record["has_original"]
+        and not postings
+        and not record["issuance"]
+    ):
+        # Receipt-only sheets still need the independent confirmation checked above.
+        return None
     if data.get("voucher_blocker") or not record["has_original"]:
         return "请核查原件和制单依据"
     groups = posting_basis(data)["groups"]

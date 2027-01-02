@@ -65,5 +65,34 @@ for (const width of [1366, 390]) {
       1,
     );
     await page.screenshot({ path: 'tmp_test/soe-p1-1227/taxi-' + width + '.png', fullPage: true });
+    await upload(
+      'taxi_ledger',
+      '日期,单号,车牌号,驾驶员编号,合同号,到期日,金额,实收,代付,押金,维修,保险,折旧,配件\n2026-10-12,T02,川A12345,D01,C1,2026-08-01,100,55,5,20,7,8,9,6.01\n合计,,,,,,100,,,,,,,',
+    );
+    await expect(box).toContainText('69.99');
+    await panel.getByRole('button', { name: '查看单车经营台账' }).click();
+    const ledger = panel.getByRole('region', { name: '单车经营台账' });
+    await expect(ledger).toContainText('已登记');
+    await expect(ledger).not.toContainText('T02');
+    expect(await ledger.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(
+      width + 1,
+    );
+    await panel.getByRole('button', { name: '收起单车经营台账' }).click();
+    await upload(
+      'media_schedule',
+      '日期,单号,项目编号,客户,开始月份,结束月份,金额,本期成本,本期开票,本期回款,补开发票\n2026-10-03,AD1,PRJ001,甲单位,2026-10,2026-11,100,10,15,50,6.12\n合计,,,,,,100,,,,',
+    );
+    await expect(box).toContainText('21.12');
+    await panel.getByRole('button', { name: '查看项目核算台账' }).click();
+    await expect(panel.getByRole('region', { name: '项目核算台账' })).toContainText('已登记');
+    await upload(
+      'property_prepaid',
+      prop
+        .replace('金额,退款', '金额,退款,期初已确认,变更依据')
+        .replace('2026-09,2026-11,100.00,0', '2026-10,2026-11,100.00,3.01,0,协议甲') + ',,',
+    );
+    await expect(box).toContainText('48.49');
+    await panel.getByRole('button', { name: '查看合同分摊台账' }).click();
+    await expect(panel.getByRole('region', { name: '合同分摊台账' })).toContainText('已登记');
   });
 }

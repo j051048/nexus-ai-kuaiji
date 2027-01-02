@@ -10,6 +10,7 @@ from ..documents.accrual_ledger import _month_end, _months_between, build_schedu
 HOSPITAL_KINDS = {"hospital", "hospital_check", "hospital_stock"}
 SCHEDULES = {"media_schedule", "property_prepaid"}
 DIMENSIONS_EXTRA = {
+    "media_followup": ("项目编号", "客户"),
     "media_schedule": ("项目编号", "客户"),
     "property_prepaid": ("小区", "收费项目", "收款方式"),
     "utilities": ("小区", "收费项目", "收款方式"),
@@ -17,7 +18,13 @@ DIMENSIONS_EXTRA = {
     "hospital_check": ("科室", "就诊类型", "结算类型"),
     "hospital_stock": ("科室", "类别"),
 }
+OPTIONAL_COLUMNS = {
+    "taxi_ledger": {"配件"},
+    "property_prepaid": {"期初已确认", "变更依据"},
+    "media_schedule": {"期初已确认", "变更依据", "补开发票"},
+}
 AMOUNTS = {
+    "media_followup": {"补开发票": "supplement", "本期回款": "received"},
     "media_schedule": {"本期成本": "cost", "本期开票": "invoiced", "本期回款": "received"},
     "property_prepaid": {"退款": "refund"},
     "utilities": {"退款": "refund", "已解缴": "remitted"},
@@ -38,6 +45,7 @@ AMOUNTS = {
     "hospital_stock": {"期初": "opening", "入库": "purchased", "期末": "closing"},
 }
 EXTRA_FIELDS = {
+    "media_followup": ("单据号",),
     "media_schedule": ("单据号", "开始月份", "结束月份"),
     "property_prepaid": ("单据号", "合同号", "开始月份", "结束月份"),
     "taxi_ledger": ("单据号", "驾驶员编号", "合同号", "到期日"),
@@ -71,6 +79,29 @@ def _schedule(row, period, amount):
     }, {"prior": prior, "current": current, "remaining": amount - current - prior}
 
 
+def _extra_money(row, name):
+    try:
+        return import_money_cents(row[name], allow_grouping=True)
+    except ValueError:
+        raise ValueError(name + "须为非负金额且精确到分") from None
+
+
+def _amend(row, period, timing, values):
+    # The supplied opening amount is a cross-check, never evidence of posting.
+    reason = row["变更依据"].strip()
+    if not 3 <= len(reason) <= 100 or reason.startswith(("=", "+", "-", "@")):
+        raise ValueError("变更依据请填写协议编号或说明（3至100字）")
+    prior = _extra_money(row, "期初已确认")
+    count = timing["months"] - timing["seq"] + 1
+    balance = values["gross"] - prior - values.get("refund", 0)
+    if balance < count or (timing["seq"] == 1 and prior):
+        raise ValueError("请核对期初已确认金额和退款，已确认部分冲回须走凭证调整")
+    plan = build_schedule(balance, count, period)
+    current = plan[0]["amount_cents"]
+    timing.update(change=reason, effective=period, monthly=current, last=plan[-1]["amount_cents"])
+    return {"prior": prior, "current": current, "remaining": balance - current}
+
+
 def period_line(kind, row, amount, period):
     if amount < 0:
         raise ValueError("金额不得为负，退费或冲销须单列")
@@ -91,13 +122,28 @@ def period_line(kind, row, amount, period):
         timing, portion = _schedule(row, period, amount)
         if values.get("refund", 0) > amount:
             raise ValueError("退款超过合同原额")
-        if values.get("refund", 0):
+        amended = bool(row.get("变更依据"))
+        if amended:
+            if not row.get("期初已确认"):
+                raise ValueError("合同变更须提供期初已确认金额")
+            portion = _amend(row, period, timing, values)
+        elif row.get("期初已确认") and not values.get("refund"):
+            raise ValueError("填写期初已确认时须同时填写变更依据")
+        if values.get("refund", 0) and not amended:
             info["issue"] = "存在退款，须按合同重新核定剩余履约额"
         else:
             info.update(timing)
             values.update(portion)
             if kind == "media_schedule":
+                if "补开发票" in row:
+                    values["supplement"] = _extra_money(row, "补开发票")
+                    values["invoiced"] += values["supplement"]
                 values["profit"] = values["current"] - values["cost"]
+    elif kind == "media_followup":
+        if not amount or not (values["received"] or values["supplement"]):
+            raise ValueError("请核对项目合同额及结项补票、回款")
+        info["followup"] = True
+        values["invoiced"] = values["supplement"]
     elif kind == "utilities":
         values["unremitted"] = amount - values["refund"] - values["remitted"]
         if values["unremitted"]:
@@ -110,6 +156,10 @@ def period_line(kind, row, amount, period):
         age = (date.fromisoformat(_month_end(period)) - due_date).days
         info.update(due_date=due_date.isoformat(), days=max(0, age))
         values["cost"] = values["repair"] + values["insurance"] + values["depreciation"]
+        if "配件" in row:
+            values["parts"] = _extra_money(row, "配件")
+            values["cost"] += values["parts"]
+            values["operating_profit"] = amount - values["cost"]
         delta = amount - values["received"]
         values.update(due=max(0, delta), overpaid=max(0, -delta))
         for key, flag in (
@@ -147,9 +197,7 @@ def period_summary(kind, details, groups):
     if kind not in COLUMNS:
         return {}
     lines = {d["line"]: d["industry"] for d in details}
-    refund = (
-        any(i["values"].get("refund", 0) for i in lines.values()) and kind == "property_prepaid"
-    )
+    refund = any(i.get("issue") for i in lines.values()) and kind == "property_prepaid"
 
     def sums(records):
         output = {}
@@ -181,7 +229,10 @@ def posting_basis(sheet):
     for row in sheet["details"]:
         info = row["industry"]
         values = info["values"]
-        if values["prior"] + values["current"] + values["remaining"] != row["amount_cents"]:
+        if (
+            values["prior"] + values["current"] + values["remaining"] + values.get("refund", 0)
+            != row["amount_cents"]
+        ):
             raise AccountingError("排期与原额不符", 409)
         details.append(
             {**row, "amount_cents": values["current"], "contract_cents": row["amount_cents"]}

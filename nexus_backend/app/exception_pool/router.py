@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from ..accounting.review_models import ReviewItem
 from .models import (
     PoolAssign,
     PoolCategory,
@@ -76,6 +77,17 @@ def build_exception_pool_router(actor_dependency):
         pool=Depends(service),
     ):
         return pool.sync(actor, company_id=company_id, book_id=book_id)
+
+    @router.post("/review-followup")
+    def followup(
+        request: Request,
+        payload: ReviewItem,
+        reason: str,
+        actor=Depends(actor_dependency),
+        pool=Depends(service),
+    ):
+        result = pool.review_followup(actor, request.app.state.review, payload, reason)
+        return {k: result[k] for k in ("id", "status", "assignee_id")}
 
     @router.post("/items", status_code=201)
     def create_manual(

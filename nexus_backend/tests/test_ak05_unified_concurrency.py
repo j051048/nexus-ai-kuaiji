@@ -26,6 +26,49 @@ class AssistantWorker:
         return True
 
 
+def test_read_pair_can_use_an_idle_slot_without_queueing_a_third_task():
+    from concurrent.futures import ThreadPoolExecutor
+
+    background, kernel, assistant = (BlockingWorker() for _ in range(3))
+    kernel.pair_enabled = lambda: True
+    worker = UnifiedWorker(queue_worker=background, kernel_worker=kernel, assistant_worker=assistant)
+    worker._next_poll["assistant"] = time.monotonic() + 60
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        worker._executor = pool
+        try:
+            assert worker.run_tick()
+            assert background.started.wait(1)
+            assert kernel.started.wait(1), "只读调查被空闲的助手名额挡住"
+            worker._next_poll.clear()
+            assert not worker.run_tick()
+            assert set(worker._inflight) == {"queue", "kernel"}
+            kernel.release.set()
+            worker._inflight["kernel"].result(timeout=2)
+            assert worker.run_tick()
+            assert assistant.started.wait(1)
+            assert set(worker._inflight) == {"queue", "assistant"}
+        finally:
+            for unit in (background, kernel, assistant):
+                unit.release.set()
+
+
+def test_disabled_pair_keeps_background_serial():
+    from concurrent.futures import ThreadPoolExecutor
+
+    background, kernel = BlockingWorker(), BlockingWorker()
+    kernel.pair_enabled = lambda: False
+    worker = UnifiedWorker(queue_worker=background, kernel_worker=kernel)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        worker._executor = pool
+        try:
+            assert worker.run_tick()
+            assert background.started.wait(1)
+            assert not worker.run_tick() and set(worker._inflight) == {"queue"}
+        finally:
+            background.release.set()
+            kernel.release.set()
+
+
 def test_slow_background_does_not_block_assistant():
     background = BlockingWorker()
     assistant = AssistantWorker()
@@ -366,3 +409,37 @@ def test_stop_does_not_report_stopped_while_task_running():
     background.release.set()
     assert worker.wait_for_idle(2)
 
+
+
+def test_only_idle_paired_slot_may_work_on_a_separate_rules_run():
+    from concurrent.futures import ThreadPoolExecutor
+    primary, other=BlockingWorker(),BlockingWorker()
+    primary.pair_enabled=lambda: True
+    primary.spare_reader=lambda:other
+    worker=UnifiedWorker(kernel_worker=primary)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        worker._executor=pool
+        try:
+            assert worker.run_tick() and primary.started.wait(1)
+            assert other.started.wait(1)
+            assert not worker.run_tick()
+            assert len(worker._inflight)==2
+        finally:
+            primary.release.set()
+            other.release.set()
+
+
+def test_empty_lanes_stop_reclaiming_spare_capacity_and_reset_on_success(monkeypatch):
+    from concurrent.futures import Future
+    monkeypatch.setattr("app.unified_worker.time.monotonic",lambda:100.)
+    worker=UnifiedWorker(queue_worker=BlockingWorker(),idle_seconds=.05)
+    def drain(result):
+        unit=Future()
+        unit.set_result(result)
+        worker._inflight["queue"]=unit
+        worker._drain()
+        return round(worker._next_poll["queue"]-100,3)
+    assert drain(False)==.05
+    assert .05 < drain(None) <=.4
+    assert drain(True)==0
+    assert drain(None)==.05

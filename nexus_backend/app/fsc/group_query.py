@@ -16,6 +16,8 @@ from ..invoices.service import InvoiceImportService
 from .imports import FscImportService
 from .sheet_vouchers import LABELS, verify_source
 from .industry_period import SCHEDULES
+from . import group_questions
+from ..accounting.queries import inactive_source_sql
 
 PAGE = 25
 Kind = Literal["all", "bank", "voucher", "document", "contract", "payment", "sheet", "invoice"]
@@ -26,6 +28,9 @@ class Search(InputModel):
     through: StrictStr | None = None
     q: StrictStr = Field(default="", max_length=80)
     kind: Kind = "all"
+    recent: bool = Field(default=False, strict=True)
+    question: StrictStr = Field(default="", max_length=120)
+    company_id: StrictStr | None = Field(default=None, min_length=1, max_length=100)
     minimum: StrictInt | None = Field(default=None, ge=0, le=MAX_CENTS)
     maximum: StrictInt | None = Field(default=None, ge=0, le=MAX_CENTS)
     offset: StrictInt = Field(default=0, ge=0, le=5000, multiple_of=PAGE)
@@ -39,7 +44,25 @@ class Search(InputModel):
 
         if not 0 <= index(self.through or self.period) - index(self.period) < 12:
             raise ValueError("请按先后顺序选择不超过 12 个月的会计期间")
-        if not self.q and self.minimum is None and self.maximum is None:
+        if self.question and (
+            self.q or self.minimum is not None or self.maximum is not None or self.kind != "all"
+        ):
+            raise ValueError("中文问数不能同时指定关键词、金额或类型")
+        if self.recent and (
+            self.question
+            or self.q
+            or self.minimum is not None
+            or self.maximum is not None
+            or self.kind != "all"
+        ):
+            raise ValueError("最近办理请仅指定单位与月份")
+        if (
+            not self.recent
+            and not self.question
+            and not self.q
+            and self.minimum is None
+            and self.maximum is None
+        ):
             raise ValueError("请输入查找内容或金额范围")
         if self.minimum is not None and self.maximum is not None and self.minimum > self.maximum:
             raise ValueError("最低金额不能超过最高金额")
@@ -103,7 +126,7 @@ def _branches(pg):
                     || ' ' || CASE WHEN t.source_object='taxi_ledger' THEN COALESCE({cell("raw", "industry", "driver")},'') ELSE '' END),
                     CAST({cell("amount_cents")} AS BIGINT),t.source_object FROM fsc_import_envelopes t {dated} {expand()}
                     WHERE t.source_system='industry_original'
-                    AND t.source_object IN ('taxi','property','media','management','taxi_ledger','media_schedule','property_prepaid','utilities')
+                    AND t.source_object IN ('taxi','property','media','management','taxi_ledger','media_schedule','media_followup','property_prepaid','utilities')
                     AND t.status IN ('draft','confirmed')""",
         "invoice": f"""SELECT t.book_id,'invoice',t.id,CAST({cell("line")} AS INTEGER),
                     {cell("number")},coalesce({cell("date")},''),coalesce({cell("item")},''),
@@ -139,12 +162,36 @@ class GroupQuery:
                 raise AccountingError("账套范围超过 120 套，请缩短会计期间", 422)
         return books
 
-    def _find(self, conn, actor, books, args):
+    def _find(self, conn, actor, books, args, plan):
         branches = _branches(self.db.is_postgres)
         data = " UNION ALL ".join(v for k, v in branches.items() if args.kind in ("all", k))
         values = [actor.firm_id, *books]
         predicates = []
-        if args.q:
+        if plan and plan.direction:
+            # Count current bank rows, never add the corresponding invoice or voucher.
+            predicates.extend(
+                [
+                    "state=?",
+                    "EXISTS(SELECT 1 FROM sources s WHERE s.id=records.ref AND s.book_id=records.book_id AND NOT ("
+                    + inactive_source_sql(self.db.dialect)
+                    + "))",
+                ]
+            )
+            values.append(plan.direction)
+        if plan and plan.column == "party":
+            predicates.append("lower(trim(party))=lower(?)")
+            values.append(args.q)
+        elif plan and plan.column == "sheet_key":
+            predicates.append(
+                "state IN ('media','media_schedule','media_followup')"
+                if plan.marker == "项目"
+                else "state IN ('taxi','taxi_ledger')"
+            )
+            predicates.append(
+                "(lower(summary)=lower(?) OR lower(substr(summary,1,length(?)+1))=lower(? || ' '))"
+            )
+            values.extend([args.q] * 3)
+        elif args.q:
             term = args.q.replace("!", "!!").replace("%", "!%").replace("_", "!_")
             values.extend(["%" + term + "%"] * 3)
             predicates.append(
@@ -161,47 +208,102 @@ class GroupQuery:
         if args.maximum is not None:
             predicates.append("abs(amount_cents)<=?")
             values.append(args.maximum)
+        if not predicates:
+            predicates.append("1=1")
+        select = "SELECT * FROM records"
+        order = "day DESC"
+        if args.recent:
+            actions = []
+            for kind, table, owner, stamp in (
+                ("document", "accounting_documents", "created_by", "created_at"),
+                ("invoice", "invoice_import_batches", "created_by", "created_at"),
+                ("voucher", "vouchers", "posted_by", "posted_at"),
+                ("sheet", "fsc_import_envelopes", "created_by", "created_at"),
+                ("payment", "payment_ledger_entries", "updated_by", "updated_at"),
+            ):
+                actions.append(
+                    f"SELECT t.book_id,'{kind}' AS kind,t.id AS ref,t.{stamp} AS handled_at FROM {table} t JOIN scoped b ON b.id=t.book_id WHERE t.{owner}=?"
+                )
+                values.append(actor.user_id)
+            select = (
+                "SELECT records.*,mine.handled_at FROM records JOIN ("
+                + " UNION ALL ".join(actions)
+                + ") mine USING(book_id,kind,ref)"
+            )
+            order = "handled_at DESC"
         sql = f"""WITH scoped AS (SELECT id,company_id,firm_id,period FROM books
                   WHERE firm_id=? AND id IN ({",".join("?" for _ in books)})),
              records(book_id,kind,ref,line,record_no,day,summary,party,amount_cents,state) AS ({data})
-             SELECT * FROM records WHERE {" AND ".join(predicates)}
-             ORDER BY day DESC,book_id,kind,ref,line LIMIT ? OFFSET ?"""
-        return conn.execute(sql, tuple(values + [PAGE + 1, args.offset])).fetchall()
+             {select} WHERE {" AND ".join(predicates)}
+             ORDER BY {order},book_id,kind,ref,line LIMIT ? OFFSET ?"""
+        bounds = [group_questions.LIMIT + 1, 0] if plan else [PAGE + 1, args.offset]
+        return conn.execute(sql, tuple(values + bounds)).fetchall()
 
     def run(self, actor, args):
+        args, plan = group_questions.parse(args)
         with self.db.transaction(actor=actor) as conn:
-            books = self._books(conn, actor, args)
-            rows = self._find(conn, actor, books, args) if books else []
-            items = []
-            filters = args.model_dump(exclude={"inspect"})
-            for record in rows[:PAGE]:
-                book = books[record["book_id"]]
-                item = dict(record)
-                if item["amount_cents"] is not None:
-                    item["amount_cents"] = int(item["amount_cents"])
-                identity = fingerprint([actor.firm_id, actor.user_id, filters, item])
-                item.pop("ref")
-                if item["kind"] == "sheet":
-                    recipe = item.pop("state")
-                    item.update(source_label=LABELS[recipe], contract_amount=recipe in SCHEDULES)
+            allowed = self._books(conn, actor, args)
+            scope = {bid: b["company_id"] for bid, b in allowed.items()}
+            result = self._query(conn, actor, args, plan, allowed)
+        with self.db.transaction(actor=actor) as conn:
+            if scope != {bid: b["company_id"] for bid, b in self._books(conn, actor, args).items()}:
+                raise AccountingError("权限范围已变化，请重新查询", 409)
+        return result
+
+    def _query(self, conn, actor, args, plan, allowed):
+        units = {b["company_id"]: b["company_name"] for b in allowed.values()}
+        if args.company_id and args.company_id not in units:
+            raise AccountingError("单位不在当前可查范围，请重新选择", 403)
+        books = {
+            bid: b
+            for bid, b in allowed.items()
+            if not args.company_id or b["company_id"] == args.company_id
+        }
+        rows = self._find(conn, actor, books, args, plan) if books else []
+        answer = None
+        if plan:
+            answer = group_questions.summary(plan, books, rows, args)
+            rows = rows[args.offset :]
+        items = []
+        filters = args.model_dump(exclude={"inspect"}) | {
+            "allowed": sorted(books),
+            "answer": answer,
+        }
+        for record in rows[:PAGE]:
+            book = books[record["book_id"]]
+            item = dict(record)
+            if item["amount_cents"] is not None:
+                item["amount_cents"] = int(item["amount_cents"])
+            identity = fingerprint([actor.firm_id, actor.user_id, filters, item])
+            item.pop("ref")
+            if item["kind"] == "sheet":
+                recipe = item.pop("state")
                 item.update(
-                    identity=identity,
-                    company_id=book["company_id"],
-                    company_name=book["company_name"],
-                    book_name=book["name"],
-                    period=book["period"],
+                    source_label=LABELS[recipe],
+                    contract_amount=recipe in SCHEDULES or recipe == "media_followup",
                 )
-                if args.inspect == identity:
-                    return {"item": item, "detail": self._detail(conn, actor, book, record)}
-                items.append(item)
-            if args.inspect:
-                raise AccountingError("授权或查询结果已变化，请重新查询", 409)
-            return {
-                "items": items,
-                "has_more": len(rows) > PAGE,
-                "books": len(books),
-                "companies": len({b["company_id"] for b in books.values()}),
-            }
+            item.update(
+                identity=identity,
+                company_id=book["company_id"],
+                company_name=book["company_name"],
+                book_name=book["name"],
+                period=book["period"],
+            )
+            if args.inspect == identity:
+                return {"item": item, "detail": self._detail(conn, actor, book, record)}
+            items.append(item)
+        if args.inspect:
+            raise AccountingError("授权或查询结果已变化，请重新查询", 409)
+        return {
+            "items": items,
+            "has_more": len(rows) > PAGE,
+            "scope": [
+                dict(id=k, name=v) for k, v in sorted(units.items(), key=lambda x: (x[1], x[0]))
+            ],
+            "answer": answer,
+            "books": len(books),
+            "companies": len({b["company_id"] for b in books.values()}),
+        }
 
     def _detail(self, conn, actor, book, row):
         bid = book["id"]
@@ -219,6 +321,8 @@ class GroupQuery:
                 i for i, group in enumerate(sheet["groups"]) if row["line"] in group["lines"]
             )
             group = sheet["groups"][index]
+            if recipe == "media_followup":
+                detail["followup"] = True
             if recipe in SCHEDULES and not sheet.get("voucher_blocker"):
                 line = next(d for d in sheet["details"] if d["line"] == row["line"])
                 detail["current_cents"] = line["industry"]["values"].get("current")

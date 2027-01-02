@@ -20,6 +20,7 @@ import { api, apiBlob, ApiError, errorMessage } from './api';
 import { formatMoney, moneyToCents } from './csv';
 import { MoneyCell } from './MoneyCell';
 import { EvidenceViewer, type EvidenceFocus, type ReviewAttachment } from './EvidenceViewer';
+import { entryDistance } from './journal-paste';
 import { JournalEntryGrid } from './JournalEntryGrid';
 import {
   AccountingContextAssistant,
@@ -142,6 +143,7 @@ export function InlineReviewDrawer({
   } catch {
     amountError = '金额须为非负数字，最多保留两位小数。';
   }
+  const distance = entryDistance(source?.amount, debit, credit, !!amountError);
   const balanced = !amountError && debit > 0n && debit === credit;
   const canSave = !readonly && !busy && dirty && !!description.trim() && !amountError;
   const review = draft
@@ -962,7 +964,7 @@ export function InlineReviewDrawer({
                 <dl className="inline-review-source">
                   <div>
                     <dt>来源金额</dt>
-                    <dd>¥{formatMoney(source?.amount ?? '0.00')}</dd>
+                    <dd>{source?.amount ? '¥' + formatMoney(source.amount) : '未取到来源金额'}</dd>
                   </div>
                   <div>
                     <dt>发生日期</dt>
@@ -977,6 +979,22 @@ export function InlineReviewDrawer({
                     <dd>{source?.description}</dd>
                   </div>
                 </dl>
+                <p
+                  role="note"
+                  aria-label="原件金额对照"
+                  className={distance ? 'journal-distance' : ''}
+                >
+                  {distance === null ? (
+                    '暂无法比对借方合计'
+                  ) : distance === 0n ? (
+                    '与借方合计一致'
+                  ) : (
+                    <>
+                      借方合计比来源{distance > 0n ? '多' : '少'}{' '}
+                      <MoneyCell cents={distance > 0n ? distance : -distance} /> 元，请核对
+                    </>
+                  )}
+                </p>
                 <details className="inline-review-rationale">
                   <summary>查看建议依据</summary>
                   <p>{draft.explanation || '请根据原始资料核对会计处理。'}</p>

@@ -1,3 +1,4 @@
+import { actionPlan } from './daily-finance';
 import { csvCell } from './firm-csv';
 import { useMemo, useState } from 'react';
 import { ArrowUpRight, CheckCircle2, Download, Filter, TriangleAlert } from 'lucide-react';
@@ -96,15 +97,16 @@ export function FirmCloseMatrix({
 }: {
   rows: CloseMatrixRow[];
   period: string;
-  onOpenBook?: (bookId: string) => void;
+  onOpenBook?: (bookId: string, row?: CloseMatrixRow) => void;
 }) {
+  const [step, chooseStep] = useState('');
   const [onlyBlocked, setOnlyBlocked] = useState(false);
   const [keyword, setKeyword] = useState('');
 
   const summary = useMemo(() => {
     const total = rows.length;
     const closed = rows.filter((row) => row.steps.close.status === 'done').length;
-    const blocked = rows.filter((row) => row.has_blocker).length;
+    const blocked = rows.filter((row) => row.has_blocker || actionPlan(row).remaining).length;
     const unopened = rows.filter((row) => !row.book_id).length;
     return { total, closed, blocked, unopened };
   }, [rows]);
@@ -120,7 +122,9 @@ export function FirmCloseMatrix({
   const filtered = useMemo(() => {
     const q = keyword.trim().toLowerCase();
     return rows.filter((row) => {
-      if (onlyBlocked && !row.has_blocker) return false;
+      const plan = actionPlan(row);
+      if (onlyBlocked && !row.has_blocker && !plan.remaining) return false;
+      if (step && plan.key !== step) return false;
       if (!q) return true;
       return (
         row.company_name.toLowerCase().includes(q) ||
@@ -129,7 +133,7 @@ export function FirmCloseMatrix({
         (row.top_blocker ?? '').toLowerCase().includes(q)
       );
     });
-  }, [rows, onlyBlocked, keyword]);
+  }, [rows, onlyBlocked, keyword, step]);
 
   function handleExport() {
     if (!filtered.length || typeof window === 'undefined') return;
@@ -157,6 +161,19 @@ export function FirmCloseMatrix({
           </p>
         </div>
         <div className="firm-close-matrix-actions">
+          <select
+            aria-label="下一办理节点"
+            value={step}
+            className="firm-close-matrix-search"
+            onChange={(e) => chooseStep(e.target.value)}
+          >
+            <option value="">全部节点</option>
+            {STEP_COLUMNS.map((item) => (
+              <option key={item.key} value={item.key}>
+                {item.title}
+              </option>
+            ))}
+          </select>
           <input
             type="search"
             className="firm-close-matrix-search"
@@ -201,6 +218,9 @@ export function FirmCloseMatrix({
             </thead>
             <tbody>
               {filtered.map((row) => {
+                const plan = actionPlan(row);
+                const next = STEP_COLUMNS.find((c) => c.key === plan.key);
+                const closed = row.steps.close.status === 'done';
                 const multiBook = (companyBookCounts.get(row.company_id) ?? 0) > 1;
                 return (
                   <tr
@@ -216,6 +236,9 @@ export function FirmCloseMatrix({
                         {row.owner_name}
                         {row.overdue ? ' · 已逾期' : row.due_on ? ` · 截止 ${row.due_on}` : ''}
                       </small>
+                      <small>
+                        完成 {plan.done}/6 · 剩余 {plan.remaining} 步
+                      </small>
                     </td>
                     {STEP_COLUMNS.map((col) => {
                       const step = row.steps[col.key];
@@ -226,11 +249,18 @@ export function FirmCloseMatrix({
                       );
                     })}
                     <td className="firm-close-matrix-blocker">
+                      {next && (
+                        <strong>
+                          {closed ? '核查' : '下一步'} · {next.title}
+                        </strong>
+                      )}
                       {row.top_blocker ? (
                         <span className="fcm-blocker-text">
                           <TriangleAlert size={13} aria-hidden="true" />
                           {row.top_blocker}
                         </span>
+                      ) : next ? null : row.has_blocker ? (
+                        <span>仍有未完成事项</span>
                       ) : (
                         <span className="fcm-clear-text">
                           <CheckCircle2 size={13} aria-hidden="true" />
@@ -243,13 +273,15 @@ export function FirmCloseMatrix({
                         <button
                           type="button"
                           className="fcm-action-btn"
-                          onClick={() => onOpenBook(row.book_id!)}
+                          onClick={() => onOpenBook(row.book_id!, row)}
                         >
-                          去处理
+                          {closed ? '查看账套' : '去处理'}
                           <ArrowUpRight size={13} aria-hidden="true" />
                         </button>
                       ) : (
-                        <span className="fcm-unopened-hint">请先新建账套</span>
+                        <span className="fcm-unopened-hint">
+                          {row.book_id ? '仅查看' : '请先新建账套'}
+                        </span>
                       )}
                     </td>
                   </tr>
@@ -260,8 +292,8 @@ export function FirmCloseMatrix({
         </div>
       ) : (
         <p className="firm-insights-empty">
-          {onlyBlocked
-            ? '当前筛选条件下没有未完成事项公司，全部月结节点正常。'
+          {step || keyword || onlyBlocked
+            ? '当前筛选条件下没有匹配的单位，请调整筛选。'
             : '当前期间暂无子公司记录。'}
         </p>
       )}

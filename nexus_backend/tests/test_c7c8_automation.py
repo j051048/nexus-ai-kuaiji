@@ -247,6 +247,34 @@ def test_document_classification_auto_suggestion_confirms_to_draft_only(docs):
     assert detail["attempt"]["status"] == "succeeded"
 
 
+def test_confirmation_on_same_clock_tick_preserves_causal_order(docs, monkeypatch):
+    from uuid import UUID
+    from app.automation import service as automation
+
+    # A coarse clock and reverse-sorted random UUIDs used to show success
+    # before the confirmation attempt. Keep the original wall time visible.
+    stamp = automation.now()
+    ids = (UUID(int=n << 96) for n in range(1000, 0, -1))
+    monkeypatch.setattr(automation, "now", lambda: stamp)
+    monkeypatch.setattr(automation, "uuid4", lambda: next(ids))
+    service = AutomationService(docs.db)
+    result = service.run_document_classification(
+        docs.manager, _income_request(docs.book["id"], idempotency_key="same-tick-0001")
+    )
+    key = result["suggestions"][0]["id"]
+    service.confirm(docs.manager, key, SuggestionConfirm(expected_version=1))
+    expected = ["suggestion_created", "confirm_attempt", "confirm_succeeded"]
+    detail = service.get_suggestion(docs.manager, key)
+    assert [event["action"] for event in detail["events"]] == expected
+    with docs.db.transaction(actor=docs.manager) as conn:
+        rows = conn.execute(
+            "SELECT action,created_at FROM automation_events WHERE suggestion_id=? "
+            "ORDER BY created_at,id",
+            (key,),
+        ).fetchall()
+    assert [(r["action"], r["created_at"]) for r in rows] == [(a, stamp) for a in expected]
+
+
 def test_document_classification_low_confidence_goes_manual_and_exception_pool(docs):
     book_id = docs.book["id"]
     service = AutomationService(docs.db)

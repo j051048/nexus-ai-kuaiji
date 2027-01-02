@@ -42,6 +42,7 @@ export function OpeningPreparationPanel({
   period,
   step,
   archives,
+  suggestions,
   onBusyChange,
 }: {
   session: Session;
@@ -50,6 +51,13 @@ export function OpeningPreparationPanel({
   period: string;
   step: string;
   archives?: OpeningAux[];
+  suggestions?: {
+    code: string;
+    name: string;
+    target: string;
+    account_id: string;
+    version: number;
+  }[];
   onBusyChange: (busy: boolean) => void;
 }) {
   const [reason, setReason] = useState(''),
@@ -406,6 +414,37 @@ export function OpeningPreparationPanel({
             登记科目
           </button>
           <h4>关联本账套科目</h4>
+          {!!suggestions?.length && (
+            <details>
+              <summary>匹配建议 · 名称、类别、借贷方向及辅助要求一致</summary>
+              <p>仅填入唯一匹配的本期末级科目。请核对编码、填写依据后保存。</p>
+              {suggestions
+                .filter(
+                  (s) =>
+                    !data.mappings.some((m) => m.book_account_code === s.code) &&
+                    data.accounts.some(
+                      (a) =>
+                        a.id === s.account_id &&
+                        a.current_version === s.version &&
+                        a.status === 'active',
+                    ),
+                )
+                .map((s) => (
+                  <button
+                    type="button"
+                    key={s.code}
+                    className="button secondary"
+                    disabled={disabled}
+                    onClick={() => {
+                      setMapCode(s.code);
+                      setMapAccount(s.account_id);
+                    }}
+                  >
+                    填入 {s.code} → {s.target} · {s.name}
+                  </button>
+                ))}
+            </details>
+          )}
           <ul>
             {data.mappings.map((row) => (
               <li key={row.book_account_code}>

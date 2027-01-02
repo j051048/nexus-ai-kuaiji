@@ -96,7 +96,7 @@ class GroupSnapshot:
             if not allowed:
                 return scope, {}
         rows = conn.execute(
-            "SELECT b.id,b.firm_id,b.company_id,b.period,b.purpose,c.name AS company_name,lp.ledger_id,"
+            "SELECT b.id,b.firm_id,b.company_id,b.period,b.purpose,b.name AS book_name,c.name AS company_name,lp.ledger_id,"
             "EXISTS(SELECT 1 FROM internal_period_locks l WHERE l.firm_id=b.firm_id "
             "AND l.book_id=b.id AND l.period=b.period) AS locked "
             "FROM books b JOIN companies c ON b.company_id=c.id "
@@ -212,7 +212,11 @@ class GroupSnapshot:
             }
         return values, revenue
 
-    def read(self, actor, period, *, through=None, detail=False):
+    def read(self, actor, period, *, through=None, detail=False, analysis=False):
+        if analysis and not detail:
+            raise AccountingError("投屏不提供单位分析", 422)
+        from . import management
+
         today = datetime.now(ZoneInfo("Asia/Shanghai")).date()
         cutoff = _cutoff(period, through, today)
         with self.reports.db.transaction(actor=actor) as conn:
@@ -256,6 +260,8 @@ class GroupSnapshot:
                     )
                 )
             comparisons = {}
+            metrics = {"previous": None, "year": None}
+            whole = management.indexed(books, values) if revenue and analysis else None
             for key, baseline in (
                 ("previous", months(period)[0]),
                 ("year", str(int(period[:4]) - 1) + period[4:]),
@@ -270,7 +276,11 @@ class GroupSnapshot:
                 if revenue:
                     prior, prior_books = self._books(conn, actor, baseline, manager)
                     expected[baseline] = (prior, prior_books)
-                    _, base = self._values(conn, prior, prior_books, when)
+                    prior_values, base = self._values(conn, prior, prior_books, when)
+                    if whole and base:
+                        metrics[key] = management.changes(
+                            whole, management.indexed(prior_books, prior_values)
+                        )
                     diff = movement(revenue, base)
                     if diff and not detail:
                         diff["top"] = [dict(cents=r["cents"]) for r in diff["top"]]
@@ -308,6 +318,11 @@ class GroupSnapshot:
             )
             if detail:
                 result["units"] = units
+            if analysis and cutoff:
+                allowed = management.rights(self, conn, actor, ids)
+                result["analysis"] = management.summarize(
+                    self, conn, actor, scope, books, whole, cutoff, allowed, metrics
+                )
         # Re-open the read transaction so SQLite snapshots cannot hide a concurrent
         # revocation. Recheck prior grants too, before returning any comparison.
         with self.reports.db.transaction(actor=actor) as conn:
@@ -315,6 +330,8 @@ class GroupSnapshot:
                 raise AccountingError("授权已变化，请刷新", 403)
             if not manager:
                 require_desk(conn, actor, role, "reviewer")
+            if analysis and cutoff and management.rights(self, conn, actor, ids) != allowed:
+                raise AccountingError("明细权限已变化，请刷新", 409)
             for month, original in expected.items():
                 if self._books(conn, actor, month, manager) != original:
                     raise AccountingError("授权或账套范围已变化，请重新取数", 409)

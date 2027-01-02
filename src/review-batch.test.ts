@@ -288,3 +288,22 @@ describe('批量复核的本页汇总与建议抽查', () => {
     expect(groups[1].debit).toBeNull();
   });
 });
+
+it('按本账套的具体风险分流，冲突优先，抽查后只接续同组', () => {
+  const rows = ['代付', '缺少发票', '金额不一致', '科目不明', '重复代付', '代付'].map((reason, i) =>
+    pending('P' + i, {
+      risk: 'high',
+      risk_reasons: [reason],
+      issue_count: 1,
+      book_id: i === 5 ? 'b2' : 'b1',
+    }),
+  );
+  const result = pendingBatch([...rows, pending('S')]);
+  expect(result.exceptions.map((x) => x.label).sort()).toEqual(
+    ['暂停办理', '补齐发票', '核实代付', '核实代付', '核对差额', '确认科目'].sort(),
+  );
+  expect(
+    result.exceptions.find((x) => x.label === '核实代付')?.rows.map((x) => x.draft_id),
+  ).toEqual(['P0']);
+  expect(result.quickIds).toEqual(['S']);
+});

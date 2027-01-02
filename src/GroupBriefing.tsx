@@ -23,6 +23,12 @@ const TraceDialog = lazy(() => import('./GroupBriefingTrace'));
 const RoleEfficiency = lazy(() => import('./RoleEfficiency'));
 type Measure = (typeof measures)[number][0];
 
+const traceMetric = {
+  cash: 'cash_closing_cents',
+  revenue: 'revenue_cents',
+  expense: 'expenses_cents',
+  profit: 'profit_cents',
+} as const;
 function closeStatus(r: CloseMatrixRow) {
   if (!r.book_id) return '未开账';
   if (typeof r.internal_locked !== 'boolean')
@@ -178,7 +184,7 @@ export default function GroupBriefing({
           session={session}
           through={through}
           onDay={onDay}
-          canTrace={(company, report) =>
+          canTrace={(company, report, metric = 'cash') =>
             reports.some(
               (r) =>
                 hasTrace(r) &&
@@ -187,10 +193,20 @@ export default function GroupBriefing({
                 r.report_id === report.report_id &&
                 r.report_version === report.version &&
                 r.report_status === 'published' &&
-                amountFor(r, 'cash_closing_cents') === report.amounts.cash_cents,
+                amountFor(r, 'cash_closing_cents') === report.amounts.cash_cents &&
+                amountFor(r, traceMetric[metric]) ===
+                  (metric === 'expense'
+                    ? report.amounts.revenue_cents - report.amounts.profit_cents
+                    : report.amounts[
+                        metric === 'cash'
+                          ? 'cash_cents'
+                          : metric === 'revenue'
+                            ? 'revenue_cents'
+                            : 'profit_cents'
+                      ]),
             )
           }
-          onReport={(book) => setTrace({ metric: 'cash_closing_cents', book })}
+          onReport={(book, metric = 'cash') => setTrace({ metric: traceMetric[metric], book })}
         />
       )}
       <div className="gb-finance">

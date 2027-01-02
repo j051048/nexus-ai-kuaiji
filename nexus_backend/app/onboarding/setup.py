@@ -7,7 +7,9 @@ is not evidence that a human checked the underlying documents.
 
 import re
 
+from ..accounting.book_permissions import permissions_view
 from ..accounting.domain import AccountingError
+from ..accounting.review_policy import ReviewPolicyService
 from ..accounting.service import now
 from ..periodic.authority import ClosingAuthorityService
 from ..tplus.authority import authority_summary
@@ -110,22 +112,20 @@ def setup_checklist(service, actor, company_id, book_id, period):
         banks = conn.execute(
             "SELECT a.id,a.name,(SELECT COUNT(1) FROM bank_statement_coverages c "
             "WHERE c.account_id=a.id AND c.period=? AND trim(c.verified_by)<>'') AS covered "
-            "FROM bank_accounts a WHERE a.book_id=? AND a.active=1 ORDER BY a.name",
+            "FROM bank_accounts a WHERE a.book_id=? AND a.active ORDER BY a.name",
             (period, book_id),
         ).fetchall()
         binding = conn.execute(
             "SELECT COUNT(1) FROM opening_bindings WHERE book_id=? AND period=? AND status='active'",
             (book_id, period),
         ).fetchone()[0]
-        policy_row = conn.execute(
-            "SELECT mode FROM rr_book_policies WHERE book_id=? ORDER BY version DESC LIMIT 1",
-            (book_id,),
-        ).fetchone()
-        mode = policy_row["mode"] if policy_row else None
+        mode = (
+            ReviewPolicyService.policy_in_transaction(conn, book_id)["mode"] if ledger_id else None
+        )
         distinct_pair = conn.execute(
-            "SELECT COUNT(1) FROM service_book_user_permissions e "
-            "JOIN service_book_user_permissions r ON r.book_id=e.book_id AND r.user_id<>e.user_id "
-            "WHERE e.book_id=? AND e.can_edit=1 AND r.can_review=1",
+            f"SELECT COUNT(1) FROM {permissions_view(conn)} e "
+            f"JOIN {permissions_view(conn)} r ON r.book_id=e.book_id AND r.user_id<>e.user_id "
+            "WHERE e.book_id=? AND e.can_edit AND r.can_review",
             (book_id,),
         ).fetchone()[0]
         covered = [row for row in banks if row["covered"]]
@@ -234,11 +234,14 @@ def setup_checklist(service, actor, company_id, book_id, period):
             for step in required
             if not step["complete"]
         ]
+        from .rollout import rollout
+
         return {
             "company_id": company_id,
             "book_id": book_id,
             "period": period,
             "ready": not blockers,
+            "rollout": rollout(service, conn, actor, book, period, ledger_id, mode, not blockers),
             "accounting_basis": accounting_basis(conn, actor.firm_id, company_id),
             "score": {
                 "completed": len(required) - len(blockers),

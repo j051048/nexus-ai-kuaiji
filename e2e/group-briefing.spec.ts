@@ -193,6 +193,15 @@ for (const width of [1366, 390]) {
     await main.getByRole('button', { name: '集团汇报', exact: true }).click();
     const briefing = main.getByLabel('集团汇报数据');
     await expect(briefing).toContainText('2026-10 集团财务简报');
+    await briefing.getByRole('button', { name: '查看变动与资金安排' }).click();
+    const analysis = briefing.getByRole('region', { name: '经营分析与汇报草稿' });
+    await expect(analysis).toContainText('13 周');
+    await expect(analysis).toContainText('月报草稿');
+    await analysis.getByRole('button', { name: '周报草稿' }).click();
+    await expect(analysis.getByRole('textbox', { name: '汇报内容' })).toHaveValue(/周报.*待核对/);
+    expect(await analysis.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await briefing.getByRole('button', { name: '收起变动与资金安排' }).click();
+    await expect(analysis).toHaveCount(0);
     await workload;
     await expect(briefing).toContainText('期末现金');
     await expect(briefing).toContainText('风险与待办');

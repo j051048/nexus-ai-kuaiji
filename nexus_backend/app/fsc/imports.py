@@ -84,6 +84,11 @@ class FscImportService:
             return True
         return book["permissions"]["review"] and book["permissions"]["manage"]
 
+    def industry_ledger(self, actor, book_id, recipe):
+        from .industry_ledger import ledger
+
+        return ledger(self, actor, book_id, recipe)
+
     def registered_sheet(self, actor, book_id, recipe, envelope_id=""):
         if recipe not in DIMENSIONS or recipe in HOSPITAL_KINDS:
             raise AccountingError("该类原表暂不支持登记", 422)
@@ -234,6 +239,15 @@ class FscImportService:
             "reopened": True,
         }
 
+    def intake_queue(self, actor, book_id):
+        from .intake import queue
+
+        with self.db.transaction(actor=actor) as conn:
+            book = self.access.book(conn, actor, book_id)
+            if not book["permissions"]["edit"]:
+                self.access.book(conn, actor, book_id, "review")
+            return queue(self, conn, actor, book)
+
     def original_sheet(
         self,
         actor,
@@ -267,9 +281,29 @@ class FscImportService:
                     or target["source_object"] != recipe
                 ):
                     raise AccountingError("原批次与当前账套、期间或表格类型不符", 404)
+        detected = {}
+        if recipe == "auto" and (append or confirm or replace_id):
+            raise AccountingError("自动识别仅供预览，请核对类型后再登记", 409)
         result = check_sheet(
-            recipe, book["period"], book["company_name"], filename, content_type, data
+            recipe,
+            book["period"],
+            book["company_name"],
+            filename,
+            content_type,
+            data,
+            **({"detection": detected} if recipe == "auto" else {}),
         )
+        comparison = None
+        if detected:
+            from .intake import compare
+
+            recipe = result["recipe"]
+            with self.db.transaction(actor=actor) as conn:
+                current = self.access.book(conn, actor, book_id, "edit")
+                if any(book[k] != current[k] for k in ("company_id", "company_name", "period")):
+                    raise AccountingError("单位或账期已变，请重新核对", 409)
+                comparison = compare(self, conn, actor, current, result, detected["keys"])
+            append = comparison["kind"] == "additional"
         scope = {"company_id": book["company_id"], "book_id": book_id, "period": book["period"]}
         scope.update(append=append, replace_id=replace_id, reason=reason if replace_id else "")
         token = _digest([actor.firm_id, actor.user_id, scope, result])
@@ -282,6 +316,9 @@ class FscImportService:
             and recipe not in HOSPITAL_KINDS
             and not result.get("registration_blocker"),
         }
+        if comparison:
+            output["comparison"] = comparison
+            output["can_register"] &= comparison["kind"] in ("first", "additional")
         if not confirm:
             return output
         if not can_register:
@@ -448,7 +485,10 @@ class FscImportService:
             if latest and request.source_version < int(latest["source_version"]):
                 raise AccountingError("导入信封版本已过期，请使用最新版本或提升版本号", 409)
             if checked_scope:
+                from .industry_ledger import validate
+
                 self._check_sheet_batch(conn, book_id, request, rows, latest, checked_scope)
+                validate(self, conn, actor, book, request.source_object, rows)
             stamp = _now()
             if latest:
                 conn.execute(
@@ -605,6 +645,9 @@ class FscImportService:
                     expected_fingerprint is not None and expected_fingerprint != row["fingerprint"]
                 ):
                     raise AccountingError("原表版本已变化，请重新核对", 409)
+                from .industry_ledger import validate
+
+                validate(self, conn, actor, book, row["source_object"], self._rows(row))
                 if snapshot["has_original"]:
                     from .sheet_vouchers import read_original
 
@@ -703,6 +746,11 @@ class FscImportService:
                 or latest["status"] not in ("draft", "confirmed")
             ):
                 raise AccountingError("原批次已变化，请重新核对", 409)
+            if conn.execute(
+                "SELECT 1 FROM fsc_import_envelope_events WHERE envelope_id=? AND event='expense.sent'",
+                (latest["id"],),
+            ).fetchone():
+                raise AccountingError("费用表已发起分摊，不能替换，请通过差异核对处理", 409)
             if latest["sha256"] == request.sha256:
                 raise AccountingError("更正文件与原表相同", 409)
             if conn.execute(
@@ -710,6 +758,19 @@ class FscImportService:
                 (latest["id"],),
             ).fetchone():
                 raise AccountingError("原批次已经制单，不能替换，请按凭证调整流程办理", 409)
+
+        from .industry_ledger import identity
+        from .industry_period import SCHEDULES
+
+        def business_key(item):
+            raw = item["raw"]
+            return identity(request.source_object, raw["group"], raw["industry"])
+
+        check_business = request.source_object in SCHEDULES | {"taxi_ledger", "media_followup"}
+        if check_business:
+            names = {business_key(r) for r in rows}
+            if len(names) != len(rows):
+                raise AccountingError("表内项目或合同明细重复", 409)
 
         def key(item):
             ref = item["external_id"].casefold()
@@ -726,6 +787,8 @@ class FscImportService:
             if other["sha256"] == request.sha256:
                 raise AccountingError("同一原表重复登记，请查看已登记批次", 409)
             for item in self._rows(other):
+                if check_business and business_key(item) in names:
+                    raise AccountingError("项目或合同明细与同月其他批次重复，请核对原表", 409)
                 if key(item) in seen:
                     raise AccountingError(
                         f"第 {seen[key(item)]} 行与同月其他批次重复，请核对原单号和明细", 409

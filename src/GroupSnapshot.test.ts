@@ -82,3 +82,49 @@ it('同号重复返回、错误基期和越月日历均不能展示', () => {
     checkedSnapshot({ ...data, companies: 2, units: [row, row] }, data.period, true),
   ).toThrow();
 });
+
+it('分析的范围、基期、分项变动和贡献金额均需核对，不能混入未授权账套', () => {
+  const row = {
+    company_id: 'a',
+    name: '甲',
+    books: 1,
+    locked: 1,
+    posted: values,
+    official: null,
+    reports: [],
+  };
+  const shift = (n: number) => ({
+    ...baseline.change,
+    base_cents: n - 30,
+    top: [{ company_id: 'a', cents: 30 }],
+  });
+  const previous = {
+    revenue: shift(230),
+    cash: shift(1200),
+    expense: shift(150),
+    profit: { ...shift(110), top: [{ company_id: 'a', cents: 0 }], delta_cents: 0 },
+  };
+  const info = {
+    period: data.period,
+    through: data.through,
+    weekly: { start: '2026-10-25', amounts: null },
+    previous,
+    year: null,
+    ledgers: [],
+  };
+  const check = (analysis: unknown) =>
+    checkedSnapshot(
+      { ...data, units: [row], previous: { ...baseline, change: previous.revenue }, analysis },
+      data.period,
+      true,
+    );
+  expect(check(info).analysis).toEqual(info);
+  for (const bad of [
+    { period: '2026-09' },
+    { through: '2026-10-09' },
+    { previous: { ...previous, expense: shift(151) } },
+    { ledgers: [{ book_id: 'x', company_id: 'b' }] },
+    { previous: { ...previous, profit: { ...previous.profit, other_cents: 1 } } },
+  ])
+    expect(() => check({ ...info, ...bad })).toThrow();
+});

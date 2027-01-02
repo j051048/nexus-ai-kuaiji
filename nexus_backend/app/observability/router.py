@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 
 def build_observability_router(actor_dependency):
@@ -35,6 +35,8 @@ def build_observability_router(actor_dependency):
     @router.get("/group-snapshot")
     def group_snapshot(
         request: Request,
+        response: Response,
+        analysis: bool = False,
         period: str = Query(min_length=7, max_length=7),
         through: str | None = Query(None, min_length=10, max_length=10),
         detail: bool = False,
@@ -42,8 +44,9 @@ def build_observability_router(actor_dependency):
     ):
         from .group_snapshot import GroupSnapshot
 
+        response.headers["Cache-Control"] = "private, no-store"
         return GroupSnapshot(request.app.state.firm_insights.db).read(
-            current, period, through=through, detail=detail
+            current, period, through=through, detail=detail, analysis=analysis
         )
 
     @router.get("/insights/company")

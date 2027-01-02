@@ -189,7 +189,12 @@ export default function App() {
     onChanged: (bookId: string, draft: Draft) => void;
     onClose: () => void;
   } | null>(null);
-  const taskReturn = useRef<{ scrollY: number; companyId: string; period: string } | null>(null);
+  const taskReturn = useRef<{
+    scrollY: number;
+    companyId: string;
+    period: string;
+    restoreQueue?: () => void;
+  } | null>(null);
   const [inlineTarget, setInlineTarget] = useState<{ bookId: string; draftId: string } | null>(
     null,
   );
@@ -997,7 +1002,7 @@ export default function App() {
     // The synchronizer writes the settled selection for menus and workflow jumps.
     // A second bare-URL push here races it and adds duplicate history entries.
   }
-  function openWorkspaceTask(task: WorkspaceTask) {
+  function openWorkspaceTask(task: WorkspaceTask, restoreQueue?: () => void) {
     if (navigationLocked) {
       setNotice({ kind: 'error', text: '请先保存或结束当前办理，再打开这项待办。' });
       return;
@@ -1018,6 +1023,7 @@ export default function App() {
     if (target.type === 'review' && target.bookId) {
       taskReturn.current = {
         scrollY: window.scrollY,
+        restoreQueue,
         companyId: workCompany,
         period: workPeriod,
       };
@@ -1818,7 +1824,8 @@ export default function App() {
                     window.setTimeout(restoreScroll, 50);
                   }
                 };
-                window.setTimeout(restoreScroll, 0);
+                if (restore.restoreQueue) restore.restoreQueue();
+                else window.setTimeout(restoreScroll, 0);
               }
               setWorkspaceRevision((n) => n + 1);
             }}
@@ -2478,6 +2485,7 @@ export default function App() {
           }
         >
           <AgentCommandPalette
+            period={routeUsesBook && detail?.book.id === bookId ? detail.book.period : workPeriod}
             finance={
               canSeeAccounting && primarySurface !== 'client'
                 ? { caps: navigationCapabilities, select: requestFinance }

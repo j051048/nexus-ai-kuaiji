@@ -42,6 +42,17 @@ from .models import (
     SettingsUpdate,
 )
 
+# Windows can record all three steps of an atomic confirmation on one tick.
+# Preserve the actual clock; break ties by lifecycle phase, then by opaque id.
+_EVENT_PHASE = {
+    "suggestion_created": 0,
+    "confirm_attempt": 2,
+    "confirm_succeeded": 3,
+    "confirm_failed": 3,
+    "suggestion_rejected": 3,
+}
+
+
 POLICY_SUMMARY = {
     "model_role": "规则引擎只做分类、字面字段抽取、模板/科目映射与匹配建议；不使用真实模型或外部数据",
     "forbidden_auto_actions": [
@@ -129,7 +140,7 @@ class AutomationService:
             "INSERT INTO automation_events(id,firm_id,company_id,book_id,suggestion_id,run_id,"
             "action,actor_id,note,payload_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (
-                "aev_" + uuid4().hex[:24],
+                f"aev_{_EVENT_PHASE.get(action, 1)}{uuid4().hex[:24]}",
                 book["firm_id"],
                 book["company_id"],
                 book["id"],
@@ -356,7 +367,11 @@ class AutomationService:
         attempt = conn.execute(
             "SELECT * FROM automation_confirm_attempts WHERE suggestion_id=?", (row["id"],)
         ).fetchone()
-        detail["events"] = events
+        # Older event ids were completely random. Apply the same tie-break
+        # when reading those immutable events without rewriting their history.
+        detail["events"] = sorted(
+            events, key=lambda e: (e["created_at"], _EVENT_PHASE.get(e["action"], 1), e["id"])
+        )
         detail["attempt"] = (
             {
                 "id": attempt["id"],

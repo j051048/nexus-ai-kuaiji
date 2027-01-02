@@ -33,11 +33,20 @@ def test_read_reviewed_cash_without_inventing_current_vouchers(formal_case):
     result = service.briefing(c.manager, **inputs)
     assert result["opening_cents"] == result["total_cents"] == 10000
     from app.observability.group_snapshot import GroupSnapshot
+
     board = GroupSnapshot(c.db)
     view = board.read(c.manager, "2026-10", detail=True)
     unit = next(r for r in view["units"] if r["company_id"] == c.book["company_id"])
     assert unit["posted"]["cash_cents"] == 10000 and not unit["official"]
     assert "units" not in board.read(c.manager, "2026-10")
+    analysis = board.read(c.manager, "2026-10", detail=True, analysis=True)["analysis"]
+    assert analysis["weekly"]["start"].isoformat() == "2026-10-25"
+    line = next(row for row in analysis["ledgers"] if row["book_id"] == c.book["id"])
+    assert len(line["cash_plan"]["weeks"]) == 13
+    assert line["budget"]["limit_cents"] is None
+    assert analysis["year"] is None
+    with pytest.raises(AccountingError):
+        board.read(c.reader, "2026-10", detail=True, analysis=True)
     with pytest.raises(AccountingError) as denied:
         board.read(c.reader, "2026-10", detail=True)
     assert denied.value.status == 403

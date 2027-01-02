@@ -46,6 +46,22 @@ def test_clock_mismatch_is_bounded_and_fails_without_claiming():
     assert not any("UPDATE" in sql or "claim" in sql for sql, _ in reads)
 
 
+def test_lease_expiry_requires_database_clock_and_same_attempt():
+    from pg_queue_clock import wait_until_lease_expired
+
+    connect, reads, clock, sleep = fixture_clock([0, 0, 1])
+    wait_until_lease_expired(connect, "isolated", "notice", "sending", "token", clock=clock, sleep=sleep)
+    assert clock() == 0.02
+    for sql, args in reads[1:]:
+        assert "lease_until::timestamptz <= clock_timestamp()" in sql
+        assert args == ("notice", "sending", "token")
+    connect, reads, clock, sleep = fixture_clock([0])
+    with pytest.raises(AssertionError, match="lease"):
+        wait_until_lease_expired(connect, "isolated", "notice", "claimed", "token",
+                                 timeout=0.02, clock=clock, sleep=sleep)
+    assert not any("UPDATE" in sql for sql, _ in reads)
+
+
 @pytest.mark.parametrize(
     "table,ids", [("untrusted_sql", ["a"]), ("ocr_jobs", []), ("ocr_jobs", ["a", "a"])]
 )

@@ -10,12 +10,12 @@ import json
 import multiprocessing
 import os
 import threading
-import time
 from uuid import uuid4
 
 import pytest
 
 from app.accounting.database import PostgresConnection
+from pg_queue_clock import wait_until_lease_expired
 from app.accounting.domain import AccountingError
 from app.delivery.followup_models import (
     DeliveryGrantRequest,
@@ -169,7 +169,7 @@ def test_begin_finish_fences_and_attempt_count(notification_case):
 def test_expired_claim_reclaims_without_send_attempt(notification_case):
     c = notification_case
     old = claim(c, 1)
-    time.sleep(1.1)
+    wait_until_lease_expired(c.psycopg.connect, c.admin, old["id"], "claimed", old["lease_token"])
     assert call(c, "recover_delivery_notifications") == 1
     new = claim(c)
     assert new["lease_token"] != old["lease_token"] and new["attempts"] == 0
@@ -179,7 +179,7 @@ def test_expired_claim_reclaims_without_send_attempt(notification_case):
 def test_sending_crash_becomes_unknown_without_reclaim(notification_case):
     c = notification_case
     sent = begin(c, claim(c), 1)
-    time.sleep(1.1)
+    wait_until_lease_expired(c.psycopg.connect, c.admin, sent["id"], "sending", sent["lease_token"])
     assert call(c, "recover_delivery_notifications") == 1
     assert _row(c)["state"] == "unknown" and _row(c)["attempts"] == 1
     assert call(c, "claim_delivery_notification", "restart", 30) is None
@@ -434,7 +434,7 @@ def test_process_crash_after_send_marker_never_replays(notification_case):
         assert committed.wait(15)
         process.join(10)
         assert process.exitcode == 23
-        time.sleep(1.1)
+        wait_until_lease_expired(c.psycopg.connect, c.admin, row["id"], "sending", row["lease_token"])
         assert call(c, "recover_delivery_notifications") >= 1
         assert _row(c)["state"] == "unknown" and _row(c)["attempts"] == 1
         assert call(c, "claim_delivery_notification", "replacement", 30) is None

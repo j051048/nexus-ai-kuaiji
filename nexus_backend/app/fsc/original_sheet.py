@@ -9,6 +9,7 @@ from ..import_wizard.parser import convert_date, parse_original_rows
 from .industry_period import (
     COLUMNS,
     DIMENSIONS_EXTRA,
+    OPTIONAL_COLUMNS,
     HOSPITAL_KINDS,
     SCHEDULES,
     period_line,
@@ -182,12 +183,34 @@ def add_contribution(groups, keys, line, cents):
         _fail(line, "分组汇总金额超出范围")
 
 
-def check_sheet(recipe, period, company, filename, media_type, data):
-    if recipe not in DIMENSIONS:
+def header_keys(rows):
+    for row in rows[:10]:
+        keys = tuple(HEADINGS.get(cell, cell) for cell in row)
+        if "金额" in keys and "日期" in keys:
+            return keys
+    return ()
+
+
+def identify_recipe(fields):
+    common = {"日期", "金额", "单据号", "单位名称", "币种", "方向", "摘要"}
+    matches = []
+    for name, dimensions in DIMENSIONS.items():
+        required = set(dimensions) | set(COLUMNS.get(name, ()))
+        if required <= fields <= required | common | OPTIONAL_COLUMNS.get(name, set()):
+            matches.append(name)
+    if len(matches) != 1:
+        raise AccountingError("表头不能唯一确定资料类型，请按原表类别单独核对", 422)
+    return matches[0]
+
+
+def check_sheet(recipe, period, company, filename, media_type, data, *, detection=None):
+    if recipe != "auto" and recipe not in DIMENSIONS:
         raise AccountingError("请选择支持的原表类别")
     try:
         raw, positions, merges, sheet, encoding = parse_original_rows(filename, media_type, data)
     except AccountingError as exc:
+        if recipe == "auto":
+            raise AccountingError("无法解析原表，请核对文件格式并移除公式", exc.status) from None
         if recipe in HOSPITAL_KINDS:
             raise AccountingError(
                 "医院只接收单工作表的科室汇总，请核对格式并移除公式", exc.status
@@ -203,11 +226,17 @@ def check_sheet(recipe, period, company, filename, media_type, data):
         if any(v.startswith(("=", "@")) or re.search(r"[\x00-\x1f]", v) for v in values):
             _fail(line, "含公式标记或控制字符")
     company = company.translate(WIDTH).strip()
+    if recipe == "auto":
+        keys = header_keys(rows)
+        recipe = identify_recipe(set(keys))
+        if detection is not None:
+            detection["keys"] = keys
     start, fields = _header(rows, positions, recipe, company, period, sheet)
     columns = {key: index for index, key in enumerate(fields, 1)}
     display = "科室汇总" if recipe in HOSPITAL_KINDS else sheet
     known = {"日期", "金额", "单据号", "单位名称", "币种", "方向", "摘要", *DIMENSIONS[recipe]}
     known.update(COLUMNS.get(recipe, ()))
+    known.update(OPTIONAL_COLUMNS.get(recipe, ()))
     identities = set()
     blocker = "表内含未映射的字段，请分开核算" if set(fields) - known else ""
     schedule_issue = ""
@@ -303,6 +332,10 @@ def check_sheet(recipe, period, company, filename, media_type, data):
                 if info.get("issue"):
                     # 退款要进入巡检，但不能掩盖混入代收款等禁止登记的错误。
                     schedule_issue = info["issue"]
+            elif recipe == "media_followup":
+                if blocker:
+                    _fail(line, blocker)
+                identity = row["项目编号"].casefold()
             elif recipe in HOSPITAL_KINDS:
                 identity = keys if recipe == "hospital_stock" else (day, keys)
             else:
@@ -332,6 +365,8 @@ def check_sheet(recipe, period, company, filename, media_type, data):
         blocker = "超过 1,000 组，请核对汇总维度"
     invalid_property = recipe in {"property", "property_prepaid"} and bool(blocker)
     blocker = blocker or schedule_issue
+    if recipe == "media_followup":
+        blocker = "结项补票与回款只更新项目核对记录，不重复生成收入凭证"
     return {
         **period_summary(recipe, details, groups.values()),
         **({"registration_blocker": blocker} if invalid_property else {}),

@@ -159,6 +159,8 @@ test('第七阶段真实分页与辅助核算：二十五笔待办按需读取�
     .first()
     .click();
   const accountPicker = page.getByLabel('第 1 行会计科目', { exact: true });
+  const paste = page.getByRole('button', { name: '粘贴分录', exact: true });
+  await expect(paste).toBeVisible();
   await accountPicker.click();
   await expect(page.getByRole('listbox', { name: '第 1 行会计科目候选' })).toBeVisible();
   await accountPicker.fill('6401');
@@ -179,6 +181,7 @@ test('第七阶段真实分页与辅助核算：二十五笔待办按需读取�
   await page.screenshot({ path: 'tmp_test/opt08-account-picker-mobile.png' });
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(page.getByRole('button', { name: '粘贴分录', exact: true })).toBeDisabled();
   const beforeAdd = await page.locator('tr.journal-grid-line').count();
   await accountPicker.press('Alt+Enter');
   await expect(page.locator('tr.journal-grid-line')).toHaveCount(beforeAdd + 1);

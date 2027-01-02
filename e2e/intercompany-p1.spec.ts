@@ -30,6 +30,9 @@ for (const width of [1366, 390]) {
       width + 1,
     );
     await form.screenshot({ path: 'tmp_test/p1ic/allocation-' + width + '.png' });
+    await form.getByRole('button', { name: '核对分摊单' }).click();
+    await expect(form.getByRole('region', { name: '跨单位分摊确认' })).toContainText('已独立确认');
+    await expect(form.getByRole('button', { name: '发起分摊确认' })).toBeDisabled();
     await weights.nth(0).fill('2');
     await expect(form.getByRole('status')).toHaveCount(0);
     await form.getByLabel('待分摊金额（元）').fill('1.009');

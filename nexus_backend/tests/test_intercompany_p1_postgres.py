@@ -15,7 +15,7 @@ from test_intercompany_p1 import exercise_pair
 import test_posting_service
 
 
-def test_pg_consolidation_pair_and_preview(pg, monkeypatch):
+def test_pg_consolidation_pair_and_preview(pg, monkeypatch, tmp_path):
     db, _ = pg
     directory = DirectoryService(db)
 
@@ -49,6 +49,9 @@ def test_pg_consolidation_pair_and_preview(pg, monkeypatch):
     case = SimpleNamespace(
         db=db, manager=actor, directory=directory, company=a, book=first, other=b, other_book=second
     )
+    from test_intercompany_p1 import exercise_allocation
+
+    exercise_allocation(case, Actor(reviewer.user_id, firm["id"]), tmp_path)
     exercise_pair(case)
     service = ConsolidationService(db)
     assert (
@@ -63,3 +66,11 @@ def test_pg_consolidation_pair_and_preview(pg, monkeypatch):
         service.allocation_preview(
             Actor(outside, other_firm["id"]), "2026-10", a["id"], 101, [(b["id"], 1)]
         )
+
+    from test_industry_period import exercise_posted
+
+    company, book = pair("跨月核对")
+    exercise_posted(
+        SimpleNamespace(db=db, manager=actor, directory=directory, company=company, book=book),
+        tmp_path / "posted",
+    )

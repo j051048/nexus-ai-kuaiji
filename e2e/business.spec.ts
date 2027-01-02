@@ -189,7 +189,7 @@ test('员工报销经过独立审批与原件上传后交接指定账套、会�
   await page.goto('/');
   await persona(page, 'employee');
   await expect(page.getByRole('button', { name: '会计工作台', exact: true })).toHaveCount(0);
-  const description = '第三阶段MVP办公报销';
+  const description = '第三阶段MVP办公报销-' + crypto.randomUUID().slice(0, 8);
   await create(page, description, '员工报销');
   await page.screenshot({ path: 'artifacts/business-intake-review.png', fullPage: true });
   await page.getByRole('button', { name: '提交审批', exact: true }).click();
@@ -243,8 +243,28 @@ test('员工报销经过独立审批与原件上传后交接指定账套、会�
     .fill(
       '本地合成资料验收：已人工核对事项日期、金额、用途及附件；本票据为虚构流程测试，不代表真实票据验真。',
     );
+  const reads: string[] = [];
+  let resolutions = 0;
+  const recordReads = (request: import('@playwright/test').Request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST' && path.endsWith('/resolve')) resolutions++;
+    if (
+      request.method() === 'GET' &&
+      resolutions &&
+      (/^\/api\/business\/events\/[^/]+(\/intelligence)?$/.test(path) ||
+        path === '/api/intelligence/config')
+    )
+      reads.push(path);
+  };
+  page.on('request', recordReads);
   await missingOcr.getByRole('button', { name: '记录人工处理', exact: true }).click();
   await expect(missingOcr).toContainText('已人工处理');
+  await expect(page.getByRole('button', { name: '打开会计复核', exact: true })).toBeEnabled();
+  page.off('request', recordReads);
+  expect(resolutions).toBe(1);
+  expect(reads.filter((path) => path.endsWith('/intelligence'))).toHaveLength(1);
+  expect(reads.filter((path) => path.endsWith('/config'))).toHaveLength(1);
+  expect(reads.filter((path) => /\/events\/[^/]+$/.test(path))).toHaveLength(1);
   await page.getByRole('button', { name: '打开会计复核', exact: true }).click();
   await expect(drawer.getByRole('button', { name: '确认审核', exact: true })).toBeDisabled();
   await drawer.getByLabel('我已核对同屏原件与分录', { exact: true }).check();

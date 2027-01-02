@@ -1095,6 +1095,10 @@ class AccountingService:
             imported = duplicates = 0
             if request.namespace:
                 result = self._bank_import_guard().import_in_transaction(conn, actor, book, request)
+                if result.get("imported"):
+                    from ..exception_pool.inspections import schedule
+
+                    schedule(conn, actor, book)
                 self._audit(
                     conn,
                     actor,
@@ -1155,6 +1159,10 @@ class AccountingService:
                     "duplicates": duplicates,
                 },
             )
+            if imported:
+                from ..exception_pool.inspections import schedule
+
+                schedule(conn, actor, book)
             return {"imported": imported, "duplicates": duplicates}
 
     def add_evidence(self, actor: Actor, book_id: str, source_id: str, request: EvidenceRequest):

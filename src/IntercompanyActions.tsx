@@ -63,6 +63,240 @@ const options = (companies: Company[]) =>
     </option>
   ));
 
+type Portion = {
+  company_id: string;
+  weight: number;
+  amount: string;
+  decision: 'retained' | 'pending' | 'agreed' | 'disputed';
+  note?: string;
+  can_answer: boolean;
+};
+type ExpenseSheet = {
+  envelope_id: string;
+  period: string;
+  source_company_id: string;
+  book: string;
+  rows: number;
+  reference: string;
+  fingerprint: string;
+  total_cents: number;
+  unconfirmed_cents: number;
+  state: 'ready' | 'pending' | 'disputed' | 'agreed';
+  items: Portion[];
+  can_send: boolean;
+  history: { fingerprint: string; items: Portion[] }[];
+};
+const stageLabels = {
+  ready: '待发起',
+  pending: '待确认',
+  disputed: '有差异',
+  agreed: '已确认',
+  retained: '总部自留',
+};
+
+function Agreements({
+  session,
+  source,
+  period,
+  names,
+  trial,
+  lock,
+}: {
+  session: Session;
+  source: string;
+  period: string;
+  names: Map<string, string>;
+  trial: Trial | null;
+  lock: (busy: boolean) => void;
+}) {
+  const [id, choose] = useState('');
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState('');
+  const [notes, note] = useState<Record<string, string>>({});
+  const [tip, tell] = useState('');
+  const query = useScopedQuery(
+    async (signal) => {
+      const reply = await api<{ items: ExpenseSheet[] }>(
+        '/consolidation/expense-shares?' +
+          new URLSearchParams({ period, source_company_id: source }),
+        session,
+        { force: true, signal },
+      );
+      if (
+        reply.items.some(
+          (r) =>
+            r.period !== period ||
+            r.source_company_id !== source ||
+            r.items.some((i) => !names.has(i.company_id)),
+        )
+      )
+        throw Error('涉及单位超出本次选择，请重新核对范围。');
+      return reply.items;
+    },
+    JSON.stringify([session.scope_key, period, source]),
+  );
+  const sheet = query.data?.find((x) => x.envelope_id === id);
+  const matches =
+    trial &&
+    trial.period === period &&
+    trial.source_company_id === source &&
+    sheet?.total_cents === trial.total_cents &&
+    trial.items.some((i) => i.company_id !== source);
+  async function save(target?: string, agree?: boolean) {
+    if (busy || !sheet || (!target && !matches)) return;
+    const common = { period, source_company_id: source, envelope_id: sheet.envelope_id };
+    wait(true);
+    lock(true);
+    fail('');
+    tell('');
+    try {
+      const res = await api<ExpenseSheet>(
+        '/consolidation/expense-shares' + (target ? '/answer' : ''),
+        session,
+        {
+          method: 'POST',
+          body: target
+            ? {
+                ...common,
+                target,
+                agree,
+                note: notes[target].trim(),
+                fingerprint: sheet.fingerprint,
+              }
+            : {
+                ...common,
+                previous: sheet.fingerprint,
+                amount_cents: trial!.total_cents,
+                items: trial!.items.map(({ company_id, weight }) => ({ company_id, weight })),
+              },
+        },
+      );
+      if (
+        res.envelope_id !== sheet.envelope_id ||
+        res.period !== period ||
+        res.source_company_id !== source
+      )
+        throw Error('分摊单已变化，请刷新。');
+      tell('分摊单' + stageLabels[res.state] + '，未写入凭证或抵销。');
+      note({});
+    } catch (e) {
+      fail(errorMessage(e));
+    } finally {
+      query.reload();
+      wait(false);
+      lock(false);
+    }
+  }
+  return (
+    <section
+      className="ic-approval"
+      aria-label="跨单位分摊确认"
+      onChange={(event) => event.stopPropagation()}
+    >
+      <p>选择已独立确认的总部费用原表。分摊单仅供双方核对，凭证和合并抵销仍需单独办理。</p>
+      <label>
+        费用原表
+        <select
+          value={id}
+          disabled={busy || query.loading}
+          onChange={(event) => {
+            choose(event.target.value);
+            note({});
+            fail('');
+            tell('');
+          }}
+        >
+          <option value="">请选择费用批次</option>
+          {query.data?.map((x) => (
+            <option key={x.envelope_id} value={x.envelope_id}>
+              {x.book} · {x.reference} · {money(x.total_cents)} · {stageLabels[x.state]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        className="rw-btn"
+        disabled={busy || query.loading}
+        onClick={query.reload}
+      >
+        刷新分摊单
+      </button>
+      {query.data?.length === 0 && (
+        <p>暂无可用批次，请先在资料导入中登记管理费用并由另一人确认。</p>
+      )}
+      {query.loading && <p>正在核对分摊状态…</p>}
+      {sheet && (
+        <>
+          <p>
+            {stageLabels[sheet.state]} · {sheet.rows} 行 · 原表合计 {money(sheet.total_cents)} ·
+            待确认 {money(sheet.unconfirmed_cents)}
+          </p>
+          {sheet.items.map((r) => (
+            <div key={r.company_id} className="ic-checks-line">
+              <strong>
+                {names.get(r.company_id)} · 权重 {r.weight}
+              </strong>
+              <span>
+                {r.amount} 元 · {stageLabels[r.decision]}
+              </span>
+              {r.can_answer ? (
+                <div>
+                  <input
+                    aria-label={'核对说明：' + names.get(r.company_id)}
+                    value={notes[r.company_id] ?? ''}
+                    maxLength={150}
+                    disabled={busy}
+                    placeholder="核对依据或差异原因"
+                    onChange={(event) => note({ ...notes, [r.company_id]: event.target.value })}
+                  />
+                  {[true, false].map((ok) => (
+                    <button
+                      type="button"
+                      className="rw-btn"
+                      disabled={busy || (notes[r.company_id] ?? '').trim().length < 3}
+                      key={String(ok)}
+                      onClick={() => void save(r.company_id, ok)}
+                    >
+                      {ok ? '确认本单位金额' : '退回并记录差异'}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span>{r.note ?? (r.decision === 'pending' ? '由双方授权的另一人核对' : '')}</span>
+              )}
+            </div>
+          ))}
+          {sheet.history.map((version) => (
+            <details key={version.fingerprint}>
+              <summary>查看上次分摊差异 · {version.fingerprint.slice(0, 8)}</summary>
+              {version.items.map((r) => (
+                <p key={r.company_id}>
+                  {names.get(r.company_id)} · 权重 {r.weight} · {r.amount} 元 ·{' '}
+                  {stageLabels[r.decision]} {r.note}
+                </p>
+              ))}
+            </details>
+          ))}
+          {sheet.can_send && !matches && (
+            <p>请按原表合计填写金额，并为其他单位设置权重后重新试算。</p>
+          )}
+        </>
+      )}
+      <button
+        type="button"
+        className="rw-btn"
+        disabled={!sheet?.can_send || !matches || busy}
+        onClick={() => void save()}
+      >
+        {sheet?.state === 'disputed' ? '按新试算重新发起' : '发起分摊确认'}
+      </button>
+      {tip && <p>{tip}</p>}
+      {(error || query.error) && <p role="alert">{error || query.error}</p>}
+    </section>
+  );
+}
+
 function ExpenseTrial({
   session,
   companies,
@@ -73,6 +307,7 @@ function ExpenseTrial({
   period: string;
 }) {
   const [source, setSource] = useState('');
+  const [expanded, expand] = useState(false);
   const [amount, setAmount] = useState('');
   const [weights, setWeights] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -188,6 +423,26 @@ function ExpenseTrial({
             </div>
           ))}
         </div>
+      )}
+      <button
+        className="rw-btn"
+        type="button"
+        disabled={!source || busy}
+        aria-expanded={expanded}
+        onClick={() => expand(!expanded)}
+      >
+        {expanded ? '收起分摊单' : '核对分摊单'}
+      </button>
+      {source && expanded && (
+        <Agreements
+          key={JSON.stringify([session.scope_key, period, source])}
+          session={session}
+          source={source}
+          period={period}
+          names={names}
+          trial={result}
+          lock={setBusy}
+        />
       )}
     </form>
   );
@@ -510,7 +765,12 @@ export default function IntercompanyActions({
           再看 20 组
         </button>
       )}
-      <ExpenseTrial companies={companies} period={period} session={session} />
+      <ExpenseTrial
+        key={JSON.stringify([session.scope_key, period, companies.map((c) => c.company_id)])}
+        companies={companies}
+        period={period}
+        session={session}
+      />
     </section>
   );
 }

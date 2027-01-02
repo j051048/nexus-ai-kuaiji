@@ -10,6 +10,7 @@ export type PeriodDetail = {
   industry?: {
     values: Metrics;
     issue?: string;
+    change?: string;
     contract?: string;
     driver?: string;
     due_date?: string;
@@ -33,6 +34,9 @@ const names: Record<string, string> = {
   prior: '前期按计划确认',
   remaining: '期末待确认',
   cost: '本期成本',
+  parts: '配件',
+  operating_profit: '单车经营盈亏',
+  supplement: '其中补开',
   invoiced: '本期开票',
   received: '本期实收',
   refund: '退款',
@@ -61,11 +65,14 @@ const names: Record<string, string> = {
   closing: '期末',
 };
 const notes: Record<string, string> = {
+  media_followup: '只跟踪结项后的补票和回款，原表独立确认后计入累计，不再生成收入凭证。',
   media_schedule:
     '按不含税合同额直线分月确认，末月补尾差。毛利按本期确认额减成本计算，开票和回款单列。',
-  property_prepaid: '按合同月份平均分摊，末月补尾差。有退款时整表暂停摊销，核定后重新上传。',
+  property_prepaid:
+    '按合同月份平均分摊，末月补尾差。有退款时整表暂停摊销，核定后重新上传。已核定变更按剩余月份分摊。',
   utilities: '实收减退款、已解缴即待解缴差额。代收款单独核对。',
-  taxi_ledger: '以月末为准。应收只减实收，押金与代付另列。成本为维修、保险和折旧之和。',
+  taxi_ledger:
+    '以月末为准。应收只减实收，押金与代付另列。维修不含单列配件。经营盈亏按应收扣减维修、配件、保险和折旧，未提供配件列时不推算盈亏。',
   hospital_check: '日结差额按原额减自费到账和医保申报计算。拒付与待拨付分开核实。',
   hospital_stock: '期初加入库，减耗用和期末。请逐科室检查差额。',
 };
@@ -146,6 +153,7 @@ function PeriodGroup({
                     驾驶员 {info.driver} · 到期日 {info.due_date}
                   </span>
                 )}
+                {info.change && <p>变更依据 {info.change} · 仅重算剩余月份</p>}
                 {info.issue && (
                   <p>
                     <em>{info.issue}</em>
@@ -193,6 +201,7 @@ export function IndustryPanel({
   const label = (
     {
       media_schedule: '合同额',
+      media_followup: '合同额',
       property_prepaid: '预收',
       taxi_ledger: '应收',
       hospital_stock: '耗用',
@@ -229,7 +238,7 @@ export function IndustryPanel({
           rows={rows}
           values={index.get(g)!}
           label={label}
-          blocked={recipe === 'property_prepaid' && industry.totals.refund > 0}
+          blocked={recipe === 'property_prepaid' && industry.totals.current === undefined}
         />
       ))}
       {visible.length > limit && (

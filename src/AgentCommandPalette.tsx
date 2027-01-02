@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Building2,
@@ -16,6 +16,7 @@ import type { DocumentsJumpTarget } from './documents-types';
 import { buildQuickCommands } from './quick-commands';
 import { financeItems, type FinanceItem } from './finance-items';
 import type { NavigationCapabilities } from './workspace-navigation';
+const GroupQuery = lazy(() => import('./GroupQuery'));
 export interface AgentCommand {
   id: string;
   label: string;
@@ -29,6 +30,7 @@ export function AgentCommandPalette({
   finance,
   canSearchBooks,
   searchScope,
+  period,
   onOpenBook,
   onOpenDocument,
   onClose,
@@ -38,10 +40,13 @@ export function AgentCommandPalette({
   finance?: { caps: NavigationCapabilities; select: (item: FinanceItem) => void };
   canSearchBooks: boolean;
   searchScope: string;
+  period?: string;
   onOpenBook: (book: Book) => void;
   onOpenDocument?: (target: DocumentsJumpTarget) => void;
   onClose: () => void;
 }) {
+  const [lookup, setLookup] = useState('');
+  const opened = !!(canSearchBooks && onOpenDocument && lookup && lookup === searchScope);
   const commands = buildQuickCommands(context);
   const [query, setQuery] = useState(''),
     [page, setPage] = useState<{
@@ -163,7 +168,9 @@ export function AgentCommandPalette({
     }
     if (event.key === 'Tab' && dialog.current) {
       const elements = Array.from(
-        dialog.current.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled)'),
+        dialog.current.querySelectorAll<HTMLElement>(
+          'button:not(:disabled),input:not(:disabled),select:not(:disabled)',
+        ),
       ).filter((item) => item.getClientRects().length);
       if (event.shiftKey && document.activeElement === elements[0]) {
         event.preventDefault();
@@ -173,6 +180,7 @@ export function AgentCommandPalette({
         elements[0]?.focus();
       }
     }
+    if (opened) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       const buttons = Array.from(
         dialog.current?.querySelectorAll<HTMLButtonElement>('.agent-command-result') ?? [],
@@ -222,6 +230,7 @@ export function AgentCommandPalette({
         aria-modal="true"
         aria-labelledby="agent-command-title"
         className="agent-command-dialog"
+        style={opened ? { width: 1050 } : undefined}
         onKeyDown={key}
       >
         <div className="agent-command-input">
@@ -242,6 +251,7 @@ export function AgentCommandPalette({
             value={query}
             onChange={(event) => {
               resetResults(0);
+              setLookup('');
               setQuery(event.target.value);
             }}
           />
@@ -251,108 +261,130 @@ export function AgentCommandPalette({
         </div>
         <div className="agent-command-results">
           <h2 id="agent-command-title">快速进入工作</h2>
-          {onOpenDocument && (!query.trim() || (numberInput && !number)) && (
-            <p id="lookup-example">查单请输入完整业务单号，如 记-202610-0001</p>
-          )}
-          {filtered.map((command) => (
+          {canSearchBooks && onOpenDocument && (
             <button
-              className="agent-command-result"
-              key={command.id}
-              onClick={() => {
-                onClose();
-                command.run();
-              }}
+              className="button secondary small"
+              type="button"
+              aria-expanded={opened}
+              onClick={() => setLookup(opened ? '' : searchScope)}
             >
-              <span>
-                <strong>{command.label}</strong>
-                <small>{command.description}</small>
-              </span>
-              <ArrowUpRight size={17} />
+              {opened ? '返回工作入口' : '查凭证、合同与最近办理'}
             </button>
-          ))}
-          {loading && (
-            <p role="status">
-              <LoaderCircle className="spinner" size={16} />
-              {number ? '正在查找授权单位的业务单据…' : '正在查找授权企业…'}
-            </p>
           )}
-          {error && (
-            <p className="inline-error" role="alert">
-              {error}
-            </p>
-          )}
-          {number && onOpenDocument && matches.length > 0 && (
+          {opened ? (
+            <Suspense fallback={<p role="status">正在打开查数…</p>}>
+              <GroupQuery
+                session={session}
+                initialKeyword={query.trim().slice(0, 80)}
+                period={period || new Date().toLocaleDateString('sv-SE').slice(0, 7)}
+              />
+            </Suspense>
+          ) : (
             <>
-              <h3>授权单位的业务单据</h3>
-              {matches.map((row) => (
+              {onOpenDocument && (!query.trim() || (numberInput && !number)) && (
+                <p id="lookup-example">查单请输入完整业务单号，如 记-202610-0001</p>
+              )}
+              {filtered.map((command) => (
                 <button
-                  key={row.document_id}
                   className="agent-command-result"
+                  key={command.id}
                   onClick={() => {
                     onClose();
-                    onOpenDocument(documentJump(row));
+                    command.run();
                   }}
                 >
                   <span>
-                    <strong>
-                      {row.company_name}
-                      {row.company_name !== row.book_name && ' · ' + row.book_name}
-                    </strong>
+                    <strong>{command.label}</strong>
+                    <small>{command.description}</small>
+                  </span>
+                  <ArrowUpRight size={17} />
+                </button>
+              ))}
+              {loading && (
+                <p role="status">
+                  <LoaderCircle className="spinner" size={16} />
+                  {number ? '正在查找授权单位的业务单据…' : '正在查找授权企业…'}
+                </p>
+              )}
+              {error && (
+                <p className="inline-error" role="alert">
+                  {error}
+                </p>
+              )}
+              {number && onOpenDocument && matches.length > 0 && (
+                <>
+                  <h3>授权单位的业务单据</h3>
+                  {matches.map((row) => (
+                    <button
+                      key={row.document_id}
+                      className="agent-command-result"
+                      onClick={() => {
+                        onClose();
+                        onOpenDocument(documentJump(row));
+                      }}
+                    >
+                      <span>
+                        <strong>
+                          {row.company_name}
+                          {row.company_name !== row.book_name && ' · ' + row.book_name}
+                        </strong>
+                        <small>
+                          {row.period} · {row.document_no} · {row.type_label} · {row.status_label}
+                        </small>
+                      </span>
+                      <CornerDownLeft size={15} />
+                    </button>
+                  ))}
+                </>
+              )}
+              {number && offset > 0 && !loading && (
+                <button className="text-button" onClick={() => resetResults(offset - 20)}>
+                  上一页
+                </button>
+              )}
+              {number && more && (
+                <button className="text-button" onClick={() => resetResults(offset + 20)}>
+                  下一页
+                </button>
+              )}
+              {books.length > 0 && <h3>当前授权账套</h3>}
+              {books.map((book) => (
+                <button
+                  className="agent-command-result"
+                  key={book.id}
+                  onClick={() => {
+                    onClose();
+                    onOpenBook(book);
+                  }}
+                >
+                  <Building2 size={17} />
+                  <span>
+                    <strong>{book.company_name || book.name}</strong>
                     <small>
-                      {row.period} · {row.document_no} · {row.type_label} · {row.status_label}
+                      {book.name} · {book.period} ·{' '}
+                      {book.period_status === 'closed' ? '已关期' : '开放期间'}
                     </small>
                   </span>
                   <CornerDownLeft size={15} />
                 </button>
               ))}
+              {query.trim() &&
+                (!numberInput || number) &&
+                !loading &&
+                !error &&
+                !matches.length &&
+                !books.length &&
+                !filtered.length && (
+                  <p className="agent-command-empty">当前工作范围内没有匹配结果。请调整搜索。</p>
+                )}
             </>
           )}
-          {number && offset > 0 && !loading && (
-            <button className="text-button" onClick={() => resetResults(offset - 20)}>
-              上一页
-            </button>
-          )}
-          {number && more && (
-            <button className="text-button" onClick={() => resetResults(offset + 20)}>
-              下一页
-            </button>
-          )}
-          {books.length > 0 && <h3>当前授权账套</h3>}
-          {books.map((book) => (
-            <button
-              className="agent-command-result"
-              key={book.id}
-              onClick={() => {
-                onClose();
-                onOpenBook(book);
-              }}
-            >
-              <Building2 size={17} />
-              <span>
-                <strong>{book.company_name || book.name}</strong>
-                <small>
-                  {book.name} · {book.period} ·{' '}
-                  {book.period_status === 'closed' ? '已关期' : '开放期间'}
-                </small>
-              </span>
-              <CornerDownLeft size={15} />
-            </button>
-          ))}
-          {query.trim() &&
-            (!numberInput || number) &&
-            !loading &&
-            !error &&
-            !matches.length &&
-            !books.length &&
-            !filtered.length && (
-              <p className="agent-command-empty">当前工作范围内没有匹配结果。请调整搜索。</p>
-            )}
         </div>
         <footer>
           <span>
             <Command size={12} /> / Ctrl K 查找
           </span>
-          <span>↑ ↓ 选择 · Enter 打开 · Esc 返回</span>
+          <span>{opened ? 'Esc 关闭查找' : '↑ ↓ 选择 · Enter 打开 · Esc 返回'}</span>
         </footer>
       </div>
     </div>

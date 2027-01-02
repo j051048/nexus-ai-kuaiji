@@ -50,6 +50,7 @@ import { RoleQuickStart } from './RoleQuickStart';
 import { readRecovery, type ReadRecovery } from './workspace-recovery';
 import { taskKindLabel } from './task-language';
 import { presentationRole, roleHome } from './workspace-presentation';
+import { todayPlan } from './daily-finance';
 import { currentHomeTask } from './workspace-home-focus';
 import { continueTaskRow, nextTaskKeyAfter } from './task-queue-nav';
 import { useTaskQueueKeys } from './useTaskQueueKeys';
@@ -95,7 +96,7 @@ export function WorkspaceHome({
   profile: WorkspaceProfile | null;
   profileError: string;
   onRetryProfile: () => void;
-  onOpen: (task: WorkspaceTask) => void;
+  onOpen: (task: WorkspaceTask, restoreQueue?: () => void) => void;
   onNew: (template: BusinessTemplate) => void;
   onCompanyChange?: (companyId: string) => void;
   onAccounting: () => void;
@@ -147,6 +148,7 @@ export function WorkspaceHome({
   const [nextKey, setNextKey] = useState(initialProgress.current.nextTaskKey ?? '');
   const [continueDismissed, setContinueDismissed] = useState(false);
   const restoredScroll = useRef(false);
+  const reviewReturn = useRef<{ filter: string; y: number } | null>(null);
   const appliedCompany = useRef(initialCompanyId);
   const [views, setViews] = useState<SavedWorkspaceView[]>([]);
   const [viewNotice, setViewNotice] = useState('');
@@ -225,6 +227,14 @@ export function WorkspaceHome({
             sort,
             search,
           ]);
+          // Only the refreshed original queue has the right scroll range. On
+          // close the interim list may still show the review's company alone.
+          const pending = reviewReturn.current;
+          if (pending && pending.filter === dataFilter.current) {
+            scrollRestore.current = pending.y;
+            restoredScroll.current = false;
+            reviewReturn.current = null;
+          }
           setValue(next);
         }
       } catch (caught) {
@@ -338,6 +348,8 @@ export function WorkspaceHome({
   async function open(task: WorkspaceTask) {
     if (paused || openingLock.current) return;
     openingLock.current = true;
+    // Capture before the async access check or any change to the queue layout.
+    const returnY = window.scrollY;
     setOpening(task.key);
     setOpenError('');
     const started = session.scope_key;
@@ -373,7 +385,9 @@ export function WorkspaceHome({
           optionsOpen: listOptionsOpen,
           nextTaskKey: next,
         });
-        onOpen(current);
+        onOpen(current, () => {
+          reviewReturn.current = { filter: filterKey, y: returnY };
+        });
       }
     } catch (caught) {
       if (alive.current && scope.current === started && !controller.signal.aborted) {
@@ -531,7 +545,7 @@ export function WorkspaceHome({
       ? shownRows.filter((item) => classifyTaskLane(item, policy).lane === triageFilter)
       : shownRows;
   useTaskQueueKeys(filteredShownRows, !locked && !loading);
-  const first = currentHomeTask({
+  const authorizedFirst = currentHomeTask({
     tasks: visibleValue,
     bucket,
     offset,
@@ -541,6 +555,13 @@ export function WorkspaceHome({
     scopeMatches: !onCompanyChange || company === initialCompanyId,
     searchPending: query.trim() !== search,
   });
+  // Preserve the queue layout while the action button is disabled.
+  const plan = todayPlan(
+    filteredShownRows,
+    company,
+    !!authorizedFirst && !employee && !finance && !!profile,
+  );
+  const first = plan?.first;
   const financeNext = profile?.can_finance
     ? currentHomeTask(
         {
@@ -896,6 +917,18 @@ export function WorkspaceHome({
                     </h2>
                   )}
                 </div>
+                {plan && (
+                  <div className="workspace-daily-plan" aria-label="本页办理顺序">
+                    本页可办理 {plan.total} 项 · 逾期 {plan.overdue} 项
+                    {!continueRow && (
+                      <>
+                        {' '}
+                        · {plan.overdue ? '优先办理' : '下一项'}　{plan.first.company_name} ·{' '}
+                        {plan.first.action_label}
+                      </>
+                    )}
+                  </div>
+                )}
                 <div className="workspace-view-tools">
                   {!employee && visibleValue?.queue_lanes && (
                     <button

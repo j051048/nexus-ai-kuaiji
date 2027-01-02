@@ -13,7 +13,6 @@ from pathlib import Path
 import socket
 import sys
 from urllib.parse import urlsplit
-from uuid import uuid4
 
 
 def main():
@@ -88,10 +87,22 @@ def main():
 
     socket.socket.connect = local_socket
     socket.getaddrinfo = local_dns
-    artifact = root / "tmp_test/ak05-pg-runs" / uuid4().hex
-    artifact.mkdir(parents=True)
     if any(value.startswith("--basetemp") for value in pytest_args):
         parser.error("隔离运行器提供独立的临时目录")
+    if __package__:
+        from . import test_storage
+    else:
+        import test_storage
+
+    full = "--full-acceptance" in pytest_args
+    if full:
+        pytest_args.remove("--full-acceptance")
+    return test_storage.run(root, "ak05-pg-runs", full, lambda folder: _test(folder, pytest_args))
+
+
+def _test(artifact: Path, pytest_args: list[str]) -> int:
+    for key in ("TEMP", "TMP", "TMPDIR", "SQLITE_TMPDIR"):
+        os.environ[key] = str(artifact / "scratch")
     pytest_args += ["--basetemp", str(artifact / "pytest")]
     if not any(value.startswith("--junit") for value in pytest_args):
         pytest_args += ["--junitxml", str(artifact / "results.xml")]

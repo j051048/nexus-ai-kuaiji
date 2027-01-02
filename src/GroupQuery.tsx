@@ -32,10 +32,26 @@ type Item = {
   source_label?: string;
   contract_amount?: boolean;
 };
-type Results = { items: Item[]; has_more: boolean; books: number; companies: number };
+type Results = {
+  items: Item[];
+  has_more: boolean;
+  books: number;
+  companies: number;
+  scope: { id: string; name: string }[];
+  answer?: {
+    basis: string;
+    no_hits: string[];
+    period: string;
+    through: string;
+    count: number;
+    total_cents: number | null;
+    units: { company_id: string; name: string; count: number; total_cents: number | null }[];
+  } | null;
+};
 type Trace = {
   item: Item;
   detail: {
+    followup?: boolean;
     line?: number;
     sheet?: string;
     group?: number;
@@ -49,7 +65,7 @@ type Trace = {
     voucher_id?: string;
   };
 };
-type Props = { session: Session; period: string };
+type Props = { session: Session; period: string; initialKeyword?: string };
 
 export function toCents(raw: string) {
   const value = raw.trim();
@@ -78,9 +94,11 @@ function Proof({ trace, session }: { trace: Trace; session: Session }) {
       {item.contract_amount && (
         <div>
           查询金额为合同原额，
-          {detail.current_cents != null
-            ? '本期分摊 ' + boardAmount(detail.current_cents) + ' 元'
-            : '本期分摊待核定'}
+          {detail.followup
+            ? '结项跟踪不重复确认收入'
+            : detail.current_cents != null
+              ? '本期分摊 ' + boardAmount(detail.current_cents) + ' 元'
+              : '本期分摊待核定'}
           。
         </div>
       )}
@@ -103,15 +121,19 @@ function Proof({ trace, session }: { trace: Trace; session: Session }) {
   );
 }
 
-function Panel({ session, period }: Props) {
+function Panel({ session, period, initialKeyword }: Props) {
+  const [recent, showRecent] = useState(false);
   const [filter, setFilter] = useState({
     period,
     through: period,
-    q: '',
+    q: initialKeyword ?? '',
     kind: 'all',
     minimum: '',
     maximum: '',
   });
+  const [question, ask] = useState('');
+  const [scope, units] = useState<Results['scope']>([]);
+  const [company, choose] = useState('');
   const [page, setPage] = useState(0);
   const [result, setResult] = useState<Results>();
   const [trace, setTrace] = useState<Trace>();
@@ -125,9 +147,17 @@ function Panel({ session, period }: Props) {
     setMessage('');
     setTrace(undefined);
     setResult(undefined);
+    if (!company) units([]);
     setFilter(next);
+    showRecent(false);
   }
-  async function query(offset: number, inspect?: string) {
+  async function query(
+    offset: number,
+    inspect?: string,
+    natural = !!question.trim(),
+    mine = recent,
+  ) {
+    if (!inspect) showRecent(mine);
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
@@ -136,16 +166,28 @@ function Panel({ session, period }: Props) {
     setMessage('');
     if (!inspect) setResult(undefined);
     try {
-      const minimum = toCents(filter.minimum),
-        maximum = toCents(filter.maximum);
+      if (!mine && !natural && question.trim()) throw Error('中文问数请点击上方的“查一下”。');
+      if (natural && !question.trim()) throw Error('请输入要查的问题。');
+      const minimum = mine ? undefined : toCents(filter.minimum),
+        maximum = mine ? undefined : toCents(filter.maximum);
       const q = filter.q.trim();
-      if (!q && minimum == null && maximum == null) throw new Error('请输入关键词或金额范围。');
+      if (!mine && !natural && !q && minimum == null && maximum == null)
+        throw new Error('请输入关键词或金额范围。');
       if (minimum != null && maximum != null && minimum > maximum)
         throw new Error('最低金额不能超过最高金额。');
       const options = {
         method: 'POST',
         signal: controller.signal,
-        body: { ...filter, q, minimum, maximum, offset, inspect },
+        body: {
+          ...(mine
+            ? { period: filter.period, through: filter.through, recent: true }
+            : natural
+              ? { period: filter.period, through: filter.through, question: question.trim() }
+              : { ...filter, q, minimum, maximum }),
+          company_id: company || undefined,
+          offset,
+          inspect,
+        },
       };
       const response = await api<Results | Trace>('/fsc/group-query', session, options);
       if (controller.signal.aborted) return;
@@ -153,12 +195,15 @@ function Panel({ session, period }: Props) {
         if (response.item.identity !== inspect) throw new Error('记录已变化，请重新查询。');
         setTrace(response);
       } else {
+        units(response.scope || []);
         setResult(response);
         setPage(offset);
       }
     } catch (error) {
       if (controller.signal.aborted) return;
       setResult(undefined);
+      units([]);
+      choose('');
       setMessage(error instanceof Error ? error.message : '查询失败，请重试。');
     } finally {
       if (!controller.signal.aborted) setLoading(false);
@@ -166,14 +211,66 @@ function Panel({ session, period }: Props) {
   }
   const input = (key: keyof typeof filter) => ({
     value: filter[key],
-    onChange: (e: { target: { value: string } }) => reset({ ...filter, [key]: e.target.value }),
+    onChange: (e: { target: { value: string } }) => {
+      if (key === 'period' || key === 'through') {
+        choose('');
+        units([]);
+      } else ask('');
+      reset({ ...filter, [key]: e.target.value });
+    },
   });
   return (
     <section aria-label="跨单位查数" className="gq-panel">
       <form
+        className="gq-ask"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void query(0, undefined, true, false);
+        }}
+      >
+        <label>
+          中文问数
+          <input
+            autoComplete="off"
+            maxLength={120}
+            value={question}
+            placeholder="本月银行支出合计多少？"
+            onChange={(e) => {
+              ask(e.target.value);
+              reset({ ...filter, kind: 'all', minimum: '', maximum: '', q: '' });
+            }}
+          />
+        </label>
+        <button className="button primary" type="submit" disabled={loading || !question.trim()}>
+          查一下
+        </button>
+      </form>
+      <small>
+        按下方期间查询，“本月”指截止月。可问“本月各单位银行支出合计多少”“本月给甲公司付了多少钱”“本月项目P01有哪些原表”。只查有权查看的记录。
+      </small>
+      {scope.length > 0 && (
+        <label className="gq-unit">
+          查数单位
+          <select
+            value={company}
+            onChange={(e) => {
+              choose(e.target.value);
+              reset(filter);
+            }}
+          >
+            <option value="">全部授权单位</option>
+            {scope.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <form
         onSubmit={(event) => {
           event.preventDefault();
-          void query(0);
+          void query(0, undefined, false, false);
         }}
       >
         <label>
@@ -216,12 +313,58 @@ function Panel({ session, period }: Props) {
         <button className="button primary" disabled={loading} type="submit">
           查询
         </button>
+        <button
+          type="button"
+          className="button secondary"
+          disabled={loading}
+          onClick={() => {
+            ask('');
+            setFilter({ ...filter, kind: 'all', q: '', minimum: '', maximum: '' });
+            void query(0, undefined, false, true);
+          }}
+        >
+          最近办理
+        </button>
       </form>
       <p>
         仅查有制单或复核权限的账套，最长 12
         个月。金额按绝对值筛选，凭证按借方合计。各来源可能对应同一业务，请勿重复汇总。
       </p>
+      {recent && (
+        <p role="status">
+          仅列本人在所选期间登记的原表、单据、发票、记账凭证及最后经办的付款记录，按办理时间倒序排列。
+        </p>
+      )}
       {message && <p role="alert">{message}</p>}
+      {result?.answer && (
+        <section className="gq-result" aria-label="问数结果">
+          <strong>
+            {result.answer.period}
+            {result.answer.period !== result.answer.through
+              ? ' 至 ' + result.answer.through
+              : ''} · {result.answer.basis}
+          </strong>
+          <div>
+            共 {result.answer.count} 条
+            {result.answer.total_cents !== null
+              ? ' · 合计 ' + boardAmount(result.answer.total_cents) + ' 元'
+              : ''}
+          </div>
+          {result.answer.units.map((u) => (
+            <div key={u.company_id}>
+              {u.name} · {u.count} 条
+              {u.total_cents !== null ? ' · ' + boardAmount(u.total_cents) + ' 元' : ''}
+            </div>
+          ))}
+          {!!result.answer.no_hits.length && (
+            <details>
+              <summary>{result.answer.no_hits.length} 家未查到相关记录，不按零计</summary>
+              {result.answer.no_hits.join('、')}
+            </details>
+          )}
+          <small>仅统计已导入记录，未查到不代表金额为零。点击下方明细核对来源。</small>
+        </section>
+      )}
       <div role="status">
         {loading
           ? '正在核对授权和资料…'

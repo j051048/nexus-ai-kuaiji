@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from io import BytesIO
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import pytest
 
@@ -33,21 +33,24 @@ def xlsx(sheets, formulas=False):
     output = BytesIO()
     names = list(sheets)
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
-        archive.writestr(
+        def part(name, data):
+            # A new ZIP otherwise encodes the current local time in every entry.
+            archive.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
+        part(
             "xl/workbook.xml",
             '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
             'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
             + "".join(f'<sheet name="{name}" sheetId="{i}" r:id="rId{i}"/>' for i, name in enumerate(names, 1))
             + "</sheets></workbook>",
         )
-        archive.writestr(
+        part(
             "xl/_rels/workbook.xml.rels",
             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
             + "".join(f'<Relationship Id="rId{i}" Target="worksheets/sheet{i}.xml"/>' for i in range(1, len(names) + 1))
             + "</Relationships>",
         )
         for i, name in enumerate(names, 1):
-            archive.writestr(f"xl/worksheets/sheet{i}.xml", _sheet(sheets[name], formula=formulas and i == 1))
+            part(f"xl/worksheets/sheet{i}.xml", _sheet(sheets[name], formula=formulas and i == 1))
     return output.getvalue()
 
 
@@ -88,6 +91,19 @@ def test_multisheet_selects_named_sheet_and_keeps_amount_and_quantity_separate(b
     assert statuses["L3"] == "excluded"
     assert statuses["L4"] == "excluded"
     assert sum(1 for row in result["rows"] if row["status"] == "needs_review") == 1
+
+
+def test_same_sheet_fixture_has_same_bytes_across_zip_ticks(monkeypatch):
+    import zipfile
+    from types import SimpleNamespace
+
+    payload = []
+    for second in (10, 12):
+        stamp = (2026, 10, 2, 10, 10, second, 0, 0, 0)
+        monkeypatch.setattr(zipfile, "time", SimpleNamespace(localtime=lambda *_: stamp, time=lambda: 0))
+        payload.append(xlsx({"运输明细": ROWS}))
+    assert payload[0] == payload[1]
+    assert payload[0] != xlsx({"运输明细": ROWS[:-1]})
 
 
 def test_same_version_replays_and_changed_payload_conflicts(business):

@@ -6,6 +6,7 @@ from uuid import uuid4
 from ..accounting.domain import AccountingError
 from ..accounting.service import fingerprint
 from ..intelligence.provider import JOURNAL_PROMPT_VERSION, effective_settings
+from . import IMMEDIATE_AT
 from .visibility import book_edit_scope
 
 PROPOSAL_ACTIVE = {"waiting", "queued", "running", "retry_wait"}
@@ -136,7 +137,7 @@ class ProposalQueueService:
                 actor.user_id,
                 stamp,
                 state,
-                stamp,
+                stamp if attention else IMMEDIATE_AT,
                 self._deadline(stamp),
                 code,
                 detail,
@@ -300,7 +301,7 @@ class ProposalQueueService:
                         actor.user_id,
                         actor.user_id,
                         stamp,
-                        stamp,
+                        IMMEDIATE_AT,
                         stamp,
                     ),
                 )
@@ -359,6 +360,8 @@ class ProposalQueueService:
                 "result_rule_version",
             )
         }
+        if value["available_at"] == IMMEDIATE_AT:
+            value["available_at"] = value["created_at"]
         value["permissions"] = {
             "retry": job["status"] in PROPOSAL_RETRYABLE and job["attempt_count"] < 30,
             "cancel": job["status"] in PROPOSAL_ACTIVE | {"interrupted", "needs_attention"},
@@ -480,7 +483,7 @@ class ProposalQueueService:
                     self.policy_fingerprint(conn, event, job["book_id"]),
                     actor.user_id,
                     min(30, job["attempt_count"] + 3),
-                    stamp,
+                    IMMEDIATE_AT,
                     self._deadline(stamp),
                     stamp,
                     job_id,

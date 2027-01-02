@@ -10,14 +10,26 @@ import os
 from pathlib import Path
 import socket
 import sys
-from uuid import uuid4
 
 
 def main() -> int:
+    if __package__:
+        from . import test_storage
+    else:
+        import test_storage
+
     root = Path(__file__).resolve().parents[1]
-    artifacts = root / "tmp_test" / "offline-pytest" / uuid4().hex
+    args = sys.argv[1:]
+    if any(arg == "--basetemp" or arg.startswith("--basetemp=") for arg in args):
+        raise SystemExit("This runner supplies its own fresh --basetemp directory.")
+    full = "--full-acceptance" in args
+    if full:
+        args.remove("--full-acceptance")
+    return test_storage.run(root, "offline-pytest", full, lambda folder: _test(root, folder, args))
+
+
+def _test(root: Path, artifacts: Path, args: list[str]) -> int:
     scratch = artifacts / "scratch"
-    scratch.mkdir(parents=True)
     # SQLite may create statement/savepoint journals even for a tiny fixture.
     # Choose a writable process-private directory before importing sqlite/pytest.
     for key in ("TEMP", "TMP", "TMPDIR", "SQLITE_TMPDIR"):
@@ -37,7 +49,7 @@ def main() -> int:
         }:
             os.environ.pop(name, None)
     os.environ["ACCOUNTING_AUTH_MODE"] = "local"
-    os.environ["ACCOUNTING_DATABASE_PATH"] = str(artifacts / "unused-default.sqlite")
+    os.environ["ACCOUNTING_DATABASE_PATH"] = str(scratch / "unused-default.sqlite")
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     sys.path[:0] = [str(root / "nexus_backend"), str(root / "nexus_backend" / "tests"), str(root)]
 
@@ -69,10 +81,7 @@ def main() -> int:
     socket.socket.connect = local_connect
     socket.socket.connect_ex = local_connect_ex
     socket.getaddrinfo = local_dns
-    args = sys.argv[1:]
     # Let pytest own only a fresh task directory, never a user's existing path.
-    if any(arg == "--basetemp" or arg.startswith("--basetemp=") for arg in args):
-        raise SystemExit("This runner supplies its own fresh --basetemp directory.")
     args.extend(["--basetemp", str(artifacts / "pytest")])
     if not any(arg.startswith(("--junitxml", "--junit-xml")) for arg in args):
         args.extend(["--junitxml", str(artifacts / "results.xml")])

@@ -35,7 +35,29 @@ export interface SetupStep {
   action_target: SetupActionTarget;
 }
 
+const ReviewRelief = lazy(() =>
+  import('./ReviewRelief').then((m) => ({ default: m.ReviewRelief })),
+);
 export interface SetupBody {
+  rollout?: {
+    ready: boolean;
+    compared: boolean;
+    activated: boolean;
+    steps: {
+      id: string;
+      title: string;
+      complete: boolean;
+      missing?: string[];
+      unmapped?: number;
+    }[];
+    suggestions: {
+      code: string;
+      name: string;
+      target: string;
+      account_id: string;
+      version: number;
+    }[];
+  };
   company_id: string;
   book_id: string;
   period: string;
@@ -107,6 +129,93 @@ function AccountingBasis({ basis }: { basis: NonNullable<SetupBody['accounting_b
   );
 }
 
+function RolloutGuide({ body, onOpen }: { body: SetupBody; onOpen?: (step: SetupStep) => void }) {
+  const guide = body.rollout;
+  if (!guide) return null;
+  const { book_id: bookId, period, company_id: companyId } = body;
+  function href(view: typeof emptyWorkspaceRoute.view, desk: string) {
+    return workspaceRouteUrl(
+      { ...emptyWorkspaceRoute, view, bookId, companyId, period },
+      { companyId, period },
+      new URLSearchParams({ book: bookId, desk }).toString(),
+    );
+  }
+  const actions: Record<string, string> = {
+    policy: 'template',
+    mapping: 'accounts',
+    opening: 'opening',
+    team: 'staffing',
+    reserve: 'staffing',
+  };
+  return (
+    <details open={!guide.ready}>
+      <summary>
+        新单位接入 · {guide.steps.filter((s) => s.complete).length} / {guide.steps.length} 项有记录
+      </summary>
+      <ol>
+        {guide.steps.map((item) => {
+          const step = body.steps.find(
+            (s) =>
+              s.id === actions[item.id] &&
+              s.action_target.book_id === bookId &&
+              s.action_target.period === period &&
+              setupKinds[s.id] === s.action_target.kind,
+          );
+          return (
+            <li key={item.id}>
+              <strong>{item.title}</strong> · {item.complete ? '已核对' : '待核对'}
+              {!!item.missing?.length && <span> · 尚缺 {item.missing.join('、')}</span>}
+              {!!item.unmapped && (
+                <span>
+                  {' '}
+                  · 待核对 {item.unmapped} 个，建议 {guide.suggestions.length} 个
+                </span>
+              )}
+              {step && onOpen && (
+                <button type="button" className="text-button" onClick={() => onOpen(step)}>
+                  办理{item.title}
+                </button>
+              )}
+              {item.id === 'directory' && (
+                <>
+                  {' '}
+                  <a href={href('catalog', 'tree')}>会计科目</a> ·{' '}
+                  <a href={href('catalog', 'aux')}>辅助档案</a>
+                </>
+              )}
+              {item.id === 'sample' && (
+                <>
+                  {' '}
+                  <a href={href('workbench', 'import')}>导入样表试算</a>
+                </>
+              )}
+              {item.id === 'rules' && (
+                <>
+                  {' '}
+                  <a href={href('catalog', 'templates')}>核对模板</a> ·
+                  复制规则请在本页选择来源账套，复制后须另行审核。
+                </>
+              )}
+              {item.id === 'comparison' && (
+                <>
+                  {' '}
+                  <a href={href('documents', 'tplus')}>
+                    T+ 对账{guide.compared ? '（已签认）' : '（待签认）'}
+                  </a>{' '}
+                  ·{' '}
+                  <a href={href('catalog', 'word')}>
+                    账套启用{guide.activated ? '（已核准）' : '（待核准）'}
+                  </a>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <p>按本账套本期记录核对。样表通过不代表双轨完成，启用、授权与签认仍由相应岗位办理。</p>
+    </details>
+  );
+}
 export function SetupStepList({
   body,
   onOpen,
@@ -123,6 +232,7 @@ export function SetupStepList({
           ? `开账准备 ${done}/${body.steps.length} 项已完成，请按核定的主账与结转方式办理。`
           : `开账准备 ${done}/${body.steps.length} 项已完成；未完成项按岗位列在下方。`}
       </p>
+      <RolloutGuide body={body} onOpen={onOpen} />
       <ol className="setup-wizard-steps">
         {body.steps.map((step, index) => (
           <li id={`setup-${step.id}`} key={step.id} data-state={step.complete ? 'done' : 'todo'}>
@@ -232,6 +342,7 @@ function SetupContent({ session, companyId, bookId, period }: Props) {
               bookId={bookId}
               period={period}
               step={selected.id}
+              suggestions={query.data?.rollout?.suggestions}
               onBusyChange={setBusy}
             />
           )}
@@ -251,13 +362,16 @@ function SetupContent({ session, companyId, bookId, period }: Props) {
               <p role="alert">{bookQuery.error}</p>
             ) : (
               bookQuery.data && (
-                <AdminMembers
-                  session={session}
-                  kind="book"
-                  books={[bookQuery.data]}
-                  onBusy={setBusy}
-                  onChanged={async () => query.reload()}
-                />
+                <>
+                  <ReviewRelief session={session} bookId={bookId} />
+                  <AdminMembers
+                    session={session}
+                    kind="book"
+                    books={[bookQuery.data]}
+                    onBusy={setBusy}
+                    onChanged={async () => query.reload()}
+                  />
+                </>
               )
             ))}
           {selected.id === 'first' && (

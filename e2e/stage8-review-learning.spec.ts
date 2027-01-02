@@ -211,6 +211,11 @@ test('真实审核样例与规则 UI：原最终分录、真实反例评估、�
   await openBookSettings(page);
   await page.getByRole('button', { name: '审核样例与规则', exact: true }).click();
   await expect(page.getByRole('heading', { name: '审核样例与规则', exact: true })).toBeVisible();
+  const experience = page.getByRole('region', { name: '企业处理经验' });
+  await experience.getByRole('button', { name: '查看历史经验' }).click();
+  await expect(experience).toContainText(positiveParty);
+  await expect(experience).toContainText('6602.99');
+  await expect(experience).toContainText('仅作参考');
   const sample = page.locator('.learning-sample').filter({ hasText: positiveParty });
   await sample.getByRole('button', { name: '查看原处理与修正', exact: true }).click();
   const details = page.getByRole('dialog', { name: '已审核处理依据', exact: true });

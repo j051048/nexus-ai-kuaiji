@@ -2751,3 +2751,11 @@
 .personal-task-options span {
   color: var(--text-secondary);
 }
+
+.workspace-inbox-heading .workspace-daily-plan {
+  min-width: 0;
+  color: #394c61;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}

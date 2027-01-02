@@ -130,6 +130,8 @@ def build_receipt(commit=COMMIT_A, source=SOURCE, **changes):
         "schema": "release-build-v1",
         "commit": commit,
         "source_sha256": source,
+        "migration_sha256": MIGRATION,
+        "version": gate._project_version(),
         "artifact_type": "git-commit",
         "artifact_name": "git-commit:" + commit,
         "artifact_sha256": source,
@@ -480,6 +482,43 @@ def test_build_receipt_is_required_and_immutable():
         assert_blocked(evaluate(build=receipt), "build")
 
 
+def test_build_receipt_binds_version_migrations_and_source_artifact():
+    receipt = gate.derive_build(local())
+    for extra in ({"version": "0.0.0-wrong"}, {"migration_sha256": "f" * 64},
+                  {"artifact_sha256": "a" * 64}, {"artifact_name": "git-commit:" + COMMIT_B}):
+        assert_blocked(evaluate(build={**receipt, **extra}), "build")
+    assert receipt["migration_sha256"] == MIGRATION
+    assert receipt["version"] == gate._project_version()
+
+
+def test_shipped_web_archive_must_contain_the_same_identity(tmp_path):
+    import hashlib
+    import io
+    import tarfile
+
+    archive = tmp_path / "dist.tar.gz"
+    version = gate._project_version()
+    expected = dict(schema="web-build-identity-v1", commit=COMMIT_A, version=version,
+                    source_sha256=SOURCE, migration_sha256=MIGRATION)
+    for change in ({}, {"commit": COMMIT_B}, {"migration_sha256": "3" * 64},
+                   {"source_sha256": "4" * 64}, {"version": "1.2.3-wrong"}):
+        content = json.dumps({**expected, **change}).encode()
+        with tarfile.open(archive, "w:gz") as tar:
+            entry = tarfile.TarInfo("./build.json")
+            entry.size = len(content)
+            tar.addfile(entry, io.BytesIO(content))
+        receipt = build_receipt(artifact_type="web-dist", artifact_name=archive.name,
+                                artifact_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
+                                migration_sha256=MIGRATION, version=version)
+        if not change:
+            gate.verify_web_archive(archive, receipt, local(), version)
+            with pytest.raises(gate.GateError):
+                gate.verify_web_archive(archive, {**receipt, "artifact_sha256": SOURCE}, local(), version)
+        else:
+            with pytest.raises(gate.GateError):
+                gate.verify_web_archive(archive, receipt, local(), version)
+
+
 def test_duplicate_json_keys_are_rejected(tmp_path):
     path = tmp_path / "technical.json"
     path.write_text('{"schema":"x","schema":"y"}', encoding="utf-8")
@@ -747,6 +786,7 @@ def test_verify_cli_imports_the_raw_report_rehash_without_the_repo_on_sys_path(t
         json.dumps(
             {
                 "candidate": {"head": head},
+                "version": gate._project_version(),
                 "run": {"id": 1},
                 "jobs": [],
                 "p01_run": {

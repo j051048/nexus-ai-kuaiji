@@ -407,9 +407,9 @@ export function ReviewWorkbench({
     onChanged?.();
   }
   const frozen = !!busy || !!preview || inlineBusy || restoring;
-  function openInline(target: InlineReviewTarget) {
+  function openInline(target: InlineReviewTarget, group?: ReviewList['items']) {
     const query = reviewQuery(company, bookFilter, period, offset, template, risk);
-    inlineQueue.current = (preview?.items ?? list?.items ?? []).map((item) => ({
+    inlineQueue.current = (group ?? preview?.items ?? list?.items ?? []).map((item) => ({
       book_id: item.book_id,
       draft_id: item.draft_id,
       expected_version: item.expected_version,
@@ -567,6 +567,8 @@ export function ReviewWorkbench({
             </label>
           </div>
           <PendingBatchPanel
+            key={scope}
+            session={session}
             batch={batch}
             risk={risk}
             loaded={!!list && !loading}

@@ -24,6 +24,9 @@ def compare(db, actor, book, worker_db, monkeypatch):
             if width == 1
             else parallel.TrialWorker(rt_worker, parallelism=lambda: width)
         )
+        if width == 2:
+            # Exercise the dispatch query as accounting_worker even on an empty queue.
+            assert w.spare_reader().claim() is None
         body = Start(book_id=book, period="2026-10", idempotency_key=key)
         rid = rt.start(actor, body)["id"]
         count = 0
@@ -54,6 +57,19 @@ def compare(db, actor, book, worker_db, monkeypatch):
 def test_equal_parallel_and_serial(business, monkeypatch):
     c = business
     compare(c.db, c.manager, c.book["id"], c.db, monkeypatch)
+
+
+def test_first_rule_read_shares_one_authorized_snapshot(business, monkeypatch):
+    from unittest.mock import patch
+
+    c = business
+    rt = Runtime(c.db, enabled=lambda: {c.book["id"]})
+    rid = rt.start(c.manager, Start(book_id=c.book["id"], period="2026-10", idempotency_key="read-once"))["id"]
+    worker = parallel.TrialWorker(rt, parallelism=lambda: 2)
+    with patch.object(c.db, "transaction", wraps=c.db.transaction) as tx:
+        assert worker.run_once() == rid
+    assert [call.kwargs.get("write", False) for call in tx.call_args_list] == [False, True]
+    assert rt.get(c.manager, rid)["reads"] == 1
 
 
 def test_busy_pair_uses_one_serial_step(business, monkeypatch):
@@ -206,3 +222,13 @@ def test_timeout_discards_both(business, monkeypatch):
         row = conn.execute("SELECT * FROM kernel_runs WHERE id=?", (rid,)).fetchone()
         assert row["state"] in {"failed", "partial"} and row["reads"] == 2
         assert len(observations(conn, rid)) == 2
+
+
+def test_helper_never_claims_the_pending_pair_or_a_disabled_trial(business,monkeypatch):
+    actor,rid,w,_=setup(business,monkeypatch)
+    assert w.spare_reader().run_once() is None
+    assert w.run_once()==rid
+    assert w.spare_reader().run_once()==rid
+    assert w.rt.get(actor,rid)["state"]=="completed"
+    w.parallelism=lambda:1
+    assert w.spare_reader() is None

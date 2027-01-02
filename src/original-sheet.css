@@ -287,3 +287,26 @@ summary .os-row {
     padding: 2px;
   }
 }
+
+.fsc-subledger {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.fsc-subledger summary {
+  cursor: pointer;
+  padding: 10px 0;
+  border-top: 1px solid #dae3ef;
+}
+.fsc-subledger summary span {
+  display: inline-block;
+  margin-inline-start: 12px;
+}
+.fsc-subledger input[type='search'] {
+  max-width: 100%;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.fsc-subledger .ip-heading {
+  flex-wrap: wrap;
+}

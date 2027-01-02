@@ -49,12 +49,17 @@ export function checkMigrationDocs(root, guides = []) {
     const staleState = new RegExp(
       '\\b(?:' + states.filter((s) => s !== review.status).join('|') + ')\\b',
     );
+    const rounds = new Set();
     for (const path of new Set([...indexes, ...guides])) {
       const lines = readFileSync(join(root, path), 'utf8').split(/\r?\n/);
       if (indexes.includes(path)) {
         const header = lines.slice(0, 12);
         const firstSection = header.findIndex((line) => /^##\s/.test(line));
         const summary = firstSection < 0 ? header : header.slice(0, firstSection);
+        const title = summary.find((line) => line.startsWith('> 文档状态：现行'));
+        rounds.add(title);
+        if (title && review.status !== 'verified' && !title.endsWith('· 未放行发布'))
+          errors.push(`${path} 迁移未审批，顶部须注明未放行发布`);
         for (const line of expected) {
           if (!summary.includes(line)) errors.push(`${path} 顶部应写入 ${line}`);
         }
@@ -77,6 +82,7 @@ export function checkMigrationDocs(root, guides = []) {
         }
       });
     }
+    if (rounds.size > 1) errors.push('当前状态与验收索引的轮次、日期或放行结论不同');
   } catch (error) {
     errors.push(`无法核对迁移清单及 ${reviewFile}，${error.message}`);
   }

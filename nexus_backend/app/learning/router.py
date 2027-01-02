@@ -1,6 +1,12 @@
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import StrictStr, Field
+from ..accounting.models import InputModel
 
 from .models import RuleCreate, RuleEvaluate, RulePublish, RuleRetire, RuleUpdate
+
+
+class PracticeRequest(InputModel):
+    party: StrictStr = Field(default="", max_length=200)
 
 
 def build_learning_router(actor_dependency):
@@ -18,6 +24,17 @@ def build_learning_router(actor_dependency):
         service=Depends(learning),
     ):
         return service.overview(current, book_id, limit, offset)
+
+    @router.post("/practice")
+    def practice(
+        book_id: str,
+        payload: PracticeRequest,
+        response: Response,
+        current=Depends(actor_dependency),
+        service=Depends(learning),
+    ):
+        response.headers["Cache-Control"] = "private, no-store"
+        return service.practice(current, book_id, payload.party)
 
     @router.get("/samples/{sample_id}")
     def sample(

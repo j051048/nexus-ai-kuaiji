@@ -54,6 +54,10 @@ def exercise(db, owner, bid, second, tmp_path):
     assert {r["book_id"] for r in result["items"]} == set(books)
     assert len({r["identity"] for r in result["items"]}) == 2
     own = search.run(operator, args)
+    plain = Search(period="2026-10", question="本月给共同供应商付了多少钱")
+    restricted = search.run(operator, plain)
+    assert restricted["answer"]["total_cents"] == 1201 and len(restricted["scope"]) == 1
+    assert search.run(owner, plain)["answer"]["total_cents"] == 2402
     assert [r["book_id"] for r in own["items"]] == [bid]
     assert "第1单位费用" not in json.dumps(own, ensure_ascii=False)
     assert (
@@ -71,6 +75,11 @@ def exercise(db, owner, bid, second, tmp_path):
     with pytest.raises(AccountingError):
         search.run(owner, trace)
     directory.revoke_book_member(owner, bid, operator.user_id)
+    assert search.run(operator, plain)["answer"]["total_cents"] is None
+    with pytest.raises(AccountingError):
+        search.run(
+            operator, plain.model_copy(update={"inspect": restricted["items"][0]["identity"]})
+        )
     with pytest.raises(AccountingError):
         search.run(operator, trace)
 
@@ -156,6 +165,17 @@ def exercise_industry(db, owner, bid, tmp_path):
         assert item["contract_amount"] == (expected is not None)
         assert detail.get("current_cents") == expected
     assert len(query.run(roles["E"], Search(period="2026-10", q="C1", kind="sheet"))["items"]) == 1
+    recent=Search(period="2026-10",recent=True)
+    own=query.run(roles["D"],recent)
+    assert {r["book_id"] for r in own["items"]}=={bid}
+    assert len(own["items"])>=4 and all(r["handled_at"] for r in own["items"])
+    first=own["items"][0]
+    assert query.run(roles["D"],recent.model_copy(update={"inspect":first["identity"]}))["item"]==first
+    assert query.run(roles["E"],recent)["items"]==[]
+    assert query.run(roles["A"],recent)["items"]==[]
+    with pytest.raises(ValidationError):
+        Search(period="2026-10",recent=True,question="本月银行支出合计多少")
+
 
 
 def test_invoice_evidence_requires_real_accrual(invoices):

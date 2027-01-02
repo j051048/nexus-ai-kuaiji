@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { api, errorMessage } from './api';
+import type { Session } from './types';
 import { formatCents } from './money';
 import { previewGroups, type pendingBatch } from './review-batch';
 import type { ReviewPending, ReviewSnapshot } from './review-types';
@@ -14,7 +17,100 @@ function amount(value: bigint | null) {
   return value === null ? '待核对' : formatCents(value, { currency: true });
 }
 
+function ExceptionGroup({
+  group,
+  session,
+  disabled,
+  onOpen,
+}: {
+  group: ReturnType<typeof pendingBatch>['exceptions'][number];
+  session: Session;
+  disabled: boolean;
+  onOpen: (row: ReviewPending, group?: ReviewPending[]) => void;
+}) {
+  const [dispatching, setDispatching] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [asking, ask] = useState(false);
+  const first = group.rows[0];
+  async function dispatch() {
+    if (dispatching || disabled) return;
+    ask(false);
+    setDispatching(true);
+    let sent = 0,
+      open = 0;
+    try {
+      for (const row of group.rows) {
+        const result = await api<{ assignee_id: string | null; status: string }>(
+          '/exception-pool/review-followup?reason=' + group.code,
+          session,
+          {
+            method: 'POST',
+            body: {
+              book_id: row.book_id,
+              draft_id: row.draft_id,
+              expected_version: row.expected_version,
+            },
+          },
+        );
+        sent++;
+        if (!result.assignee_id && result.status === 'open') open++;
+      }
+      setNotice(
+        '已核对异常记录 ' + sent + ' 项，待分派 ' + open + ' 项。可在异常池查看，不改变凭证状态。',
+      );
+    } catch (error) {
+      setNotice('已确认 ' + sent + ' 项。' + errorMessage(error) + ' 请核实异常池后再继续。');
+    } finally {
+      setDispatching(false);
+    }
+  }
+  return (
+    <div className="review-sheet-batch">
+      <strong>
+        {group.label} · {group.rows.length} 张
+      </strong>
+      <span>
+        {first.company_name} · {first.book_name} · {first.period} · {group.owner}
+      </span>
+      <span>{first.risk_reasons.join('、')}</span>
+      <button
+        type="button"
+        className="text-button"
+        disabled={disabled || dispatching}
+        onClick={() => onOpen(first, group.rows)}
+      >
+        按组核对
+      </button>
+      {!['other', 'conflict'].includes(group.code) && (
+        <button
+          type="button"
+          className="text-button"
+          disabled={disabled || dispatching}
+          onClick={() => ask(!asking)}
+        >
+          {asking ? '取消分派' : dispatching ? '正在分派…' : '交异常池分派'}
+        </button>
+      )}
+      {asking && (
+        <div>
+          同一账套逐笔复查。唯一在岗人员接收，其余待分派。
+          <button
+            type="button"
+            className="rw-btn"
+            disabled={disabled || dispatching}
+            onClick={() => void dispatch()}
+          >
+            确认转交 {group.rows.length} 张
+          </button>
+        </div>
+      )}
+      {notice && <small role="status">{notice}</small>}
+    </div>
+  );
+}
+
 export function PendingBatchPanel({
+  session,
   batch,
   risk,
   loaded,
@@ -23,13 +119,14 @@ export function PendingBatchPanel({
   onSelect,
   onOpen,
 }: {
+  session?: Session;
   batch: ReturnType<typeof pendingBatch>;
   risk: string;
   loaded: boolean;
   disabled: boolean;
   onFilter: (risk: string) => void;
   onSelect: (ids: string[]) => void;
-  onOpen: (row: ReviewPending) => void;
+  onOpen: (row: ReviewPending, group?: ReviewPending[]) => void;
 }) {
   return (
     <div className="review-risk-summary" aria-label="本页风险摘要">
@@ -59,6 +156,20 @@ export function PendingBatchPanel({
         勾选本页低风险凭证
         {loaded && `（${batch.quickIds.length} 张，限 5,000 元以内，仍需预览）`}
       </button>
+      {loaded &&
+        session &&
+        batch.exceptions.map((group) => (
+          <ExceptionGroup
+            key={JSON.stringify([
+              group.key,
+              group.rows.map((x) => [x.draft_id, x.expected_version]),
+            ])}
+            group={group}
+            session={session}
+            onOpen={onOpen}
+            disabled={disabled}
+          />
+        ))}
       {loaded &&
         batch.groups.map(
           (group) =>

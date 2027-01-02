@@ -60,6 +60,7 @@ class UnifiedWorker:
         self.batch_worker = batch_worker
         self.migration_worker = migration_worker
         self.kernel_worker = kernel_worker
+        self._spare_reader = None
         self.idle_seconds = idle_seconds
         self._stop = threading.Event()
         self._thread = None
@@ -68,6 +69,7 @@ class UnifiedWorker:
         self._monitor_threads = []
         self._wake = threading.Event()
         self._next_poll = {}
+        self._empty_polls = {}
         self._stop_failed = False
         self._executor = None
         self._inflight = {}
@@ -115,12 +117,19 @@ class UnifiedWorker:
                 logger.warning("统一后台的%s任务异常，已按持久租约恢复", role)
             # An empty claim is not completed business. Back off that lane
             # independently so another busy lane cannot make it spin.
-            self._next_poll[role] = time.monotonic() + (0 if result else self.idle_seconds)
+            streak = 0 if result else min(4, self._empty_polls.get(role, 0) + 1)
+            self._empty_polls[role] = streak
+            pause = (
+                min(max(0.4, self.idle_seconds), self.idle_seconds * (2 ** (streak - 1)))
+                if streak
+                else 0
+            )
+            self._next_poll[role] = time.monotonic() + pause
         return worked
 
     def _submit(self, role, worker):
         with self._inflight_lock:
-            if self._stop.is_set() or role in self._inflight:
+            if self._stop.is_set() or role in self._inflight or len(self._inflight) >= 2:
                 return False
             future = self._executor.submit(worker.run_once)
             self._inflight[role] = future
@@ -130,8 +139,8 @@ class UnifiedWorker:
     def run_tick(self):
         """Submit at most one task per role without waiting for slow work.
 
-        Two local slots: one assistant, one shared background. The database
-        claim remains the authority; only a free local slot triggers a claim.
+        Two local slots. An admitted rules-only investigation can borrow the
+        idle assistant slot. Never queue a third task or overlap two writers.
         """
         if self._stop.is_set() or self._executor is None:
             return False
@@ -140,16 +149,36 @@ class UnifiedWorker:
         now = time.monotonic()
         if self.assistant_worker is not None and now >= self._next_poll.get("assistant", 0):
             submitted |= self._submit("assistant", self.assistant_worker)
+        paired = getattr(self.kernel_worker, "pair_enabled", lambda: False)()
         with self._inflight_lock:
-            busy_background = any(role != "assistant" for role in self._inflight)
-        if not busy_background and self._background_sequence:
+            busy = set(self._inflight)
+        if not paired and busy - {"assistant"}:
+            return submitted
+        other = busy - {"assistant", "kernel", "kernel_spare"}
+        if len(busy) < 2 and self._background_sequence:
             for _ in self._background_sequence:
                 index = self._background_cursor % len(self._background_sequence)
                 role, worker = self._background_sequence[index]
                 self._background_cursor = (index + 1) % len(self._background_sequence)
-                if now >= self._next_poll.get(role, 0):
-                    submitted |= self._submit(role, worker)
-                    break
+                if role in busy or now < self._next_poll.get(role, 0):
+                    continue
+                if other and (not paired or role != "kernel"):
+                    continue
+                if "kernel" in busy and not paired:
+                    continue
+                if self._submit(role, worker):
+                    submitted = True
+                    busy.add(role)
+                    other = busy - {"assistant", "kernel", "kernel_spare"}
+                    if not paired or len(busy) == 2:
+                        break
+        # Give ordinary work first refusal. The idle slot takes only a
+        # different investigation, never another branch of the same run.
+        if paired and busy == {"kernel"} and now >= self._next_poll.get("kernel_spare", 0):
+            if self._spare_reader is None:
+                self._spare_reader = getattr(self.kernel_worker, "spare_reader", lambda: None)()
+            if self._spare_reader is not None:
+                submitted |= self._submit("kernel_spare", self._spare_reader)
         return submitted
 
     def run_until_idle(self, timeout=120.0):
@@ -349,7 +378,9 @@ class UnifiedWorker:
             due = [
                 max(0, value - now)
                 for role, value in self._next_poll.items()
-                if role not in busy and (role == "assistant" or not background_busy)
+                if len(busy) < 2
+                and role not in busy
+                and (role == "assistant" or not background_busy)
             ]
             self._wake.wait(min([self.idle_seconds] + due))
 
@@ -366,6 +397,7 @@ class UnifiedWorker:
                 prepare()
         self._stop.clear()
         self._next_poll.clear()
+        self._empty_polls.clear()
         self._monitor_threads = []
         self._stop_failed = False
         if self._executor is None or self._executor_closed:

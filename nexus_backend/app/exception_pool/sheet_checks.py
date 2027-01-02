@@ -36,7 +36,7 @@ def _observation(kind, rows, meta, has_file, day, period):
     flagged = []
     if not has_file:
         reasons.append("未留存原件")
-    if kind not in {"taxi_ledger", "utilities"} and meta.get("voucher_blocker"):
+    if kind not in {"taxi_ledger", "utilities", "media_followup"} and meta.get("voucher_blocker"):
         # The blocker is produced by the checked parser, never by an uploaded text column.
         reasons.append(meta["voucher_blocker"])
     for row in rows:
@@ -58,11 +58,15 @@ def _observation(kind, rows, meta, has_file, day, period):
                     days = (day - date.fromisoformat(detail["due_date"])).days
                     if days > 0:
                         issues.append(f"逾期 {days} 天")
+                        for threshold in (90, 60, 30):
+                            if days >= threshold:
+                                issues.append(f"已达{threshold}天账龄")
+                                break
         elif kind == "utilities" and values.get("unremitted"):
             issues.append("解缴超过实收净额" if values["unremitted"] < 0 else "仍有待解缴款项")
         elif kind == "media_schedule" and values.get("profit", 0) < 0:
             issues.append("本期毛利为负")
-        elif kind == "property_prepaid" and values.get("refund"):
+        elif kind == "property_prepaid" and values.get("refund") and not detail.get("change"):
             issues.append("存在退款，须按合同重新核定剩余履约额")
         if issues:
             flagged.append(raw["source_line"])

@@ -47,6 +47,7 @@ class KernelWorker:
         self.db = runtime.db
         self.clock = runtime.clock
         self.last_company = ""
+        self._admission = None
         self.current = None
         self._signal = None
         self._next_signal = 0
@@ -59,6 +60,21 @@ class KernelWorker:
         availability.publish(conn, keys, at)
         self._signal = signature
         self._next_signal = at + availability.PULSE_MS
+
+    def pair_enabled(self):
+        # The service entry point remains serial. Only the isolated experiment
+        # supplies a bounded pair reader.
+        return False
+
+    def spare_reader(self):
+        if not self.pair_enabled() or self.rt.planner is not None:
+            return None
+        reader = KernelWorker(self.rt)
+        reader._admission = self.pair_enabled
+        return reader
+
+    def _needs_branches(self, row, items, tool):
+        return False
 
     def _read_batch(self, actor, job, row, items, tool, start):
         """Production executes one authorized read per claim."""
@@ -83,16 +99,27 @@ class KernelWorker:
             conn.execute("SELECT accounting.kernel_lock_run(?)", (run_id,))
 
     def claim(self):
+        if self._admission and (not self._admission() or self.rt.planner is not None):
+            return None
         books = sorted(self.rt.enabled())
         goals = sorted(self.rt.goals())
         if not books or not goals:
             return None
         at = self.clock()
-        with dispatch(self.db) as conn:
+        with ExitStack() as claim:
+            conn = claim.enter_context(dispatch(self.db))
             epoch = permitted_epoch(self.db, conn)
             if epoch is None:
                 return None
-            self.pulse(conn, books, goals, at)
+            # The spare slot never claims a paired read, recovery or planner
+            # step. Its independent lease still goes through the ordinary CAS.
+            restriction = ""
+            if self._admission:
+                restriction = " AND (state='verifying' OR (state='queued' AND version<=2)) "
+                if not self.db.is_postgres:
+                    restriction += " AND mode='rules' AND (state='verifying' OR reads<2) "
+            else:
+                self.pulse(conn, books, goals, at)
             row = conn.execute(
                 "SELECT id,actor_id,firm_id,company_id,book_id,generation,version,state,updated_ms,heartbeat,lease_until "
                 "FROM kernel_runs WHERE book_id IN (" + ",".join("?" for _ in books) + ") "
@@ -100,12 +127,33 @@ class KernelWorker:
                 + ",".join("?" for _ in goals)
                 + ") AND ((state IN ('queued','running','verifying') AND lease_until<=?) "
                 "OR (state='waiting_input' AND updated_ms<=?)) "
-                "ORDER BY CASE WHEN company_id>? THEN 0 ELSE 1 END,company_id,updated_ms,id LIMIT 1",
+                + restriction
+                + (
+                    "ORDER BY CASE WHEN company_id<? THEN 0 ELSE 1 END,company_id DESC,updated_ms,id DESC LIMIT 1"
+                    if self._admission
+                    else "ORDER BY CASE WHEN company_id>? THEN 0 ELSE 1 END,company_id,updated_ms,id LIMIT 1"
+                ),
                 (*books, *goals, at, at - EXPIRE_MS, self.last_company),
             ).fetchone()
             if not row:
                 return None
             self.last_company = row["company_id"]
+            if self._admission and self.db.is_postgres:
+                # Dispatch can see lease metadata only. Check the private mode
+                # in the actor's transaction, releasing each connection first.
+                claim.close()
+                actor = Actor(row["actor_id"], row["firm_id"])
+                with self.db.transaction(actor=actor) as source:
+                    eligible = source.execute(
+                        "SELECT 1 FROM kernel_runs WHERE id=? AND actor_id=? AND firm_id=? "
+                        "AND version=? AND mode='rules' AND (state='verifying' OR reads<2)",
+                        (row["id"], actor.user_id, actor.firm_id, row["version"]),
+                    ).fetchone()
+                if not eligible or not self._admission() or self.rt.planner is not None:
+                    return None
+                conn = claim.enter_context(dispatch(self.db))
+                if permitted_epoch(self.db, conn) != epoch:
+                    return None
             # Take the company lock before the row lock, just like API writes.
             # A competing claim or heartbeat must not be overwritten after waiting.
             self._lock_run(conn, row["id"])
@@ -196,7 +244,7 @@ class KernelWorker:
                 options = choices(items) if mode and not selection else []
                 # Local deterministic reads can share the authorized snapshot. Release
                 # before a planner, concurrent readers, dispatch or any write.
-                local = not mode and type(self)._read_batch is KernelWorker._read_batch
+                local = not mode and not self._needs_branches(row, items, tool)
                 if not local:
                     snapshot.close()
                 if any(c["state"] in {"reserved", "sent", "uncertain"} for c in prior):

@@ -6,6 +6,7 @@ import {
   ShieldCheck,
   TriangleAlert,
 } from 'lucide-react';
+import { actionPlan } from './daily-finance';
 import { useSearchParams } from 'react-router-dom';
 import { EmptyState, Spinner } from './AppPrimitives';
 import type { AgentRoute } from './agent-workspace-types';
@@ -209,7 +210,7 @@ interface WorkspaceRouteApp {
   reviewNotice?: BookNotice;
   setInlineTarget: (value: { bookId: string; draftId: string } | null) => void;
   navigate: (view: AgentNavigationView, fromAssistant?: boolean) => void;
-  openWorkspaceTask: (task: WorkspaceTask) => void;
+  openWorkspaceTask: (task: WorkspaceTask, restoreQueue?: () => void) => void;
   openNewIntake: (template: BusinessTemplate) => void;
   openAgentRun: (route: AgentRoute) => void;
   openMonthlyTarget: (target: MonthlyDestination) => void;
@@ -738,7 +739,25 @@ export function WorkspaceRouteContent({
             setWorkPeriod(p);
             setWorkBook('');
           }}
-          onOpenBook={(targetBookId) => {
+          onOpenBook={(targetBookId, row) => {
+            if (navigationLocked || monthlyDirty || !canSeeAccounting) return;
+            if (row) {
+              if (row.book_id !== targetBookId) return;
+              const target = {
+                bookId: targetBookId,
+                companyId: row.company_id,
+                period: row.period,
+              };
+              const next = row.steps.close.status !== 'done' && actionPlan(row).key;
+              if (
+                next === 'materials' ||
+                (next === 'review' && row.steps.review.status !== 'missing')
+              )
+                return openServiceStage({ ...target, view: next });
+              if (next === 'report') return openServiceStage({ ...target, view: 'delivery' });
+              if (next === 'close') return openMonthlyTarget({ ...target, view: 'closing' });
+              if (next === 'sources') return openMonthlyTarget({ ...target, view: 'documents' });
+            }
             navigate('accounting');
             setBookId(targetBookId);
             focusBookRef.current = targetBookId;

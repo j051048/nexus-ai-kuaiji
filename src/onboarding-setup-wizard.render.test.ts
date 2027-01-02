@@ -76,3 +76,29 @@ describe('opening setup wizard list', () => {
     expect(html).not.toContain('待办理');
   });
 });
+
+it('基础清单已好也必须显示本账套新增试算和单独签认状态', () => {
+  const base = body([step({ complete: true })]);
+  const html = renderToStaticMarkup(
+    createElement(SetupStepList, {
+      body: {
+        ...base,
+        rollout: {
+          ready: false,
+          compared: false,
+          activated: false,
+          suggestions: [],
+          steps: [
+            { id: 'sample', title: '上传样表并独立核对', complete: false },
+            { id: 'team', title: '五岗配置', missing: ['出纳'], complete: false },
+          ],
+        },
+      },
+    }),
+  );
+  expect(html).toContain('新单位接入');
+  expect(html).toContain('出纳');
+  expect(html).toContain('desk=import');
+  expect(html).toContain('book-a');
+  expect(html).not.toContain('试点已放行');
+});

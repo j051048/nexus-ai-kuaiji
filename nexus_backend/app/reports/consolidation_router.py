@@ -61,6 +61,21 @@ class AllocationPreview(InputModel):
     items: list[AllocationItem] = Field(min_length=1, max_length=50)
 
 
+class AllocationSend(AllocationPreview):
+    envelope_id: str = Field(min_length=1, max_length=100)
+    previous: str = Field(default="", pattern="^(?:[a-f0-9]{64})?$")
+
+
+class AllocationAnswer(InputModel):
+    envelope_id: str = Field(min_length=1, max_length=100)
+    source_company_id: str = Field(min_length=1, max_length=100)
+    period: str = Field(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")
+    target: str = Field(min_length=1, max_length=100)
+    fingerprint: str = Field(pattern="^[a-f0-9]{64}$")
+    agree: StrictBool
+    note: str = Field(min_length=3, max_length=150)
+
+
 def _company_ids(value: str):
     return [part.strip() for part in (value or "").split(",") if part.strip()]
 
@@ -132,6 +147,44 @@ def build_consolidation_router(actor_dependency):
             payload.source_company_id,
             payload.amount_cents,
             [(row.company_id, row.weight) for row in payload.items],
+        )
+
+    @router.get("/expense-shares")
+    def shares(
+        period: str,
+        source_company_id: str,
+        current=Depends(actor_dependency),
+        consolidation=Depends(service),
+    ):
+        return {"items": consolidation.allocation_sheets(current, period, source_company_id)}
+
+    @router.post("/expense-shares")
+    def send(
+        payload: AllocationSend, current=Depends(actor_dependency), consolidation=Depends(service)
+    ):
+        return consolidation.send_allocation(
+            current,
+            payload.period,
+            payload.source_company_id,
+            payload.envelope_id,
+            [(r.company_id, r.weight) for r in payload.items],
+            payload.amount_cents,
+            payload.previous,
+        )
+
+    @router.post("/expense-shares/answer")
+    def answer(
+        payload: AllocationAnswer, current=Depends(actor_dependency), consolidation=Depends(service)
+    ):
+        return consolidation.answer_allocation(
+            current,
+            payload.period,
+            payload.source_company_id,
+            payload.envelope_id,
+            payload.target,
+            payload.fingerprint,
+            payload.agree,
+            payload.note,
         )
 
     @router.post("/matched-eliminations")

@@ -25,11 +25,11 @@ class LoopbackTestAgent extends Agent {
         if (
           first &&
           error.syscall === 'connect' &&
-          error.code === 'EADDRINUSE' &&
+          ['EADDRINUSE', 'EADDRNOTAVAIL', 'ENOBUFS'].includes(error.code ?? '') &&
           !socket.bytesWritten
         ) {
           console.warn('[e2e] Loopback port conflict before connect, allocating another port');
-          dial(false);
+          setTimeout(() => dial(false), 80);
         } else ready(error, socket);
       };
       const connected = () => {
@@ -77,7 +77,7 @@ export default defineConfig({
   // worktrees must not trigger reloads or consume watcher resources mid-case.
   server: {
     ...localServer,
-    ...(process.env.E2E_LOCAL_ISOLATION === '1' ? { watch: null } : {}),
+    ...(process.env.E2E_LOCAL_ISOLATION === '1' ? { watch: null, hmr: false } : {}),
   },
   preview: localServer,
   build: {

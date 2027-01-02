@@ -1593,6 +1593,8 @@ def test_explicit_cross_source_merge_keeps_sources_traces_events_and_audit(docs)
 
 
 def test_http_merge_duplicate_exception_items_across_sources(tmp_path):
+    from app.exception_pool.inspections import inspect_one
+
     app = create_app(
         tmp_path / "b8-b9-merge.db",
         seed=True,
@@ -1614,6 +1616,15 @@ def test_http_merge_duplicate_exception_items_across_sources(tmp_path):
         books = client.get("/api/workbench", headers=accountant).json()["books"]
         book_id = books[0]["id"]
         company_id = books[0]["company_id"]
+        # The seed registers a watch, not an exception. Complete that book's
+        # first real check if the embedded worker hasn't already done so.
+        inspect_one(app.state.queue.db, book_id=book_id)
+        baseline = client.get(
+            f"/api/exception-pool/inspections?book_id={book_id}", headers=accountant
+        )
+        assert baseline.status_code == 200, baseline.text
+        assert baseline.json()["book_id"] == book_id
+        assert baseline.json()["last_background_at"]
         document = client.post(
             f"/api/books/{book_id}/documents", headers=accountant, json=document_payload
         )
@@ -1728,7 +1739,7 @@ def test_http_merge_duplicate_exception_items_across_sources(tmp_path):
         )
         assert after.status_code == 200
         after = after.json()
-        # 该账套在种子数据中已有一条真实待办异常；加单据异常与人工合并项后共 3 条。
+        # 该账套首次巡检产生一条待复核异常，加单据异常与人工合并项后共 3 条。
         assert after["total"] == 3
         assert after["counts"]["open"] == 2
         assert after["counts"]["by_status"]["resolved"] == 1

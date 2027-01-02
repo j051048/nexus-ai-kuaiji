@@ -335,18 +335,28 @@ def main(argv: list[str] | None = None) -> int:
         ),
         args.tier,
     )
-    env = os.environ.copy()
-    env.setdefault("PYTHONIOENCODING", "utf-8")
-    temp_dir = ROOT / "tmp_test" / f"local-ci-temp-{os.getpid()}"
-    if os.name == "nt":
-        temp_dir.mkdir(parents=True, exist_ok=True)
-        env["TEMP"] = str(temp_dir)
-        env["TMP"] = str(temp_dir)
+    if __package__:
+        from . import test_storage
+    else:
+        import test_storage
+
     print(
         f"local-ci tier={args.tier} python={project_python} python311={python311} "
         f"bandit={bandit_python} npm={npm}",
         flush=True,
     )
+    return test_storage.run(
+        ROOT,
+        "local-ci",
+        args.tier == "full",
+        lambda folder: _execute(args.tier, steps, folder / "scratch"),
+    )
+
+
+def _execute(tier: str, steps: list[tuple[str, str, list[str]]], scratch: Path) -> int:
+    env = os.environ.copy()
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    print(f"Local CI test environment: {scratch.parent}", flush=True)
     try:
         before = _snapshot()
     except (ValueError, RuntimeError, OSError, subprocess.SubprocessError):
@@ -355,6 +365,10 @@ def main(argv: list[str] | None = None) -> int:
     print("local-ci worktree source:", before[0]["source_sha256"], flush=True)
     results: list[tuple[str, bool, float]] = []
     for _min_tier, name, command in steps:
+        temp = scratch / str(len(results))
+        temp.mkdir()
+        for key in ("TEMP", "TMP", "TMPDIR", "SQLITE_TMPDIR", "PYTEST_DEBUG_TEMPROOT"):
+            env[key] = str(temp)
         print(f"\n=== {name} ===\n$ {' '.join(command)}", flush=True)
         started = time.time()
         try:
@@ -366,17 +380,13 @@ def main(argv: list[str] | None = None) -> int:
         elapsed = time.time() - started
         results.append((name, passed, elapsed))
         print(f"=== {name}: {'PASS' if passed else 'FAIL'} ({elapsed:.1f}s) ===", flush=True)
-    if temp_dir.exists():
-        shutil.rmtree(temp_dir, ignore_errors=True)
     try:
         unchanged = before == _snapshot()
     except (ValueError, RuntimeError, OSError, subprocess.SubprocessError):
         unchanged = False
     results.append(("candidate:unchanged", unchanged, 0.0))
     failed = [name for name, passed, _elapsed in results if not passed]
-    print(
-        f"\nlocal-ci summary (tier={args.tier}): {len(results) - len(failed)}/{len(results)} passed"
-    )
+    print(f"\nlocal-ci summary (tier={tier}): {len(results) - len(failed)}/{len(results)} passed")
     for name, passed, elapsed in results:
         print(f"  {'PASS' if passed else 'FAIL'} {name} ({elapsed:.1f}s)")
     if failed:

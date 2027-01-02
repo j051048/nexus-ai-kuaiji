@@ -729,6 +729,21 @@ class ConsolidationService:
             actor, company_id, counterparty_company_id, period, None, None, _match_id=match_id
         )
 
+    def allocation_sheets(self, actor, period, source):
+        from .expense_shares import sheets
+
+        return sheets(self, actor, period, source)
+
+    def send_allocation(self, actor, period, source, eid, weights, total, previous=""):
+        from .expense_shares import send
+
+        return send(self, actor, period, source, eid, weights, total, previous)
+
+    def answer_allocation(self, actor, period, source, eid, target, fp, agree, note):
+        from .expense_shares import answer
+
+        return answer(self, actor, period, source, eid, target, fp, agree, note)
+
     def allocation_preview(self, actor, period, source_id, amount_cents, weights):
         from .intercompany import allocate
 

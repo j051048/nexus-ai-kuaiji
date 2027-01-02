@@ -3,13 +3,40 @@
 from datetime import datetime, timezone
 
 from .domain import AccountingError, Actor
+from .database import PostgresConnection
+from .telemetry import tag_authorized_company
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-from .telemetry import tag_authorized_company
+def _uses_postgres_clock(conn):
+    return isinstance(conn, PostgresConnection) or getattr(conn, "postgres_clock", False) is True
+
+
+def delegation_window(conn, prefix=""):
+    """Use a single time authority in the permission read, without an extra round trip."""
+    if _uses_postgres_clock(conn):
+        return (
+            f"{prefix}starts_at::timestamptz <= statement_timestamp() AND "
+            f"{prefix}ends_at::timestamptz > statement_timestamp()",
+            (),
+        )
+    stamp = _now()
+    return f"{prefix}starts_at<=? AND {prefix}ends_at>?", (stamp, stamp)
+
+
+def delegation_time(conn, fallback):
+    if _uses_postgres_clock(conn):
+        return (
+            conn.execute("SELECT clock_timestamp()")
+            .fetchone()[0]
+            .astimezone(timezone.utc)
+            .isoformat()
+        )
+    return fallback()
+
 
 FIRM_MANAGERS = {"owner", "admin"}
 FIRM_EDITORS = {"owner", "admin", "operator", "reviewer"}
@@ -108,7 +135,7 @@ class AccessControl:
         return result
 
     def _access_rows(self, conn, actor, ids):
-        now = _now()
+        window, times = delegation_window(conn, "rd.")
         predicate = "b.id IN (" + ",".join("?" for _ in ids) + ") AND " if ids else ""
         return conn.execute(
             "SELECT b.*,m.role AS _access_firm_role,a.role AS _access_book_role,"
@@ -165,10 +192,10 @@ class AccessControl:
             "LEFT JOIN effective_book_access a ON a.book_id=b.id AND a.firm_id=b.firm_id AND a.user_id=u.id "
             "LEFT JOIN company_memberships cm ON cm.company_id=b.company_id AND cm.user_id=u.id "
             "LEFT JOIN book_review_delegations rd ON rd.firm_id=b.firm_id AND rd.book_id=b.id "
-            "AND rd.to_user_id=u.id AND rd.status='active' AND rd.starts_at<=? AND rd.ends_at>? "
+            f"AND rd.to_user_id=u.id AND rd.status='active' AND {window} "
             "AND COALESCE(frc.management_review_separation,FALSE)=FALSE "
             "WHERE u.id=? AND u.active=1",
-            (actor.firm_id, actor.firm_id, *(ids or []), actor.firm_id, now, now, actor.user_id),
+            (actor.firm_id, actor.firm_id, *(ids or []), actor.firm_id, *times, actor.user_id),
         )
 
     def _evaluate_book(self, book, capability, allow_delegation, *, tag=True):
@@ -213,6 +240,7 @@ class AccessControl:
             payment_roles,
             voucher_roles,
             funding_roles,
+            company_role=book["_access_company_role"],
         )
         permissions = self.permissions(
             book["_access_firm_role"],
@@ -325,11 +353,12 @@ class AccessControl:
         """
         if management_review_separation:
             return None
+        window, times = delegation_window(conn)
         return conn.execute(
             "SELECT * FROM book_review_delegations WHERE firm_id=? AND book_id=? "
             "AND to_user_id=? AND status='active' "
-            "AND starts_at<=? AND ends_at>?",
-            (actor.firm_id, book_id, actor.user_id, _now(), _now()),
+            f"AND {window}",
+            (actor.firm_id, book_id, actor.user_id, *times),
         ).fetchone()
 
     @staticmethod
@@ -349,9 +378,15 @@ class AccessControl:
         return frozenset(row["role"] for row in rows)
 
     @staticmethod
-    def valid_delegation(delegated, archive_managed, firm_role, book_role, *roles):
+    def valid_delegation(
+        delegated, archive_managed, firm_role, book_role, *roles, company_role=None
+    ):
         return bool(
             delegated
+            and (
+                firm_role in {"reviewer", "operator", "viewer"}
+                or (firm_role is None and company_role in {"employee", "finance"})
+            )
             and (
                 not archive_managed
                 or (firm_role == "reviewer" and book_role == "viewer" and not any(roles))

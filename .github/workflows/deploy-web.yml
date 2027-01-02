@@ -100,7 +100,7 @@ jobs:
             --migration deploy/release/migration-review.json \
             --recovery tmp_test/release-gate/recovery.json \
             --recovery-reports tmp_test/release-gate/p01 \
-            --derive-build web-dist \
+            --derive-build git-commit \
             --out tmp_test/release-gate/gate.json
       - name: Retain the same-candidate release receipt
         uses: actions/upload-artifact@v4
@@ -135,7 +135,7 @@ jobs:
           echo "image_tag=${TAG}-${short_commit}" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - name: Build once from the pinned commit
         env:
@@ -146,11 +146,11 @@ jobs:
           npm run build
           python3 - <<'PY'
           import json, os, pathlib
-          build = {
-              "schema": "web-build-identity-v1",
-              "commit": os.environ["VITE_BUILD_COMMIT"],
-              "version": os.environ["VITE_BUILD_VERSION"],
-          }
+          from scripts.release_candidate import candidate_fingerprint
+          from scripts.release_gate import web_identity
+          build = web_identity(candidate_fingerprint(), os.environ["VITE_BUILD_VERSION"])
+          if build["commit"] != os.environ["VITE_BUILD_COMMIT"]:
+              raise SystemExit("build checkout changed")
           pathlib.Path("dist/build.json").write_text(
               json.dumps(build, ensure_ascii=False) + "\n", encoding="utf-8"
           )
@@ -164,15 +164,21 @@ jobs:
         run: |
           python3 - <<'PY'
           import hashlib, json, os, pathlib
+          from scripts.release_candidate import candidate_fingerprint
+          from scripts.release_gate import verify_web_archive
           artifact = pathlib.Path("tmp_test/web-dist/dist.tar.gz")
+          candidate = candidate_fingerprint()
           receipt = {
               "schema": "release-build-v1",
               "commit": os.environ["COMMIT"],
               "version": os.environ["VERSION"],
+              "source_sha256": candidate["source_sha256"],
+              "migration_sha256": candidate["migration_sha256"],
               "artifact_type": "web-dist",
               "artifact_name": "dist.tar.gz",
               "artifact_sha256": hashlib.sha256(artifact.read_bytes()).hexdigest(),
           }
+          verify_web_archive(artifact, receipt, candidate, os.environ["VERSION"])
           pathlib.Path("tmp_test/web-dist/web-dist-receipt.json").write_text(
               json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
           )
@@ -267,11 +273,19 @@ jobs:
       - name: Verify the artifact receipt before shipping
         env:
           COMMIT: ${{ needs.gate.outputs.commit }}
+          VERSION: ${{ needs.gate.outputs.version }}
         run: |
           python3 - <<'PY'
           import hashlib, json, os, pathlib
+          from scripts.release_candidate import candidate_fingerprint
+          from scripts.release_gate import read_json, verify_web_archive
           root = pathlib.Path("tmp_test/web-dist")
-          receipt = json.loads((root / "web-dist-receipt.json").read_text(encoding="utf-8"))
+          receipt = read_json(root / "web-dist-receipt.json")
+          accepted = read_json("tmp_test/release-gate/gate.json")["candidate"]
+          local = candidate_fingerprint()
+          if any(accepted.get(k) != local[k] for k in ("head", "source_sha256", "migration_sha256")):
+              raise SystemExit("accepted candidate differs from the checkout")
+          verify_web_archive(root / "dist.tar.gz", receipt, accepted, os.environ["VERSION"])
           assert receipt["commit"] == os.environ["COMMIT"], "artifact receipt belongs to another commit"
           digest = hashlib.sha256((root / "dist.tar.gz").read_bytes()).hexdigest()
           assert receipt["artifact_sha256"] == digest, "artifact digest changed after build"
@@ -321,6 +335,10 @@ jobs:
           python3 - <<'PY'
           import json, os, pathlib
           served = json.loads(pathlib.Path("tmp_test/web-dist/served-build.json").read_text(encoding="utf-8"))
+          from scripts.release_gate import read_json, web_identity
+          accepted = read_json("tmp_test/release-gate/gate.json")["candidate"]
+          if read_json("tmp_test/web-dist/served-build.json") != web_identity(accepted, os.environ["VERSION"]):
+              raise SystemExit("served build identity does not match the release")
           assert served["version"] == os.environ["VERSION"]
           assert served["commit"] == os.environ["COMMIT"], "the served bundle is not the accepted commit"
           PY

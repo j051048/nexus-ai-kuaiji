@@ -21,6 +21,7 @@ ORIGIN = re.compile(r"fsc-original:([0-9a-f]{32}):(0|[1-9][0-9]{0,3})")
 LABELS = {
     "property_prepaid": "物业预收摊销",
     "media_schedule": "传媒排期收入",
+    "media_followup": "传媒结项补票与回款",
     "utilities": "代收水电核对",
     "taxi_ledger": "单车收支与欠费",
     "taxi": "出租车收款",
@@ -588,7 +589,21 @@ class SheetVouchers:
                 raise AccountingError("请核实正式分录的独立复核依据", 409)
             return dict(result, confirmed=True)
 
-    def prepare(self, actor, bid, envelope, accounts, token=""):
+    def continue_authorized(self, actor, bid, envelope, authorization):
+        from .intake import continuation, guard
+
+        with self.db.transaction(actor=actor) as conn:
+            book, row = self._scope(conn, actor, bid, envelope, maker=True)
+            rule = continuation(conn, book, row)
+            if not rule or authorization != guard(actor, row, rule):
+                raise AccountingError("本批无一致的已复核科目与有效政策，请人工核对", 409)
+            choice = SheetSelection(debit=rule["debit"], credit=rule["credit"])
+        preview = self.prepare(actor, bid, envelope, choice)
+        return self.prepare(
+            actor, bid, envelope, choice, preview["fingerprint"], authorization=authorization
+        )
+
+    def prepare(self, actor, bid, envelope, accounts, token="", *, authorization=None):
         # Read the immutable file before acquiring the enterprise write lock.
         with self.db.transaction(actor=actor) as conn:
             book, row = self._scope(conn, actor, bid, envelope, maker=True)
@@ -635,10 +650,26 @@ class SheetVouchers:
             policy = ReviewPolicyService(self.db).policy_in_transaction(conn, bid)
             if policy["mode"] != "independent":
                 raise AccountingError("原表汇总须启用独立复核", 409)
+            from .industry_ledger import validate
+
+            validate(self.imports, conn, actor, current, recipe, self.imports._rows(record))
             sheet = posting_basis(sheet)
             plan = self._plan(conn, current, sheet, accounts)
             topics = ("出租车收入",) if recipe == "taxi" else (LABELS[recipe],)
             basis = sheet.get("decision_basis") or policy_basis(conn, current, topics)
+            if authorization is not None:
+                from .intake import continuation, guard
+
+                rule = continuation(conn, current, record)
+                if (
+                    not token
+                    or not rule
+                    or authorization != guard(actor, record, rule)
+                    or rule["basis"] != basis
+                    or (rule["debit"], rule["credit"]) != (accounts.debit, accounts.credit)
+                    or any(i["debit_aux"] or i["credit_aux"] for i in plan["items"])
+                ):
+                    raise AccountingError("规则、科目或辅助核算需重新核对", 409)
             signature = fingerprint(
                 [
                     actor.firm_id,
@@ -694,6 +725,7 @@ class SheetVouchers:
                     "fingerprint": signature,
                     "ids": [x["draft_id"] for x in plan["items"]],
                     "decision_basis": basis,
+                    **({"confirmed_rule": authorization} if authorization else {}),
                     "source_lines": {str(i): item["lines"] for i, item in enumerate(plan["items"])},
                     "debit": accounts.debit,
                     "credit": accounts.credit,

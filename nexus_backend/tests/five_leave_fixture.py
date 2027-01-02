@@ -34,6 +34,8 @@ def exercise_leave(env, monkeypatch, matrix=None):
     req = _call(env, "POST", base, e.headers, body, 201)
     approve = base + "/" + req["id"] + "/approve"
     assert req["status"] == "pending"
+    pending = _call(env, "GET", base, env.owner_headers)["items"][0]
+    assert pending["can_approve"] and not pending["effective"]
     _call(env, "POST", approve, e.headers, {}, 403)
     _call(env, "POST", approve, env.owner_headers, {})
     other = matrix.companies[1].books[0]["id"]
@@ -49,6 +51,8 @@ def exercise_leave(env, monkeypatch, matrix=None):
     stale = {**body, "starts_at": now.isoformat()}
     _call(env, "POST", base, e.headers, stale, 409)
     env.directory.revoke_book_member(env.owner_actor, book, e.id)
+    effective = _call(env, "GET", base, env.owner_headers)["items"][0]
+    assert effective["effective"] and not effective["can_approve"]
     denied = env.client.get(f"/api/books/{book}/trial-balance", headers=e.headers)
     assert denied.status_code in (403, 404)
     _call(env, "POST", path + "/review-preview", backup.headers, payload, 200 if live else 409)
@@ -87,6 +91,8 @@ def exercise_leave(env, monkeypatch, matrix=None):
         {"reason": "复核员返岗结束替补"},
     )
     _call(env, "POST", path + "/review-preview", backup.headers, payload, 403)
+    ended = _call(env, "GET", base, env.owner_headers)["items"][0]
+    assert ended["status"] == "revoked" and not ended["effective"]
     if live:
         _call(env, "GET", content, a, expected=409)
         assert _call(env, "GET", overview, a)["handoff_batch"] is None

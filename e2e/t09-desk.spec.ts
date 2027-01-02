@@ -21,6 +21,14 @@ for (const width of [1366, 390]) {
       .getByRole('button', { name: '主账设置与 T+ 交接', exact: true })
       .click({ timeout: 20000 });
     await page.locator('.tp select').first().selectOption(f.book.id);
+    const relief = page.getByRole('region', { name: '复核岗位交接' });
+    await relief.getByRole('button', { name: '请假替补' }).click();
+    await expect(relief).toContainText('请假前先申请，批准后再交接');
+    await expect(relief).toContainText('不能代办付款审批、单据凭证复核或档案导出');
+    await expect(relief.getByRole('alert')).toHaveCount(0);
+    await expect(relief.getByText('正在核对替补资格…')).toHaveCount(0);
+    await expect(relief.getByRole('button', { name: '批准替补' })).toHaveCount(0);
+    await relief.getByRole('button', { name: '请假替补' }).click();
     await page.getByRole('button', { name: '回执登记', exact: true }).click();
     await page.getByLabel('选择导出批次', { exact: false }).selectOption(batch.batch.id);
     await page.getByLabel('回执引用', { exact: true }).fill('合成回执一');

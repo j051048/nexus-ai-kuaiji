@@ -9,6 +9,7 @@ import { MoneyCell } from './MoneyCell';
 import './account-picker.css';
 import { parseYuanToCents, sumCents } from './money';
 import { balanceLineWithEquals, journalBalanceSummary, smartBalanceLines } from './journal-balance';
+import { parseEntries } from './journal-paste';
 import './journal-grid.css';
 
 const auxiliaryLabels = {
@@ -259,6 +260,17 @@ export function JournalEntryGrid({
         }
       }}
     >
+      {!readonly && onAddLine && (
+        <EntryPaste
+          key={JSON.stringify([session?.scope_key, bookId, lines])}
+          busy={busy}
+          required={required || lines.some((l) => Object.keys(l.auxiliary_values ?? {}).length > 0)}
+          accounts={accounts}
+          replace={(next) => {
+            onChange(next);
+          }}
+        />
+      )}
       <div className="journal-grid-toolbar">
         <span>
           每页 {size} 行，当前第 {current + 1} / {pageCount} 页
@@ -633,6 +645,97 @@ export function JournalEntryGrid({
           </label>
         </div>
       )}
+    </div>
+  );
+}
+
+function EntryPaste({
+  busy,
+  required,
+  accounts,
+  replace,
+}: {
+  busy: boolean;
+  required: boolean;
+  accounts: BookDetail['accounts'];
+  replace: (rows: JournalLine[]) => void;
+}) {
+  const [text, setText] = useState<string>();
+  if (text === undefined || required)
+    return (
+      <div className="journal-paste">
+        <button
+          type="button"
+          className="text-button"
+          disabled={busy || required}
+          onClick={() => setText('')}
+        >
+          粘贴分录
+        </button>
+        {required && <small>含辅助核算，请逐行核对</small>}
+      </div>
+    );
+  let rows: JournalLine[] = [],
+    message = '';
+  if (text)
+    try {
+      rows = parseEntries(text, accounts);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+  return (
+    <div className="journal-paste">
+      <label>
+        从 Excel 复制科目编码、借方、贷方三列（元）
+        <textarea
+          aria-label="粘贴分录内容"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          disabled={busy}
+          rows={3}
+          onKeyDown={(e) => e.stopPropagation()}
+        />
+      </label>
+      {message && <div role="alert">{message}</div>}
+      {rows.length > 0 && (
+        <>
+          <table aria-label="待替换分录">
+            <thead>
+              <tr>
+                <th>科目</th>
+                <th>借方</th>
+                <th>贷方</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, i) => (
+                <tr key={i}>
+                  <td>
+                    {row.account_code} {accounts.find((v) => v.code === row.account_code)?.name}
+                  </td>
+                  <td>{row.debit}</td>
+                  <td>{row.credit}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <small>将替换当前全部分录，核对后仍需保存。</small>
+          <button
+            type="button"
+            className="button primary small"
+            disabled={busy}
+            onClick={() => {
+              setText(undefined);
+              replace(rows);
+            }}
+          >
+            确认替换 {rows.length} 行
+          </button>
+        </>
+      )}
+      <button className="button secondary small" type="button" onClick={() => setText(undefined)}>
+        取消粘贴
+      </button>
     </div>
   );
 }

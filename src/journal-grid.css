@@ -399,3 +399,39 @@
   border-color: #2f486f;
   color: #2f486f;
 }
+
+.journal-paste {
+  font-size: 13px;
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.journal-paste textarea,
+.journal-paste table {
+  width: 100%;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.journal-paste small {
+  display: inline-block;
+  margin-inline: 6px;
+}
+.journal-paste table {
+  table-layout: fixed;
+  text-align: right;
+}
+.journal-paste tr > :first-child {
+  width: 40%;
+  text-align: left;
+}
+.journal-paste [role='alert'],
+.journal-distance {
+  color: #9a3412;
+}
+@media (min-width: 800px) {
+  .journal-grid-wrap thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #eef3f9;
+  }
+}

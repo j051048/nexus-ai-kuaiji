@@ -7,6 +7,7 @@ type Relief = {
   book_id: string;
   candidates: { user_id: string; name: string }[];
   can_approve: boolean;
+  as_of: string;
   items: {
     id: string;
     book_id: string;
@@ -17,6 +18,8 @@ type Relief = {
     status: string;
     reason: string;
     effective: boolean;
+    can_approve: boolean;
+    approval_blocker: string;
   }[];
 };
 
@@ -59,7 +62,7 @@ function ReliefForm({ bookId, session }: { bookId: string; session: Session }) {
     const epoch = currentEpoch();
     setData(null);
     setError('');
-    api<Relief>(base, session, { signal: controller.signal })
+    api<Relief>(base, session, { signal: controller.signal, force: true })
       .then((value) => {
         if (controller.signal.aborted || !isCurrentScope(epoch)) return;
         if (value.book_id !== bookId || value.items.some((item) => item.book_id !== bookId))
@@ -75,6 +78,19 @@ function ReliefForm({ bookId, session }: { bookId: string; session: Session }) {
       pending.current = null;
     };
   }, [base, bookId, revision, session]);
+  useEffect(() => {
+    if (!data || busy) return;
+    // Refresh at the first server-side transition. The browser clock may differ
+    // from PostgreSQL, and a scheduled grant still needs a new eligibility read.
+    const asOf = Date.parse(data.as_of);
+    const waits = data.items
+      .filter((row) => ['active', 'pending'].includes(row.status))
+      .flatMap((row) => [Date.parse(row.starts_at) - asOf, Date.parse(row.ends_at) - asOf])
+      .filter((wait) => wait > 0);
+    if (!waits.length) return;
+    const timer = window.setTimeout(() => refresh((n) => n + 1), Math.min(...waits, 86400000) + 1);
+    return () => window.clearTimeout(timer);
+  }, [data, busy]);
   async function submit(path: string, body: Record<string, string>) {
     if (pending.current) return;
     const controller = new AbortController();
@@ -101,7 +117,8 @@ function ReliefForm({ bookId, session }: { bookId: string; session: Session }) {
   }
   return (
     <>
-      <p>替补仅限本账套，须另由管理员批准，最长 31 天。替补不能制单或导出。</p>
+      <p>请假前先申请，批准后再交接。须另一名管理员批准，仅限本账套，最长 31 天。</p>
+      <p>替补仅办独立复核，不能代办付款审批、单据凭证复核或档案导出。缺人时暂停对应业务。</p>
       {error && <p role="alert">{error}</p>}
       {!data && !error && <p>正在核对替补资格…</p>}
       <button type="button" disabled={busy} onClick={() => refresh((v) => v + 1)}>
@@ -112,7 +129,8 @@ function ReliefForm({ bookId, session }: { bookId: string; session: Session }) {
           {data.items.map((row) => {
             const mine = row.requested_by === session.user_id;
             const active =
-              ['pending', 'active'].includes(row.status) && Date.parse(row.ends_at) > Date.now();
+              ['pending', 'active'].includes(row.status) &&
+              Date.parse(row.ends_at) > Date.parse(data.as_of);
             const status =
               row.status === 'revoked'
                 ? '已撤销'
@@ -120,9 +138,11 @@ function ReliefForm({ bookId, session }: { bookId: string; session: Session }) {
                   ? '已到期'
                   : row.status === 'pending'
                     ? '待批准'
-                    : row.effective
-                      ? '替补生效中'
-                      : '待开始';
+                    : row.approval_blocker
+                      ? '需重新安排'
+                      : row.effective
+                        ? '替补生效中'
+                        : '待开始';
             const id = '/' + encodeURIComponent(row.id);
             return (
               <article key={row.id}>
@@ -132,11 +152,20 @@ function ReliefForm({ bookId, session }: { bookId: string; session: Session }) {
                   {new Date(row.starts_at).toLocaleString()} 至{' '}
                   {new Date(row.ends_at).toLocaleString()} · {row.reason}
                 </p>
-                {active && data.can_approve && !mine && row.status === 'pending' && (
-                  <button type="button" disabled={busy} onClick={() => submit(id + '/approve', {})}>
-                    批准替补
-                  </button>
-                )}
+                {active && row.approval_blocker && <p role="status">{row.approval_blocker}</p>}
+                {active &&
+                  row.can_approve &&
+                  data.can_approve &&
+                  !mine &&
+                  row.status === 'pending' && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => submit(id + '/approve', {})}
+                    >
+                      批准替补
+                    </button>
+                  )}
                 {active && (mine || data.can_approve) && (
                   <form
                     onSubmit={(e) => {
@@ -215,7 +244,7 @@ function ReliefForm({ bookId, session }: { bookId: string; session: Session }) {
               </button>
             </form>
           ) : (
-            <p>暂无可选替补，请联系管理员核对独立复核人员和账套授权。</p>
+            <p>暂无可选替补。请先安排无冲突的独立复核人员，核对账套只读权限后刷新。</p>
           )}
         </>
       )}
