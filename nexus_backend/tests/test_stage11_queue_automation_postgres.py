@@ -320,3 +320,29 @@ def test_pg_case_close_signal_uses_database_clock_even_when_api_clock_is_ahead(
             "SELECT next_check_at::timestamptz<=clock_timestamp() FROM accounting.proposal_resume_watch WHERE job_id=%s",
             (result["automatic_job"]["id"],),
         ).fetchone()[0]
+
+
+def test_pg_resumed_proposal_due_even_if_clock_steps_back_during_ocr(pg_stage7):
+    from app.jobs import IMMEDIATE_AT
+
+    c = pg_stage7
+    result = blocked(c)
+    c.intelligence.company_settings(c.manager, c.company["id"], True)
+    enable(c)
+    assert c.worker.queue.automation.resume_pending() == 1
+    job_id = result["automatic_job"]["id"]
+    with c.psycopg.connect(ADMIN_URL) as conn:
+        # Evaluate the dispatcher predicate one second before the recorded resume.
+        # Do not set a system clock or modify any queue entries.
+        state, due, immediate = conn.execute(
+            "SELECT status, available_at::timestamptz <= updated_at::timestamptz - interval '1 second',"
+            " available_at = %s FROM accounting.proposal_jobs WHERE id=%s",
+            (IMMEDIATE_AT, job_id),
+        ).fetchone()
+    assert state == "waiting"
+    assert due and immediate
+    assert c.worker.run_once()
+    assert c.worker.run_once()
+    assert job(c, result)["status"] == "succeeded"
+    assert not c.worker.run_once()
+    assert draft(c, result)["status"] == "draft"

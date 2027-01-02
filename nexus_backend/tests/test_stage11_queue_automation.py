@@ -199,3 +199,18 @@ def test_case_created_after_enqueue_is_classified_before_send_when_opted_in(prop
     assert c.queue.automation.resume_pending() == 1
     assert c.worker.run_once() and current(c, result)["status"] == "succeeded"
     assert c.provider.proposal_calls == 1
+
+
+def test_resumed_ocr_dependency_is_immediate_after_clock_step_back(proposal_case):
+    c = proposal_case
+    result = blocked(c)
+    c.intelligence.company_settings(c.manager, c.company["id"], True)
+    enable(c)
+    assert c.queue.automation.resume_pending() == 1
+    assert current(c, result)["status"] == "waiting"
+    c.clock.advance(-1)
+    assert c.worker.run_once()
+    assert c.worker.run_once()
+    assert current(c, result)["status"] == "succeeded"
+    assert not c.worker.run_once()
+    assert draft(c, result)["status"] == "draft"

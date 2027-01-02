@@ -110,7 +110,7 @@ def _database_files(folder: Path) -> tuple[str, list[tuple[Path, tuple[int, ...]
             if file.suffix.lower() not in {".db", ".sqlite", ".sqlite3"} or not _plain(file, False):
                 continue
             with file.open("rb") as stream:
-                if stream.read(16) not in (b"", b"SQLite format 3\x00"):
+                if stream.read(16) != b"SQLite format 3\x00":
                     continue
             group = [file.with_name(file.name + suffix) for suffix in ("-wal", "-shm", "-journal")]
             group = [path for path in group if os.path.lexists(path)] + [file]
@@ -227,32 +227,42 @@ def run(root: Path, family: str, full: bool, job: Callable[[Path], int]) -> int:
     folder = base / uuid4().hex
     folder.mkdir(mode=0o700)
     (folder / "scratch").mkdir(mode=0o700)
-    result = 1
     try:
-        result = int(job(folder))
+        try:
+            result = int(job(folder))
+        except Exception:
+            _seal(root, folder, family, full, False)
+            raise
+        # An interrupted pytest process may report exit code 2 instead of
+        # propagating KeyboardInterrupt. Never publish either as a finished run.
+        if result != 2:
+            _seal(root, folder, family, full, result == 0)
         return result
     finally:
-        try:
-            digest, _ = _database_files(folder)
-            record = {
-                "schema": SCHEMA,
-                "id": folder.name,
-                "family": family,
-                "full": full,
-                "status": "passed" if result == 0 else "failed",
-                "finished": time.time_ns(),
-                "inventory": digest,
-            }
-            tmp = folder / ".test-db.pending"
-            with tmp.open("x", encoding="utf-8") as out:
-                json.dump(record, out)
-            tmp.replace(folder / RECORD)
-            removed = sweep(root, apply=True)
-            if removed:
-                print(f"Retired {removed} temporary accounting database files.", file=sys.stderr)
-        except (OSError, ValueError):
-            _warn(f"Test database cleanup deferred: {folder.name}")
         check_space(root)
+
+
+def _seal(root: Path, folder: Path, family: str, full: bool, passed: bool) -> None:
+    try:
+        digest, _ = _database_files(folder)
+        record = {
+            "schema": SCHEMA,
+            "id": folder.name,
+            "family": family,
+            "full": full,
+            "status": "passed" if passed else "failed",
+            "finished": time.time_ns(),
+            "inventory": digest,
+        }
+        tmp = folder / ".test-db.pending"
+        with tmp.open("x", encoding="utf-8") as out:
+            json.dump(record, out)
+        tmp.replace(folder / RECORD)
+        removed = sweep(root, apply=True)
+        if removed:
+            print(f"Retired {removed} temporary accounting database files.", file=sys.stderr)
+    except (OSError, ValueError):
+        _warn(f"Test database cleanup deferred: {folder.name}")
 
 
 if __name__ == "__main__":

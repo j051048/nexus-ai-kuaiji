@@ -81,3 +81,14 @@ test('out-of-build paths are rejected', (t) => {
     /Invalid build asset/,
   );
 });
+
+test('measures the pre-mount recovery script and rejects a missing copy', (t) => {
+  const root = fixture(t);
+  writeFileSync(join(root, 'index.html'), '<script src="/entry-guard.js"></script>');
+  assert.throws(() => inspectBuild(root));
+  writeFileSync(join(root, 'entry-guard.js'), 'boot();');
+  const result = inspectBuild(root);
+  assert.equal(result.initial.jsBytes, 27);
+  assert.equal(result.home.jsBytes, 37);
+  assert.ok(result.initial.jsFiles.includes('entry-guard.js'));
+});

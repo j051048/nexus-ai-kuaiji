@@ -25,3 +25,5 @@
 - `python scripts/test_storage.py` 只检查空间和候选文件数量。
 - `python scripts/test_storage.py --apply` 按同一规则处理已到期的测试库。长期空闲时可以将这条命令放到已有的本机定时任务中。
 - `python -m pytest -q nexus_backend/tests/test_storage_policy.py` 在临时目录复验。
+
+只有主文件头能识别为 SQLite 时才处理关联日志。零字节、格式不明的同名文件及其旁挂文件保留。中断信号或退出码 2 不登记完成，不能进入到期回收。普通异常仍登记失败，并从结束起保留满 7 天。

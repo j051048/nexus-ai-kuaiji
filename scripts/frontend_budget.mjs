@@ -1,6 +1,6 @@
 // Measures the actual Vite static dependency closure; vendor splitting cannot hide cost.
 import { createHash } from 'node:crypto';
-import { readFileSync, realpathSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, relative, dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -41,9 +41,16 @@ export function inspectBuild(directory, { deferred = deferredScreens, limits = {
     keys.forEach(visit);
     return visited;
   }
+  // Vite copies the classic pre-mount guard from public outside its module graph.
+  const index = resolve(root, 'index.html');
+  const guard = 'entry-guard.js';
+  const loadsGuard = existsSync(index) && readFileSync(index, 'utf8').includes('/' + guard);
   const hashes = new Map();
   function asset(file) {
-    if (!/^assets\/[A-Za-z0-9_.\/-]+$/.test(file) || file.split('/').includes('..'))
+    if (
+      (file !== guard && !/^assets\/[A-Za-z0-9_.\/-]+$/.test(file)) ||
+      file.split('/').includes('..')
+    )
       throw new Error('Invalid build asset');
     const path = realpathSync(resolve(root, file));
     const rel = relative(root, path);
@@ -59,6 +66,7 @@ export function inspectBuild(directory, { deferred = deferredScreens, limits = {
       js.add(manifest[key].file);
       for (const file of manifest[key].css ?? []) css.add(file);
     }
+    if (loadsGuard) js.add(guard);
     let jsBytes = 0,
       jsGzipBytes = 0,
       cssBytes = 0;

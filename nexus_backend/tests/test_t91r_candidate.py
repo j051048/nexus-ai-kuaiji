@@ -107,3 +107,34 @@ def test_projected_sources_must_include_route_and_kernel_dependencies():
         "nexus_backend/tests/test_akr_continuity.py",
     ):
         assert path in pc.REQUIRED
+
+
+def test_404_requires_guard_and_reconciles_exact_previous_403_inventory():
+    resume = "nexus_backend/migrations/postgres/404_resumed_proposal_due.sql"
+    for path in (resume, "public/entry-guard.js"):
+        with pytest.raises(ValueError, match="missing dependencies"):
+            pc.require_delivery(dict.fromkeys(pc.REQUIRED - {path}, b""))
+
+    files = {pc.HANDOFF_MIGRATION: b"history", "nexus_backend/migrations/sqlite/299_x.sql": b"old"}
+
+    def inventory():
+        return pc.rc._digest(sorted((p, pc.digest(v)) for p, v in files.items()))
+
+    old = dict(
+        schema="migration-release-review-v1",
+        status="pending_human_review",
+        candidate_migration_sha256=inventory(),
+        reviewed_by=None,
+        reviewed_at=None,
+    )
+    files[resume] = b"forward"
+    pending = pc.pending_scope(files, old)
+    assert not pending["review_matches"] and pending["review_inventory"] == 2
+    assert [row["path"] for row in pending["new_migrations"]] == [resume]
+    renewed = dict(old, candidate_migration_sha256=inventory(), previous_pending_review=old)
+    covered = pc.pending_scope(files, renewed)
+    assert covered["review_matches"] and covered["review_inventory"] == 3
+    assert not covered["signed"] and not covered["deploy_allowed"]
+    files[pc.HANDOFF_MIGRATION] = b"changed"
+    with pytest.raises(ValueError, match="prior migration inventory"):
+        pc.pending_scope(files, dict(renewed, candidate_migration_sha256=inventory()))

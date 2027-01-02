@@ -1,11 +1,11 @@
 {
   "schema": "migration-release-review-v1",
   "status": "pending_human_review",
-  "candidate_migration_sha256": "e36be8d5fee280d2e7021aa3be863c4597cb2303d630ac9e2d6f861a75296eec",
+  "candidate_migration_sha256": "677766d8a23c5fc4f663700df53d62c18c37442e56d4098483cef6856f255521",
   "baseline_reference": "A1 technical baseline PG 339 / SQLite 245, 570 files as stored by Git (LF), reconstructed from f96e47d8. Previous pending review PG 360 / SQLite 266, 612 files.",
   "baseline_digest": "5367a7d832329f318e0ef2e51ac4aceef58ec5d22b530dc02e854b9c32fe3989",
-  "apply_evidence": "403 声明修正后重新在本机合成库核验。PG16/17 空库与 339 → 392 → 402 → 403 分段升级各 390 份，重跑无新增。每版另验 403 函数授权及隔离 2 项，零跳过。SQLite 298 份至 299 未变，沿用原升级记录。未执行现场迁移。",
-  "compatibility_review_reference": "待独立复核。相对 T102 新增 PG 403，核对巡检指派与税务核验人查询的账套范围、撤权和函数执行权限。原 PG 393–402、SQLite 294–299 仍未获签批，须连同此前待审范围一起复核。",
+  "apply_evidence": "本机合成 PG16/17 分别从 403 升级到 404，逐份比对 391 条迁移，重放和重跑无变化。原函数权限、所有者、安全配置未变。受限任务测试各 10 项通过，零跳过。SQLite 298 份至 299 未变，沿用原升级记录。未执行现场迁移。",
+  "compatibility_review_reference": "待独立复核。新增 PG 404，只调整依赖恢复后新一代制单建议的可领取时间。核实函数原有锁、权限、代次和依赖期限不变。历史任务不回填。相对原 570 份技术基线的 119 份差异均未获独立签批，含 PG 403 的巡检指派和税务核验权限。",
   "rollback": "forward_repair",
   "reviewed_by": null,
   "reviewed_at": null,
@@ -13,31 +13,41 @@
   "local_verification": {
     "status": "local_evidence_only",
     "scope": "仅合成数据，非现场，未授权部署",
-    "source_sha256_before_review": "7d372b9bf05548ce9241ed6eb700bd8f014fc6c147d93e369e1b21eec8b1fdbd",
-    "migration_sha256": "e36be8d5fee280d2e7021aa3be863c4597cb2303d630ac9e2d6f861a75296eec",
-    "inventory_count": 688,
+    "source_sha256_before_review": "174fa21e74b44051edea118dd6748468a73cda979d61b094b38205f920fe5630",
+    "migration_sha256": "677766d8a23c5fc4f663700df53d62c18c37442e56d4098483cef6856f255521",
+    "inventory_count": 689,
     "postgres": {
       "16": {
         "server_version_num": 160015,
         "rls_tables": 494,
-        "ledger_versions": 390,
         "rls_all_enabled_and_forced": true,
+        "ledger_versions": 391,
         "ledger_checksums_verified": true,
-        "restricted_tests": 2,
+        "ledger_report_sha256": "2a92b0a7b6de6c487d85905734bd688ffcfae48912300a684b7e194c3919afbd",
+        "restricted_tests": 10,
         "skipped": 0,
-        "ledger_report_sha256": "824dcbd71c533e493952fd74e918f5f7c96e9dc87fb04cc63a5cc48872eef2b5",
-        "junit_sha256": "b7c03196994c624a54725ac5e9e11406d1075d599593137890a38071dee69953"
+        "junit_sha256": "8bea7acb3bdafc6210658e6c326c8999f52512b2e23a0f407177ec74533dc103",
+        "previous": 403,
+        "current": 404,
+        "checksum": "5a3b558a74e3fd3292afc4cc7b760f9878836ac1106ed5894ba0463eadfc367f",
+        "metadata_unchanged": true,
+        "replayed": true
       },
       "17": {
         "server_version_num": 170011,
         "rls_tables": 494,
-        "ledger_versions": 390,
         "rls_all_enabled_and_forced": true,
+        "ledger_versions": 391,
         "ledger_checksums_verified": true,
-        "restricted_tests": 2,
+        "ledger_report_sha256": "2a92b0a7b6de6c487d85905734bd688ffcfae48912300a684b7e194c3919afbd",
+        "restricted_tests": 10,
         "skipped": 0,
-        "ledger_report_sha256": "af80f4186e9ff2f09e94f3aff7078721cc21dd74e3f9dbde35dbfc69c3e98098",
-        "junit_sha256": "00a65694011a674aca4d5e3c27dec87535631269f6a1ffe92428c2f73c7d0243"
+        "junit_sha256": "61f691d35b4d947cf83ee6ac8eee069e0185fb5dbef3baa0023a004511f68627",
+        "previous": 403,
+        "current": 404,
+        "checksum": "5a3b558a74e3fd3292afc4cc7b760f9878836ac1106ed5894ba0463eadfc367f",
+        "metadata_unchanged": true,
+        "replayed": true
       }
     },
     "sqlite": {
@@ -52,10 +62,10 @@
     }
   },
   "previous_pending_review": {
-    "candidate_migration_sha256": "30efd151090e47d5bfbd6169ba6167221d3d6f414c008d9534650f6cb4ab1f0b",
+    "candidate_migration_sha256": "e36be8d5fee280d2e7021aa3be863c4597cb2303d630ac9e2d6f861a75296eec",
     "status": "pending_human_review",
-    "inventory_count": 687,
-    "file_sha256": "8a8eef1748f21d76970e7f83b35592ed26c556cc284a616e8949d441cd102ac8",
+    "inventory_count": 688,
+    "file_sha256": "2905dfae6306ecf39e93bdbd123e68d4ec0a0a64085871fa96ca0d390b747626",
     "signed": false
   },
   "executed_by": null,

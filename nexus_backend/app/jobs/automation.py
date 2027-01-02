@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from ..accounting.domain import Actor, AccountingError
 from ..accounting.service import fingerprint
+from . import IMMEDIATE_AT
 
 RESUMABLE = {
     "processing_disabled",
@@ -403,7 +404,7 @@ class QueueAutomationService:
                         event["fact_version"],
                         config,
                         min(30, job["attempt_count"] + 3),
-                        stamp,
+                        IMMEDIATE_AT,
                         self.queue.proposals._deadline(stamp),
                         stamp,
                         job["id"],

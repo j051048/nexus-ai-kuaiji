@@ -223,3 +223,35 @@ def test_offline_runner_on_isolated_copy(tmp_path):
         folder = Path(result.stdout.split("Offline test artifacts: ", 1)[1].splitlines()[0])
         assert (folder / "results.xml").is_file()
         assert bool(list(folder.rglob("sample.db"))) is full
+
+
+@pytest.mark.parametrize("exit_code", [None, 2])
+def test_interrupted_job_is_never_sealed_for_later_collection(tmp_path, monkeypatch, exit_code):
+    pending = []
+
+    def interrupt(folder):
+        pending.append(_db(folder / "pytest" / "active.db"))
+        if exit_code is None:
+            raise KeyboardInterrupt
+        return exit_code
+
+    if exit_code is None:
+        with pytest.raises(KeyboardInterrupt):
+            storage.run(tmp_path, "offline-pytest", False, interrupt)
+    else:
+        assert storage.run(tmp_path, "offline-pytest", False, interrupt) == exit_code
+    assert not (pending[0].parents[1] / storage.RECORD).exists()
+    now = storage.time.time_ns()
+    monkeypatch.setattr(storage.time, "time_ns", lambda: now + 8 * 86400 * SEC)
+    assert storage.sweep(tmp_path, apply=True) == 0
+    assert pending[0].exists()
+
+
+def test_unidentified_empty_file_cannot_authorize_sidecar_cleanup(tmp_path):
+    def other_files(folder):
+        (folder / "scratch" / "unidentified.db").touch()
+        (folder / "scratch" / "unidentified.db-wal").write_bytes(b"not a sqlite log")
+
+    complete = _job(tmp_path, callback=other_files)
+    assert (complete / "scratch" / "unidentified.db").exists()
+    assert (complete / "scratch" / "unidentified.db-wal").read_bytes() == b"not a sqlite log"
